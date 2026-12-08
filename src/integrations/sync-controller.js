@@ -1,0 +1,281 @@
+  // ==================== 主同步编排 runSync 与酒馆事件监听 (integrations/sync-controller.js) ====================
+  // -------------------- 主同步流程 --------------------
+  async function runSync(force = false, reason = '手动扫描') {
+    if (syncing) {
+      pendingResync = true;
+      pendingReason = reason;
+      if (force) pendingForce = true;
+      return;
+    }
+    if (!cfg.enabled && !force) return;
+    if (records.length === 0 && !force) {
+      updatePanelUI();
+      return;
+    }
+
+    if (force) resetChatu8RegexCircuit();
+    syncing = true;
+    const myChatEpoch = chatSessionEpoch;
+    const t0 = Date.now();
+    try {
+      const merged = [];
+      const seenIdx = new Set();
+
+      for (const pid of cfg.pinnedIds) {
+        const pIdx = idToIdx.get(pid);
+        if (pIdx !== undefined && pIdx >= 0 && pIdx < records.length && !seenIdx.has(pIdx)) {
+          const rec = records[pIdx];
+          seenIdx.add(pIdx);
+          merged.push({
+            idx: pIdx,
+            cid: pid,
+            name: rec[0],
+            matchedKeys: rec[1] || [rec[0]],
+            wtag: recordWorkTag[pIdx] || '',
+            volName: (packMeta && packMeta.volumes[rec[5] || 0]) || '',
+            pinned: true,
+          });
+        }
+      }
+
+      let msgCount = 0;
+      let floorIds = [];
+      let skippedGreeting = false;
+      let rawLen = 0;
+      let cleanLen = 0;
+      let preview = '';
+      lastBlockedFloorHits = [];
+
+      if (cfg.enabled) {
+        const payload = await getRecentChatPayload(cfg.scanDepth, cfg.scanRole, cfg.skipGreeting !== false);
+        msgCount = payload.msgCount;
+        floorIds = Array.isArray(payload.floorIds) ? payload.floorIds : [];
+        skippedGreeting = Boolean(payload.skippedGreeting);
+        rawLen = payload.rawText.length;
+        const rxRes = await cleanViaChatu8Regex(payload.rawText);
+        const rxLabeled = rxRes.used ? (await cleanViaChatu8Regex(payload.labeledText || payload.rawText)).text : (payload.labeledText || payload.rawText);
+        const scanTarget = cfg.cleanText ? cleanTavernText(rxRes.text) : rxRes.text;
+        const fullLabeled = cfg.cleanText ? cleanTavernText(rxLabeled) : rxLabeled;
+        var regexModeTag = rxRes.used ? (cfg.cleanText ? '智绘姬正则 + 本地清洗' : '纯智绘姬正则') : (cfg.cleanText ? '本地清洗' : '原文未洗');
+        cleanLen = scanTarget.length;
+        preview = fullLabeled;
+
+        const autoHits = await scanTextForMatchesAsync(scanTarget);
+        lastBlockedFloorHits = scanBlockedHitsInText(scanTarget);
+        let autoCount = 0;
+        for (const h of autoHits) {
+          if (seenIdx.has(h.idx)) continue;
+          if (autoCount >= cfg.maxEntries) break;
+          seenIdx.add(h.idx);
+          merged.push(h);
+          autoCount++;
+        }
+      }
+
+      const mergedOutfits = [];
+      const seenOIdx = new Set();
+      if (cfg.enableOutfits && outfits.length > 0) {
+        for (const oid of (cfg.pinnedOutfitIds || [])) {
+          const oIdx = outfitIdToIdx.get(oid);
+          if (oIdx !== undefined && oIdx >= 0 && oIdx < outfits.length && !seenOIdx.has(oIdx)) {
+            const o = outfits[oIdx];
+            seenOIdx.add(oIdx);
+            mergedOutfits.push({
+              idx: oIdx,
+              oid,
+              name: o[0],
+              matchedKeys: o[1] || [o[0]],
+              wtag: o[5] || '',
+              cat: o[6] || '专属服饰',
+              workCn: o[7] || o[5] || '',
+              pinned: true,
+            });
+          }
+        }
+        if (cfg.enabled && cfg.outfitAutoTrigger && preview) {
+          const oHits = scanTextForOutfits(preview);
+          let oAuto = 0;
+          for (const oh of oHits) {
+            if (seenOIdx.has(oh.idx)) continue;
+            if (oAuto >= (cfg.maxOutfits || 6)) break;
+            seenOIdx.add(oh.idx);
+            mergedOutfits.push(oh);
+            oAuto++;
+          }
+        }
+      }
+
+      const sigChars = merged.map((m) => `${m.idx}:${m.pinned ? 'P' : 'A'}:${m.matchedKeys.join(',')}`).join('|');
+      const sigOutfits = mergedOutfits.map((m) => `O${m.idx}:${m.pinned ? 'P' : 'A'}`).join('|');
+      const sigEgg = (typeof eggCfg !== 'undefined' && eggCfg.enabled)
+        ? `E:${(typeof eggActiveCurrent !== 'undefined' && eggActiveCurrent && eggActiveCurrent.id) ? eggActiveCurrent.id : 'PENDING'}`
+        : 'E:OFF';
+      const sig = `${sigChars}||${sigOutfits}||${sigEgg}`;
+      if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+      lastMatched = merged;
+      lastMatchedOutfits = mergedOutfits;
+      const nowStr = new Date().toLocaleTimeString();
+
+      let chatu8SelectionStale = false;
+      try {
+        const stCtx = getSTContext();
+        const chFound = findChatu8Config(stCtx);
+        if (chFound && chFound.conf && chFound.conf.worldBookConfig) {
+          const wbc = chFound.conf.worldBookConfig;
+          const wbSel = wbc.worldBookSelections;
+          const entSel = wbc.worldEntrySelections && wbc.worldEntrySelections[RELAY_BOOK_NAME];
+          const hasBook = Array.isArray(wbSel) ? wbSel.includes(RELAY_BOOK_NAME) : Boolean(wbSel && wbSel[RELAY_BOOK_NAME]);
+          const hasExpectedActive = (merged.length > 0 && cfg.sendChars !== false) || mergedOutfits.length > 0;
+          if ((cfg.autoSelectBook && !hasBook) || !entSel || typeof entSel !== 'object' || (hasExpectedActive && Object.keys(entSel).length === 0)) chatu8SelectionStale = true;
+        }
+      } catch {}
+
+      if (!force && !chatu8SelectionStale && sig === lastSyncSig) {
+        lastDiag = {
+          ...lastDiag,
+          trigger: reason,
+          time: nowStr,
+          costMs: Date.now() - t0,
+          msgCount,
+          floorIds,
+          skippedGreeting,
+          regexMode: typeof regexModeTag === 'string' ? regexModeTag : '',
+          rawLen,
+          cleanLen,
+          preview,
+          skippedNoChange: true,
+        };
+        updatePanelUI();
+        return;
+      }
+
+      const contentMap = await fetchCharContentsByIndices(merged.map((m) => m.idx));
+      if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+      const outfitContentMap = mergedOutfits.length > 0 ? await fetchOutfitContentsByIndices(mergedOutfits.map((x) => x.idx)) : null;
+          if (typeof ensureActiveEggForSync === 'function') await ensureActiveEggForSync(false);
+          if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+          const sentEggSnap = (typeof eggCfg !== 'undefined' && eggCfg.enabled && typeof eggActiveCurrent !== 'undefined' && eggActiveCurrent && typeof eggCloneSnapshot === 'function')
+            ? eggCloneSnapshot(eggActiveCurrent)
+            : null;
+          const entries = buildRelayWorldbookEntries(merged, mergedOutfits, contentMap, outfitContentMap, sentEggSnap);
+          const sentEggEntry = sentEggSnap && Array.isArray(entries)
+            ? entries.find((e) => e && e.strategy && Array.isArray(e.strategy.keys) && e.strategy.keys.includes('__同人图鉴_生图彩蛋__'))
+            : null;
+          const sentEggPayload = sentEggEntry && sentEggEntry.content
+            ? sentEggEntry.content
+            : (sentEggSnap ? buildEggWorldbookContent(sentEggSnap) : '');
+      if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+      await writeRelayWorldbook(entries);
+      if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+      try {
+        if (sentEggSnap && sentEggPayload && typeof eggRecordSendHistory === 'function') {
+          eggRecordSendHistory(sentEggSnap, sentEggPayload, reason);
+        }
+      } catch {}
+      let realEntries = entries;
+      try {
+        if (typeof getWorldbook === 'function') {
+          const fetched = await getWorldbook(RELAY_BOOK_NAME);
+          if (Array.isArray(fetched) && fetched.length > 0) realEntries = fetched;
+        }
+      } catch {}
+      if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+      const chatu8Msg = syncChatu8Whitelist(realEntries);
+      const costMs = Date.now() - t0;
+
+      lastSyncSig = sig;
+      lastDiag = {
+        trigger: reason,
+        time: nowStr,
+        costMs,
+        msgCount,
+        floorIds,
+        skippedGreeting,
+        regexMode: typeof regexModeTag === 'string' ? regexModeTag : '',
+        rawLen,
+        cleanLen,
+        preview,
+        worldbookStatus: `已写入 ${RELAY_BOOK_NAME}（${merged.length} 条绿灯）`,
+        chatu8Status: chatu8Msg,
+        skippedNoChange: false,
+      };
+      updatePanelUI();
+
+      const floorLabel = formatFloorLabel(floorIds);
+      const isQuietAuto = !force && (reason === '启动自动扫描' || reason === '切换聊天');
+      if (merged.length > 0) {
+        if (!isQuietAuto) {
+          const names = merged.slice(0, 4).map((m) => m.name).join('、') + (merged.length > 4 ? ` 等${merged.length}人` : '');
+          showToast(`🟢 ${floorLabel}命中（${costMs}ms）：${names}`);
+        }
+      } else if (force) {
+        if (skippedGreeting && msgCount === 0) {
+          showToast(`⚪ 已跳过第 0 楼开场白，等待 AI 新回复`);
+        } else {
+          showToast(`⚪ 已扫${floorLabel}（${costMs}ms），未命中角色`);
+        }
+      }
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      lastDiag = { ...lastDiag, trigger: reason, time: new Date().toLocaleTimeString(), costMs: Date.now() - t0, worldbookStatus: `写入异常：${msg}` };
+      updatePanelUI();
+      showToast(`🔴 同步异常：${msg}`, true);
+    } finally {
+      syncing = false;
+      if (pendingResync) {
+        const nextReason = pendingReason;
+        const nextForce = pendingForce;
+        pendingResync = false;
+        pendingForce = false;
+        scheduleSync(150, nextReason, nextForce);
+      }
+    }
+  }
+
+  function scheduleSync(delay = 250, reason = '自动触发', force = false) {
+    if (force) scheduledForce = true;
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      if (isDestroyed) { scheduledForce = false; return; }
+      const nextForce = scheduledForce;
+      scheduledForce = false;
+      runSync(nextForce, reason);
+    }, delay);
+  }
+
+  function bindEvents() {
+    if (typeof eventOn !== 'function') return;
+    const listen = (ev, fn) => {
+      if (!ev) return;
+      try {
+        const res = eventOn(ev, fn);
+        if (res && typeof res.stop === 'function') eventStops.push(res);
+      } catch {}
+    };
+    if (typeof tavern_events !== 'undefined') {
+      listen(tavern_events.MESSAGE_RECEIVED, () => scheduleSync(200, '收到AI回复'));
+      listen(tavern_events.MESSAGE_SENT, () => {
+        if (cfg.scanRole === 'all') scheduleSync(200, '发送消息');
+        if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('发送消息');
+      });
+      listen(tavern_events.MESSAGE_EDITED, () => scheduleSync(250, '编辑消息'));
+      listen(tavern_events.MESSAGE_SWIPED, () => { scheduleSync(250, '切换回复'); if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('切换回复'); });
+      if (tavern_events.GENERATION_STARTED) listen(tavern_events.GENERATION_STARTED, () => { if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('开始生成'); });
+      listen(tavern_events.MESSAGE_DELETED, () => scheduleSync(250, '删除消息'));
+      listen(tavern_events.CHAT_CHANGED, () => {
+        chatSessionEpoch++;
+        lastSyncSig = '';
+        activeBatchMode = false;
+        blockedBatchMode = false;
+        activeSelIds.clear();
+        blockedSelIds.clear();
+        scheduleSync(400, '切换聊天');
+      });
+    }
+    installChatu8PreGenGate();
+    if (typeof getButtonEvent === 'function') {
+      listen(getButtonEvent(BUTTON_NAME), toggleModal);
+    }
+  }
+

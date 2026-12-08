@@ -1,0 +1,121 @@
+  // ==================== 魔棒菜单、三态悬浮球拖拽与弹窗视口管理 (ui/float-ball.js) ====================
+  function mountExtensionsMenuItem() {
+    const menu = topDoc.getElementById('extensionsMenu');
+    if (!menu || topDoc.getElementById(MENU_ITEM_ID)) return;
+    const item = topDoc.createElement('div');
+    item.id = MENU_ITEM_ID;
+    item.className = 'list-group-item flex-container flexGap5 interactable';
+    item.style.cursor = 'pointer';
+    item.innerHTML = `<i class="fa-solid fa-book-open" style="color:#16a34a;"></i><span>同人图鉴 · 绿灯联动</span>`;
+    item.addEventListener('click', () => {
+      toggleModal();
+    });
+    menu.appendChild(item);
+  }
+
+  function setupFloatDrag(btn) {
+    let startY = 0;
+    let startPct = cfg.floatTopPct;
+    let moved = false;
+
+    const onStart = (clientY) => {
+      startY = clientY;
+      startPct = cfg.floatTopPct;
+      moved = false;
+    };
+    const onMove = (clientY) => {
+      const dy = clientY - startY;
+      if (Math.abs(dy) > 6) moved = true;
+      if (!moved) return;
+      const vh = topWin.innerHeight || 700;
+      cfg.floatTopPct = clampInt(startPct + (dy / vh) * 100, 12, 88, 74);
+      btn.style.top = `${cfg.floatTopPct}%`;
+    };
+    const onEnd = () => {
+      if (moved) saveCfg();
+    };
+
+    btn.addEventListener('touchstart', (e) => {
+      if (e.touches && e.touches[0]) onStart(e.touches[0].clientY);
+    }, { passive: true });
+    btn.addEventListener('touchmove', (e) => {
+      if (e.touches && e.touches[0]) onMove(e.touches[0].clientY);
+    }, { passive: true });
+    btn.addEventListener('touchend', onEnd);
+
+    btn.addEventListener('click', (e) => {
+      if (moved) {
+        e.preventDefault();
+        moved = false;
+        return;
+      }
+      toggleModal();
+    });
+  }
+
+  function purgeStaleDOM() {
+    for (const id of [FLOAT_ID, TOAST_ID, BACKDROP_ID, STYLE_ID, MENU_ITEM_ID]) {
+      const el = topDoc.getElementById(id);
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    }
+  }
+
+  function getMountRoot() {
+    return topDoc.documentElement || topDoc.body;
+  }
+
+  function syncViewportBox() {
+    const bd = topDoc.getElementById(BACKDROP_ID);
+    const md = topDoc.getElementById(MODAL_ID);
+    if (!bd || !md) return;
+    const vv = topWin.visualViewport;
+    const vh = Math.max(320, Math.floor((vv && vv.height) ? vv.height : (topWin.innerHeight || 700)));
+    const offsetTop = (vv && typeof vv.offsetTop === 'number') ? Math.max(0, Math.floor(vv.offsetTop)) : 0;
+    bd.style.top = `${offsetTop}px`;
+    bd.style.height = `${vh}px`;
+    md.style.setProperty('--fg-vh', `${vh}px`);
+    md.style.maxHeight = `${Math.max(280, vh - 44)}px`;
+  }
+
+  let vpResizeHandler = null;
+
+  function toggleModal() {
+    const bd = topDoc.getElementById(BACKDROP_ID);
+    if (!bd) return;
+    if (bd.classList.contains('open')) closeModal();
+    else {
+      syncViewportBox();
+      updatePanelUI(true);
+      if (activeTab === 'works') { renderWorkChips(); renderCharList(); }
+      else if (activeTab === 'outfits' && typeof renderOutfitTab === 'function') { renderOutfitTab(); }
+      else if (activeTab === 'eggs' && typeof renderEggTab === 'function') { renderEggTab(); }
+      bd.classList.add('open');
+      setTimeout(syncViewportBox, 60);
+    }
+  }
+
+  function closeModal() {
+    if (searchHaystackBuilt) { searchHaystack = []; searchHaystackBuilt = false; }
+    outfitHaystack = [];
+    charFoldCacheKey = ''; charFoldCacheGroups = null;
+    if (taxonomyCompileCache.size > 2) taxonomyCompileCache.clear();
+    if (contentCache.size > 300) {
+      let dropN = contentCache.size - 300;
+      for (const k of contentCache.keys()) { contentCache.delete(k); if (--dropN <= 0) break; }
+    }
+    if (typeof outfitContentCache !== 'undefined' && outfitContentCache && outfitContentCache.size > 300) {
+      let dropN = outfitContentCache.size - 300;
+      for (const k of outfitContentCache.keys()) { outfitContentCache.delete(k); if (--dropN <= 0) break; }
+    }
+    const bd = topDoc.getElementById(BACKDROP_ID);
+    if (bd) bd.classList.remove('open');
+    // 面板关闭后主动回收长列表 DOM 节点，防止应用久开后内存与排版节点累积
+    const modal = topDoc.getElementById(MODAL_ID);
+    if (modal) {
+      const cList = modal.querySelector('#fg_char_list');
+      if (cList) cList.innerHTML = '';
+      const wChips = modal.querySelector('#fg_work_chips');
+      if (wChips) wChips.innerHTML = '';
+    }
+  }
+

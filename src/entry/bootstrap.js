@@ -1,0 +1,137 @@
+  // ==================== 实例生命周期、Node 测试导出与浏览器启动入口 (entry/bootstrap.js) ====================
+  function cleanupUI() {
+    isDestroyed = true;
+    try { if (typeof stopEggImageObserver === 'function') stopEggImageObserver(); } catch {}
+    try { if (typeof closeEggDB === 'function') closeEggDB(); } catch {}
+    if (legacyMigrateTimer) { clearTimeout(legacyMigrateTimer); legacyMigrateTimer = null; }
+    terminateScanWorker();
+    if (perfStats.fpsRafId) { cancelAnimationFrame(perfStats.fpsRafId); perfStats.fpsRafId = 0; perfStats.fpsActive = false; }
+    if (debounceTimer) clearTimeout(debounceTimer);
+    if (toastTimer) clearTimeout(toastTimer);
+    if (workSearchTimer) clearTimeout(workSearchTimer);
+    if (charSearchTimer) clearTimeout(charSearchTimer);
+    if (blkSearchTimer) clearTimeout(blkSearchTimer);
+    if (outfitSearchTimer) clearTimeout(outfitSearchTimer);
+    for (const st of eventStops) {
+      try { if (st && typeof st.stop === 'function') st.stop(); } catch {}
+    }
+    eventStops = [];
+    try {
+      const cur = topWin[CTRL_KEY];
+    try { if (restoreChatu8Emit) restoreChatu8Emit(); } catch {}
+    try { if (perfLongTaskObs) { perfLongTaskObs.disconnect(); perfLongTaskObs = null; } } catch {}
+    try { if (typeof AtlasBus !== "undefined" && AtlasBus.clear) AtlasBus.clear(); } catch {}
+    try { if (typeof atlasPublicApi !== "undefined" && topWin.FanworkAtlasAPI === atlasPublicApi) delete topWin.FanworkAtlasAPI; } catch {}
+      if (!cur || cur.instanceId === INSTANCE_ID) purgeStaleDOM();
+    } catch { purgeStaleDOM(); }
+    try {
+      if (topWin[CTRL_KEY] && topWin[CTRL_KEY].instanceId === INSTANCE_ID) {
+        delete topWin[CTRL_KEY];
+      }
+    } catch {}
+  }
+
+
+  async function init() {
+    try {
+      const prev = topWin[CTRL_KEY];
+      if (prev && prev.instanceId !== INSTANCE_ID && typeof prev.destroy === 'function') {
+        prev.destroy();
+      }
+      topWin[CTRL_KEY] = { version: SCRIPT_VERSION, instanceId: INSTANCE_ID, destroy: cleanupUI };
+    } catch {}
+    mountUI();
+    bindEvents();
+    if (eggCfg.enabled) startEggImageObserver();
+    try {
+      const __idbT0 = performance.now();
+      const [saved, bakExists] = await Promise.all([loadPackFromDB(), hasBackupInDB().catch(() => false)]);
+      perfStats.idbLoadMs = Number((performance.now() - __idbT0).toFixed(1));
+      if (isDestroyed) return;
+      hasBackup = Boolean(bakExists);
+      const hasDiyCustomOnBoot = Array.isArray(cfg.diyCustomChars) && cfg.diyCustomChars.length > 0;
+      if (saved && Array.isArray(saved.records) && saved.records.length > 0) {
+        buildIndex(saved);
+        updatePanelUI();
+        scheduleSync(800, '启动自动扫描');
+      } else if (hasDiyCustomOnBoot) {
+        buildIndex({ version: 'diy-only', count: 0, volumes: [], records: [], workMeta: {}, outfits: [] });
+        updatePanelUI();
+        scheduleSync(800, '启动自动扫描');
+      }
+    } catch (err) {
+      lastDiag.worldbookStatus = `IndexedDB 提示：${err && err.message ? err.message : String(err)}`;
+      updatePanelUI();
+    }
+  }
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+      RELAY_BOOK_NAME,
+      cleanTavernText,
+      cleanDisplayCharName,
+      buildCloudCandidateUrls,
+      applySelectionContainer,
+      resolveRelativeUrl,
+      buildIndex,
+      normalizeImportedRecords,
+      computeCanonicalId,
+      healthAuditRecords,
+      deduplicateCurrentRecords,
+      mergePackRecords,
+      getPinnedIds: () => cfg.pinnedIds,
+      setPinnedIds: (ids) => { cfg.pinnedIds = ids; },
+      getBlockedIds: () => cfg.blockedIds,
+      setBlockedIds: (ids) => { cfg.blockedIds = ids; },
+      getIdToIdx: () => idToIdx,
+      scanTextForMatches,
+      getRecentChatPayload,
+      formatFloorLabel,
+      describeCharTriggerInfo,
+      scanBlockedHitsInText,
+      setSkipGreeting: (v) => { cfg.skipGreeting = Boolean(v); },
+      getWorkCatalog: () => workCatalog,
+      getFilteredSortedWorks,
+      setCatFilter: (c, s = 'all', sort = 'year_desc') => { selectedCat = c; selectedSub = s; workSortMode = sort; },
+      setScopeWorks: (arr) => { cfg.scopeWorks = arr; },
+      setScopeMode: (m) => { cfg.scopeMode = m === 'home_plus_all' ? 'home_plus_all' : 'only'; },
+      setScopeSingleTrigger: (v) => { cfg.scopeSingleTrigger = v !== false; },
+      getScopeExtraMap,
+      getPackMeta: () => packMeta,
+      getCurrentPackSnapshot,
+      RE_SKIN_PAREN_GLOBAL,
+      init,
+      toggleModal,
+      cleanupUI,
+      matchSingleKey,
+      findChatu8Config,
+      findChatu8DnaConfig,
+      computeChatu8DnaCardKey,
+      syncChatu8Whitelist,
+      importMergePack,
+      downloadCloudPack,
+      getOutfitsCount: () => outfits.length,
+      getRecords: () => records,
+      extractCharTraits,
+      inferWorkRegion,
+      getWorkEra,
+      setRegionEraFilter: (reg = 'all', era = 'all') => { selectedRegion = reg; selectedEra = era; },
+      renderBaiBaiPanel,
+      AtlasBus,
+      AtlasCardActions,
+      AtlasTabs,
+      CONFIG_SCHEMA,
+      atlasPublicApi,
+    };
+  } else {
+
+    try { topWin.FanworkAtlasAPI = atlasPublicApi; } catch {}
+
+    if (typeof $ === 'function') {
+      $(() => { init(); });
+      $(window).on('pagehide', cleanupUI);
+    } else {
+      setTimeout(init, 300);
+      window.addEventListener('pagehide', cleanupUI);
+    }
+  }

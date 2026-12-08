@@ -22,13 +22,13 @@
 
 每次修改代码后、提交或发版前必须执行：
 ```powershell
-# 1. 语法检查
-& 'E:\env\node.exe' --check src/fanwork-atlas.js
+# 1. 全模块逐文件语法检查（含独立 Worker、26 个业务模块与入口）
+& 'E:\env\node.exe' scripts/build.mjs --check-only
 
-# 2. 全量自动化测试（含边界防护 + IndexedDB 分片自愈 + 本地 v5.35.0 真实数据包契约校验）
-& 'E:\env\node.exe' --test tests/scope-aliases.test.mjs
+# 2. 全量自动化测试（含边界防护 + 独立 Worker 一致性 + 外部联动 + 本地 v5.35.0 真实数据包契约校验）
+& 'E:\env\node.exe' --test 'tests/*.test.mjs'
 
-# 3. 构建单文件 JS 与酒馆助手一键导入 JSON（输出至 dist/）
+# 3. 构建单文件 JS 与酒馆助手一键导入 JSON（含 5 项红线防护自动审计，输出至 dist/）
 & 'E:\env\node.exe' scripts/build.mjs
 ```
 
