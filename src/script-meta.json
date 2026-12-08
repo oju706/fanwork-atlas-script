@@ -1,0 +1,14 @@
+{
+  "version": "4.3.4",
+  "id": "st-fanwork-greenlight-chatu8-v1",
+  "info": "同人图鉴 4.2.3（适配 v5.0.0 数据本体：128,216 精品角色 / 12,895 作品 / 57,945 服装 · 智绘姬自动生图门前拦截 + 手动常驻蓝灯 force + 扫描人数无上下限 + D站热度全形态筛选 + 柏宝绘只读联动 + 彩蛋库）",
+  "button": {
+    "enabled": true,
+    "buttons": [
+      {
+        "name": "图鉴绿灯",
+        "visible": true
+      }
+    ]
+  }
+}
