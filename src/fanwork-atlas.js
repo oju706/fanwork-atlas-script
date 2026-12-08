@@ -12,7 +12,7 @@
   'use strict';
 
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '4.3.4';
+  const SCRIPT_VERSION = '4.3.5';
   const RELAY_BOOK_NAME = '【同人图鉴_动态绿灯】';
   const DB_NAME = 'ST_Fanwork_Greenlight_DB';
   const DB_VERSION = 2;
@@ -82,6 +82,34 @@
   const RE_SKIN_PAREN_GLOBAL = /(泳装|比基尼|水着|私服|便服|常服|校服|制服|花嫁|婚纱|新娘|礼服|晚礼服|万圣|圣诞|新年|春节|正月|情人节|女仆|兔女郎|旗袍|浴衣|和服|睡衣|运动服|体操服|舞台|演出|战斗服|装甲|联动|初始|衣装|一破|二破|三破|满破|灵基|再临|夏装|冬装|秋装|春装|日常|打工|客服|面具|形态|变身|觉醒|律者|幼年|成年|五年后|赛车|偶像|乐队|泳池|温泉|校园|女巫|修女|护士|警服|军服|西装|斗篷|cos|ver\.|lv\.)/i;
 
   // ★ 仅扫/主场模式限定称呼表已完全迁移至云端数据侧（shards/meta.json.gz -> scopeAliases），脚本零硬编码
+  function normalizeScopeAliasesMap(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    return raw;
+  }
+  function normalizeScopeAliasesMeta(raw) {
+    return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? { ...raw } : null;
+  }
+  function mergeScopeAliasesMaps(baseMap, incMap) {
+    const out = {};
+    const apply = (src) => {
+      if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+      for (const wt of Object.keys(src)) {
+        if (wt === '__proto__' || wt === 'constructor' || wt === 'prototype') continue;
+        const wm = src[wt];
+        if (!wm || typeof wm !== 'object' || Array.isArray(wm)) continue;
+        if (!Object.prototype.hasOwnProperty.call(out, wt)) out[wt] = {};
+        const dst = out[wt];
+        for (const cn of Object.keys(wm)) {
+          if (cn === '__proto__' || cn === 'constructor' || cn === 'prototype') continue;
+          const val = wm[cn];
+          if (Array.isArray(val)) dst[cn] = val.slice();
+        }
+      }
+    };
+    apply(baseMap);
+    apply(incMap);
+    return out;
+  }
   const SCOPE_DERIVE_STOP = new Set([
     '老师','学生','少女','少年','公主','王子','骑士','魔王','医生','护士','警官','队长','将军',
     '大人','小姐','先生','前辈','同学','哥哥','姐姐','妹妹','弟弟','母亲','父亲','女儿','儿子',
@@ -2363,7 +2391,11 @@
       version: pack.version || 'unknown',
       count: Array.isArray(pack.records) ? pack.records.length : 0,
       volumes: Array.isArray(pack.volumes) ? pack.volumes : [],
+      scopeAliases: normalizeScopeAliasesMap(pack.scopeAliases),
+      scopeAliasesMeta: normalizeScopeAliasesMeta(pack.scopeAliasesMeta),
     };
+    scopeExtraCacheKey = '';
+    scopeExtraCacheMap = new Map();
     basePackWorkMeta = (pack.workMeta && typeof pack.workMeta === 'object') ? { ...pack.workMeta } : {};
     packWorkMeta = { ...basePackWorkMeta };
     basePackWorkTaxonomy = (pack.workTaxonomy && typeof pack.workTaxonomy === 'object') ? { ...pack.workTaxonomy } : {};
@@ -3391,7 +3423,9 @@
         volumes: Array.isArray(parsed.volumes) ? parsed.volumes : [sourceName],
         workMeta: (parsed.workMeta && typeof parsed.workMeta === 'object') ? parsed.workMeta : {},
         workTaxonomy: (parsed.workTaxonomy && typeof parsed.workTaxonomy === 'object') ? parsed.workTaxonomy : {},
-          variantNotes: (parsed.variantNotes && typeof parsed.variantNotes === 'object') ? parsed.variantNotes : {},
+        variantNotes: (parsed.variantNotes && typeof parsed.variantNotes === 'object') ? parsed.variantNotes : {},
+        scopeAliases: normalizeScopeAliasesMap(parsed.scopeAliases),
+        scopeAliasesMeta: normalizeScopeAliasesMeta(parsed.scopeAliasesMeta),
         outfitTaxonomy: (parsed.outfitTaxonomy && typeof parsed.outfitTaxonomy === 'object' && Array.isArray(parsed.outfitTaxonomy.cats)) ? parsed.outfitTaxonomy : null,
         records: parsed.records,
         outfits: Array.isArray(parsed.outfits) ? parsed.outfits : [],
@@ -3532,6 +3566,17 @@
           ...((basePackOverride && basePackOverride.variantNotes) || (lastLoadedPackRef && lastLoadedPackRef.variantNotes) || basePackVariantNotes || {}),
           ...((incoming && incoming.variantNotes) || {}),
         },
+      scopeAliases: mergeScopeAliasesMaps(
+        (basePackOverride && basePackOverride.scopeAliases) || (lastLoadedPackRef && lastLoadedPackRef.scopeAliases) || (packMeta && packMeta.scopeAliases) || {},
+        (incoming && incoming.scopeAliases) || {}
+      ),
+      scopeAliasesMeta: normalizeScopeAliasesMeta(
+        (incoming && incoming.scopeAliasesMeta) ||
+        (basePackOverride && basePackOverride.scopeAliasesMeta) ||
+        (lastLoadedPackRef && lastLoadedPackRef.scopeAliasesMeta) ||
+        (packMeta && packMeta.scopeAliasesMeta) ||
+        null
+      ),
       outfitTaxonomy: (incoming && incoming.outfitTaxonomy && Array.isArray(incoming.outfitTaxonomy.cats))
         ? incoming.outfitTaxonomy
         : ((basePackOverride && basePackOverride.outfitTaxonomy && Array.isArray(basePackOverride.outfitTaxonomy.cats))
@@ -3576,7 +3621,9 @@
         volumes: (packMeta && packMeta.volumes) || [],
         workMeta: { ...(basePackWorkMeta || {}) },
         workTaxonomy: { ...(basePackWorkTaxonomy || {}) },
-      variantNotes: { ...(basePackVariantNotes || {}) },
+        variantNotes: { ...(basePackVariantNotes || {}) },
+        scopeAliases: mergeScopeAliasesMaps((packMeta && packMeta.scopeAliases) || {}, null),
+        scopeAliasesMeta: normalizeScopeAliasesMeta(packMeta && packMeta.scopeAliasesMeta),
         outfitTaxonomy: packOutfitTaxonomy || null,
         records: clean,
         outfits: Array.isArray(sourceOutfits) ? sourceOutfits : outfits,
@@ -5178,7 +5225,11 @@
     if (localMeta && Array.isArray(localMeta.outfitShards)) {
       for (const s of localMeta.outfitShards) localOutfitMap.set(s.id, s);
     }
-    const sameMeta = Boolean(localMeta && normSha256(localMeta.metaSha256) === metaSha);
+    const hasLocalScopeAliasesField = Boolean(
+      localMeta && Object.prototype.hasOwnProperty.call(localMeta, 'scopeAliases') &&
+      localMeta.scopeAliases && typeof localMeta.scopeAliases === 'object' && !Array.isArray(localMeta.scopeAliases)
+    );
+    const sameMeta = Boolean(localMeta && normSha256(localMeta.metaSha256) === metaSha && hasLocalScopeAliasesField);
     const sameChars = Boolean(
       localMeta && localCharMap.size === charShards.length &&
       charShards.every((s) => {
@@ -5239,7 +5290,9 @@
           volumes: localMeta.volumes || [],
           workMeta: localMeta.workMeta || {},
           workTaxonomy: localMeta.workTaxonomy || {},
-            variantNotes: localMeta.variantNotes || {},
+          variantNotes: localMeta.variantNotes || {},
+          scopeAliases: normalizeScopeAliasesMap(localMeta.scopeAliases),
+          scopeAliasesMeta: normalizeScopeAliasesMeta(localMeta.scopeAliasesMeta),
           outfitTaxonomy: localMeta.outfitTaxonomy || null,
         };
         skippedCnt++;
@@ -5318,7 +5371,9 @@
         volumes: Array.isArray(metaData.volumes) ? metaData.volumes : [],
         workMeta: (metaData.workMeta && typeof metaData.workMeta === 'object') ? metaData.workMeta : {},
         workTaxonomy: (metaData.workTaxonomy && typeof metaData.workTaxonomy === 'object') ? metaData.workTaxonomy : {},
-          variantNotes: (metaData.variantNotes && typeof metaData.variantNotes === 'object') ? metaData.variantNotes : {},
+        variantNotes: (metaData.variantNotes && typeof metaData.variantNotes === 'object') ? metaData.variantNotes : {},
+        scopeAliases: normalizeScopeAliasesMap(metaData.scopeAliases),
+        scopeAliasesMeta: normalizeScopeAliasesMeta(metaData.scopeAliasesMeta),
         outfitTaxonomy: (metaData.outfitTaxonomy && typeof metaData.outfitTaxonomy === 'object' && Array.isArray(metaData.outfitTaxonomy.cats)) ? metaData.outfitTaxonomy : null,
         charShards: charShards.map((s) => ({ id: s.id, start: s.start, count: s.count, sha256: s.sha256, gen: s.gen })),
         outfitShards: outfitShards.map((s) => ({ id: s.id, start: s.start, count: s.count, sha256: s.sha256, gen: s.gen })),
@@ -5448,7 +5503,9 @@
       volumes: normalized.volumes,
       workMeta: normalized.workMeta || {},
       workTaxonomy: normalized.workTaxonomy || {},
-            variantNotes: normalized.variantNotes || {},
+      variantNotes: normalized.variantNotes || {},
+      scopeAliases: normalizeScopeAliasesMap(normalized.scopeAliases || (parsed && parsed.scopeAliases)),
+      scopeAliasesMeta: normalizeScopeAliasesMeta(normalized.scopeAliasesMeta || (parsed && parsed.scopeAliasesMeta)),
       outfitTaxonomy: normalized.outfitTaxonomy || ((parsed && parsed.outfitTaxonomy && Array.isArray(parsed.outfitTaxonomy.cats)) ? parsed.outfitTaxonomy : null),
       records: normalized.records,
       outfits: Array.isArray(parsed && parsed.outfits) ? parsed.outfits : [],
@@ -5511,6 +5568,8 @@
       workMeta: { ...(basePackWorkMeta || {}) },
       workTaxonomy: { ...(basePackWorkTaxonomy || {}) },
       variantNotes: { ...(basePackVariantNotes || {}) },
+      scopeAliases: mergeScopeAliasesMaps((packMeta && packMeta.scopeAliases) || {}, null),
+      scopeAliasesMeta: normalizeScopeAliasesMeta(packMeta && packMeta.scopeAliasesMeta),
       outfitTaxonomy: packOutfitTaxonomy || null,
       records: baseRecs,
       outfits,
@@ -5547,7 +5606,9 @@
       volumes: normalized.volumes,
       workMeta: (parsed && parsed.workMeta && typeof parsed.workMeta === 'object') ? parsed.workMeta : {},
       workTaxonomy: (parsed && parsed.workTaxonomy && typeof parsed.workTaxonomy === 'object') ? parsed.workTaxonomy : {},
-          variantNotes: (parsed && parsed.variantNotes && typeof parsed.variantNotes === 'object') ? parsed.variantNotes : {},
+      variantNotes: (parsed && parsed.variantNotes && typeof parsed.variantNotes === 'object') ? parsed.variantNotes : {},
+      scopeAliases: normalizeScopeAliasesMap(normalized.scopeAliases || (parsed && parsed.scopeAliases)),
+      scopeAliasesMeta: normalizeScopeAliasesMeta(normalized.scopeAliasesMeta || (parsed && parsed.scopeAliasesMeta)),
       outfitTaxonomy: normalized.outfitTaxonomy || ((parsed && parsed.outfitTaxonomy && Array.isArray(parsed.outfitTaxonomy.cats)) ? parsed.outfitTaxonomy : null),
       records: normalized.records,
       outfits: Array.isArray(parsed && parsed.outfits) ? parsed.outfits : [],
@@ -9253,7 +9314,7 @@
               <button id="fg_guide_back" class="fg-btn sm sec" type="button">← 返回</button>
             </div>
             <div class="fg-muted" style="font-size:12px;line-height:1.65;">
-              本脚本自动扫描最近 AI 回复中的同人角色，将命中角色的 5 行画图设定动态写入中转世界书（<code>${RELAY_BOOK_NAME}</code>），并自动同步给智绘姬（<code>st-chatu8</code> / <code>st-chatu8-dna</code>），同时支持 <b>柏宝绘（ST-BaiBai-Image）</b> 只读联动与 <b>🎁 彩蛋注入</b>；现已适配 <code>v5.34.0</code> 分片云端库（<b>19 万+</b> 纯简体中文精品角色 / <b>1.5 万+</b> 作品 / <b>7.89 万+</b> 服饰），并支持「仅扫作品免 AND 单名直触」，实现零卡顿、低 Token 消耗出图。
+              本脚本自动扫描最近 AI 回复中的同人角色，将命中角色的 5 行画图设定动态写入中转世界书（<code>${RELAY_BOOK_NAME}</code>），并自动同步给智绘姬（<code>st-chatu8</code> / <code>st-chatu8-dna</code>），同时支持 <b>柏宝绘（ST-BaiBai-Image）</b> 只读联动与 <b>🎁 彩蛋注入</b>；现已适配 <code>v5.35.0</code> 分片云端库（<b>19 万+</b> 纯简体中文精品角色 / <b>1.5 万+</b> 作品 / <b>7.89 万+</b> 服饰），并支持「仅扫/主场单名直触 + 云端系列作限定简称」，实现零卡顿、低 Token 消耗出图。
             </div>
           </div>
 
@@ -15475,6 +15536,12 @@
       getFilteredSortedWorks,
       setCatFilter: (c, s = 'all', sort = 'year_desc') => { selectedCat = c; selectedSub = s; workSortMode = sort; },
       setScopeWorks: (arr) => { cfg.scopeWorks = arr; },
+      setScopeMode: (m) => { cfg.scopeMode = m === 'home_plus_all' ? 'home_plus_all' : 'only'; },
+      setScopeSingleTrigger: (v) => { cfg.scopeSingleTrigger = v !== false; },
+      getScopeExtraMap,
+      getPackMeta: () => packMeta,
+      getCurrentPackSnapshot,
+      RE_SKIN_PAREN_GLOBAL,
       init,
       toggleModal,
       cleanupUI,
@@ -15540,6 +15607,8 @@
       works: workByTag.size,
       outfits: outfits.length,
       taxonomyWorks: Object.keys(packWorkTaxonomy || {}).length,
+      scopeAliasesWorks: (packMeta && packMeta.scopeAliases) ? Object.keys(packMeta.scopeAliases).length : 0,
+      scopeAliasesMeta: (packMeta && packMeta.scopeAliasesMeta) || null,
       charHotSplit: isHotSplitMode,
       outfitHotSplit: isOutfitHotSplitMode,
       sharded: isShardedStoreMode,
