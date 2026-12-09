@@ -65,6 +65,7 @@
           <button class="fg-tab" data-tab="works" type="button">${UI_ICONS.works}<span>作品</span></button>
           <button class="fg-tab" data-tab="outfits" type="button">${UI_ICONS.outfits}<span>服装</span></button>
           <button class="fg-tab" data-tab="eggs" type="button"><svg class="fg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg><span>彩蛋</span></button>
+          <button class="fg-tab" data-tab="moyutai" type="button"><svg class="fg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7"/><path d="M17.5 14v7"/></svg><span>摸鱼台</span></button>
           <button class="fg-tab" data-tab="settings" type="button">${UI_ICONS.settings}<span>设置</span></button>
           <button class="fg-tab" data-tab="guide" type="button"><svg class="fg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>说明</span></button>
           <button class="fg-tab" data-tab="baibai" id="fg_tab_baibai" type="button" style="display:none;"><svg class="fg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span>柏宝绘</span></button>
@@ -382,6 +383,7 @@
 
         <!-- TAB 3: 词库管理与设置 -->
         <div class="fg-pane" data-pane="eggs" id="fg_pane_eggs"></div>
+        <div class="fg-pane" data-pane="moyutai" id="fg_pane_moyutai"></div>
           <div class="fg-pane" data-pane="settings">
           <div class="fg-card">
             <div class="fg-row">
@@ -530,8 +532,22 @@
               <li><b>扫描上限无限制</b>：在「设置」中默认推荐 <code>12</code> 人（推荐区间 <code>5~30</code>），但已取消上下限约束——可填 <code>0</code>（仅用手动中转）或任意大数字。</li>
               <li><b>书架分类与 D 站热度（v4.2+）</b>：作品广场支持<b>系列合集 / 独立作品</b>分栏、23 细类书架目录、地区/年代筛选，以及<b>按 Danbooru 热度排序与热度阈值筛选</b>（支持全形态独立热度）。</li>
               <li><b>专属形态图鉴抽屉与细分筛选</b>：进入热门大作可按阵营 / 势力 / 学院 / 职阶等细分胶囊筛选；点角色卡右上「<code>N形态 ›</code>」可打开专属形态抽屉，查看原作设定与换装对比。</li>
-              <li><b>独立服装区与 🎁 彩蛋库</b>：服装区默认关闭正文自动触发防误触，点「穿上」即蓝灯常驻（不占角色名额）；彩蛋页支持独立云端分片包与按角色数自动配装/人设。</li>
+              <li><b>独立服装区与 🎁 彩蛋库</b>：服装区默认关闭正文自动触发防误触，点「穿上」即蓝灯常驻（不占角色名额）；彩蛋页支持独立云端分片包（含所长 N5/N4.5、梦神涩涩、韩网纯内容清洗版与构图风格）、按角色数自动配装/人设，并在详情中提供「仅前端阅读、绝不发送」的中文释义对照。</li>
+              <li><b>🐟 摸鱼台（零 LLM 积木生图工作台）</b>：写故事累了随时打开摸鱼台，像拼积木一样挑主角（支持自动脱掉原作默认服防撞衫）+ 盲盒/视觉挑一张纯内容韩网图包或彩蛋卡（可点中文胶囊删词/调权）+ 可选换装与镜头芯片，点开「进阶精修」还可自由手改完整提示词（支持 NAI v4.5/v5 分角色防串色），一键直连智绘姬免 LLM 直接在摸鱼台内出图。</li>
               <li><b>DIY 修改与自建 OC</b>：任意角色可点「✏️ DIY」修改触发词或画图设定，也能点「＋ 自建DIY」捏原创角色；所有 DIY 独立保存，云端更新词库不会覆盖。</li>
+            </ul>
+          </div>
+
+          <div class="fg-card">
+            <strong style="font-size:13px;">🙏 彩蛋与摸鱼台词库来源及原作者鸣谢</strong>
+            <div class="fg-muted" style="font-size:12px;line-height:1.65;margin-top:5px;">
+              彩蛋与摸鱼台收录的法典、韩网图包清洗素材及缩略图均整理自公开站点 <a href="https://novelai.quicktagcloud.com/" target="_blank" rel="noopener noreferrer" style="color:#ec4899;font-weight:700;">法典图鉴 · NovelAI 提示词（QuickTagCloud）</a>（站长 <b>Enter</b>），所有原始词条与例图版权归各位原作者及贡献者所有：
+            </div>
+            <ul style="margin:6px 0 0 18px;padding:0;font-size:11.5px;line-height:1.65;">
+              <li><b>一般所长（戒红所）</b>：所长 N4.5 / N5 常规与色色个人法典、韩网 N5 作品筛选整理（配图协助：<b>拉风de茶</b>等协作者）。</li>
+              <li><b>梦神</b>：梦神·涩涩法典（配图提供：<b>无间的种</b>）、N5 / V4.5 韩网精选图包整理。</li>
+              <li><b>凉夏之夜</b>：构图风格（镜头与场景氛围串）整理与配图提供。</li>
+              <li><b>中文词义词典与分类积木库</b>：仅用于前端界面中文释义与中文找标签、绝不发送至生图提示词；词库融合 <a href="https://github.com/ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table" target="_blank" rel="noopener noreferrer" style="color:#ec4899;"><b>ffdkj Danbooru 中英文对照表（MIT）</b></a>、<b>Auto-NovelAI-Refactor（GPL-3.0）</b> 与 <b>Danbooru</b> 标签体系，长尾词条整理源自法典图鉴。</li>
             </ul>
           </div>
 
@@ -648,6 +664,8 @@
           if (typeof updatePanelUI === 'function') updatePanelUI();
         } else if (activeTab === 'eggs') {
           renderEggTab();
+        } else if (activeTab === 'moyutai') {
+          if (typeof renderMoyutaiTab === 'function') renderMoyutaiTab();
         }
         if (activeTab !== 'eggs' && typeof cleanupEggTabDom === 'function') {
           cleanupEggTabDom();

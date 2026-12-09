@@ -4,9 +4,9 @@
 
 ## 当前基线状态
 
-- **脚本最新版本**：`v4.3.5`（已打 tag 并发布 [GitHub Release v4.3.5](https://github.com/oju706/fanwork-atlas-script/releases/tag/v4.3.5)）
+- **脚本最新版本**：`v4.4.0`（已发布 [GitHub Release v4.4.0](https://github.com/oju706/fanwork-atlas-script/releases/tag/v4.4.0)）
 - **适配数据基线**：`2026.12.08-v5.35.0`（`190,095` 角色 / `15,059` 作品 / `78,975` 服装 / `73` 作品 `3,344` 条 `scopeAliases`）
-- **自动化测试状态**：`tests/*.test.mjs` `13 / 13` 全部通过（覆盖 `scopeAliases` 全链路 + 本地 `v5.35.0` 真包契约 + 核心清洗/分类 + 独立 Worker 主从一致性 + 智绘姬/DNA/柏宝绘联动 + `dist/` 产物等价校验）
+- **自动化测试状态**：`tests/*.test.mjs` `17 / 17` 全部通过（覆盖 `scopeAliases` 全链路 + 本地 `v5.35.0` 真包契约 + 核心清洗/分类 + 独立 Worker 主从一致性 + 智绘姬/DNA/柏宝绘联动 + 摸鱼台自动脱默认服/NAI分角色/画布坐标/角色独立负面/零中文泄露 + `dist/` 产物等价校验）
 
 ## 已完成里程碑
 
@@ -27,12 +27,16 @@
 
 ## 待办路线图（按推荐优先级）
 
-- [ ] **M2.5 · 独立「摸鱼台」（所长法典彩蛋 + 智绘姬联动娱乐生图工作台）**
-  - **已拍板设计方案（2026-12-09 确认）**：
-    1. **独立入口**：在主面板顶栏新增独立页签 **`摸鱼台`**（与原有「彩蛋」词库管理页分开），定位为酒馆写故事卡文/疲惫时的轻松扭蛋换装小玩具。
-    2. **三槽扭蛋玩法**：角色槽（一键抓当前登场角色 / 19 万全库随机盲盒 / 搜索指定，自动提纯英文外貌 Tag）+ 情景槽（独立彩蛋仓 `oju706/egg-sharded-v2-`）+ 穿搭混搭槽（法典穿搭 / 图鉴 7.89 万服饰），支持单槽独立重摇与锁定，默认沙盒模式不污染当前聊天绿灯世界书。
-    3. **智绘姬生图对接**：生图 API 调用与展示统一走智绘姬（`st-chatu8` `ctx.eventSource` 的 `generate-image-request` / `generate-image-response` 事件协议，参考本地 `E:\同人图鉴\st-chatu8-v3.2.4-dna正式版\st-chatu8\chatu8.js` 与 `E:\同人图鉴\st_chatu8.md`）。
-    4. **双处醒目致谢与原作者署名**：在内置「使用说明」页与「摸鱼台 / 彩蛋页」显著标明彩蛋词库源自 **[法典图鉴 · NovelAI 提示词](https://novelai.quicktagcloud.com/?c=suozhang)**，当前仅接入原作者**「所长」**编纂分卷，版权归原作者所有并附原站直链。
+- [x] **M2.5 · `v4.4.0` 发布：法典纯内容清洗入库 + 共享中文词典/8,420 分类标签库 + 独立「🐟 摸鱼台」积木生图工作台**
+  - **独立数据仓升级 (`oju706/egg-sharded-v2-`, commits `58becd8` & `7a5c13b`, GitHub Actions 全绿)**：
+    - 实测采用法典图鉴官方 R2 CAS v2 协议 + 双黑名单（19 万同人角色 233,989 词 + 官方画师 18,705 词）+ AST 嵌套权重清洗器（经 DS 20 样本质检迭代至 v3.1），新增 4 套标准分片包（`suozhang_n5` 1,847 条、`mengshen_r18` 351 条、`korean_packs_pure` 4,023 条纯内容去画师换角版、`composition_style` 64 条；全库累计 **25,355 条**，严格剔除社群共创/个人画风/AI杂图/R18G/韩文漫画）。
+    - 新增剪枝共享中文词典 `dict/tag_zh_dict.json.gz`（融合 `ffdkj` MIT 对照表与法典词库，标准词典 18,122 词 + 长尾 69,224 词，仅前端展示、绝不发送）及 8 大分类去重高频标签库 `dict/danbooru_tags_curated.json.gz`（8,420 条，142.4 KB）。
+  - **脚本模块化新增与联动 (`src/eggs/tag-zh-dict.js`, `src/eggs/moyutai.js`, `src/eggs/egg-ui.js`, `src/ui/modal-mount.js`)**：
+    - 彩蛋区新增「⚡ 一键全拉 + 词典」、详情中文对照胶囊、与「🐟 送去摸鱼台」直达按钮。
+    - 顶栏新增独立 `🐟 摸鱼台` 页签：主角积木（1~3 人自动脱默认服防撞衫 + NAI 5×5 画布站位 `centers` + 每角色独立负面 `UC`）+ 韩网/彩蛋卡中文胶囊单点删词/调权 + `ffdkj` 8,420 条中文找动作/穿搭/表情积木 + 7.8 万服装库换装与镜头芯片 + 可折叠进阶手改精修，支持直连智绘姬 `generate-image-request` / `generate-image-response`（0 LLM 消耗，兼容 NAI v4.5/v5 `Scene Composition:` 原生分角色）并在摸鱼台内直接显示成图与 12 张历史画廊。
+    - 经 DeepSeek 代码审查修复全部 P0/P1/P2（防空保护、局部刷新不打断中文 IME、localStorage 瘦身、卸载清理零泄漏、NAI 分角色防孤立槽串色等）。
+    - 在 `guide` 使用说明页、摸鱼台顶栏、彩蛋详情与分片仓 README 多处完整署名 [法典图鉴](https://novelai.quicktagcloud.com/)（Enter）、[ffdkj 对照表（MIT）](https://github.com/ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table) 与戒红所、梦神、拉风de茶、无间的种、凉夏之夜、Auto-NovelAI-Refactor (GPL-3.0)。
+    - 新增 `tests/moyutai-tagzh.test.mjs`，全量自动化测试扩至 `17 / 17` 全绿。
 - [ ] **M3 · 全站前端 UI 视觉升级与真机 SillyTavern / TT酒馆 联调**
   - 在「摸鱼台」功能落位后，统一优化顶栏多页签收纳布局、现代视觉卡片与手机端窄屏 `#fg_scope_bar` 触控体验。
   - 实测主线程 / Worker 切换 `scopeWorks` 与 `scopeMode` 时的缓存一致性。

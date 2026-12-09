@@ -580,9 +580,10 @@
         </div>
         <div class="fg-egg-row">
           <input id="fg_egg_cloud_url" type="text" class="fg-egg-input" value="${escapeHtml(eggCfg.cloudManifestUrl || '')}" placeholder="独立云端清单 URL (https://.../egg_manifest.json)"/>
-          <div style="display:flex;gap:6px;width:100%;">
+          <div style="display:flex;gap:6px;width:100%;flex-wrap:wrap;">
             <button type="button" class="fg-btn" id="fg_egg_cloud_pull" style="flex:1;">拉取/更新彩蛋包</button>
             <button type="button" class="fg-btn sec" id="fg_egg_cloud_index_btn" style="white-space:nowrap;">查云端总目录</button>
+            <button type="button" class="fg-btn green" id="fg_egg_sync_all_btn" style="white-space:nowrap;" title="一次性拉取云端仓库全部彩蛋包（含所长N5/梦神/韩网纯内容/构图风格）及中文展示词典">⚡ 一键全拉 + 词典</button>
           </div>
           ${Array.isArray(eggCloudIndexPacks) && eggCloudIndexPacks.length ? `
             <div style="width:100%;display:flex;flex-direction:column;gap:4px;margin-top:4px;padding:6px 8px;border-radius:8px;background:var(--fg-card-soft);border:1px solid var(--fg-border);font-size:11.5px;">
@@ -613,23 +614,38 @@
         const foundRow = pageRows.find((r) => String(r[0]) === String(eggExpandedCardId));
         if (!foundRow) return '';
         const dObj = eggRowToObj(activeMf, foundRow);
+        if (typeof tagZhGetStatus === 'function' && !tagZhGetStatus().ready && !tagZhGetStatus().loading) {
+          tagZhEnsureLoaded(false).then(() => {
+            if (activeTab === 'eggs' && String(eggExpandedCardId) === String(dObj.id)) renderEggTab();
+          });
+        }
+        const zhMainPills = (typeof tagZhRenderPillsHtml === 'function') ? tagZhRenderPillsHtml(dObj.tags || '', 48) : '';
+        const zhCharPills = (typeof tagZhRenderPillsHtml === 'function' && Array.isArray(dObj.charSlots))
+          ? dObj.charSlots.map((c, i) => `<div style="margin-top:4px;"><span style="font-size:10.5px;font-weight:700;color:#64748b;">char${i + 1}：</span><div class="fg-egg-tags">${tagZhRenderPillsHtml(c, 36)}</div></div>`).join('')
+          : '';
         return `
           <div class="fg-egg-detail-mask" id="fg_egg_detail_mask">
             <div class="fg-egg-detail-sheet" id="fg_egg_detail_sheet">
               <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
                 <div>
                   <div style="font-size:14px;font-weight:700;color:#0f172a;">${escapeHtml(dObj.title)}</div>
-                  <div style="font-size:11px;color:#64748b;margin-top:2px;">原作者：<b>${escapeHtml(dObj.authors)}</b> ｜ ${escapeHtml(dObj.pathName)}</div>
+                  <div style="font-size:11px;color:#64748b;margin-top:2px;">原作者：<b>${escapeHtml(dObj.authors)}</b> ｜ ${escapeHtml(dObj.pathName)} ｜ 来源：<a href="https://novelai.quicktagcloud.com/" target="_blank" rel="noopener noreferrer" style="color:#ec4899;">法典图鉴</a></div>
                 </div>
                 <button type="button" class="fg-egg-subtle-btn" id="fg_egg_detail_close">✕ 关闭</button>
               </div>
-              <div style="font-size:11.5px;font-weight:700;color:#334155;">📝 原始提示词（整段可读）</div>
+              ${(zhMainPills || zhCharPills) ? `
+                <div style="font-size:11.5px;font-weight:700;color:#334155;">🈶 中文释义参考（仅界面阅读，绝不发送给生图或绿灯）</div>
+                <div class="fg-egg-tags" style="margin-top:0;">${zhMainPills}</div>
+                ${zhCharPills}
+              ` : ''}
+              <div style="font-size:11.5px;font-weight:700;color:#334155;">📝 原始英文提示词（实际可用）</div>
               <div class="fg-egg-detail-pre">${escapeHtml(dObj.tags)}${dObj.charSlots && dObj.charSlots.length ? '\n' + dObj.charSlots.map((c, i) => `char${i+1}: ${c}`).join('\n') : ''}${dObj.negative ? '\nUC: ' + dObj.negative : ''}</div>
               <div style="font-size:11.5px;font-weight:700;color:#334155;">📤 选中后实际注入【同人图鉴_动态绿灯】的完整发送内容</div>
               <div class="fg-egg-payload-box" style="margin-top:0;">${escapeHtml(buildEggWorldbookContent(dObj))}</div>
-              <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:2px;">
+              <div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-top:2px;">
                 <button type="button" class="fg-egg-subtle-btn fg-egg-ban-btn" data-eid="${escapeHtml(dObj.id)}" style="color:#dc2626 !important;">🚫 屏蔽此条</button>
-                <button type="button" class="fg-egg-subtle-btn" id="fg_egg_detail_copy">📋 复制词条</button>
+                <button type="button" class="fg-egg-subtle-btn" id="fg_egg_detail_copy">📋 复制英文</button>
+                <button type="button" class="fg-egg-subtle-btn" id="fg_egg_detail_to_moyutai" style="background:#fdf2f8 !important;border-color:#f472b6 !important;color:#be185d !important;">🐟 送去摸鱼台</button>
                 ${eggIsRefOnlyPath(dObj.pathName)
                   ? `<span class="fg-egg-subtle-btn" style="cursor:default !important;opacity:.78;">🔒 仅参考（不发给AI）</span>`
                   : `<button type="button" class="fg-egg-subtle-btn is-picked fg-egg-pick-btn" data-eid="${escapeHtml(dObj.id)}">📌 设为下次生图彩蛋</button>`}
@@ -734,6 +750,18 @@
       if (!foundRow || !activeMf) return;
       const dObj = eggRowToObj(activeMf, foundRow);
       try { await navigator.clipboard.writeText(dObj.tags || ''); if (topWin.toastr) topWin.toastr.success('已复制词条原文'); } catch {}
+    });
+    pane.querySelector('#fg_egg_detail_to_moyutai')?.addEventListener('click', () => {
+      const foundRow = pageRows.find((r) => String(r[0]) === String(eggExpandedCardId));
+      if (!foundRow || !activeMf || typeof moyutaiReceiveEggEntry !== 'function') return;
+      eggExpandedCardId = '';
+      moyutaiReceiveEggEntry(eggRowToObj(activeMf, foundRow));
+    });
+    pane.querySelector('#fg_egg_sync_all_btn')?.addEventListener('click', async () => {
+      if (typeof moyutaiSyncAllCloudPacksAndDict === 'function') {
+        await moyutaiSyncAllCloudPacksAndDict();
+        renderEggTab();
+      }
     });
 
     const setEggsSheet = (open) => {

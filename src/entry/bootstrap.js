@@ -2,6 +2,7 @@
   function cleanupUI() {
     isDestroyed = true;
     try { if (typeof stopEggImageObserver === 'function') stopEggImageObserver(); } catch {}
+    try { if (typeof cleanupMoyutai === 'function') cleanupMoyutai(); } catch {}
     try { if (typeof closeEggDB === 'function') closeEggDB(); } catch {}
     if (legacyMigrateTimer) { clearTimeout(legacyMigrateTimer); legacyMigrateTimer = null; }
     terminateScanWorker();
@@ -117,6 +118,11 @@
       getWorkEra,
       setRegionEraFilter: (reg = 'all', era = 'all') => { selectedRegion = reg; selectedEra = era; },
       renderBaiBaiPanel,
+      tagZhLookup,
+      tagZhSplitTokens,
+      moyutaiParseCharPrompt,
+      moyutaiParseOutfitPrompt,
+      moyutaiAssemblePrompt,
       AtlasBus,
       AtlasCardActions,
       AtlasTabs,
