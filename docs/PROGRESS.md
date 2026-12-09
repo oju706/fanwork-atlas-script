@@ -4,7 +4,7 @@
 
 ## 当前基线状态
 
-- **脚本最新版本**：`v4.4.1`（已发布 [GitHub Release v4.4.1](https://github.com/oju706/fanwork-atlas-script/releases/tag/v4.4.1)）
+- **脚本最新版本**：`v4.4.2`（已发布 [GitHub Release v4.4.2](https://github.com/oju706/fanwork-atlas-script/releases/tag/v4.4.2)）
 - **适配数据基线**：`2026.12.08-v5.35.0`（`190,095` 角色 / `15,059` 作品 / `78,975` 服装 / `73` 作品 `3,344` 条 `scopeAliases`）
 - **自动化测试状态**：`tests/*.test.mjs` `19 / 19` 全部通过（覆盖 `scopeAliases` 全链路 + 本地 `v5.35.0` 真包契约 + 核心清洗/分类 + 独立 Worker 主从一致性 + 智绘姬/DNA/柏宝绘联动 + 摸鱼台自动脱默认服/NAI分角色/画布坐标/角色独立负面/智绘姬无污染沙盒/ComfyUI权重转换/零中文泄露 + `dist/` 产物等价校验）
 

@@ -144,6 +144,8 @@ test('moyutaiApplyChatu8SandboxOverrides isolates style/params and restores orig
     AI_use_coords: true,
     comfyui_steps: '24',
     cfg_comfyui: '6',
+    AQT_comfyui: 'best quality',
+    UCP_comfyui: 'lowres, bad anatomy',
     yushe: {
       '我的主画风': { fixedPrompt: 'orig_front', fixedPrompt_end: 'orig_end', negativePrompt: 'orig_neg' },
       '画风B': { fixedPrompt: 'b_front', fixedPrompt_end: 'b_end', negativePrompt: 'b_neg' },
@@ -177,16 +179,20 @@ test('moyutaiApplyChatu8SandboxOverrides isolates style/params and restores orig
   assert.deepEqual(origConf, snapBefore, '还原后必须与原智绘姬配置 100% 字节级一致');
   assert.equal('__fg_moyutai_tmp__' in origConf.yushe, false);
 
-  // Case 2: ComfyUI borrow existing preset + custom steps
+  // Case 2: ComfyUI borrow existing preset + custom steps + AQT_comfyui / UCP_comfyui
   const tx2 = api.moyutaiApplyChatu8SandboxOverrides(origConf, {
     mode: 'custom',
     fixedPrompt: '<lora:test:0.7>',
     comfySteps: '32',
     comfyCfg: '4.5',
+    comfyAqt: 'masterpiece, ultra-detailed',
+    comfyUcp: 'worst quality, watermark',
   }, 'comfyui');
   assert.equal(origConf.yusheid_comfyui, '__fg_moyutai_tmp__');
   assert.equal(origConf.comfyui_steps, '32');
   assert.equal(origConf.cfg_comfyui, '4.5');
+  assert.equal(origConf.AQT_comfyui, 'masterpiece, ultra-detailed');
+  assert.equal(origConf.UCP_comfyui, 'worst quality, watermark');
   tx2.restore();
   assert.deepEqual(origConf, snapBefore);
 });

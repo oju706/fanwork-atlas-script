@@ -59,8 +59,9 @@
         naiSchedule: '',
         naiSeed: '',
         naiUcp: '',
+        naiAqt: 'follow', // 'follow' | 'on' | 'off'
         naiAiUseCoords: 'follow', // 'follow' | 'false' | 'true'
-        // ComfyUI overrides (empty string = follow chatu8)
+        // ComfyUI overrides (empty string = follow chatu8; comfyAqt/comfyUcp use null = follow)
         comfySteps: '',
         comfyCfg: '',
         comfySampler: '',
@@ -68,6 +69,8 @@
         comfySeed: '',
         comfyModel: '',
         comfyWorkerId: '',
+        comfyAqt: null,
+        comfyUcp: null,
       },
       showSandbox: false,
     };
@@ -340,6 +343,7 @@
       naiSchedule: String(String(c.novelaimode || '').includes('nai-diffusion-5') ? (c.novelai_v5_schedule || '') : (c.Schedule || '')),
       naiSeed: String(c.novelai_seed ?? ''),
       naiUcp: String(c.UCP_novelai || ''),
+      naiAqt: String(c.AQT_novelai || '').trim() ? 'on' : 'off',
       naiAiUseCoords: b.aiUseCoords ? 'true' : 'false',
       comfySteps: String(c.comfyui_steps ?? ''),
       comfyCfg: String(c.cfg_comfyui ?? ''),
@@ -348,6 +352,8 @@
       comfySeed: String(c.comfyui_seed ?? ''),
       comfyModel: String(c.MODEL_NAME || ''),
       comfyWorkerId: String(c.workerid ?? ''),
+      comfyAqt: String(c.AQT_comfyui || ''),
+      comfyUcp: String(c.UCP_comfyui || ''),
     };
   }
 
@@ -399,10 +405,12 @@
         }
         if (sandbox.naiSeed !== '') setTemp('novelai_seed', sandbox.naiSeed);
         if (sandbox.naiUcp) setTemp('UCP_novelai', sandbox.naiUcp);
+        if (sandbox.naiAqt === 'off') setTemp('AQT_novelai', '');
+        else if (sandbox.naiAqt === 'on' && !conf.AQT_novelai) setTemp('AQT_novelai', 'best quality, amazing quality, very aesthetic, absurdres');
         if (sandbox.naiAiUseCoords === 'false') setTemp('AI_use_coords', false);
         else if (sandbox.naiAiUseCoords === 'true') setTemp('AI_use_coords', true);
       }
-      // ComfyUI 参数覆写（空值表示沿用智绘姬原值）
+      // ComfyUI 参数覆写（空值表示沿用智绘姬原值；comfyAqt/comfyUcp 非 null 即覆盖，支持置空清空）
       if (mode === 'comfyui') {
         if (sandbox.comfySteps !== '') setTemp('comfyui_steps', sandbox.comfySteps);
         if (sandbox.comfyCfg !== '') setTemp('cfg_comfyui', sandbox.comfyCfg);
@@ -411,6 +419,8 @@
         if (sandbox.comfySeed !== '') setTemp('comfyui_seed', sandbox.comfySeed);
         if (sandbox.comfyModel) setTemp('MODEL_NAME', sandbox.comfyModel);
         if (sandbox.comfyWorkerId !== '') setTemp('workerid', sandbox.comfyWorkerId);
+        if (typeof sandbox.comfyAqt === 'string') setTemp('AQT_comfyui', sandbox.comfyAqt);
+        if (typeof sandbox.comfyUcp === 'string') setTemp('UCP_comfyui', sandbox.comfyUcp);
       }
     }
 
@@ -1406,6 +1416,14 @@
                       <label><span>工作流 ID</span><input id="fg_my_sb_cwid" class="fg-input" type="text" value="${escapeHtml(sb.comfyWorkerId || '')}" placeholder="留空沿用" /></label>
                     </div>
                     <label><span>底模 MODEL_NAME（留空沿用）</span><input id="fg_my_sb_cmodel" class="fg-input" type="text" value="${escapeHtml(sb.comfyModel || '')}" /></label>
+                    <label style="display:flex;flex-direction:column;gap:2px;">
+                      <span>ComfyUI 正面质量预设（AQT_comfyui，可自由修改或清空）：</span>
+                      <textarea id="fg_my_sb_caqt" class="fg-textarea" rows="2" style="font-family:monospace;font-size:11px;" placeholder="点上方「📥 读取智绘姬当前配置」自动带入...">${escapeHtml(sb.comfyAqt ?? '')}</textarea>
+                    </label>
+                    <label style="display:flex;flex-direction:column;gap:2px;">
+                      <span>ComfyUI 负面质量预设（UCP_comfyui，可自由修改或清空）：</span>
+                      <textarea id="fg_my_sb_cucp" class="fg-textarea" rows="2" style="font-family:monospace;font-size:11px;" placeholder="点上方「📥 读取智绘姬当前配置」自动带入...">${escapeHtml(sb.comfyUcp ?? '')}</textarea>
+                    </label>
                   ` : `
                     <div style="font-weight:700;font-size:11.5px;margin-top:2px;">✨ NovelAI 独立参数覆写（留空 = 沿用智绘姬原值）</div>
                     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;">
@@ -1430,6 +1448,23 @@
                           <option value="follow" ${sb.naiAiUseCoords === 'follow' ? 'selected' : ''}>沿用智绘姬</option>
                           <option value="false" ${sb.naiAiUseCoords === 'false' ? 'selected' : ''}>关闭（启用摸鱼台5×5坐标）</option>
                           <option value="true" ${sb.naiAiUseCoords === 'true' ? 'selected' : ''}>开启（AI自动选位）</option>
+                        </select>
+                      </label>
+                      <label><span>NAI 负面预设 UCP</span>
+                        <select id="fg_my_sb_nucp" class="fg-select" style="width:100%;font-size:11px;">
+                          <option value="" ${!sb.naiUcp ? 'selected' : ''}>沿用智绘姬</option>
+                          <option value="Heavy" ${sb.naiUcp === 'Heavy' ? 'selected' : ''}>Heavy</option>
+                          <option value="Light" ${sb.naiUcp === 'Light' ? 'selected' : ''}>Light</option>
+                          <option value="Human Focus" ${sb.naiUcp === 'Human Focus' ? 'selected' : ''}>Human Focus</option>
+                          <option value="Furry Focus" ${sb.naiUcp === 'Furry Focus' ? 'selected' : ''}>Furry Focus</option>
+                          <option value="None" ${sb.naiUcp === 'None' ? 'selected' : ''}>None（关闭）</option>
+                        </select>
+                      </label>
+                      <label><span>NAI 自动质量词 AQT</span>
+                        <select id="fg_my_sb_naqt" class="fg-select" style="width:100%;font-size:11px;">
+                          <option value="follow" ${sb.naiAqt === 'follow' ? 'selected' : ''}>沿用智绘姬</option>
+                          <option value="on" ${sb.naiAqt === 'on' ? 'selected' : ''}>开启</option>
+                          <option value="off" ${sb.naiAqt === 'off' ? 'selected' : ''}>关闭</option>
                         </select>
                       </label>
                     </div>
@@ -1873,6 +1908,7 @@
         naiSchedule: snap.naiSchedule,
         naiSeed: snap.naiSeed,
         naiUcp: snap.naiUcp,
+        naiAqt: snap.naiAqt,
         naiAiUseCoords: snap.naiAiUseCoords,
         comfySteps: snap.comfySteps,
         comfyCfg: snap.comfyCfg,
@@ -1881,6 +1917,8 @@
         comfySeed: snap.comfySeed,
         comfyModel: snap.comfyModel,
         comfyWorkerId: snap.comfyWorkerId,
+        comfyAqt: snap.comfyAqt,
+        comfyUcp: snap.comfyUcp,
       };
       moyutaiState.showSandbox = true;
       moyutaiSaveState();
@@ -1912,6 +1950,8 @@
     bindSbField('#fg_my_sb_nsched', 'naiSchedule');
     bindSbField('#fg_my_sb_nseed', 'naiSeed');
     bindSbField('#fg_my_sb_ncoords', 'naiAiUseCoords', 'change');
+    bindSbField('#fg_my_sb_nucp', 'naiUcp', 'change');
+    bindSbField('#fg_my_sb_naqt', 'naiAqt', 'change');
     bindSbField('#fg_my_sb_csteps', 'comfySteps');
     bindSbField('#fg_my_sb_ccfg', 'comfyCfg');
     bindSbField('#fg_my_sb_csampler', 'comfySampler');
@@ -1919,6 +1959,8 @@
     bindSbField('#fg_my_sb_cseed', 'comfySeed');
     bindSbField('#fg_my_sb_cwid', 'comfyWorkerId');
     bindSbField('#fg_my_sb_cmodel', 'comfyModel');
+    bindSbField('#fg_my_sb_caqt', 'comfyAqt');
+    bindSbField('#fg_my_sb_cucp', 'comfyUcp');
 
     // ---- Right Stage ----
     pane.querySelector('#fg_my_aspect_sel')?.addEventListener('change', (ev) => { moyutaiState.aspectId = ev.target.value; moyutaiSaveState(); });
