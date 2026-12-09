@@ -107,13 +107,88 @@ test('moyutaiAssemblePrompt outputs strictly English prompt in both NAI divide-r
   assert.doesNotMatch(naiRes.prompt, /removed_tag|long_coat|maid_headdress/, '禁用词条和默认服绝不出现');
   assert.doesNotMatch(naiRes.prompt, /[\u4e00-\u9fff]/, '发送给生图的最终提示词绝不能混入中文');
 
-  // 2. Non-NAI backend (e.g. ComfyUI) -> flat single-line format
-  const flatRes = api.moyutaiAssemblePrompt(state, { available: true, mode: 'comfyui', isNaiV4Plus: false });
-  assert.equal(flatRes.mode, 'flat');
-  assert.doesNotMatch(flatRes.prompt, /Scene Composition:/);
-  assert.match(flatRes.prompt, /2girls/);
-  assert.match(flatRes.prompt, /1\.2::city::/);
-  assert.doesNotMatch(flatRes.prompt, /[\u4e00-\u9fff]/);
+  // 2. ComfyUI backend -> auto comfy_sd syntax (converts NAI weights to (tag:1.2) and strips target#/source#)
+  const comfyRes = api.moyutaiAssemblePrompt(state, { available: true, mode: 'comfyui', isNaiV4Plus: false, isComfyOrSd: true });
+  assert.equal(comfyRes.mode, 'comfy_sd');
+  assert.doesNotMatch(comfyRes.prompt, /Scene Composition:/);
+  assert.match(comfyRes.prompt, /\(city:1\.2\)/);
+  assert.doesNotMatch(comfyRes.prompt, /target#|source#/);
+  assert.match(comfyRes.prompt, /princess carry/);
+  assert.doesNotMatch(comfyRes.prompt, /[\u4e00-\u9fff]/);
+});
+
+test('moyutaiConvertPromptForComfyOrSd converts NAI weights, strips interaction prefixes, escapes parens, and keeps LoRA', () => {
+  const api = loadAtlas();
+  const out = api.moyutaiConvertPromptForComfyOrSd(
+    'enterprise_(azur_lane), 1.25::upper body, volumetric lighting::, target#princess carry, <lora:my_style:0.8>'
+  );
+  assert.match(out, /enterprise_\\\(azur_lane\\\)/);
+  assert.match(out, /\(upper body:1\.25\)/);
+  assert.match(out, /\(volumetric lighting:1\.25\)/);
+  assert.match(out, /princess carry/);
+  assert.doesNotMatch(out, /target#/);
+  assert.match(out, /<lora:my_style:0\.8>/);
+});
+
+test('moyutaiApplyChatu8SandboxOverrides isolates style/params and restores original Chatu8 config 100% identically', () => {
+  const api = loadAtlas();
+  const origConf = {
+    mode: 'novelai',
+    novelaiApi: 'SECRET_KEY_UNTOUCHED',
+    yusheid_novelai: '我的主画风',
+    yusheid_comfyui: '默认',
+    randomYushe: true,
+    novelaimode: 'nai-diffusion-5-full',
+    novelai_steps: '28',
+    nai3Scale: '5',
+    AI_use_coords: true,
+    comfyui_steps: '24',
+    cfg_comfyui: '6',
+    yushe: {
+      '我的主画风': { fixedPrompt: 'orig_front', fixedPrompt_end: 'orig_end', negativePrompt: 'orig_neg' },
+      '画风B': { fixedPrompt: 'b_front', fixedPrompt_end: 'b_end', negativePrompt: 'b_neg' },
+    },
+  };
+  const snapBefore = JSON.parse(JSON.stringify(origConf));
+
+  // Case 1: NAI custom sandbox override
+  const tx1 = api.moyutaiApplyChatu8SandboxOverrides(origConf, {
+    mode: 'custom',
+    fixedPrompt: 'moyutai_front',
+    fixedPromptEnd: 'moyutai_end',
+    negativePrompt: 'moyutai_neg',
+    naiModel: 'nai-diffusion-4-5-full',
+    naiSteps: '20',
+    naiScale: '6.5',
+    naiAiUseCoords: 'false',
+  }, 'novelai');
+
+  assert.equal(tx1.applied, true);
+  assert.equal(origConf.novelaiApi, 'SECRET_KEY_UNTOUCHED', '绝不触碰 API Key');
+  assert.equal(origConf.yusheid_novelai, '__fg_moyutai_tmp__');
+  assert.equal(origConf.randomYushe, false);
+  assert.equal(origConf.yushe['__fg_moyutai_tmp__'].fixedPrompt, 'moyutai_front');
+  assert.equal(origConf.yushe['我的主画风'].fixedPrompt, 'orig_front', '原预设内容纹丝不动');
+  assert.equal(origConf.novelai_steps, '20');
+  assert.equal(origConf.AI_use_coords, false);
+
+  tx1.restore();
+  tx1.restore(); // idempotent
+  assert.deepEqual(origConf, snapBefore, '还原后必须与原智绘姬配置 100% 字节级一致');
+  assert.equal('__fg_moyutai_tmp__' in origConf.yushe, false);
+
+  // Case 2: ComfyUI borrow existing preset + custom steps
+  const tx2 = api.moyutaiApplyChatu8SandboxOverrides(origConf, {
+    mode: 'custom',
+    fixedPrompt: '<lora:test:0.7>',
+    comfySteps: '32',
+    comfyCfg: '4.5',
+  }, 'comfyui');
+  assert.equal(origConf.yusheid_comfyui, '__fg_moyutai_tmp__');
+  assert.equal(origConf.comfyui_steps, '32');
+  assert.equal(origConf.cfg_comfyui, '4.5');
+  tx2.restore();
+  assert.deepEqual(origConf, snapBefore);
 });
 
 test('moyutaiAssemblePrompt emits NAI centers, per-character UC, and prevents orphan Character slots (DS P1-9)', () => {

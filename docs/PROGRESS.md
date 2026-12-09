@@ -4,9 +4,9 @@
 
 ## 当前基线状态
 
-- **脚本最新版本**：`v4.4.0`（已发布 [GitHub Release v4.4.0](https://github.com/oju706/fanwork-atlas-script/releases/tag/v4.4.0)）
+- **脚本最新版本**：`v4.4.1`（已发布 [GitHub Release v4.4.1](https://github.com/oju706/fanwork-atlas-script/releases/tag/v4.4.1)）
 - **适配数据基线**：`2026.12.08-v5.35.0`（`190,095` 角色 / `15,059` 作品 / `78,975` 服装 / `73` 作品 `3,344` 条 `scopeAliases`）
-- **自动化测试状态**：`tests/*.test.mjs` `17 / 17` 全部通过（覆盖 `scopeAliases` 全链路 + 本地 `v5.35.0` 真包契约 + 核心清洗/分类 + 独立 Worker 主从一致性 + 智绘姬/DNA/柏宝绘联动 + 摸鱼台自动脱默认服/NAI分角色/画布坐标/角色独立负面/零中文泄露 + `dist/` 产物等价校验）
+- **自动化测试状态**：`tests/*.test.mjs` `19 / 19` 全部通过（覆盖 `scopeAliases` 全链路 + 本地 `v5.35.0` 真包契约 + 核心清洗/分类 + 独立 Worker 主从一致性 + 智绘姬/DNA/柏宝绘联动 + 摸鱼台自动脱默认服/NAI分角色/画布坐标/角色独立负面/智绘姬无污染沙盒/ComfyUI权重转换/零中文泄露 + `dist/` 产物等价校验）
 
 ## 已完成里程碑
 
@@ -36,7 +36,10 @@
     - 顶栏新增独立 `🐟 摸鱼台` 页签：主角积木（1~3 人自动脱默认服防撞衫 + NAI 5×5 画布站位 `centers` + 每角色独立负面 `UC`）+ 韩网/彩蛋卡中文胶囊单点删词/调权 + `ffdkj` 8,420 条中文找动作/穿搭/表情积木 + 7.8 万服装库换装与镜头芯片 + 可折叠进阶手改精修，支持直连智绘姬 `generate-image-request` / `generate-image-response`（0 LLM 消耗，兼容 NAI v4.5/v5 `Scene Composition:` 原生分角色）并在摸鱼台内直接显示成图与 12 张历史画廊。
     - 经 DeepSeek 代码审查修复全部 P0/P1/P2（防空保护、局部刷新不打断中文 IME、localStorage 瘦身、卸载清理零泄漏、NAI 分角色防孤立槽串色等）。
     - 在 `guide` 使用说明页、摸鱼台顶栏、彩蛋详情与分片仓 README 多处完整署名 [法典图鉴](https://novelai.quicktagcloud.com/)（Enter）、[ffdkj 对照表（MIT）](https://github.com/ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table) 与戒红所、梦神、拉风de茶、无间的种、凉夏之夜、Auto-NovelAI-Refactor (GPL-3.0)。
-    - 新增 `tests/moyutai-tagzh.test.mjs`，全量自动化测试扩至 `17 / 17` 全绿。
+    - 新增 `tests/moyutai-tagzh.test.mjs`，全量自动化测试扩至 `19 / 19` 全绿。
+- [x] **M2.6 · `v4.4.1` 发布：智绘姬画风/参数无污染沙盒 + ComfyUI/SD 深度适配**
+  - 新增「🎛️ 6. 智绘姬画风 & 参数沙盒」：免重填 API Key，支持一键只读拷贝智绘姬全部 `yushe` 预设列表与 NAI/ComfyUI 完整参数；支持「跟随智绘姬 / 借用其它预设 / 摸鱼台独立自定义」三种模式，单次出图采用隔离临时键 `__fg_moyutai_tmp__` + 严格不调用 `saveSettingsDebounced()` + 出图/超时/异常/`beforeunload` 四重 100% 原子还原。
+  - 新增 `moyutaiConvertPromptForComfyOrSd`：检测到 ComfyUI/SD 后端（或手动选择 ComfyUI/SD 语法）时，自动把 `1.2::tag::` 转为 `(tag:1.2)`、剥离 NAI 专属 `target#`/`source#`/`mutual#` 前缀、转义角色名括号并原样透传 `<lora:...>`。
 - [ ] **M3 · 全站前端 UI 视觉升级与真机 SillyTavern / TT酒馆 联调**
   - 在「摸鱼台」功能落位后，统一优化顶栏多页签收纳布局、现代视觉卡片与手机端窄屏 `#fg_scope_bar` 触控体验。
   - 实测主线程 / Worker 切换 `scopeWorks` 与 `scopeMode` 时的缓存一致性。

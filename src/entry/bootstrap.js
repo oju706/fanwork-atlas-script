@@ -123,6 +123,8 @@
       moyutaiParseCharPrompt,
       moyutaiParseOutfitPrompt,
       moyutaiAssemblePrompt,
+      moyutaiConvertPromptForComfyOrSd,
+      moyutaiApplyChatu8SandboxOverrides,
       AtlasBus,
       AtlasCardActions,
       AtlasTabs,

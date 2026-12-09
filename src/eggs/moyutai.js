@@ -40,10 +40,36 @@
       customExtraPrompt: '',
       customNegative: '',
       manualPromptOverride: '',
-      useNaiDivideRoles: 'auto', // 'auto' | 'on' | 'off'
+      useNaiDivideRoles: 'auto', // 'auto' | 'on' | 'off' | 'comfy_sd'
       aspectId: 'auto',
       showAdvanced: false,
       blurResult: false,
+      sandbox: {
+        mode: 'follow', // 'follow' | 'preset' | 'custom'
+        presetId: '', // selected existing preset name from chatu8.yushe
+        fixedPrompt: '',
+        fixedPromptEnd: '',
+        negativePrompt: '',
+        // NAI overrides (empty string = follow chatu8)
+        naiModel: '',
+        naiSteps: '',
+        naiScale: '',
+        naiCfgRescale: '',
+        naiSampler: '',
+        naiSchedule: '',
+        naiSeed: '',
+        naiUcp: '',
+        naiAiUseCoords: 'follow', // 'follow' | 'false' | 'true'
+        // ComfyUI overrides (empty string = follow chatu8)
+        comfySteps: '',
+        comfyCfg: '',
+        comfySampler: '',
+        comfyScheduler: '',
+        comfySeed: '',
+        comfyModel: '',
+        comfyWorkerId: '',
+      },
+      showSandbox: false,
     };
   }
 
@@ -63,6 +89,8 @@
     }));
     if (!Array.isArray(m.selectedMoods)) m.selectedMoods = [];
     if (!Array.isArray(m.customTags)) m.customTags = [];
+    m.sandbox = { ...d.sandbox, ...(m.sandbox && typeof m.sandbox === 'object' ? m.sandbox : {}) };
+    if (!['follow', 'preset', 'custom'].includes(m.sandbox.mode)) m.sandbox.mode = 'follow';
     if (m.sceneCard && typeof m.sceneCard === 'object') {
       if (!Array.isArray(m.sceneCard.mainTokens)) m.sceneCard.mainTokens = [];
       if (!Array.isArray(m.sceneCard.charTokenGroups)) m.sceneCard.charTokenGroups = [];
@@ -272,15 +300,170 @@
     try {
       const ctx = getSTContext();
       const found = findChatu8Config(ctx);
-      if (!found || !found.conf) return { available: false, mode: '', isNaiV4Plus: false, model: '', aiUseCoords: true };
-      const mode = String(found.conf.mode || '').toLowerCase();
-      const naiModel = String(found.conf.novelaimode || '').toLowerCase();
+      if (!found || !found.conf) return { available: false, mode: '', isNaiV4Plus: false, isComfyOrSd: false, model: '', aiUseCoords: true, conf: null };
+      const conf = found.conf;
+      const mode = String(conf.mode || '').toLowerCase();
+      const naiModel = String(conf.novelaimode || '').toLowerCase();
       const isNaiV4Plus = mode === 'novelai' && (naiModel.includes('nai-diffusion-4') || naiModel.includes('nai-diffusion-5'));
-      const aiUseCoords = found.conf.AI_use_coords === true || found.conf.AI_use_coords === 'true';
-      return { available: true, mode: mode || 'unknown', isNaiV4Plus, model: naiModel, aiUseCoords };
+      const isComfyOrSd = mode === 'comfyui' || mode === 'sd';
+      const aiUseCoords = conf.AI_use_coords === true || conf.AI_use_coords === 'true';
+      return { available: true, mode: mode || 'unknown', isNaiV4Plus, isComfyOrSd, model: mode === 'comfyui' ? String(conf.MODEL_NAME || '') : naiModel, aiUseCoords, conf };
     } catch {
-      return { available: false, mode: '', isNaiV4Plus: false, model: '', aiUseCoords: true };
+      return { available: false, mode: '', isNaiV4Plus: false, isComfyOrSd: false, model: '', aiUseCoords: true, conf: null };
     }
+  }
+
+  // 只读读取智绘姬的画风预设列表与当前生图参数（绝不触碰 API Key，绝不改动原配置）
+  function moyutaiReadChatu8Snapshot() {
+    const b = moyutaiDetectChatu8Backend();
+    if (!b.available || !b.conf) return null;
+    const c = b.conf;
+    const yushe = (c.yushe && typeof c.yushe === 'object') ? c.yushe : {};
+    const presetNames = Object.keys(yushe).filter((k) => k && k !== '__fg_moyutai_tmp__');
+    const activePresetKey = b.mode === 'comfyui' ? 'yusheid_comfyui'
+      : (b.mode === 'sd' ? 'yusheid_sd' : (b.mode === 'runninghub' ? 'yusheid_runninghub' : 'yusheid_novelai'));
+    const activePresetId = String(c[activePresetKey] || presetNames[0] || '默认');
+    const activePreset = (yushe[activePresetId] && typeof yushe[activePresetId] === 'object') ? yushe[activePresetId] : {};
+    return {
+      mode: b.mode,
+      activePresetKey,
+      activePresetId,
+      presetNames,
+      fixedPrompt: String(activePreset.fixedPrompt || ''),
+      fixedPromptEnd: String(activePreset.fixedPrompt_end || ''),
+      negativePrompt: String(activePreset.negativePrompt || ''),
+      naiModel: String(c.novelaimode || ''),
+      naiSteps: String(c.novelai_steps ?? ''),
+      naiScale: String(c.nai3Scale ?? ''),
+      naiCfgRescale: String(c.cfg_rescale ?? ''),
+      naiSampler: String(c.novelai_sampler || ''),
+      naiSchedule: String(String(c.novelaimode || '').includes('nai-diffusion-5') ? (c.novelai_v5_schedule || '') : (c.Schedule || '')),
+      naiSeed: String(c.novelai_seed ?? ''),
+      naiUcp: String(c.UCP_novelai || ''),
+      naiAiUseCoords: b.aiUseCoords ? 'true' : 'false',
+      comfySteps: String(c.comfyui_steps ?? ''),
+      comfyCfg: String(c.cfg_comfyui ?? ''),
+      comfySampler: String(c.comfyuisamplerName || ''),
+      comfyScheduler: String(c.comfyui_scheduler || ''),
+      comfySeed: String(c.comfyui_seed ?? ''),
+      comfyModel: String(c.MODEL_NAME || ''),
+      comfyWorkerId: String(c.workerid ?? ''),
+    };
+  }
+
+  // 摸鱼台无污染内存事务覆写：仅在单次摸鱼台生图期间生效，绝不调用 saveSettingsDebounced，任何结束出口 100% 还原
+  function moyutaiApplyChatu8SandboxOverrides(conf, sandbox, modeStr) {
+    if (!conf || typeof conf !== 'object' || !sandbox || sandbox.mode === 'follow') {
+      return { applied: false, restore: () => {} };
+    }
+    const mode = String(modeStr || conf.mode || '').toLowerCase();
+    const backups = [];
+    const setTemp = (key, val) => {
+      backups.push({ key, existed: Object.prototype.hasOwnProperty.call(conf, key), value: conf[key] });
+      conf[key] = val;
+    };
+    let createdTmpYushe = false;
+    let prevTmpYushe = undefined;
+    let hadTmpYushe = false;
+
+    const yusheKey = mode === 'comfyui' ? 'yusheid_comfyui'
+      : (mode === 'sd' ? 'yusheid_sd' : (mode === 'runninghub' ? 'yusheid_runninghub' : 'yusheid_novelai'));
+
+    if (sandbox.mode === 'preset' && sandbox.presetId && conf.yushe && Object.prototype.hasOwnProperty.call(conf.yushe, sandbox.presetId)) {
+      setTemp(yusheKey, sandbox.presetId);
+      setTemp('randomYushe', false);
+    } else if (sandbox.mode === 'custom') {
+      if (!conf.yushe || typeof conf.yushe !== 'object') setTemp('yushe', {});
+      hadTmpYushe = Object.prototype.hasOwnProperty.call(conf.yushe, '__fg_moyutai_tmp__');
+      prevTmpYushe = conf.yushe['__fg_moyutai_tmp__'];
+      conf.yushe['__fg_moyutai_tmp__'] = {
+        fixedPrompt: String(sandbox.fixedPrompt || ''),
+        fixedPrompt_end: String(sandbox.fixedPromptEnd || ''),
+        negativePrompt: String(sandbox.negativePrompt || ''),
+      };
+      createdTmpYushe = true;
+      setTemp(yusheKey, '__fg_moyutai_tmp__');
+      setTemp('randomYushe', false);
+
+      // NAI 参数覆写（空值表示沿用智绘姬原值）
+      if (mode === 'novelai' || !mode) {
+        if (sandbox.naiModel) setTemp('novelaimode', sandbox.naiModel);
+        if (sandbox.naiSteps !== '') setTemp('novelai_steps', sandbox.naiSteps);
+        if (sandbox.naiScale !== '') setTemp('nai3Scale', sandbox.naiScale);
+        if (sandbox.naiCfgRescale !== '') setTemp('cfg_rescale', sandbox.naiCfgRescale);
+        if (sandbox.naiSampler) setTemp('novelai_sampler', sandbox.naiSampler);
+        if (sandbox.naiSchedule) {
+          const effModel = String(sandbox.naiModel || conf.novelaimode || '');
+          if (effModel.includes('nai-diffusion-5')) setTemp('novelai_v5_schedule', sandbox.naiSchedule);
+          else setTemp('Schedule', sandbox.naiSchedule);
+        }
+        if (sandbox.naiSeed !== '') setTemp('novelai_seed', sandbox.naiSeed);
+        if (sandbox.naiUcp) setTemp('UCP_novelai', sandbox.naiUcp);
+        if (sandbox.naiAiUseCoords === 'false') setTemp('AI_use_coords', false);
+        else if (sandbox.naiAiUseCoords === 'true') setTemp('AI_use_coords', true);
+      }
+      // ComfyUI 参数覆写（空值表示沿用智绘姬原值）
+      if (mode === 'comfyui') {
+        if (sandbox.comfySteps !== '') setTemp('comfyui_steps', sandbox.comfySteps);
+        if (sandbox.comfyCfg !== '') setTemp('cfg_comfyui', sandbox.comfyCfg);
+        if (sandbox.comfySampler) setTemp('comfyuisamplerName', sandbox.comfySampler);
+        if (sandbox.comfyScheduler) setTemp('comfyui_scheduler', sandbox.comfyScheduler);
+        if (sandbox.comfySeed !== '') setTemp('comfyui_seed', sandbox.comfySeed);
+        if (sandbox.comfyModel) setTemp('MODEL_NAME', sandbox.comfyModel);
+        if (sandbox.comfyWorkerId !== '') setTemp('workerid', sandbox.comfyWorkerId);
+      }
+    }
+
+    let restored = false;
+    const restore = () => {
+      if (restored) return;
+      restored = true;
+      for (let i = backups.length - 1; i >= 0; i--) {
+        const b = backups[i];
+        try {
+          if (b.existed) conf[b.key] = b.value;
+          else delete conf[b.key];
+        } catch {}
+      }
+      if (createdTmpYushe && conf.yushe && typeof conf.yushe === 'object') {
+        try {
+          if (hadTmpYushe) conf.yushe['__fg_moyutai_tmp__'] = prevTmpYushe;
+          else delete conf.yushe['__fg_moyutai_tmp__'];
+        } catch {}
+      }
+    };
+    return { applied: backups.length > 0 || createdTmpYushe, restore };
+  }
+
+  // 把 NAI 权重语法（1.2::a, b:: / {a} / [a]）及互动前缀（target#/source#/mutual#）转换为 ComfyUI / SD 原生语法
+  function moyutaiConvertPromptForComfyOrSd(promptStr) {
+    const s = String(promptStr || '').trim();
+    if (!s) return '';
+    // 保留 <lora:...> / <wlr:...> 原样不受括号处理干扰
+    const tokens = tagZhSplitTokens(s);
+    const out = [];
+    for (const tk of tokens) {
+      let inner = String(tk.inner || '').trim();
+      if (!inner) continue;
+      // 剥离 NAI v4.5/v5 专属互动前缀 target# / source# / mutual#
+      inner = inner.replace(/^(?:target|source|mutual)#/i, '').trim();
+      if (!inner) continue;
+      // <lora:...> 原样透传
+      if (/^<(?:lora|wlr|lyco):[^>]+>$/i.test(inner)) {
+        out.push(inner);
+        continue;
+      }
+      // 转义 ComfyUI/SD 里的字面括号（但避免重复转义）
+      const escaped = inner.replace(/(?<!\\)\(/g, '\\(').replace(/(?<!\\)\)/g, '\\)');
+      const w = Number(tk.weight);
+      if (Number.isFinite(w) && Math.abs(w - 1) > 0.01) {
+        const clamped = Math.max(0.2, Math.min(2.0, w));
+        out.push(`(${escaped}:${Number(clamped.toFixed(2))})`);
+      } else {
+        out.push(escaped);
+      }
+    }
+    return out.join(', ');
   }
 
   function moyutaiCharPromptText(c) {
@@ -397,7 +580,13 @@
     if (compStr) flatParts.push(compStr);
     if (moodStr) flatParts.push(moodStr);
     if (extraStr) flatParts.push(extraStr);
-    return { prompt: flatParts.filter(Boolean).join(', '), mode: 'flat', hasMultiRole };
+    const rawFlat = flatParts.filter(Boolean).join(', ');
+    const useComfySyntax = st.useNaiDivideRoles === 'comfy_sd'
+      || (st.useNaiDivideRoles === 'auto' && Boolean(backend.isComfyOrSd));
+    if (useComfySyntax) {
+      return { prompt: moyutaiConvertPromptForComfyOrSd(rawFlat), mode: 'comfy_sd', hasMultiRole };
+    }
+    return { prompt: rawFlat, mode: 'flat', hasMultiRole };
   }
 
   function moyutaiGetEffectivePrompt() {
@@ -675,17 +864,23 @@
     const reqId = 'fg-moyutai-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
     const { width, height } = moyutaiResolveDimensions();
     const neg = String(moyutaiState.customNegative || '').trim();
+    const sb = moyutaiState.sandbox || { mode: 'follow' };
+    const sbBadge = sb.mode === 'custom' ? ' · 摸鱼台独立画风/参数' : (sb.mode === 'preset' && sb.presetId ? ` · 借用预设「${sb.presetId}」` : '');
 
     moyutaiGenerating = true;
     moyutaiActiveReqId = reqId;
-    moyutaiGenStatus = `🎨 已直连智绘姬（${backend.mode}${eff.mode === 'nai_divide' ? ' · NAI分角色' : ''} · 零 LLM 消耗），正在绘图中...`;
+    moyutaiGenStatus = `🎨 已直连智绘姬（${backend.mode}${eff.mode === 'nai_divide' ? ' · NAI分角色' : (eff.mode === 'comfy_sd' ? ' · ComfyUI/SD语法' : '')}${sbBadge} · 零 LLM 消耗），正在绘图中...`;
     renderMoyutaiTab();
 
     let finished = false;
     let timer = null;
     let payloadRef = null;
+    let sandboxTx = { applied: false, restore: () => {} };
+    const onBeforeUnloadRestore = () => { try { sandboxTx.restore(); } catch {} };
     const cleanup = () => {
       if (timer) { clearTimeout(timer); timer = null; }
+      try { topWin.removeEventListener('beforeunload', onBeforeUnloadRestore); } catch {}
+      try { sandboxTx.restore(); } catch {}
       try { if (typeof es.removeListener === 'function') es.removeListener('generate-image-response', onResp); } catch {}
       try { if (payloadRef && typeof preGenPassedPayloads !== 'undefined' && preGenPassedPayloads && typeof preGenPassedPayloads.delete === 'function') preGenPassedPayloads.delete(payloadRef); } catch {}
       moyutaiGenerating = false;
@@ -735,6 +930,10 @@
 
     try {
       es.on('generate-image-response', onResp);
+      sandboxTx = moyutaiApplyChatu8SandboxOverrides(backend.conf, sb, backend.mode);
+      if (sandboxTx.applied) {
+        try { topWin.addEventListener('beforeunload', onBeforeUnloadRestore); } catch {}
+      }
       const payload = { id: reqId, prompt: promptStr };
       if (width && height) { payload.width = width; payload.height = height; }
       if (neg) payload.negative_prompt = neg;
@@ -953,6 +1152,8 @@
     const totalCharsCount = Array.isArray(records) ? records.length : 0;
     const totalOutfitsCount = Array.isArray(outfits) ? outfits.length : 0;
     const backend = moyutaiDetectChatu8Backend();
+    const chatu8Snap = moyutaiReadChatu8Snapshot();
+    const sb = moyutaiState.sandbox || moyutaiDefaultState().sandbox;
     const eff = moyutaiGetEffectivePrompt();
     const sc = moyutaiState.sceneCard;
     const hasManualCenter = moyutaiState.chars.some((c) => Array.isArray(c.center) && c.center.length === 2);
@@ -1133,9 +1334,10 @@
                 <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;">
                   <span>拼装格式：</span>
                   <select id="fg_my_div_mode" class="fg-select" style="font-size:11.5px;padding:3px 7px;">
-                    <option value="auto" ${moyutaiState.useNaiDivideRoles === 'auto' ? 'selected' : ''}>自动（NAI v4.5/v5 自动分角色不串色）</option>
+                    <option value="auto" ${moyutaiState.useNaiDivideRoles === 'auto' ? 'selected' : ''}>自动（NAI分角色 / ComfyUI·SD自动转括号权重）</option>
                     <option value="on" ${moyutaiState.useNaiDivideRoles === 'on' ? 'selected' : ''}>强制 NAI 分角色（Scene Composition）</option>
-                    <option value="off" ${moyutaiState.useNaiDivideRoles === 'off' ? 'selected' : ''}>通用单串（全后端兼容）</option>
+                    <option value="comfy_sd" ${moyutaiState.useNaiDivideRoles === 'comfy_sd' ? 'selected' : ''}>ComfyUI / SD 语法（自动转 (tag:1.2) 去前缀）</option>
+                    <option value="off" ${moyutaiState.useNaiDivideRoles === 'off' ? 'selected' : ''}>通用 NAI 单串</option>
                   </select>
                 </label>
                 ${eff.isManual ? `<button type="button" class="fg-btn sm sec" id="fg_my_reset_manual">↻ 按积木重拼</button>` : ''}
@@ -1152,6 +1354,88 @@
                 <span>全局额外负面提示词（可选，叠加在智绘姬默认负面预设之上）：</span>
                 <input id="fg_my_neg_input" class="fg-input" type="text" value="${escapeHtml(moyutaiState.customNegative || '')}" placeholder="例如：glasses, hat, monochrome, chibi..." />
               </label>
+            </div>
+          </details>
+
+          <!-- BLOCK 6: CHATU8 STYLE & PARAMETER SANDBOX (ZERO POLLUTION, NO API KEY RE-ENTRY) -->
+          <details class="fg-my-block" id="fg_my_sandbox_box" ${moyutaiState.showSandbox ? 'open' : ''}>
+            <summary style="cursor:pointer;font-size:12.5px;font-weight:700;">🎛️ 6. 智绘姬画风 & 参数沙盒 <span class="fg-muted" style="font-weight:400;font-size:11px;">(${sb.mode === 'follow' ? '跟随智绘姬' : (sb.mode === 'preset' ? `借用预设：${escapeHtml(sb.presetId || '未选')}` : '摸鱼台独立自定义')} · 免填API Key · 不改原配置)</span></summary>
+            <div style="display:flex;flex-direction:column;gap:7px;margin-top:8px;font-size:11.5px;">
+              <div class="fg-muted" style="font-size:11px;line-height:1.5;">
+                ${chatu8Snap ? `✅ 已连接智绘姬（当前模式：<b>${escapeHtml(chatu8Snap.mode)}</b> ｜ 原画风预设：<b>${escapeHtml(chatu8Snap.activePresetId)}</b> ｜ 共 ${chatu8Snap.presetNames.length} 套预设）。API Key 直接沿用智绘姬无需重填；此处修改仅在摸鱼台单次出图期间临时生效，出图结束瞬间还原，<b>绝不写入智绘姬保存文件</b>。` : '⚠️ 未检测到智绘姬配置；接入智绘姬后可一键读取并自由覆写画风与参数。'}
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                <select id="fg_my_sb_mode" class="fg-select" style="flex:1;min-width:160px;font-size:11.5px;">
+                  <option value="follow" ${sb.mode === 'follow' ? 'selected' : ''}>模式：完全跟随智绘姬当前配置</option>
+                  <option value="preset" ${sb.mode === 'preset' ? 'selected' : ''}>模式：临时借用智绘姬里其它画风预设</option>
+                  <option value="custom" ${sb.mode === 'custom' ? 'selected' : ''}>模式：摸鱼台独立自定义画风与参数</option>
+                </select>
+                <button type="button" class="fg-btn sm green" id="fg_my_sb_pull" ${chatu8Snap ? '' : 'disabled'} title="只读拷贝智绘姬当前的画风串与生图参数到摸鱼台，不会修改智绘姬原配置">📥 读取智绘姬当前配置</button>
+                ${sb.mode !== 'follow' ? `<button type="button" class="fg-btn sm sec" id="fg_my_sb_reset">↩ 恢复跟随</button>` : ''}
+              </div>
+              ${sb.mode === 'preset' ? `
+                <label style="display:flex;flex-direction:column;gap:3px;">
+                  <span>选择智绘姬里已保存的画风预设（不影响智绘姬原选中项）：</span>
+                  <select id="fg_my_sb_preset_sel" class="fg-select" style="font-size:11.5px;">
+                    ${chatu8Snap && chatu8Snap.presetNames.length ? chatu8Snap.presetNames.map((pn) => `<option value="${escapeHtml(pn)}" ${sb.presetId === pn ? 'selected' : ''}>${escapeHtml(pn)}${pn === chatu8Snap.activePresetId ? '（当前）' : ''}</option>`).join('') : '<option value="">未读取到预设</option>'}
+                  </select>
+                </label>
+              ` : ''}
+              ${sb.mode === 'custom' ? `
+                <div style="display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:9px;border:1px solid var(--fg-border,#f1d5e1);background:var(--fg-card-soft,#fff9fb);">
+                  <label style="display:flex;flex-direction:column;gap:2px;">
+                    <span>摸鱼台独立前置画风串（fixedPrompt，支持画师串 / &lt;lora:...&gt;）：</span>
+                    <textarea id="fg_my_sb_fp" class="fg-textarea" rows="2" style="font-family:monospace;font-size:11px;">${escapeHtml(sb.fixedPrompt || '')}</textarea>
+                  </label>
+                  <label style="display:flex;flex-direction:column;gap:2px;">
+                    <span>摸鱼台独立后置画风/质量串（fixedPrompt_end）：</span>
+                    <input id="fg_my_sb_fpe" class="fg-input" type="text" value="${escapeHtml(sb.fixedPromptEnd || '')}" style="font-family:monospace;font-size:11px;" />
+                  </label>
+                  <label style="display:flex;flex-direction:column;gap:2px;">
+                    <span>摸鱼台独立预设负面词（negativePrompt）：</span>
+                    <textarea id="fg_my_sb_np" class="fg-textarea" rows="2" style="font-family:monospace;font-size:11px;">${escapeHtml(sb.negativePrompt || '')}</textarea>
+                  </label>
+                  ${backend.mode === 'comfyui' ? `
+                    <div style="font-weight:700;font-size:11.5px;margin-top:2px;">🧩 ComfyUI 独立参数覆写（留空 = 沿用智绘姬原值）</div>
+                    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;">
+                      <label><span>步数 steps</span><input id="fg_my_sb_csteps" class="fg-input" type="text" value="${escapeHtml(sb.comfySteps || '')}" placeholder="如 28" /></label>
+                      <label><span>CFG</span><input id="fg_my_sb_ccfg" class="fg-input" type="text" value="${escapeHtml(sb.comfyCfg || '')}" placeholder="如 5.5" /></label>
+                      <label><span>采样器 sampler</span><input id="fg_my_sb_csampler" class="fg-input" type="text" value="${escapeHtml(sb.comfySampler || '')}" placeholder="如 euler_ancestral" /></label>
+                      <label><span>调度器 scheduler</span><input id="fg_my_sb_csched" class="fg-input" type="text" value="${escapeHtml(sb.comfyScheduler || '')}" placeholder="如 karras" /></label>
+                      <label><span>种子 seed（0=随机）</span><input id="fg_my_sb_cseed" class="fg-input" type="text" value="${escapeHtml(sb.comfySeed || '')}" placeholder="0 或固定种子" /></label>
+                      <label><span>工作流 ID</span><input id="fg_my_sb_cwid" class="fg-input" type="text" value="${escapeHtml(sb.comfyWorkerId || '')}" placeholder="留空沿用" /></label>
+                    </div>
+                    <label><span>底模 MODEL_NAME（留空沿用）</span><input id="fg_my_sb_cmodel" class="fg-input" type="text" value="${escapeHtml(sb.comfyModel || '')}" /></label>
+                  ` : `
+                    <div style="font-weight:700;font-size:11.5px;margin-top:2px;">✨ NovelAI 独立参数覆写（留空 = 沿用智绘姬原值）</div>
+                    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;">
+                      <label><span>模型</span>
+                        <select id="fg_my_sb_nmodel" class="fg-select" style="width:100%;font-size:11px;">
+                          <option value="" ${!sb.naiModel ? 'selected' : ''}>沿用智绘姬</option>
+                          <option value="nai-diffusion-5-full" ${sb.naiModel === 'nai-diffusion-5-full' ? 'selected' : ''}>NAI V5 Full</option>
+                          <option value="nai-diffusion-5-curated" ${sb.naiModel === 'nai-diffusion-5-curated' ? 'selected' : ''}>NAI V5 Curated</option>
+                          <option value="nai-diffusion-4-5-full" ${sb.naiModel === 'nai-diffusion-4-5-full' ? 'selected' : ''}>NAI V4.5 Full</option>
+                          <option value="nai-diffusion-4-5-curated" ${sb.naiModel === 'nai-diffusion-4-5-curated' ? 'selected' : ''}>NAI V4.5 Curated</option>
+                          <option value="nai-diffusion-4-full" ${sb.naiModel === 'nai-diffusion-4-full' ? 'selected' : ''}>NAI V4 Full</option>
+                        </select>
+                      </label>
+                      <label><span>步数 steps</span><input id="fg_my_sb_nsteps" class="fg-input" type="text" value="${escapeHtml(sb.naiSteps || '')}" placeholder="如 28" /></label>
+                      <label><span>CFG (scale)</span><input id="fg_my_sb_nscale" class="fg-input" type="text" value="${escapeHtml(sb.naiScale || '')}" placeholder="如 5" /></label>
+                      <label><span>CFG Rescale</span><input id="fg_my_sb_nrescale" class="fg-input" type="text" value="${escapeHtml(sb.naiCfgRescale || '')}" placeholder="如 0" /></label>
+                      <label><span>采样器 sampler</span><input id="fg_my_sb_nsampler" class="fg-input" type="text" value="${escapeHtml(sb.naiSampler || '')}" placeholder="如 k_euler_ancestral" /></label>
+                      <label><span>噪点表 schedule</span><input id="fg_my_sb_nsched" class="fg-input" type="text" value="${escapeHtml(sb.naiSchedule || '')}" placeholder="如 karras / none" /></label>
+                      <label><span>种子 seed（0=随机）</span><input id="fg_my_sb_nseed" class="fg-input" type="text" value="${escapeHtml(sb.naiSeed || '')}" placeholder="0 或固定种子" /></label>
+                      <label><span>AI 自动选位</span>
+                        <select id="fg_my_sb_ncoords" class="fg-select" style="width:100%;font-size:11px;">
+                          <option value="follow" ${sb.naiAiUseCoords === 'follow' ? 'selected' : ''}>沿用智绘姬</option>
+                          <option value="false" ${sb.naiAiUseCoords === 'false' ? 'selected' : ''}>关闭（启用摸鱼台5×5坐标）</option>
+                          <option value="true" ${sb.naiAiUseCoords === 'true' ? 'selected' : ''}>开启（AI自动选位）</option>
+                        </select>
+                      </label>
+                    </div>
+                  `}
+                </div>
+              ` : ''}
             </div>
           </details>
         </div>
@@ -1558,6 +1842,83 @@
       moyutaiState.customNegative = ev.target.value;
       moyutaiSaveState();
     });
+
+    // ---- Block 6: Chatu8 Style & Parameter Sandbox Events ----
+    pane.querySelector('#fg_my_sandbox_box')?.addEventListener('toggle', (ev) => {
+      moyutaiState.showSandbox = Boolean(ev.target.open); moyutaiSaveState();
+    });
+    pane.querySelector('#fg_my_sb_mode')?.addEventListener('change', (ev) => {
+      moyutaiState.sandbox.mode = ev.target.value;
+      if (moyutaiState.sandbox.mode === 'preset' && !moyutaiState.sandbox.presetId && chatu8Snap && chatu8Snap.presetNames.length) {
+        moyutaiState.sandbox.presetId = chatu8Snap.activePresetId || chatu8Snap.presetNames[0];
+      }
+      moyutaiSaveState();
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_my_sb_pull')?.addEventListener('click', () => {
+      const snap = moyutaiReadChatu8Snapshot();
+      if (!snap) { try { if (topWin.toastr) topWin.toastr.warning('未检测到智绘姬配置'); } catch {} return; }
+      moyutaiState.sandbox = {
+        ...moyutaiState.sandbox,
+        mode: 'custom',
+        presetId: snap.activePresetId,
+        fixedPrompt: snap.fixedPrompt,
+        fixedPromptEnd: snap.fixedPromptEnd,
+        negativePrompt: snap.negativePrompt,
+        naiModel: snap.naiModel,
+        naiSteps: snap.naiSteps,
+        naiScale: snap.naiScale,
+        naiCfgRescale: snap.naiCfgRescale,
+        naiSampler: snap.naiSampler,
+        naiSchedule: snap.naiSchedule,
+        naiSeed: snap.naiSeed,
+        naiUcp: snap.naiUcp,
+        naiAiUseCoords: snap.naiAiUseCoords,
+        comfySteps: snap.comfySteps,
+        comfyCfg: snap.comfyCfg,
+        comfySampler: snap.comfySampler,
+        comfyScheduler: snap.comfyScheduler,
+        comfySeed: snap.comfySeed,
+        comfyModel: snap.comfyModel,
+        comfyWorkerId: snap.comfyWorkerId,
+      };
+      moyutaiState.showSandbox = true;
+      moyutaiSaveState();
+      try { if (topWin.toastr) topWin.toastr.success(`已只读拷贝智绘姬「${snap.activePresetId}」画风与参数到摸鱼台（不影响智绘姬原设置）`); } catch {}
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_my_sb_reset')?.addEventListener('click', () => {
+      moyutaiState.sandbox.mode = 'follow';
+      moyutaiSaveState();
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_my_sb_preset_sel')?.addEventListener('change', (ev) => {
+      moyutaiState.sandbox.presetId = ev.target.value; moyutaiSaveState(); renderMoyutaiTab();
+    });
+    const bindSbField = (sel, key, evtName = 'input') => {
+      pane.querySelector(sel)?.addEventListener(evtName, (ev) => {
+        moyutaiState.sandbox[key] = ev.target.value;
+        moyutaiSaveState();
+      });
+    };
+    bindSbField('#fg_my_sb_fp', 'fixedPrompt');
+    bindSbField('#fg_my_sb_fpe', 'fixedPromptEnd');
+    bindSbField('#fg_my_sb_np', 'negativePrompt');
+    bindSbField('#fg_my_sb_nmodel', 'naiModel', 'change');
+    bindSbField('#fg_my_sb_nsteps', 'naiSteps');
+    bindSbField('#fg_my_sb_nscale', 'naiScale');
+    bindSbField('#fg_my_sb_nrescale', 'naiCfgRescale');
+    bindSbField('#fg_my_sb_nsampler', 'naiSampler');
+    bindSbField('#fg_my_sb_nsched', 'naiSchedule');
+    bindSbField('#fg_my_sb_nseed', 'naiSeed');
+    bindSbField('#fg_my_sb_ncoords', 'naiAiUseCoords', 'change');
+    bindSbField('#fg_my_sb_csteps', 'comfySteps');
+    bindSbField('#fg_my_sb_ccfg', 'comfyCfg');
+    bindSbField('#fg_my_sb_csampler', 'comfySampler');
+    bindSbField('#fg_my_sb_csched', 'comfyScheduler');
+    bindSbField('#fg_my_sb_cseed', 'comfySeed');
+    bindSbField('#fg_my_sb_cwid', 'comfyWorkerId');
+    bindSbField('#fg_my_sb_cmodel', 'comfyModel');
 
     // ---- Right Stage ----
     pane.querySelector('#fg_my_aspect_sel')?.addEventListener('change', (ev) => { moyutaiState.aspectId = ev.target.value; moyutaiSaveState(); });
