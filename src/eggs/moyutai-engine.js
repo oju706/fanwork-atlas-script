@@ -21,14 +21,12 @@
     { id: 'blush', zh: '微醺脸红', en: 'blush' },
   ];
 
-  // 1:1 复刻 NovelAI 官网标准免费尺寸档位
+  // 分辨率默认跟随智绘姬设定（不强制覆盖），仅在需要时临时切换
   const MOYUTAI_ASPECTS = [
-    { id: 'auto', label: '自动', desc: '随彩蛋比例', w: null, h: null },
-    { id: 'portrait', label: '竖图', desc: '832×1216', w: 832, h: 1216 },
-    { id: 'landscape', label: '横图', desc: '1216×832', w: 1216, h: 832 },
-    { id: 'square', label: '方图', desc: '1024×1024', w: 1024, h: 1024 },
-    { id: 'tall', label: '长竖', desc: '704×1408', w: 704, h: 1408 },
-    { id: 'wide', label: '宽横', desc: '1408×704', w: 1408, h: 704 },
+    { id: 'follow', label: '跟随智绘姬分辨率', desc: '沿用智绘姬当前尺寸', w: null, h: null },
+    { id: 'portrait', label: '竖图 832×1216', desc: '832×1216', w: 832, h: 1216 },
+    { id: 'landscape', label: '横图 1216×832', desc: '1216×832', w: 1216, h: 832 },
+    { id: 'square', label: '方图 1024×1024', desc: '1024×1024', w: 1024, h: 1024 },
   ];
 
   const MOYUTAI_BLOCK_KINDS = {
@@ -40,9 +38,23 @@
     negative: { label: '负面屏蔽', icon: '🚫', color: '#fb7185' },
   };
 
-  const MOYUTAI_WEIGHT_STEPS = [1, 1.2, 1.4, 0.8];
-  const MOYUTAI_GRID_COLS = [0.1, 0.3, 0.5, 0.7, 0.9];
-  const MOYUTAI_GRID_ROWS = [0.1, 0.3, 0.5, 0.7, 0.9];
+  const MOYUTAI_CHAR_COLORS = [
+    '#ff2e88', '#8b5cf6', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444',
+    '#ec4899', '#6366f1', '#14b8a6', '#84cc16', '#f97316', '#e11d48',
+    '#d946ef', '#3b82f6', '#06b6d4', '#22c55e', '#eab308', '#fb7185',
+  ];
+
+  // NAI V5 支持最多 18 个分角色槽位，V4 / V4.5 支持最多 6 个
+  function moyutaiGetMaxChars(state, chatu8Info) {
+    const modelStr = String(
+      (state && state.sandbox && state.sandbox.naiModel)
+      || (chatu8Info && chatu8Info.backends && chatu8Info.backends.novelai && chatu8Info.backends.novelai.current && chatu8Info.backends.novelai.current.naiModel)
+      || (chatu8Info && chatu8Info.naiModel)
+      || 'nai-diffusion-5-full'
+    ).toLowerCase();
+    if (/nai-diffusion-5|v5/i.test(modelStr) || !modelStr) return 18;
+    return 6;
+  }
 
   const MOYUTAI_NAI_MODELS = [
     'nai-diffusion-5-full',
@@ -162,33 +174,38 @@
       editorMode: 'blocks',
       // W.O.F 风格积木数组
       blocks: [],
-      // 分角色槽位（最多 3 个，与 NAI V4/V4.5/V5 一致）
+      // 分角色槽位（NAI V5 最多 18 个，V4/V4.5 最多 6 个）
       chars: [], // [{ idx, name, work, gender, ctag, appearance, body, defaultOutfit, stripDefaultOutfit, center:[x,y]|null, uc, customTags:[], rawOverride:'' }]
+      // NAI 官网同款：Prompt / UC 切换框 + 一键拆出双框 + V5 自由站位画布开关
+      promptTab: 'pos', // 'pos' | 'neg'
+      detachUc: false,
+      v5CanvasOpen: false,
+      activeDragChar: 0,
       // 保留旧字段兼容历史快照/单测
       sceneCard: null,
       outfitSlot: null,
       customTags: [],
       selectedMoods: [],
       compCard: null,
-      // 纯文本/额外补充
+      // 纯文本/额外补充（正面主框 & 负面主框）
       customExtraPrompt: '',
       customNegative: '',
       manualPromptOverride: '',
       // 生成与视图设置
       useNaiDivideRoles: 'auto', // 'auto' | 'on' | 'off' | 'comfy_sd'
-      aspectId: 'portrait',
+      aspectId: 'follow',
       blurResult: false,
       sceneSourceFilter: 'korean',
       sceneNsfwMode: 'all',
-      // 透视镜视图开关
+      // 透视镜视图开关（默认收起成一行，把最大面积留给中央大画布）
       inspectorWithStyle: true, // true = 加画风串后完整实发, false = 加画风串前(仅我的积木)
       inspectorLang: 'zh', // 'zh' = 中文词典胶囊对照, 'en' = 原始英文实发稿
-      inspectorOpen: true,
-      // 桌面三栏折叠状态 & 右侧/手机 Tab
-      leftCollapsed: false,
-      rightCollapsed: false,
-      rightTab: 'eggs', // 'eggs' | 'tags' | 'outfits' | 'myblocks' | 'styles' | 'config'
-      mobileTab: 'blocks', // 'canvas' | 'blocks' | 'eggs' | 'config' | 'inspector'
+      inspectorOpen: false,
+      // 画风区（智绘姬同款三框整串模式，不走积木块）
+      styleBoxOpen: false,
+      styleShowZh: false,
+      // 统一按需滑出抽屉：'' | 'chars' | 'eggs' | 'outfits' | 'tags' | 'styles' | 'myblocks' | 'config' | 'inspector'
+      pickerTab: '',
       configSubBackend: '', // 配置中心当前查看的子引擎标签（空=跟随当前）
       // 智绘姬全配置沙盒
       sandbox: moyutaiDefaultSandbox(),
@@ -202,16 +219,22 @@
     const m = { ...d, ...rawObj };
     if (!['blocks', 'raw'].includes(m.editorMode)) m.editorMode = 'blocks';
     if (!Array.isArray(m.chars)) m.chars = [];
-    m.chars = m.chars.filter((c) => c && typeof c === 'object').slice(0, 3).map((c) => ({
+    m.chars = m.chars.filter((c) => c && typeof c === 'object').slice(0, 18).map((c) => ({
       ...c,
       stripDefaultOutfit: c.stripDefaultOutfit !== false,
       center: (Array.isArray(c.center) && c.center.length === 2 && Number.isFinite(Number(c.center[0])) && Number.isFinite(Number(c.center[1])))
-        ? [Number(c.center[0]), Number(c.center[1])]
+        ? [Math.min(1, Math.max(0, Number(c.center[0]))), Math.min(1, Math.max(0, Number(c.center[1])))]
         : null,
       uc: typeof c.uc === 'string' ? c.uc : '',
       rawOverride: typeof c.rawOverride === 'string' ? c.rawOverride : '',
       customTags: Array.isArray(c.customTags) ? c.customTags.filter((t) => t && t.inner) : [],
     }));
+    if (!['pos', 'neg'].includes(m.promptTab)) m.promptTab = 'pos';
+    m.detachUc = Boolean(m.detachUc);
+    m.v5CanvasOpen = Boolean(m.v5CanvasOpen);
+    if (!['', 'chars', 'eggs', 'outfits', 'tags', 'styles', 'myblocks', 'config', 'inspector'].includes(m.pickerTab)) {
+      m.pickerTab = '';
+    }
     if (!Array.isArray(m.selectedMoods)) m.selectedMoods = [];
     if (!Array.isArray(m.customTags)) m.customTags = [];
     if (!Array.isArray(m.blocks)) m.blocks = [];
@@ -277,9 +300,32 @@
     } else {
       m.sceneCard = null;
     }
-    if (!['eggs', 'tags', 'outfits', 'myblocks', 'styles', 'config'].includes(m.rightTab)) m.rightTab = 'eggs';
-    if (!['canvas', 'blocks', 'eggs', 'config', 'inspector'].includes(m.mobileTab)) m.mobileTab = 'blocks';
     return m;
+  }
+
+  // 把某块积木的英文提示词一键展开拆入正面/负面主框，并移除该积木防止重复
+  function moyutaiUnpackBlockIntoPrompt(state, blockId) {
+    if (!state || !Array.isArray(state.blocks)) return false;
+    const idx = state.blocks.findIndex((b) => b && b.id === blockId);
+    if (idx < 0) return false;
+    const blk = state.blocks[idx];
+    const weighted = moyutaiWrapBlockWeight(blk.tagsText || '', blk.weight, false);
+    if (blk.kind === 'negative') {
+      const cur = String(state.customNegative || '').trim();
+      state.customNegative = [cur, weighted].filter(Boolean).join(', ');
+    } else {
+      const extraParts = [weighted];
+      if (Array.isArray(blk.charGroups)) {
+        for (const g of blk.charGroups) {
+          if (g && g.trim()) extraParts.push(moyutaiWrapBlockWeight(g.trim(), blk.weight, false));
+        }
+      }
+      const addStr = extraParts.filter(Boolean).join(', ');
+      const cur = String(state.customExtraPrompt || '').trim();
+      state.customExtraPrompt = [cur, addStr].filter(Boolean).join(', ');
+    }
+    state.blocks.splice(idx, 1);
+    return true;
   }
 
   function moyutaiLoadInitialState() {
@@ -637,11 +683,38 @@
   // ==================== 智绘姬全配置深度探测（支持读取全部未激活后端、全部配置档位、全部画风预设） ====================
   function moyutaiDetectChatu8Raw() {
     try {
-      const ctx = typeof getSillyTavernContext === 'function' ? getSillyTavernContext() : null;
-      const conf = ctx && ctx.extensionSettings ? ctx.extensionSettings['st-chatu8'] : null;
-      if (!conf || typeof conf !== 'object') {
-        return { available: false, conf: null, ctx: null };
+      let ctx = null;
+      if (typeof getSTContext === 'function') ctx = getSTContext();
+      if (!ctx && topWin && topWin.SillyTavern && typeof topWin.SillyTavern.getContext === 'function') {
+        ctx = topWin.SillyTavern.getContext();
       }
+      if (!ctx && typeof window !== 'undefined' && window.SillyTavern && typeof window.SillyTavern.getContext === 'function') {
+        ctx = window.SillyTavern.getContext();
+      }
+      const ext = ctx && ctx.extensionSettings;
+      if (!ext || typeof ext !== 'object') {
+        return { available: false, conf: null, ctx: ctx || null };
+      }
+      let conf = null;
+      for (const k of ['st-chatu8', 'chatu8', 'st_chatu8']) {
+        if (ext[k] && typeof ext[k] === 'object') {
+          conf = ext[k];
+          break;
+        }
+      }
+      if (!conf && typeof findChatu8Config === 'function') {
+        const hit = findChatu8Config(ctx);
+        if (hit && hit.conf) conf = hit.conf;
+      }
+      if (!conf) {
+        for (const [k, v] of Object.entries(ext)) {
+          if (/chatu8/i.test(k) && v && typeof v === 'object' && ('mode' in v || 'yushe' in v || 'worldBookConfig' in v)) {
+            conf = v;
+            break;
+          }
+        }
+      }
+      if (!conf) return { available: false, conf: null, ctx };
       return { available: true, conf, ctx };
     } catch {
       return { available: false, conf: null, ctx: null };

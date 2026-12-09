@@ -123,6 +123,8 @@
       moyutaiParseCharPrompt,
       moyutaiParseOutfitPrompt,
       moyutaiCreateBlock,
+      moyutaiGetMaxChars,
+      moyutaiUnpackBlockIntoPrompt,
       moyutaiInspectChatu8,
       moyutaiImportChatu8ProfileIntoSandbox,
       moyutaiAssemblePrompt,

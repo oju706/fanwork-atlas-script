@@ -580,24 +580,62 @@
         </div>
         <div class="fg-egg-row">
           <input id="fg_egg_cloud_url" type="text" class="fg-egg-input" value="${escapeHtml(eggCfg.cloudManifestUrl || '')}" placeholder="独立云端清单 URL (https://.../egg_manifest.json)"/>
-          <div style="display:flex;gap:6px;width:100%;flex-wrap:wrap;">
-            <button type="button" class="fg-btn" id="fg_egg_cloud_pull" style="flex:1;">拉取/更新彩蛋包</button>
-            <button type="button" class="fg-btn sec" id="fg_egg_cloud_index_btn" style="white-space:nowrap;">查云端总目录</button>
-            <button type="button" class="fg-btn green" id="fg_egg_sync_all_btn" style="white-space:nowrap;" title="一次性拉取云端仓库全部彩蛋包（含所长N5/梦神/韩网纯内容/构图风格）及中文展示词典">⚡ 一键全拉 + 词典</button>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;width:100%;">
+            <button type="button" class="fg-btn green" id="fg_egg_sync_all_btn" style="grid-column:1/-1;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="一次性拉取云端仓库全部彩蛋包（含所长N5/梦神/韩网纯内容/构图风格）及中文展示词典">⚡ 一键全拉所有彩蛋包 + 8.7万词典</button>
+            <button type="button" class="fg-btn sec" id="fg_egg_cloud_pull" style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">更新上方单包</button>
+            <button type="button" class="fg-btn sec" id="fg_egg_cloud_index_btn" style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">查云端总目录</button>
           </div>
-          ${Array.isArray(eggCloudIndexPacks) && eggCloudIndexPacks.length ? `
-            <div style="width:100%;display:flex;flex-direction:column;gap:4px;margin-top:4px;padding:6px 8px;border-radius:8px;background:var(--fg-card-soft);border:1px solid var(--fg-border);font-size:11.5px;">
-              <div style="font-weight:700;color:#334155;">📚 云端仓库可用彩蛋包（${eggCloudIndexPacks.length} 个）</div>
-              ${eggCloudIndexPacks.map((ip) => `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 0;border-top:1px dashed #e2e8f0;">
-                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>${escapeHtml(ip.name)}</b>${ip.count ? ` (${ip.count}条)` : ''}${ip.version ? ` · ${escapeHtml(ip.version)}` : ''}</span>
-                  <button type="button" class="fg-egg-subtle-btn is-picked fg-egg-idx-pull" data-murl="${escapeHtml(ip.manifestUrl)}" style="flex:0 0 auto;">拉取</button>
-                </div>`).join('')}
-            </div>` : ''}
+          ${Array.isArray(eggCloudIndexPacks) && eggCloudIndexPacks.length ? (() => {
+            const localById = new Map();
+            const localByName = new Map();
+            for (const mf of packList) {
+              if (mf && mf.packId) localById.set(String(mf.packId).toLowerCase(), mf);
+              if (mf && mf.name) localByName.set(String(mf.name).trim(), mf);
+            }
+            const findLocalMatch = (ip) => {
+              const pid = String(ip.packId || ip.id || '').toLowerCase();
+              if (pid && localById.has(pid)) return localById.get(pid);
+              const urlMatch = String(ip.manifestUrl || '').match(/packs\/([^/]+)\//i);
+              if (urlMatch && localById.has(urlMatch[1].toLowerCase())) return localById.get(urlMatch[1].toLowerCase());
+              const nm = String(ip.name || '').trim();
+              if (nm && localByName.has(nm)) return localByName.get(nm);
+              for (const mf of packList) {
+                if (mf && mf.name && nm && (mf.name.includes(nm.slice(0, 8)) || nm.includes(mf.name.slice(0, 8)))) return mf;
+              }
+              return null;
+            };
+            let pulledCnt = 0;
+            const rowsHtml = eggCloudIndexPacks.map((ip) => {
+              const matched = findLocalMatch(ip);
+              if (matched) pulledCnt++;
+              return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0;border-top:1px dashed var(--fg-border,#e2e8f0);">
+                  <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:2px;">
+                    <div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg-text);">${escapeHtml(ip.name)}</div>
+                    <div style="font-size:10.5px;color:var(--fg-muted);display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                      ${matched
+                        ? `<span style="padding:1px 6px;border-radius:999px;background:var(--fg-green-bg,#ecfdf5);border:1px solid var(--fg-green-bd,#a7f3d0);color:var(--fg-green-tx,#047857);font-weight:700;">✓ 已拉取 (${matched.count || ip.count || 0}条)</span>`
+                        : `<span style="padding:1px 6px;border-radius:999px;background:var(--fg-pin-bg,#fff0f7);border:1px solid var(--fg-pin-bd,#fbcfe8);color:var(--fg-pin-tx,#be185d);font-weight:700;">○ 未拉取${ip.count ? ` (${ip.count}条)` : ''}</span>`}
+                      ${ip.version ? `<span>${escapeHtml(ip.version)}</span>` : ''}
+                    </div>
+                  </div>
+                  <button type="button" class="fg-egg-subtle-btn ${matched ? '' : 'is-picked'} fg-egg-idx-pull" data-murl="${escapeHtml(ip.manifestUrl)}" style="flex:0 0 auto;white-space:nowrap;">${matched ? '↻ 重拉' : '⬇ 拉取'}</button>
+                </div>`;
+            }).join('');
+            const missingCnt = eggCloudIndexPacks.length - pulledCnt;
+            return `
+              <div style="width:100%;display:flex;flex-direction:column;gap:3px;margin-top:4px;padding:8px 10px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);font-size:11.5px;">
+                <div style="font-weight:700;color:var(--fg-text);display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                  <span>📚 云端可用彩蛋包（已拉 ${pulledCnt} / ${eggCloudIndexPacks.length}）</span>
+                  <span style="font-size:10.5px;color:${missingCnt > 0 ? 'var(--fg-pin-tx,#be185d)' : 'var(--fg-green-tx,#047857)'};">${missingCnt > 0 ? `还缺 ${missingCnt} 个未拉` : '✓ 全部已同步'}</span>
+                </div>
+                ${rowsHtml}
+              </div>`;
+          })() : ''}
         </div>
-        <div class="fg-egg-row" style="justify-content:space-between;">
-          <button type="button" class="fg-btn" id="fg_egg_purify_all" style="padding:4px 10px;font-size:12px;">词库体检净化已导包</button>
-          <button type="button" class="fg-btn" id="fg_egg_clear_all" style="padding:4px 10px;font-size:12px;color:#dc2626;">🗑️ 清空彩蛋库</button>
+        <div class="fg-egg-row" style="justify-content:space-between;gap:8px;">
+          <button type="button" class="fg-btn sec" id="fg_egg_purify_all" style="flex:1;padding:6px 10px;font-size:12px;">词库体检净化已导包</button>
+          <button type="button" class="fg-btn sec" id="fg_egg_clear_all" style="padding:6px 12px;font-size:12px;color:#dc2626 !important;border-color:rgba(220,38,38,.4) !important;">🗑️ 清空彩蛋库</button>
         </div>
         <div id="fg_egg_status" style="font-size:12px;opacity:.85;margin-top:4px;">${idbWarn ? escapeHtml(idbWarn) : ''}</div>
         ${packList.length ? `<div style="margin-top:8px;">${packList.map((mf) => `

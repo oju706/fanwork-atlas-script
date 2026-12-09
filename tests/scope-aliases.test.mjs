@@ -393,9 +393,9 @@ test('5. sharded-v1 云端下载全链路 + v4.3.4 旧缓存无 scopeAliases 自
 });
 
 test('6. 真实 v5.35.0 云端更新包契约校验与 scopeAliases 实测', (t) => {
-  const zipPath = 'E:\\同人图鉴\\同人图鉴_v5.35.0_系列作限定简称数据化终版_云端更新包.zip';
-  if (!fs.existsSync(zipPath)) {
-    t.skip('本地未找到 v5.35.0 云端更新包，跳过真包测试');
+  const zipPath = process.env.FANWORK_TEST_ZIP || '';
+  if (!zipPath || !fs.existsSync(zipPath)) {
+    t.skip('未通过环境变量 FANWORK_TEST_ZIP 指定本地更新包，跳过真包测试');
     return;
   }
 

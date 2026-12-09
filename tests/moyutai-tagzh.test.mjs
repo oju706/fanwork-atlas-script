@@ -359,3 +359,39 @@ test('moyutaiInspectChatu8 reads inactive backend profiles and cross-engine sand
   assert.deepEqual(domSwitchLog, ['novelai', 'comfyui'], '还原时必须把智绘姬模式切回原引擎');
   assert.deepEqual(origConf, snapBefore, '跨引擎沙盒还原后必须与原配置 100% 一致');
 });
+
+test('moyutaiInspectChatu8 auto-detects st-chatu8 from SillyTavern.getContext() without injectedConf (v4.5.1 regression)', () => {
+  const api = loadAtlas();
+  globalThis.window.SillyTavern = {
+    getContext: () => ({
+      extensionSettings: {
+        'st-chatu8': {
+          scriptEnabled: true,
+          mode: 'novelai',
+          novelaiApi: 'AUTO_DETECT_KEY',
+          yusheid_novelai: '樱花粉画风',
+          yushe: { '樱花粉画风': { fixedPrompt: 'pastel pink', fixedPrompt_end: '', negativePrompt: 'lowres' } },
+        },
+      },
+      eventSource: { on() {}, removeListener() {}, emit() {} },
+    }),
+  };
+  const detected = api.moyutaiInspectChatu8();
+  assert.equal(detected.available, true, '必须能不靠注入自动检测到 SillyTavern 里的 st-chatu8');
+  assert.equal(detected.mode, 'novelai');
+  assert.equal(detected.activeYusheId, '樱花粉画风');
+  assert.equal(detected.backends.novelai.ready, true);
+});
+
+test('moyutaiGetMaxChars adapts dynamically (V5=18, V4.5=6) and moyutaiUnpackBlockIntoPrompt flattens block cleanly', () => {
+  const api = loadAtlas();
+  assert.equal(api.moyutaiGetMaxChars({ sandbox: { naiModel: 'nai-diffusion-5-full' } }, {}), 18);
+  assert.equal(api.moyutaiGetMaxChars({ sandbox: { naiModel: 'nai-diffusion-4-5-full' } }, {}), 6);
+  assert.equal(api.moyutaiGetMaxChars({ sandbox: { naiModel: '' } }, { naiModel: 'nai-diffusion-4-full' }), 6);
+
+  const b = api.moyutaiCreateBlock({ kind: 'scene', title: '海边', tagsText: 'beach, sunset', weight: 1.2 });
+  const st = { blocks: [b], customExtraPrompt: '1girl, smile', customNegative: '' };
+  assert.equal(api.moyutaiUnpackBlockIntoPrompt(st, b.id), true);
+  assert.equal(st.blocks.length, 0, '拆入后应移除原积木防止重复');
+  assert.equal(st.customExtraPrompt, '1girl, smile, 1.2::beach, sunset::');
+});
