@@ -417,3 +417,53 @@ test('per-character enabled switch and globalAiPosition work cleanly in NAI divi
   assert.doesNotMatch(res.prompt, /hidden_char/, '已关闭的角色绝不能发送到提示词');
   assert.doesNotMatch(res.prompt, /centers:/, '开启全局 AI 选位时绝不输出自定义坐标');
 });
+
+test('关闭角色时保留原始素材归属，启用角色连续编号', () => {
+  const api = loadAtlas();
+  const chars = [
+    { gender: 'female', ctag: 'alpha', enabled: false },
+    { gender: 'female', ctag: 'beta', center: [0.2, 0.8], uc: 'helmet' },
+    { gender: 'male', ctag: 'gamma', enabled: false },
+    { gender: 'male', ctag: 'delta' },
+  ];
+  const state = {
+    chars, useNaiDivideRoles: 'auto',
+    customExtraPrompt: 'courtyard', customNegative: 'blurry',
+    blocks: [
+      { kind: 'scene', tagsText: 'sunset', charGroups: ['reading', 'smiling', 'sleeping', 'waving', 'sparks'] },
+      { kind: 'outfit', targetCharIdx: 0, tagsText: 'red coat' },
+      { kind: 'outfit', targetCharIdx: 1, tagsText: 'blue scarf' },
+      { kind: 'outfit', targetCharIdx: -2, tagsText: 'detached boots' },
+    ],
+  };
+  const backend = { mode: 'novelai', isNaiV4Plus: true };
+  const assembled = api.moyutaiAssemblePrompt(state, backend);
+  assert.match(assembled.sceneMain, /courtyard, sparks/);
+  assert.match(assembled.prompt, /Character 1 Prompt: girl, beta, smiling, blue scarf \| centers: \[0\.20, 0\.80\];/);
+  assert.match(assembled.prompt, /Character 1 UC: helmet;/);
+  assert.match(assembled.prompt, /Character 2 Prompt: boy, delta, waving;/);
+  assert.doesNotMatch(assembled.prompt, /alpha|gamma|reading|sleeping|red coat|detached boots/);
+  assert.equal(assembled.negative, 'blurry');
+  chars[0].enabled = true;
+  assert.match(api.moyutaiAssemblePrompt(state, backend).prompt, /Character 1 Prompt: girl, alpha, reading, red coat;/);
+});
+
+test('分角色发送上限取决于有效模型和实际出场角色', () => {
+  const api = loadAtlas();
+  const st = {
+    chars: Array.from({ length: 7 }, (_, i) => ({ ctag: 'actor_' + i, gender: 'female' })),
+    sandbox: { naiModel: 'nai-diffusion-4-5-full' },
+    useNaiDivideRoles: 'auto',
+  };
+  const backend = { mode: 'novelai', isNaiV4Plus: true };
+  const limits = () => api.moyutaiAssemblePrompt(st, backend).charLimit;
+  assert.deepEqual(limits(), { maxChars: 6, sendCharCount: 7, overLimit: true });
+  st.chars[0].enabled = false;
+  assert.deepEqual(limits(), { maxChars: 6, sendCharCount: 6, overLimit: false });
+  st.chars[0].enabled = true;
+  st.useNaiDivideRoles = 'off';
+  assert.equal(limits().overLimit, false);
+  st.useNaiDivideRoles = 'auto';
+  st.sandbox.naiModel = 'nai-diffusion-5-full';
+  assert.deepEqual(limits(), { maxChars: 18, sendCharCount: 7, overLimit: false });
+});

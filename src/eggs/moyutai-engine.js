@@ -249,10 +249,17 @@
     if (!['', 'chars', 'charstudio', 'eggs', 'outfits', 'tags', 'styles', 'myblocks', 'config', 'inspector'].includes(m.pickerTab)) {
       m.pickerTab = '';
     }
+    if (typeof m.customExtraPrompt !== 'string') m.customExtraPrompt = '';
+    if (typeof m.customNegative !== 'string') m.customNegative = '';
+    if (typeof m.manualPromptOverride !== 'string') m.manualPromptOverride = '';
     if (!Array.isArray(m.selectedMoods)) m.selectedMoods = [];
     if (!Array.isArray(m.customTags)) m.customTags = [];
     if (!Array.isArray(m.blocks)) m.blocks = [];
-    m.blocks = m.blocks.filter((b) => b && typeof b === 'object').map((b) => moyutaiCreateBlock(b));
+    m.blocks = m.blocks.filter((b) => b && typeof b === 'object').map((b) => {
+      const block = moyutaiCreateBlock(b);
+      if (block.targetCharIdx >= m.chars.length) block.targetCharIdx = -2;
+      return block;
+    });
 
     // 平滑迁移旧版 v1 数据：若 blocks 为空但有旧 sceneCard / outfitSlot / compCard，自动转成积木块
     if (m.blocks.length === 0) {
@@ -626,68 +633,24 @@
     const seen = new Set();
     const isChinese = /[\u4e00-\u9fff]/.test(q);
 
-    // 1. 优先搜索精选 Danbooru 高频标签库（8,420 条，有分类和热度）
-    if (typeof tagZhState !== 'undefined' && tagZhState && tagZhState.bank && tagZhState.bank.categories) {
-      const cats = tagZhState.bank.categories;
-      for (const [catName, list] of Object.entries(cats)) {
-        if (!Array.isArray(list)) continue;
-        for (const item of list) {
-          if (!Array.isArray(item) || !item[0]) continue;
-          const en = String(item[0]);
-          const zh = String(item[1] || '');
-          const enL = en.toLowerCase();
-          const zhL = zh.toLowerCase();
-          let score = 0;
-          if (isChinese) {
-            if (zhL === q) score = 120;
-            else if (zhL.startsWith(q)) score = 95;
-            else if (zhL.includes(q)) score = 70;
-          } else {
-            if (enL === q) score = 120;
-            else if (enL.startsWith(q)) score = 100;
-            else if (enL.includes(q)) score = 72;
-            else if (zhL.includes(q)) score = 55;
-          }
-          if (score > 0 && !seen.has(enL)) {
-            seen.add(enL);
-            results.push({ en, zh, cat: catName, score });
-          }
-        }
+    const normalizedQuery = tagZhNormKey(q);
+    const addMatch = (en, zh, cat, bonus) => {
+      const key = tagZhNormKey(en);
+      if (seen.has(key)) return;
+      const value = isChinese ? zh.toLowerCase() : key;
+      const score = value === normalizedQuery ? 100 : value.startsWith(normalizedQuery) ? 79 : value.includes(normalizedQuery) ? 50 : 0;
+      if (!score) return;
+      seen.add(key);
+      results.push({ en, zh, cat, score: score + bonus });
+    };
+    if (tagBankData) {
+      for (const [en, zh, catIndex] of tagBankData.tags) {
+        addMatch(en, zh, tagBankData.categories[catIndex] || '', 16);
       }
     }
-
-    // 2. 补充搜索全量 87k 中英词典（dict 优先于 ai）
-    if (results.length < limit * 2 && typeof tagZhState !== 'undefined' && tagZhState && tagZhState.loaded) {
-      const sources = [
-        { map: tagZhState.dict, baseBonus: 12 },
-        { map: tagZhState.ai, baseBonus: 0 },
-      ];
-      for (const src of sources) {
-        if (!src.map) continue;
-        let scanned = 0;
-        for (const [enRaw, zhRaw] of Object.entries(src.map)) {
-          if (results.length >= 160 && scanned > 20000) break;
-          scanned++;
-          const enL = enRaw.toLowerCase();
-          if (seen.has(enL)) continue;
-          const zh = String(zhRaw || '');
-          const zhL = zh.toLowerCase();
-          let score = 0;
-          if (isChinese) {
-            if (zhL === q) score = 100 + src.baseBonus;
-            else if (zhL.startsWith(q)) score = 78 + src.baseBonus;
-            else if (zhL.includes(q)) score = 48 + src.baseBonus;
-          } else {
-            if (enL === q) score = 100 + src.baseBonus;
-            else if (enL.startsWith(q)) score = 82 + src.baseBonus;
-            else if (enL.includes(q)) score = 45 + src.baseBonus;
-          }
-          if (score > 0) {
-            seen.add(enL);
-            results.push({ en: enRaw.replace(/_/g, ' '), zh, cat: '词典', score });
-          }
-        }
-      }
+    if (tagZhDict && results.length < limit * 2) {
+      for (const [en, zh] of Object.entries(tagZhDict.d)) addMatch(en, String(zh || ''), '词典', 8);
+      for (const [en, zh] of Object.entries(tagZhDict.a)) addMatch(en, String(zh || ''), '词典', 0);
     }
 
     results.sort((a, b) => b.score - a.score || a.en.length - b.en.length);
@@ -1222,6 +1185,7 @@
   // ==================== 核心组装器（完全兼容旧版单测 + 扩展支持 W.O.F 积木块 & 发包透视镜） ====================
   function moyutaiAssemblePrompt(state, chatu8Info) {
     const st = state || {};
+    const maxChars = moyutaiGetMaxChars(st, chatu8Info);
     const effBackend = moyutaiGetEffectiveBackend(st, chatu8Info);
     const isNaiBackend = effBackend === 'novelai';
     const isComfyOrSd = effBackend === 'comfyui' || effBackend === 'sd' || effBackend === 'runninghub'
@@ -1239,13 +1203,12 @@
     const blocks = Array.isArray(st.blocks) ? st.blocks : [];
     const negParts = [];
     for (const blk of blocks) {
-      if (blk && blk.enabled !== false && blk.kind === 'negative' && blk.tagsText) {
-        negParts.push(moyutaiWrapBlockWeight(blk.tagsText, blk.weight, false));
-      }
+      if (!blk || blk.enabled === false) continue;
+      const negative = blk.kind === 'negative' ? blk.tagsText : blk.sourceMeta?.negative;
+      if (negative) negParts.push(moyutaiWrapBlockWeight(negative, blk.weight, false));
     }
-    if (st.customNegative && String(st.customNegative).trim()) {
-      negParts.push(String(st.customNegative).trim());
-    }
+    const userNegative = String(st.customNegative || '').trim().replace(/[,，]+\s*$/, '').trim();
+    if (userNegative) negParts.push(userNegative);
     const rawUserNegative = negParts.join(', ');
     const negOut = isComfyOrSd ? moyutaiConvertPromptForComfyOrSd(rawUserNegative) : rawUserNegative;
 
@@ -1259,17 +1222,27 @@
         mode: isComfyOrSd ? 'comfy_sd' : 'manual',
         sceneMain: outTxt,
         charLines: [],
+        charLimit: { maxChars, sendCharCount: 0, overLimit: false },
         effBackend,
       };
     }
     if (st.manualPromptOverride && String(st.manualPromptOverride).trim() && st.editorMode !== 'blocks') {
       const rawTxt = String(st.manualPromptOverride).trim();
       const outTxt = isComfyOrSd ? moyutaiConvertPromptForComfyOrSd(rawTxt) : rawTxt;
-      return { prompt: outTxt, negative: negOut, mode: isComfyOrSd ? 'comfy_sd' : 'manual', sceneMain: outTxt, charLines: [], effBackend };
+      return { prompt: outTxt, negative: negOut, mode: isComfyOrSd ? 'comfy_sd' : 'manual', sceneMain: outTxt, charLines: [], charLimit: { maxChars, sendCharCount: 0, overLimit: false }, effBackend };
     }
 
     const allChars = Array.isArray(st.chars) ? st.chars : [];
     const chars = allChars.filter((c) => c && c.enabled !== false);
+    // 原始槽位 -> 启用后压缩下标映射：素材按原始槽位分配，关闭槽专属内容跳过，启用角色仍连续编号 1..n
+    const enabledIndexBySlot = new Map();
+    const charSlots = [];
+    allChars.forEach((c, slot) => {
+      if (c && c.enabled !== false) {
+        enabledIndexBySlot.set(slot, enabledIndexBySlot.size);
+        charSlots.push(slot);
+      }
+    });
     const scene = st.sceneCard;
     const useComfySyntax = st.useNaiDivideRoles === 'comfy_sd'
       || (st.useNaiDivideRoles === 'auto' && isComfyOrSd);
@@ -1307,19 +1280,29 @@
         const txt = String(blk.tagsText || '').trim();
         if (txt) {
           const weighted = moyutaiWrapBlockWeight(txt, blk.weight, false);
-          if (Number.isInteger(blk.targetCharIdx) && blk.targetCharIdx >= 0 && blk.targetCharIdx < chars.length) {
-            charExtraFromBlocks[blk.targetCharIdx].push(weighted);
-          } else {
-            mainParts.push(weighted);
+          const targetSlot = Number.isInteger(blk.targetCharIdx) ? blk.targetCharIdx : -1;
+          if (targetSlot === -1) {
+            mainParts.push(weighted); // -1 = 全局画面
+          } else if (targetSlot >= 0 && targetSlot < allChars.length) {
+            const mapped = enabledIndexBySlot.get(targetSlot);
+            if (mapped !== undefined) charExtraFromBlocks[mapped].push(weighted);
+            // 该槽已关闭：跳过，既不套给他人也不注入全局，重新开启后自动恢复
           }
+          // 其余情况（detached -2 / 超出角色总数的旧数字索引）：
+          // 保留可重绑素材，但既不悄悄套给别人、也不注入全局，等待用户重绑
         }
         if (Array.isArray(blk.charGroups)) {
           blk.charGroups.forEach((grpTxt, gi) => {
             const gClean = String(grpTxt || '').trim();
             if (!gClean) return;
             const weighted = moyutaiWrapBlockWeight(gClean, blk.weight, false);
-            if (gi < chars.length) charExtraFromBlocks[gi].push(weighted);
-            else orphanCharTags.push(weighted);
+            if (gi >= 0 && gi < allChars.length) {
+              const mapped = enabledIndexBySlot.get(gi);
+              if (mapped !== undefined) charExtraFromBlocks[mapped].push(weighted);
+              // 关闭槽专属分组跳过，重新开启后恢复
+            } else {
+              orphanCharTags.push(weighted); // 真正多余的场景分组 -> 主场景兜底
+            }
           });
         }
       }
@@ -1363,7 +1346,7 @@
       }
 
       // 旧版 outfitSlot 兼容（仅当 blocks 为空时）
-      if (blocks.length === 0 && i === 0 && st.outfitSlot && st.outfitSlot.tags) {
+      if (blocks.length === 0 && charSlots[i] === 0 && st.outfitSlot && st.outfitSlot.tags) {
         parts.push(st.outfitSlot.tags);
       }
 
@@ -1377,8 +1360,8 @@
         if (cct.length) parts.push(cct.join(', '));
       }
 
-      if (legacyCharGroups[i] && legacyCharGroups[i].length) {
-        const gTokens = legacyCharGroups[i].filter((t) => t.enabled !== false).map(moyutaiFormatTokenEn).filter(Boolean);
+      if (legacyCharGroups[charSlots[i]] && legacyCharGroups[charSlots[i]].length) {
+        const gTokens = legacyCharGroups[charSlots[i]].filter((t) => t.enabled !== false).map(moyutaiFormatTokenEn).filter(Boolean);
         if (gTokens.length) parts.push(gTokens.join(', '));
       }
 
@@ -1386,14 +1369,17 @@
       const center = (!st.globalAiPosition && Array.isArray(c.center) && c.center.length === 2) ? c.center : null;
       const uc = String(c.uc || '').trim();
       if (lineBody) {
-        charLines.push({ idx: i + 1, name: c.name || `角色${i + 1}`, body: lineBody, center, uc });
-        charDetails.push({ idx: i + 1, name: c.name || `角色${i + 1}`, body: lineBody, center, uc });
+        const sendIndex = charLines.length + 1;
+        const detail = { idx: sendIndex, name: c.name || `角色${i + 1}`, body: lineBody, center, uc };
+        charLines.push(detail);
+        charDetails.push(detail);
       }
     }
 
-    // 防止孤立角色槽位：若彩蛋角色分组多于已选角色数，剩余动作合并回主场景
-    if (legacyCharGroups.length > chars.length) {
-      for (let i = chars.length; i < legacyCharGroups.length; i++) {
+    // 防止孤立角色槽位：真正多余的角色分组（组数多于角色槽总数）合并回主场景兜底；
+    // 已关闭角色专属分组按槽跳过（不注入全局），重新开启后恢复
+    if (legacyCharGroups.length > allChars.length) {
+      for (let i = allChars.length; i < legacyCharGroups.length; i++) {
         const gTokens = (legacyCharGroups[i] || []).filter((t) => t.enabled !== false).map(moyutaiFormatTokenEn).filter(Boolean);
         if (gTokens.length) orphanCharTags.push(gTokens.join(', '));
       }
@@ -1401,6 +1387,8 @@
     if (orphanCharTags.length) mainParts.push(orphanCharTags.join(', '));
 
     const sceneMain = mainParts.join(', ').replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, '');
+    const sendCharCount = charLines.length;
+    const charLimit = { maxChars, sendCharCount, overLimit: isNaiBackend && wantDivide && sendCharCount > maxChars };
 
     if (wantDivide && charLines.length >= 1) {
       const outLines = [];
@@ -1416,6 +1404,7 @@
         mode: 'nai_divide',
         sceneMain,
         charLines: charDetails,
+        charLimit,
         effBackend,
       };
     }
@@ -1436,6 +1425,7 @@
       mode: useComfySyntax ? 'comfy_sd' : 'flat',
       sceneMain: useComfySyntax ? moyutaiConvertPromptForComfyOrSd(sceneMain) : sceneMain,
       charLines: charDetails,
+      charLimit,
       effBackend,
     };
   }

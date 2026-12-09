@@ -35,28 +35,51 @@
     });
   }
 
-  async function tagZhIdbGet() {
+  async function tagZhIdbGet(key) {
     try {
       const db = await tagZhOpenDb();
       return await new Promise((resolve) => {
         const tx = db.transaction(TAG_ZH_STORE, 'readonly');
-        const req = tx.objectStore(TAG_ZH_STORE).get(TAG_ZH_DICT_KEY);
+        const req = tx.objectStore(TAG_ZH_STORE).get(key);
         req.onsuccess = () => { try { db.close(); } catch {} resolve(req.result || null); };
         req.onerror = () => { try { db.close(); } catch {} resolve(null); };
       });
     } catch { return null; }
   }
 
-  async function tagZhIdbPut(payload) {
+  async function tagZhIdbPut(key, payload) {
+    let db;
     try {
-      const db = await tagZhOpenDb();
+      db = await tagZhOpenDb();
       await new Promise((resolve, reject) => {
         const tx = db.transaction(TAG_ZH_STORE, 'readwrite');
-        tx.objectStore(TAG_ZH_STORE).put(payload, TAG_ZH_DICT_KEY);
-        tx.oncomplete = () => { try { db.close(); } catch {} resolve(); };
-        tx.onerror = () => { try { db.close(); } catch {} reject(tx.error); };
+        tx.objectStore(TAG_ZH_STORE).put(payload, key);
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+        tx.onerror = () => reject(tx.error);
       });
-    } catch {}
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (db) db.close();
+    }
+  }
+
+  async function tagZhReadJson(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const plain = bytes[0] === 0x1f && bytes[1] === 0x8b
+      ? await eggDecompressStream(bytes, 'gzip')
+      : bytes;
+    return JSON.parse(new TextDecoder('utf-8').decode(plain));
+  }
+
+  function tagZhParseDictionary(parsed) {
+    const isMap = (value) => value && typeof value === 'object' && !Array.isArray(value);
+    if (!isMap(parsed?.d) || (parsed.a != null && !isMap(parsed.a))) {
+      throw new Error('中英词典格式异常');
+    }
+    return { d: parsed.d, a: parsed.a || {}, updatedAt: parsed.updatedAt || Date.now() };
   }
 
   function tagZhNormKey(raw) {
@@ -87,14 +110,14 @@
 
   function tagZhEnsureLoaded(forceRefresh = false) {
     if (tagZhDict && !forceRefresh) return Promise.resolve(tagZhDict);
-    if (tagZhLoadingPromise && !forceRefresh) return tagZhLoadingPromise;
+    if (tagZhLoadingPromise) return tagZhLoadingPromise;
     tagZhLastError = '';
     tagZhLoadingPromise = (async () => {
       try {
         if (!forceRefresh) {
-          const cached = await tagZhIdbGet();
-          if (cached && cached.d && typeof cached.d === 'object') {
-            tagZhDict = cached;
+          const cached = await tagZhIdbGet(TAG_ZH_DICT_KEY);
+          if (cached?.d && typeof cached.d === 'object' && !Array.isArray(cached.d)) {
+            tagZhDict = tagZhParseDictionary(cached);
             tagZhNotifyReady();
             return tagZhDict;
           }
@@ -103,18 +126,8 @@
           ? eggCfg.cloudIndexUrl.replace(/\/index\.json(?:\?.*)?$/i, '/dict/tag_zh_dict.json.gz')
           : DEFAULT_TAG_ZH_URL;
         const { res } = await eggFetchWithFallback(dictUrl);
-        const ab = await res.arrayBuffer();
-        const bytes = await eggDecompressStream(new Uint8Array(ab), 'gzip');
-        const parsed = JSON.parse(new TextDecoder('utf-8').decode(bytes));
-        if (!parsed || typeof parsed !== 'object' || !parsed.d) {
-          throw new Error('词典格式异常');
-        }
-        tagZhDict = {
-          d: parsed.d || {},
-          a: parsed.a || {},
-          updatedAt: Date.now(),
-        };
-        await tagZhIdbPut(tagZhDict);
+        tagZhDict = tagZhParseDictionary(await tagZhReadJson(await res.arrayBuffer()));
+        await tagZhIdbPut(TAG_ZH_DICT_KEY, tagZhDict);
         tagZhNotifyReady();
         return tagZhDict;
       } catch (e) {
@@ -250,41 +263,61 @@
     return () => { tagBankListeners.delete(cb); };
   }
 
-  async function tagBankIdbGet() {
-    try {
-      const db = await tagZhOpenDb();
-      return await new Promise((resolve) => {
-        const tx = db.transaction(TAG_ZH_STORE, 'readonly');
-        const req = tx.objectStore(TAG_ZH_STORE).get(TAG_BANK_KEY);
-        req.onsuccess = () => { try { db.close(); } catch {} resolve(req.result || null); };
-        req.onerror = () => { try { db.close(); } catch {} resolve(null); };
-      });
-    } catch { return null; }
+  function tagBankNotifyReady() {
+    for (const cb of Array.from(tagBankListeners)) {
+      try { cb(tagBankData); } catch {}
+    }
   }
 
-  async function tagBankIdbPut(payload) {
+  function tagBankParseData(parsed) {
+    if (!Array.isArray(parsed?.categories) || !parsed.categories.every((cat) => typeof cat === 'string')
+      || !Array.isArray(parsed.tags) || !parsed.tags.length
+      || !parsed.tags.every((tag) => Array.isArray(tag) && typeof tag[0] === 'string' && tag[0].trim()
+        && typeof tag[1] === 'string' && Number.isInteger(tag[2]) && tag[2] >= 0 && tag[2] < parsed.categories.length)) {
+      throw new Error('分类标签库格式异常');
+    }
+    return parsed;
+  }
+
+  async function tagZhImportFile(file) {
+    let parsed;
     try {
-      const db = await tagZhOpenDb();
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction(TAG_ZH_STORE, 'readwrite');
-        tx.objectStore(TAG_ZH_STORE).put(payload, TAG_BANK_KEY);
-        tx.oncomplete = () => { try { db.close(); } catch {} resolve(); };
-        tx.onerror = () => { try { db.close(); } catch {} reject(tx.error); };
-      });
-    } catch {}
+      parsed = await tagZhReadJson(await file.arrayBuffer());
+    } catch {
+      throw new Error('无法读取词库文件，请选择 JSON 或 JSON.GZ 文件');
+    }
+    if (Object.prototype.hasOwnProperty.call(parsed || {}, 'd')) {
+      const dict = tagZhParseDictionary(parsed);
+      await tagZhLoadingPromise;
+      const saved = await tagZhIdbPut(TAG_ZH_DICT_KEY, dict);
+      tagZhDict = dict;
+      tagZhLastError = '';
+      tagZhNotifyReady();
+      return { label: '中英词典', count: tagZhGetStatus().count, saved };
+    }
+    if (Array.isArray(parsed?.tags)) {
+      const bank = tagBankParseData(parsed);
+      await tagBankLoadingPromise;
+      const saved = await tagZhIdbPut(TAG_BANK_KEY, bank);
+      tagBankData = bank;
+      tagBankLastError = '';
+      tagBankNotifyReady();
+      return { label: '分类标签库', count: tagBankGetStatus().count, saved };
+    }
+    throw new Error('请选择同人图鉴中英词典或分类标签库文件');
   }
 
   function tagBankEnsureLoaded(forceRefresh = false) {
     if (tagBankData && !forceRefresh) return Promise.resolve(tagBankData);
-    if (tagBankLoadingPromise && !forceRefresh) return tagBankLoadingPromise;
+    if (tagBankLoadingPromise) return tagBankLoadingPromise;
     tagBankLastError = '';
     tagBankLoadingPromise = (async () => {
       try {
         if (!forceRefresh) {
-          const cached = await tagBankIdbGet();
-          if (cached && Array.isArray(cached.tags) && cached.tags.length) {
+          const cached = await tagZhIdbGet(TAG_BANK_KEY);
+          if (cached && Array.isArray(cached.categories) && Array.isArray(cached.tags) && cached.tags.length) {
             tagBankData = cached;
-            for (const cb of Array.from(tagBankListeners)) { try { cb(tagBankData); } catch {} }
+            tagBankNotifyReady();
             return tagBankData;
           }
         }
@@ -292,13 +325,9 @@
           ? eggCfg.cloudIndexUrl.replace(/\/index\.json(?:\?.*)?$/i, '/dict/danbooru_tags_curated.json.gz')
           : DEFAULT_TAG_BANK_URL;
         const { res } = await eggFetchWithFallback(bankUrl);
-        const ab = await res.arrayBuffer();
-        const bytes = await eggDecompressStream(new Uint8Array(ab), 'gzip');
-        const parsed = JSON.parse(new TextDecoder('utf-8').decode(bytes));
-        if (!parsed || !Array.isArray(parsed.tags)) throw new Error('分类标签库格式异常');
-        tagBankData = parsed;
-        await tagBankIdbPut(tagBankData);
-        for (const cb of Array.from(tagBankListeners)) { try { cb(tagBankData); } catch {} }
+        tagBankData = tagBankParseData(await tagZhReadJson(await res.arrayBuffer()));
+        await tagZhIdbPut(TAG_BANK_KEY, tagBankData);
+        tagBankNotifyReady();
         return tagBankData;
       } catch (e) {
         tagBankLastError = e && e.message ? e.message : String(e);
