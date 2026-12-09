@@ -54,11 +54,13 @@ const MODULE_MANIFEST = [
   'ui/works-chars-drawer.js',
   'ui/panel-status.js',
 
-  // 5. 独立生图彩蛋引擎、共享中文展示词典、树形目录图片墙 UI 与摸鱼台积木工作台
+  // 5. 独立生图彩蛋引擎、共享中文展示词典、树形目录图片墙 UI 与摸鱼台仿 NAI 积木画室
   'eggs/egg-storage.js',
   'eggs/egg-engine.js',
   'eggs/tag-zh-dict.js',
   'eggs/egg-ui.js',
+  'eggs/moyutai-engine.js',
+  'eggs/moyutai-style.js',
   'eggs/moyutai.js',
 
   // 6. 酒馆世界书写入、智绘姬/DNA 联动、柏宝绘只读自检、主同步流与扩展总线 API

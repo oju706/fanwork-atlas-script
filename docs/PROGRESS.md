@@ -4,9 +4,9 @@
 
 ## 当前基线状态
 
-- **脚本最新版本**：`v4.4.2`（已发布 [GitHub Release v4.4.2](https://github.com/oju706/fanwork-atlas-script/releases/tag/v4.4.2)）
+- **脚本最新版本**：`v4.5.0`（已发布 [GitHub Release v4.5.0](https://github.com/oju706/fanwork-atlas-script/releases/tag/v4.5.0)，旧版 `v4.4.2` 已保留独立回档分支 `backup/v4.4.2`）
 - **适配数据基线**：`2026.12.08-v5.35.0`（`190,095` 角色 / `15,059` 作品 / `78,975` 服装 / `73` 作品 `3,344` 条 `scopeAliases`）
-- **自动化测试状态**：`tests/*.test.mjs` `19 / 19` 全部通过（覆盖 `scopeAliases` 全链路 + 本地 `v5.35.0` 真包契约 + 核心清洗/分类 + 独立 Worker 主从一致性 + 智绘姬/DNA/柏宝绘联动 + 摸鱼台自动脱默认服/NAI分角色/画布坐标/角色独立负面/智绘姬无污染沙盒/ComfyUI权重转换/零中文泄露 + `dist/` 产物等价校验）
+- **自动化测试状态**：`tests/*.test.mjs` `21 / 21` 全部通过（含 30 个子模块 + 独立 Worker + 5 项红线审计 + W.O.F 积木魔改隔离 + 加画风前后实发透视 + 跨引擎未激活档位沙盒 100% 原子恢复 + `dist/` 字节级等价校验 + 52 视图组合 UI 渲染烟雾验收）
 
 ## 已完成里程碑
 
@@ -37,9 +37,15 @@
     - 经 DeepSeek 代码审查修复全部 P0/P1/P2（防空保护、局部刷新不打断中文 IME、localStorage 瘦身、卸载清理零泄漏、NAI 分角色防孤立槽串色等）。
     - 在 `guide` 使用说明页、摸鱼台顶栏、彩蛋详情与分片仓 README 多处完整署名 [法典图鉴](https://novelai.quicktagcloud.com/)（Enter）、[ffdkj 对照表（MIT）](https://github.com/ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table) 与戒红所、梦神、拉风de茶、无间的种、凉夏之夜、Auto-NovelAI-Refactor (GPL-3.0)。
     - 新增 `tests/moyutai-tagzh.test.mjs`，全量自动化测试扩至 `19 / 19` 全绿。
-- [x] **M2.6 · `v4.4.1` 发布：智绘姬画风/参数无污染沙盒 + ComfyUI/SD 深度适配**
-  - 新增「🎛️ 6. 智绘姬画风 & 参数沙盒」：免重填 API Key，支持一键只读拷贝智绘姬全部 `yushe` 预设列表与 NAI/ComfyUI 完整参数；支持「跟随智绘姬 / 借用其它预设 / 摸鱼台独立自定义」三种模式，单次出图采用隔离临时键 `__fg_moyutai_tmp__` + 严格不调用 `saveSettingsDebounced()` + 出图/超时/异常/`beforeunload` 四重 100% 原子还原。
-  - 新增 `moyutaiConvertPromptForComfyOrSd`：检测到 ComfyUI/SD 后端（或手动选择 ComfyUI/SD 语法）时，自动把 `1.2::tag::` 转为 `(tag:1.2)`、剥离 NAI 专属 `target#`/`source#`/`mutual#` 前缀、转义角色名括号并原样透传 `<lora:...>`。
+- [x] **M2.6 · `v4.4.1` / `v4.4.2` 发布：智绘姬画风/参数无污染沙盒 + ComfyUI/SD 深度适配（已归档为回档分支 `backup/v4.4.2`）**
+  - 新增「🎛️ 6. 智绘姬画风 & 参数沙盒」与 ComfyUI `AQT_comfyui` / `UCP_comfyui`、NAI `AQT_novelai` / `UCP_novelai` 覆盖。
+- [x] **M2.7 · `v4.5.0` 发布：摸鱼台全面重做为仿 NovelAI 官网沉浸画室 + W.O.F 积木引擎 + 手机独立 App 双端 UI**
+  - 模块化拆分为 `src/eggs/moyutai-engine.js`、`src/eggs/moyutai-style.js`、`src/eggs/moyutai.js`（全工程共 30 个业务子模块）。
+  - **W.O.F 风格积木提示词（MIT 理念原生重写）**：单块开关、权重微调、归属全局或角色 1~3、随时 `✏️ 文本魔改`（仅改当前工作区副本，原彩蛋/原服装/原预设永远不污染，支持 `↺ 恢复原版` 与 `⭐ 另存为我的魔改积木`），并支持与 NAI 原味纯文本模式一键互切及 8.7 万词典中英文实时联想补全。
+  - **仿 NAI 官网全屏沉浸画室 + 手机独立 App 布局**：电脑端切入摸鱼台自动扩宽至 `96vw×94vh`（暗夜靛蓝 + 暖鹅黄 Generate 按钮、左右栏可折叠、`🖼️ 纯享大图`、无边框全屏缩放灯箱、历史胶片条）；手机端铺满 `100vw×100dvh` 采用底部 5 页签 App 导航 + 吸底暖金快捷生成。
+  - **智绘姬全配置自由中心 & 跨引擎 0 污染沙盒**：完整读取智绘姬全部引擎（NovelAI/ComfyUI/SD/RunningHub）与未激活配置档位（`*_profiles`）、全部工作流与隐藏开关，支持跨引擎临时借用并在出图/超时/异常/`beforeunload` 后 100% 原子恢复；仅读取用户本地智绘姬画风做可视化画风卡与本地封面（绝不内置外部画师/画风串）。
+  - **实时发包透视镜**：支持 `[含画风后 ↔ 仅我的积木]` 与 `[中文对照 ↔ 实发英文]` 双切换，五色分段清晰呈现实际发给画图引擎的完整正负面。
+  - 自动化单测扩展至 `21 / 21` 全绿，并通过 E2E 跨引擎仿真与 52 视图组合渲染烟雾测试。
 - [ ] **M3 · 全站前端 UI 视觉升级与真机 SillyTavern / TT酒馆 联调**
   - 在「摸鱼台」功能落位后，统一优化顶栏多页签收纳布局、现代视觉卡片与手机端窄屏 `#fg_scope_bar` 触控体验。
   - 实测主线程 / Worker 切换 `scopeWorks` 与 `scopeMode` 时的缓存一致性。

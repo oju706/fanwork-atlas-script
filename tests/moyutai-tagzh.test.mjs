@@ -230,3 +230,132 @@ test('moyutaiAssemblePrompt emits NAI centers, per-character UC, and prevents or
   assert.doesNotMatch(res.prompt, /Character 2 Prompt:/, '绝不伪造无外貌的孤立角色2槽位');
   assert.doesNotMatch(res.prompt, /[\u4e00-\u9fff]/);
 });
+
+test('W.O.F blocks support toggle, block weight, non-destructive text fork, and pre/post-style live inspector', () => {
+  const api = loadAtlas();
+  const bScene = api.moyutaiCreateBlock({
+    kind: 'scene',
+    title: '星夜海滩',
+    tagsText: 'starry sky, beach',
+    weight: 1.2,
+    enabled: true,
+  });
+  // 模拟单次文本魔改：仅修改 tagsText，origTagsText 保持原版干净
+  bScene.tagsText = 'starry sky, glowing waves';
+  bScene.isModified = true;
+  assert.equal(bScene.origTagsText, 'starry sky, beach', '原版文本必须保留以供一键恢复');
+
+  const bDisabled = api.moyutaiCreateBlock({
+    kind: 'action',
+    title: '已关闭动作',
+    tagsText: 'should_not_emit',
+    enabled: false,
+  });
+  const bOutfit = api.moyutaiCreateBlock({
+    kind: 'outfit',
+    title: '白裙',
+    tagsText: 'white sundress, straw hat',
+    targetCharIdx: 0,
+    enabled: true,
+  });
+  const bNeg = api.moyutaiCreateBlock({
+    kind: 'negative',
+    title: '额外屏蔽',
+    tagsText: 'text, watermark',
+    enabled: true,
+  });
+
+  const mockChatu8 = api.moyutaiInspectChatu8({
+    mode: 'novelai',
+    novelaiApi: 'KEY_OK',
+    novelaimode: 'nai-diffusion-5-full',
+    yusheid_novelai: '厚涂画风',
+    AQT_novelai: true,
+    UCP_novelai: '0',
+    yushe: {
+      '厚涂画风': {
+        fixedPrompt: 'masterpiece, painterly',
+        fixedPrompt_end: 'detailed lighting',
+        negativePrompt: 'lowres, bad hands',
+      },
+    },
+  });
+
+  const state = {
+    editorMode: 'blocks',
+    blocks: [bScene, bDisabled, bOutfit, bNeg],
+    chars: [{
+      idx: 0, name: '企业', work: '碧蓝航线', gender: 'female',
+      ctag: 'enterprise_(azur_lane)', appearance: 'white_hair', body: '', defaultOutfit: 'long_coat',
+      stripDefaultOutfit: true, center: [0.5, 0.5], uc: 'glasses', customTags: [],
+    }],
+    selectedMoods: [],
+    customExtraPrompt: '',
+    customNegative: 'blurry',
+    useNaiDivideRoles: 'auto',
+    sandbox: { targetBackend: 'follow', mode: 'follow' },
+  };
+
+  const insp = api.moyutaiBuildInspectorPayload(state, mockChatu8);
+  // 加画风串前：不含画风前后置，但含启用的积木、权重、挂到角色1的服装，绝不含已禁用积木
+  assert.match(insp.rawBlocksPrompt, /1\.2::starry sky, glowing waves::/);
+  assert.match(insp.rawBlocksPrompt, /Character 1 Prompt:.*white sundress, straw hat/);
+  assert.doesNotMatch(insp.rawBlocksPrompt, /should_not_emit/);
+  assert.doesNotMatch(insp.rawBlocksPrompt, /masterpiece, painterly/);
+  // 加画风串后：完整拼接前置与后置画风，且完整负面包含画风默认负面+负面积木+追加负面
+  assert.match(insp.fullFinalPrompt, /masterpiece, painterly/);
+  assert.match(insp.fullFinalPrompt, /detailed lighting/);
+  assert.match(insp.fullFinalNegative, /lowres, bad hands/);
+  assert.match(insp.fullFinalNegative, /text, watermark/);
+  assert.match(insp.fullFinalNegative, /blurry/);
+  assert.doesNotMatch(insp.fullFinalPrompt, /[\u4e00-\u9fff]/, '实发正面绝不含中文');
+  assert.doesNotMatch(insp.fullFinalNegative, /[\u4e00-\u9fff]/, '实发负面绝不含中文');
+});
+
+test('moyutaiInspectChatu8 reads inactive backend profiles and cross-engine sandbox restores 100% atomically', () => {
+  const api = loadAtlas();
+  const origConf = {
+    mode: 'comfyui',
+    comfyuiUrl: 'http://127.0.0.1:8188',
+    novelaiApi: 'MY_SECRET_NAI_KEY',
+    novelai_profile_id: '默认',
+    novelai_profiles: {
+      '默认': { novelaimode: 'nai-diffusion-4-5-full', novelai_steps: '28', nai3Scale: '5' },
+      'V5极速档': { novelaimode: 'nai-diffusion-5-full', novelai_steps: '20', nai3Scale: '6', nai3Variety: true, UCP_novelai: '2' },
+    },
+    novelaimode: 'nai-diffusion-4-5-full',
+    novelai_steps: '28',
+    nai3Scale: '5',
+    nai3Variety: false,
+    UCP_novelai: '0',
+    yusheid_novelai: '默认',
+    yusheid_comfyui: '默认',
+    yushe: { '默认': { fixedPrompt: 'base_f', fixedPrompt_end: '', negativePrompt: 'base_n' } },
+  };
+  const snapBefore = JSON.parse(JSON.stringify(origConf));
+
+  const info = api.moyutaiInspectChatu8(origConf);
+  assert.equal(info.activeMode, 'comfyui');
+  assert.equal(info.backends.novelai.active, false);
+  assert.equal(info.backends.novelai.ready, true, '即使当前活跃是 ComfyUI，也能识别 NAI 已填 Key');
+  assert.ok('V5极速档' in info.backends.novelai.profiles, '必须能读取未激活引擎里保存的其他配置档');
+
+  // 把未激活引擎里的「V5极速档」导入摸鱼台沙盒并自由微调步数
+  const sb = api.moyutaiImportChatu8ProfileIntoSandbox({}, 'novelai', 'V5极速档', info.backends.novelai.profiles['V5极速档']);
+  sb.naiSteps = '18';
+
+  const domSwitchLog = [];
+  const tx = api.moyutaiApplyChatu8SandboxOverrides(origConf, sb, 'novelai', {
+    switchModeDom: (m) => { domSwitchLog.push(m); return true; },
+  });
+  assert.equal(tx.crossEngineSwitched, true);
+  assert.deepEqual(domSwitchLog, ['novelai']);
+  assert.equal(origConf.mode, 'novelai');
+  assert.equal(origConf.novelai_steps, '18');
+  assert.equal(origConf.nai3Variety, true);
+  assert.equal(origConf.novelaiApi, 'MY_SECRET_NAI_KEY', '绝不触碰 API Key');
+
+  tx.restore();
+  assert.deepEqual(domSwitchLog, ['novelai', 'comfyui'], '还原时必须把智绘姬模式切回原引擎');
+  assert.deepEqual(origConf, snapBefore, '跨引擎沙盒还原后必须与原配置 100% 一致');
+});

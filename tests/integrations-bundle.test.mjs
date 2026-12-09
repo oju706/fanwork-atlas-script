@@ -212,10 +212,10 @@ test('assembler & dist 产物等价验收: 模块完整性校验 + dist 单文�
   const { validateAllModules, assembleAtlasSource, MODULE_MANIFEST } = require(path.join(ROOT, 'src', 'assembler.js'));
   const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'script-meta.json'), 'utf8'));
 
-  // 1. 校验全部 28 个子模块 + 独立 Worker + 独立 CSS
+  // 1. 校验全部 30 个子模块 + 独立 Worker + 独立 CSS
   const check = validateAllModules();
-  assert.equal(check.moduleCount, 28);
-  assert.equal(MODULE_MANIFEST.length, 28);
+  assert.equal(check.moduleCount, 30);
+  assert.equal(MODULE_MANIFEST.length, 30);
   assert.ok(check.workerBytes > 10000);
   assert.ok(check.stylesBytes > 50000);
 

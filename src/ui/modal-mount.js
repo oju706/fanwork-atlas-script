@@ -653,6 +653,7 @@
         const nextTab = tabBtn.getAttribute('data-tab') || 'status';
         if (activeTab && activeTab !== 'guide' && nextTab === 'guide') lastNonGuideTab = activeTab;
         activeTab = nextTab;
+        modal.classList.toggle('fg-mode-moyutai', activeTab === 'moyutai');
         modal.querySelectorAll('.fg-tab').forEach((b) => b.classList.toggle('active', b === tabBtn));
         modal.querySelectorAll('.fg-pane').forEach((p) => p.classList.toggle('active', p.getAttribute('data-pane') === activeTab));
         if (activeTab === 'works') {

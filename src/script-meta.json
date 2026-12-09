@@ -1,7 +1,7 @@
 {
-  "version": "4.4.2",
+  "version": "4.5.0",
   "id": "st-fanwork-greenlight-chatu8-v1",
-  "info": "同人图鉴 4.4.2（摸鱼台智绘姬沙盒补齐 ComfyUI 正负面质量预设 AQT_comfyui/UCP_comfyui 与 NAI AQT/UCP 独立覆写；免填API Key 零污染原配置；支持 ComfyUI/SD 自动转括号权重与 LoRA 透传、1~3人分角色+NAI 5×5画布站位+8,420条中文分类积木库）",
+  "info": "同人图鉴 4.5.0（摸鱼台全面重做为仿 NovelAI 官网全屏沉浸画室 + 手机独立 App 双端 UI：W.O.F 风格积木块支持开关/权重/单次文本魔改不污染原库/另存我的积木、全屏缩放灯箱与历史胶片条、实时发包透视镜支持加画风前后与中英对照双切换、智绘姬全后端与未激活档位自由沙盒、仅本地可视化画风卡与封面）",
   "button": {
     "enabled": true,
     "buttons": [

@@ -1,0 +1,1404 @@
+  // ==================== 🐟 摸鱼台核心引擎：W.O.F 积木模型 + 智绘姬全配置跨引擎沙盒 + 实发透视镜 (eggs/moyutai-engine.js) ====================
+  // 积木交互灵感参考开源项目 W.O.F NAI Studio / Aaalice_NAI_Launcher (MIT License)，本模块为 SillyTavern 浏览器环境纯原生重写。
+  const MOYUTAI_CFG_KEY = 'st_fanwork_moyutai_state_v2';
+  const MOYUTAI_LEGACY_CFG_KEY = 'st_fanwork_moyutai_state_v1';
+  const MOYUTAI_MY_BLOCKS_KEY = 'st_fanwork_moyutai_my_blocks_v1';
+  const MOYUTAI_STYLE_COVERS_KEY = 'st_fanwork_moyutai_style_covers_v1';
+  const MOYUTAI_PROFILES_KEY = 'st_fanwork_moyutai_profiles_v1';
+
+  const MOYUTAI_QUICK_MOODS = [
+    { id: 'upper_body', zh: '半身像', en: 'upper body' },
+    { id: 'full_body', zh: '全身像', en: 'full body' },
+    { id: 'cowboy_shot', zh: '七分身', en: 'cowboy shot' },
+    { id: 'looking_at_viewer', zh: '直视镜头', en: 'looking at viewer' },
+    { id: 'dynamic_angle', zh: '动感视角', en: 'dynamic angle' },
+    { id: 'from_above', zh: '俯视镜头', en: 'from above' },
+    { id: 'from_below', zh: '仰视镜头', en: 'from below' },
+    { id: 'volumetric_lighting', zh: '体积光', en: 'volumetric lighting' },
+    { id: 'cinematic_lighting', zh: '电影光影', en: 'cinematic lighting' },
+    { id: 'moonlight', zh: '夜色月光', en: 'night, moonlight' },
+    { id: 'depth_of_field', zh: '景深虚化', en: 'depth of field' },
+    { id: 'blush', zh: '微醺脸红', en: 'blush' },
+  ];
+
+  // 1:1 复刻 NovelAI 官网标准免费尺寸档位
+  const MOYUTAI_ASPECTS = [
+    { id: 'auto', label: '自动', desc: '随彩蛋比例', w: null, h: null },
+    { id: 'portrait', label: '竖图', desc: '832×1216', w: 832, h: 1216 },
+    { id: 'landscape', label: '横图', desc: '1216×832', w: 1216, h: 832 },
+    { id: 'square', label: '方图', desc: '1024×1024', w: 1024, h: 1024 },
+    { id: 'tall', label: '长竖', desc: '704×1408', w: 704, h: 1408 },
+    { id: 'wide', label: '宽横', desc: '1408×704', w: 1408, h: 704 },
+  ];
+
+  const MOYUTAI_BLOCK_KINDS = {
+    scene: { label: '彩蛋场景', icon: '✨', color: '#818cf8' },
+    outfit: { label: '服装穿搭', icon: '👗', color: '#f472b6' },
+    action: { label: '动作词组', icon: '🎬', color: '#38bdf8' },
+    comp: { label: '构图光影', icon: '🎞️', color: '#fbbf24' },
+    custom: { label: '自定义块', icon: '🧱', color: '#a78bfa' },
+    negative: { label: '负面屏蔽', icon: '🚫', color: '#fb7185' },
+  };
+
+  const MOYUTAI_WEIGHT_STEPS = [1, 1.2, 1.4, 0.8];
+  const MOYUTAI_GRID_COLS = [0.1, 0.3, 0.5, 0.7, 0.9];
+  const MOYUTAI_GRID_ROWS = [0.1, 0.3, 0.5, 0.7, 0.9];
+
+  const MOYUTAI_NAI_MODELS = [
+    'nai-diffusion-5-full',
+    'nai-diffusion-4-5-full',
+    'nai-diffusion-4-5-curated',
+    'nai-diffusion-4-full',
+    'nai-diffusion-4-curated-preview',
+    'nai-diffusion-3',
+  ];
+
+  const MOYUTAI_NAI_SAMPLERS = [
+    'k_euler_ancestral',
+    'k_euler',
+    'k_dpmpp_2s_ancestral',
+    'k_dpmpp_2m_sde',
+    'k_dpmpp_2m',
+    'k_dpmpp_sde',
+    'ddim_v3',
+  ];
+
+  const MOYUTAI_NAI_SCHEDULES = ['karras', 'native', 'exponential', 'polyexponential'];
+
+  const MOYUTAI_NAI_UCP_LABELS = {
+    '0': 'Heavy（重度质量+解剖负面）',
+    '1': 'Light（轻量负面）',
+    '2': 'Human Focus（人物优化负面）',
+    '3': 'None（关闭官网预设负面）',
+    '4': 'Furry Focus（兽人优化负面）',
+  };
+
+  let moyutaiBlockSeq = 1;
+  function moyutaiGenBlockId(prefix) {
+    return `${prefix || 'blk'}_${Date.now().toString(36)}_${(moyutaiBlockSeq++).toString(36)}`;
+  }
+
+  function moyutaiCreateBlock(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const tagsText = String(o.tagsText || '').trim();
+    const origTagsText = typeof o.origTagsText === 'string' ? o.origTagsText : tagsText;
+    const wNum = Number(o.weight);
+    const weight = Number.isFinite(wNum) && wNum > 0 ? Math.round(wNum * 100) / 100 : 1;
+    return {
+      id: String(o.id || moyutaiGenBlockId(o.kind || 'blk')),
+      kind: MOYUTAI_BLOCK_KINDS[o.kind] ? o.kind : 'custom',
+      title: String(o.title || MOYUTAI_BLOCK_KINDS[o.kind]?.label || '自定义积木').slice(0, 60),
+      enabled: o.enabled !== false,
+      weight,
+      tagsText,
+      origTagsText,
+      isModified: Boolean(o.isModified) || (tagsText !== origTagsText),
+      editingText: Boolean(o.editingText),
+      targetCharIdx: Number.isInteger(o.targetCharIdx) ? o.targetCharIdx : -1, // -1 = 全局画面, 0..2 = 指定角色
+      sourceMeta: o.sourceMeta && typeof o.sourceMeta === 'object' ? { ...o.sourceMeta } : null,
+      charGroups: Array.isArray(o.charGroups) ? o.charGroups.map((g) => String(g || '').trim()) : null,
+      origCharGroups: Array.isArray(o.origCharGroups) ? o.origCharGroups.map((g) => String(g || '').trim()) : null,
+    };
+  }
+
+  function moyutaiDefaultSandbox() {
+    return {
+      targetBackend: 'follow', // 'follow' | 'novelai' | 'comfyui' | 'sd' | 'runninghub'
+      sourceProfile: '', // 智绘姬配置档名（仅记录展示来源）
+      mode: 'follow', // 'follow' | 'preset' | 'custom'
+      presetId: '', // 选中的智绘姬 yushe 画风预设名
+      fixedPrompt: '',
+      fixedPromptEnd: '',
+      negativePrompt: '',
+      // NovelAI 全套可覆盖参数（空串 / 'follow' = 跟随智绘姬当前值）
+      naiModel: '',
+      naiSteps: '',
+      naiScale: '',
+      naiCfgRescale: '',
+      naiSampler: '',
+      naiSchedule: '',
+      naiSeed: '',
+      naiUcp: '',
+      naiAqt: 'follow', // 'follow' | 'on' | 'off'
+      naiAiUseCoords: 'follow', // 'follow' | 'false' | 'true'
+      naiVariety: 'follow', // 'follow' | 'true' | 'false'
+      naiDecrisp: 'follow', // 'follow' | 'true' | 'false'
+      naiSm: 'follow',
+      naiDyn: 'follow',
+      naiV5Effort: '',
+      naiFurry: 'follow',
+      naiVibeTransfer: 'follow',
+      naiCharRef: 'follow',
+      naiPreciseCharRef: 'follow',
+      // ComfyUI 全套可覆盖参数
+      comfySteps: '',
+      comfyCfg: '',
+      comfySampler: '',
+      comfyScheduler: '',
+      comfySeed: '',
+      comfyModel: '',
+      comfyVae: '',
+      comfyClip: '',
+      comfyWorkerId: '',
+      comfyAqt: null, // null = 跟随智绘姬，string（含空串）= 显式覆盖
+      comfyUcp: null,
+      // RunningHub / SD 可覆盖参数
+      rhSteps: '',
+      rhCfg: '',
+      rhSampler: '',
+      rhScheduler: '',
+      rhSeed: '',
+      rhModel: '',
+      rhAqt: null,
+      rhUcp: null,
+      // 全局干扰开关覆盖
+      disablePromptTriggers: false,
+    };
+  }
+
+  function moyutaiDefaultState() {
+    return {
+      // 核心模式：'blocks' (W.O.F 积木模式) | 'raw' (NAI 官网纯文本模式)
+      editorMode: 'blocks',
+      // W.O.F 风格积木数组
+      blocks: [],
+      // 分角色槽位（最多 3 个，与 NAI V4/V4.5/V5 一致）
+      chars: [], // [{ idx, name, work, gender, ctag, appearance, body, defaultOutfit, stripDefaultOutfit, center:[x,y]|null, uc, customTags:[], rawOverride:'' }]
+      // 保留旧字段兼容历史快照/单测
+      sceneCard: null,
+      outfitSlot: null,
+      customTags: [],
+      selectedMoods: [],
+      compCard: null,
+      // 纯文本/额外补充
+      customExtraPrompt: '',
+      customNegative: '',
+      manualPromptOverride: '',
+      // 生成与视图设置
+      useNaiDivideRoles: 'auto', // 'auto' | 'on' | 'off' | 'comfy_sd'
+      aspectId: 'portrait',
+      blurResult: false,
+      sceneSourceFilter: 'korean',
+      sceneNsfwMode: 'all',
+      // 透视镜视图开关
+      inspectorWithStyle: true, // true = 加画风串后完整实发, false = 加画风串前(仅我的积木)
+      inspectorLang: 'zh', // 'zh' = 中文词典胶囊对照, 'en' = 原始英文实发稿
+      inspectorOpen: true,
+      // 桌面三栏折叠状态 & 右侧/手机 Tab
+      leftCollapsed: false,
+      rightCollapsed: false,
+      rightTab: 'eggs', // 'eggs' | 'tags' | 'outfits' | 'myblocks' | 'styles' | 'config'
+      mobileTab: 'blocks', // 'canvas' | 'blocks' | 'eggs' | 'config' | 'inspector'
+      configSubBackend: '', // 配置中心当前查看的子引擎标签（空=跟随当前）
+      // 智绘姬全配置沙盒
+      sandbox: moyutaiDefaultSandbox(),
+      showSandbox: false,
+    };
+  }
+
+  function moyutaiNormalizeState(rawObj) {
+    const d = moyutaiDefaultState();
+    if (!rawObj || typeof rawObj !== 'object') return d;
+    const m = { ...d, ...rawObj };
+    if (!['blocks', 'raw'].includes(m.editorMode)) m.editorMode = 'blocks';
+    if (!Array.isArray(m.chars)) m.chars = [];
+    m.chars = m.chars.filter((c) => c && typeof c === 'object').slice(0, 3).map((c) => ({
+      ...c,
+      stripDefaultOutfit: c.stripDefaultOutfit !== false,
+      center: (Array.isArray(c.center) && c.center.length === 2 && Number.isFinite(Number(c.center[0])) && Number.isFinite(Number(c.center[1])))
+        ? [Number(c.center[0]), Number(c.center[1])]
+        : null,
+      uc: typeof c.uc === 'string' ? c.uc : '',
+      rawOverride: typeof c.rawOverride === 'string' ? c.rawOverride : '',
+      customTags: Array.isArray(c.customTags) ? c.customTags.filter((t) => t && t.inner) : [],
+    }));
+    if (!Array.isArray(m.selectedMoods)) m.selectedMoods = [];
+    if (!Array.isArray(m.customTags)) m.customTags = [];
+    if (!Array.isArray(m.blocks)) m.blocks = [];
+    m.blocks = m.blocks.filter((b) => b && typeof b === 'object').map((b) => moyutaiCreateBlock(b));
+
+    // 平滑迁移旧版 v1 数据：若 blocks 为空但有旧 sceneCard / outfitSlot / compCard，自动转成积木块
+    if (m.blocks.length === 0) {
+      if (m.sceneCard && typeof m.sceneCard === 'object') {
+        const mainStr = (Array.isArray(m.sceneCard.mainTokens) ? m.sceneCard.mainTokens : [])
+          .filter((t) => t && t.enabled !== false && t.inner)
+          .map((t) => moyutaiFormatTokenEn(t))
+          .join(', ');
+        const cGroups = (Array.isArray(m.sceneCard.charTokenGroups) ? m.sceneCard.charTokenGroups : [])
+          .map((g) => (Array.isArray(g) ? g.filter((t) => t && t.enabled !== false && t.inner).map((t) => moyutaiFormatTokenEn(t)).join(', ') : ''));
+        if (mainStr || cGroups.some(Boolean)) {
+          m.blocks.push(moyutaiCreateBlock({
+            kind: 'scene',
+            title: m.sceneCard.title || '彩蛋场景',
+            tagsText: mainStr,
+            origTagsText: mainStr,
+            charGroups: cGroups.length ? cGroups : null,
+            origCharGroups: cGroups.length ? [...cGroups] : null,
+            sourceMeta: {
+              packId: m.sceneCard.packId || '',
+              packName: m.sceneCard.packName || '',
+              authors: m.sceneCard.authors || '',
+              thumbUrl: m.sceneCard.thumbUrl || '',
+              aspect: m.sceneCard.aspect || '',
+            },
+          }));
+        }
+      }
+      if (m.outfitSlot && m.outfitSlot.tags) {
+        m.blocks.push(moyutaiCreateBlock({
+          kind: 'outfit',
+          title: m.outfitSlot.name || '服装积木',
+          tagsText: m.outfitSlot.tags,
+          origTagsText: m.outfitSlot.tags,
+          targetCharIdx: 0,
+          sourceMeta: { source: m.outfitSlot.source || '服装档案库' },
+        }));
+      }
+      if (m.compCard && m.compCard.tags) {
+        m.blocks.push(moyutaiCreateBlock({
+          kind: 'comp',
+          title: m.compCard.title || '构图光影',
+          tagsText: m.compCard.tags,
+          origTagsText: m.compCard.tags,
+          sourceMeta: { authors: m.compCard.authors || '' },
+        }));
+      }
+    }
+
+    m.sandbox = { ...moyutaiDefaultSandbox(), ...(m.sandbox && typeof m.sandbox === 'object' ? m.sandbox : {}) };
+    if (!['follow', 'preset', 'custom'].includes(m.sandbox.mode)) m.sandbox.mode = 'follow';
+    if (!['follow', 'novelai', 'comfyui', 'sd', 'runninghub'].includes(m.sandbox.targetBackend)) {
+      m.sandbox.targetBackend = 'follow';
+    }
+    if (m.sceneCard && typeof m.sceneCard === 'object') {
+      if (!Array.isArray(m.sceneCard.mainTokens)) m.sceneCard.mainTokens = [];
+      if (!Array.isArray(m.sceneCard.charTokenGroups)) m.sceneCard.charTokenGroups = [];
+      m.sceneCard.charTokenGroups = m.sceneCard.charTokenGroups.filter((g) => Array.isArray(g));
+    } else {
+      m.sceneCard = null;
+    }
+    if (!['eggs', 'tags', 'outfits', 'myblocks', 'styles', 'config'].includes(m.rightTab)) m.rightTab = 'eggs';
+    if (!['canvas', 'blocks', 'eggs', 'config', 'inspector'].includes(m.mobileTab)) m.mobileTab = 'blocks';
+    return m;
+  }
+
+  function moyutaiLoadInitialState() {
+    try {
+      const rawV2 = topWin.localStorage.getItem(MOYUTAI_CFG_KEY);
+      if (rawV2) return moyutaiNormalizeState(JSON.parse(rawV2));
+      const rawV1 = topWin.localStorage.getItem(MOYUTAI_LEGACY_CFG_KEY);
+      if (rawV1) return moyutaiNormalizeState(JSON.parse(rawV1));
+    } catch {}
+    return moyutaiDefaultState();
+  }
+
+  function moyutaiStripRawForStorage(st) {
+    return {
+      ...st,
+      chars: (Array.isArray(st.chars) ? st.chars : []).map((c) => {
+        const copy = { ...c };
+        delete copy._rawContent;
+        return copy;
+      }),
+    };
+  }
+
+  // ==================== 我的魔改积木库 / 本地画风封面 / 本地参数方案（全存本地，绝不外传） ====================
+  function moyutaiLoadMyBlocks() {
+    try {
+      const raw = topWin.localStorage.getItem(MOYUTAI_MY_BLOCKS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(arr)) return [];
+      return arr.filter((x) => x && typeof x === 'object' && x.tagsText != null);
+    } catch {
+      return [];
+    }
+  }
+
+  function moyutaiSaveMyBlocks(list) {
+    try {
+      topWin.localStorage.setItem(MOYUTAI_MY_BLOCKS_KEY, JSON.stringify((list || []).slice(0, 120)));
+    } catch {}
+  }
+
+  function moyutaiAddMyBlock(item) {
+    const list = moyutaiLoadMyBlocks();
+    const entry = {
+      id: moyutaiGenBlockId('my'),
+      kind: item.kind || 'custom',
+      title: String(item.title || '我的魔改积木').trim().slice(0, 60),
+      tagsText: String(item.tagsText || '').trim(),
+      fixedPromptEnd: String(item.fixedPromptEnd || '').trim(),
+      negativePrompt: String(item.negativePrompt || '').trim(),
+      weight: Number(item.weight) || 1,
+      charGroups: Array.isArray(item.charGroups) ? item.charGroups : null,
+      savedAt: Date.now(),
+    };
+    list.unshift(entry);
+    moyutaiSaveMyBlocks(list);
+    return entry;
+  }
+
+  function moyutaiDeleteMyBlock(id) {
+    const list = moyutaiLoadMyBlocks().filter((x) => x.id !== id);
+    moyutaiSaveMyBlocks(list);
+    return list;
+  }
+
+  function moyutaiLoadStyleCovers() {
+    try {
+      const raw = topWin.localStorage.getItem(MOYUTAI_STYLE_COVERS_KEY);
+      const obj = raw ? JSON.parse(raw) : {};
+      return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function moyutaiSaveStyleCover(presetName, dataUrl) {
+    if (!presetName || !dataUrl) return;
+    try {
+      const map = moyutaiLoadStyleCovers();
+      map[String(presetName)] = String(dataUrl);
+      // 最多保留 24 张本地封面缩略图，防 localStorage 配额溢出
+      const keys = Object.keys(map);
+      if (keys.length > 24) {
+        for (const k of keys.slice(0, keys.length - 24)) delete map[k];
+      }
+      topWin.localStorage.setItem(MOYUTAI_STYLE_COVERS_KEY, JSON.stringify(map));
+    } catch {}
+  }
+
+  function moyutaiDeleteStyleCover(presetName) {
+    try {
+      const map = moyutaiLoadStyleCovers();
+      delete map[String(presetName)];
+      topWin.localStorage.setItem(MOYUTAI_STYLE_COVERS_KEY, JSON.stringify(map));
+    } catch {}
+  }
+
+  function moyutaiCompressImageToThumb(dataUrl, maxSide = 260) {
+    return new Promise((resolve) => {
+      try {
+        const img = new topWin.Image();
+        img.onload = () => {
+          try {
+            const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+            const w = Math.max(32, Math.round((img.width || maxSide) * scale));
+            const h = Math.max(32, Math.round((img.height || maxSide) * scale));
+            const cv = topDoc.createElement('canvas');
+            cv.width = w;
+            cv.height = h;
+            const ctx = cv.getContext('2d');
+            if (!ctx) { resolve(''); return; }
+            ctx.drawImage(img, 0, 0, w, h);
+            let out = '';
+            try { out = cv.toDataURL('image/webp', 0.72); } catch {}
+            if (!out || out.length < 40) out = cv.toDataURL('image/jpeg', 0.72);
+            resolve(out);
+          } catch {
+            resolve('');
+          }
+        };
+        img.onerror = () => resolve('');
+        img.src = dataUrl;
+      } catch {
+        resolve('');
+      }
+    });
+  }
+
+  function moyutaiLoadLocalProfiles() {
+    try {
+      const raw = topWin.localStorage.getItem(MOYUTAI_PROFILES_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.filter((x) => x && x.name && x.sandbox) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function moyutaiSaveLocalProfile(name, sandbox) {
+    const cleanName = String(name || '').trim().slice(0, 40);
+    if (!cleanName) return [];
+    const list = moyutaiLoadLocalProfiles().filter((x) => x.name !== cleanName);
+    list.unshift({ name: cleanName, sandbox: JSON.parse(JSON.stringify(sandbox)), savedAt: Date.now() });
+    try {
+      topWin.localStorage.setItem(MOYUTAI_PROFILES_KEY, JSON.stringify(list.slice(0, 40)));
+    } catch {}
+    return list;
+  }
+
+  function moyutaiDeleteLocalProfile(name) {
+    const list = moyutaiLoadLocalProfiles().filter((x) => x.name !== name);
+    try {
+      topWin.localStorage.setItem(MOYUTAI_PROFILES_KEY, JSON.stringify(list));
+    } catch {}
+    return list;
+  }
+
+  // ==================== 角色 / 服装文本解析（保持向后兼容） ====================
+  function moyutaiParseCharPrompt(rawContent, rec, stripDefaultOutfit) {
+    const text = String(rawContent || '').trim();
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    let ctag = '';
+    let appearance = '';
+    let body = '';
+    let defaultOutfit = '';
+    let gender = 'unknown';
+
+    for (const line of lines) {
+      let m = line.match(/角色的tag是\s*([^，。]+)/i);
+      if (m && !ctag) ctag = m[1].trim();
+      m = line.match(/角色的外貌tag是\s*([^。]+)/i);
+      if (m) appearance = m[1].trim();
+      m = line.match(/角色的身材tag是\s*([^。]+)/i);
+      if (m) body = m[1].trim();
+      m = line.match(/原作的服装tag是\s*([^。]+)/i);
+      if (m) defaultOutfit = m[1].trim();
+      if (/角色性别[:：]\s*女/.test(line)) gender = 'female';
+      else if (/角色性别[:：]\s*男/.test(line)) gender = 'male';
+      else if (/角色性别[:：]\s*(其他|未知|扶她|双性)/.test(line)) gender = 'other';
+    }
+
+    if (!ctag && !appearance) {
+      const cleaned = text.replace(/[\u4e00-\u9fff]+[：:]/g, '').replace(/[。；]/g, ', ').trim();
+      appearance = cleaned;
+    }
+
+    const parts = [];
+    if (ctag) parts.push(ctag);
+    if (appearance) parts.push(appearance);
+    if (body) parts.push(body);
+    if (!stripDefaultOutfit && defaultOutfit) parts.push(defaultOutfit);
+    return {
+      name: rec ? rec[0] : '',
+      work: rec && rec[2] ? (rec[2][0] || '') : '',
+      ctag,
+      appearance,
+      body,
+      defaultOutfit,
+      gender,
+      prompt: parts.join(', ').replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, ''),
+    };
+  }
+
+  function moyutaiParseOutfitPrompt(outfitRec) {
+    if (!outfitRec) return '';
+    if (typeof outfitRec === 'string') return outfitRec.trim();
+    const tags = outfitRec[3] || outfitRec.tags || outfitRec.p || '';
+    return String(tags).trim();
+  }
+
+  // ==================== 标签格式化与 ComfyUI/SD 语法转换 ====================
+  function moyutaiFormatTokenEn(tok) {
+    if (!tok) return '';
+    const inner = String(tok.inner || '').trim();
+    if (!inner) return '';
+    const w = Number(tok.weight);
+    if (Number.isFinite(w) && Math.abs(w - 1) > 0.01) {
+      const ws = String(Math.round(w * 100) / 100);
+      return `${ws}::${inner}::`;
+    }
+    return inner;
+  }
+
+  function moyutaiWrapBlockWeight(text, weight, isComfyOrSd) {
+    const clean = String(text || '').trim();
+    if (!clean) return '';
+    const w = Number(weight);
+    if (!Number.isFinite(w) || Math.abs(w - 1) <= 0.01) return clean;
+    const ws = String(Math.round(w * 100) / 100);
+    if (isComfyOrSd) {
+      return clean
+        .split(/\s*,\s*/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .map((t) => (/^<lora:[^>]+>$/i.test(t) ? t : `(${t}:${ws})`))
+        .join(', ');
+    }
+    return `${ws}::${clean}::`;
+  }
+
+  function moyutaiConvertPromptForComfyOrSd(rawPrompt) {
+    let s = String(rawPrompt || '').trim();
+    if (!s) return '';
+    const loraKeep = [];
+    s = s.replace(/<lora:[^>]+>/gi, (m) => {
+      const key = `__FGLORA_${loraKeep.length}__`;
+      loraKeep.push(m);
+      return key;
+    });
+    const tokens = typeof tagZhSplitTokens === 'function'
+      ? tagZhSplitTokens(s)
+      : s.split(',').map((t) => ({ inner: t.trim(), weight: 1 }));
+    const out = [];
+    for (const tok of tokens) {
+      let inner = String(tok.inner || '').trim();
+      if (!inner) continue;
+      inner = inner.replace(/^(target|source|mutual)#/i, '').trim();
+      if (!inner) continue;
+      if (/^__FGLORA_\d+__$/.test(inner)) {
+        out.push(inner);
+        continue;
+      }
+      inner = inner.replace(/(?<!\\)([()])/g, '\\$1');
+      const w = Number(tok.weight);
+      if (Number.isFinite(w) && Math.abs(w - 1) > 0.01) {
+        const ws = String(Math.round(w * 100) / 100);
+        out.push(`(${inner}:${ws})`);
+      } else {
+        out.push(inner);
+      }
+    }
+    let res = out.join(', ');
+    loraKeep.forEach((m, i) => {
+      res = res.replace(`__FGLORA_${i}__`, m);
+    });
+    return res;
+  }
+
+  // ==================== 中英词典双向补全搜索（8,420 高频词库 + 87,346 全量词典） ====================
+  function moyutaiSearchAutocomplete(query, limit = 18) {
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return [];
+    const results = [];
+    const seen = new Set();
+    const isChinese = /[\u4e00-\u9fff]/.test(q);
+
+    // 1. 优先搜索精选 Danbooru 高频标签库（8,420 条，有分类和热度）
+    if (typeof tagZhState !== 'undefined' && tagZhState && tagZhState.bank && tagZhState.bank.categories) {
+      const cats = tagZhState.bank.categories;
+      for (const [catName, list] of Object.entries(cats)) {
+        if (!Array.isArray(list)) continue;
+        for (const item of list) {
+          if (!Array.isArray(item) || !item[0]) continue;
+          const en = String(item[0]);
+          const zh = String(item[1] || '');
+          const enL = en.toLowerCase();
+          const zhL = zh.toLowerCase();
+          let score = 0;
+          if (isChinese) {
+            if (zhL === q) score = 120;
+            else if (zhL.startsWith(q)) score = 95;
+            else if (zhL.includes(q)) score = 70;
+          } else {
+            if (enL === q) score = 120;
+            else if (enL.startsWith(q)) score = 100;
+            else if (enL.includes(q)) score = 72;
+            else if (zhL.includes(q)) score = 55;
+          }
+          if (score > 0 && !seen.has(enL)) {
+            seen.add(enL);
+            results.push({ en, zh, cat: catName, score });
+          }
+        }
+      }
+    }
+
+    // 2. 补充搜索全量 87k 中英词典（dict 优先于 ai）
+    if (results.length < limit * 2 && typeof tagZhState !== 'undefined' && tagZhState && tagZhState.loaded) {
+      const sources = [
+        { map: tagZhState.dict, baseBonus: 12 },
+        { map: tagZhState.ai, baseBonus: 0 },
+      ];
+      for (const src of sources) {
+        if (!src.map) continue;
+        let scanned = 0;
+        for (const [enRaw, zhRaw] of Object.entries(src.map)) {
+          if (results.length >= 160 && scanned > 20000) break;
+          scanned++;
+          const enL = enRaw.toLowerCase();
+          if (seen.has(enL)) continue;
+          const zh = String(zhRaw || '');
+          const zhL = zh.toLowerCase();
+          let score = 0;
+          if (isChinese) {
+            if (zhL === q) score = 100 + src.baseBonus;
+            else if (zhL.startsWith(q)) score = 78 + src.baseBonus;
+            else if (zhL.includes(q)) score = 48 + src.baseBonus;
+          } else {
+            if (enL === q) score = 100 + src.baseBonus;
+            else if (enL.startsWith(q)) score = 82 + src.baseBonus;
+            else if (enL.includes(q)) score = 45 + src.baseBonus;
+          }
+          if (score > 0) {
+            seen.add(enL);
+            results.push({ en: enRaw.replace(/_/g, ' '), zh, cat: '词典', score });
+          }
+        }
+      }
+    }
+
+    results.sort((a, b) => b.score - a.score || a.en.length - b.en.length);
+    return results.slice(0, limit);
+  }
+
+  // ==================== 智绘姬全配置深度探测（支持读取全部未激活后端、全部配置档位、全部画风预设） ====================
+  function moyutaiDetectChatu8Raw() {
+    try {
+      const ctx = typeof getSillyTavernContext === 'function' ? getSillyTavernContext() : null;
+      const conf = ctx && ctx.extensionSettings ? ctx.extensionSettings['st-chatu8'] : null;
+      if (!conf || typeof conf !== 'object') {
+        return { available: false, conf: null, ctx: null };
+      }
+      return { available: true, conf, ctx };
+    } catch {
+      return { available: false, conf: null, ctx: null };
+    }
+  }
+
+  function moyutaiInspectChatu8(injectedConf) {
+    const raw = injectedConf ? { available: true, conf: injectedConf, ctx: null } : moyutaiDetectChatu8Raw();
+    if (!raw.available || !raw.conf) {
+      return {
+        available: false,
+        enabled: false,
+        mode: '',
+        activeMode: '',
+        naiModel: '',
+        isNaiV4Plus: false,
+        isComfyOrSd: false,
+        activeYusheId: '',
+        yusheNames: [],
+        yusheMap: {},
+        comfyWorkers: [],
+        backends: {},
+        hiddenFlags: {},
+        conf: null,
+        ctx: null,
+      };
+    }
+    const conf = raw.conf;
+    const activeMode = String(conf.mode || '').toLowerCase();
+    const yusheRaw = conf.yushe && typeof conf.yushe === 'object' ? conf.yushe : {};
+    const yusheMap = {};
+    for (const [k, v] of Object.entries(yusheRaw)) {
+      if (k === '__fg_moyutai_tmp__') continue;
+      if (!v || typeof v !== 'object') continue;
+      yusheMap[k] = {
+        fixedPrompt: String(v.fixedPrompt || ''),
+        fixedPrompt_end: String(v.fixedPrompt_end || ''),
+        negativePrompt: String(v.negativePrompt || ''),
+      };
+    }
+    const yusheNames = Object.keys(yusheMap);
+
+    const getYusheIdFor = (m) => {
+      if (m === 'novelai') return String(conf.yusheid_novelai || '默认');
+      if (m === 'comfyui') return String(conf.yusheid_comfyui || '默认');
+      if (m === 'sd') return String(conf.yusheid_sd || '默认');
+      if (m === 'runninghub') return String(conf.yusheid_runninghub || '默认');
+      return String(conf.yusheid_novelai || conf.yusheid_comfyui || '默认');
+    };
+
+    const comfyWorkers = conf.workers && typeof conf.workers === 'object'
+      ? Object.keys(conf.workers)
+      : [];
+
+    const readProfiles = (key) => {
+      const p = conf[key];
+      if (!p || typeof p !== 'object') return {};
+      const out = {};
+      for (const [pk, pv] of Object.entries(p)) {
+        if (pv && typeof pv === 'object') out[pk] = { ...pv };
+      }
+      return out;
+    };
+
+    const naiModel = String(conf.novelaimode || '');
+    const isNaiV4Plus = activeMode === 'novelai' && (/nai-diffusion-[45]/i.test(naiModel) || !naiModel);
+
+    const backends = {
+      novelai: {
+        id: 'novelai',
+        label: 'NovelAI',
+        active: activeMode === 'novelai',
+        ready: Boolean(String(conf.novelaiApi || '').trim() || String(conf.cloudQueueUrl || '').trim()),
+        activeProfileId: String(conf.novelai_profile_id || '默认'),
+        profiles: readProfiles('novelai_profiles'),
+        yusheId: getYusheIdFor('novelai'),
+        current: {
+          naiModel: String(conf.novelaimode || 'nai-diffusion-5-full'),
+          naiSteps: String(conf.novelai_steps ?? '28'),
+          naiScale: String(conf.nai3Scale ?? '5'),
+          naiCfgRescale: String(conf.cfg_rescale ?? '0'),
+          naiSampler: String(conf.novelai_sampler || 'k_euler_ancestral'),
+          naiSchedule: String(conf.novelai_v5_schedule || conf.Schedule || 'karras'),
+          naiSeed: String(conf.novelai_seed ?? '-1'),
+          naiUcp: String(conf.UCP_novelai ?? '0'),
+          naiAqt: conf.AQT_novelai === true || conf.AQT_novelai === 'true' ? 'on' : 'off',
+          naiAiUseCoords: conf.AI_use_coords === true || conf.AI_use_coords === 'true' ? 'true' : 'false',
+          naiVariety: conf.nai3Variety === true || conf.nai3Variety === 'true' ? 'true' : 'false',
+          naiDecrisp: conf.nai3Deceisp === true || conf.nai3Deceisp === 'true' ? 'true' : 'false',
+          naiSm: conf.sm === true || conf.sm === 'true' ? 'true' : 'false',
+          naiDyn: conf.dyn === true || conf.dyn === 'true' ? 'true' : 'false',
+          naiV5Effort: String(conf.novelai_v5_effort ?? ''),
+          naiFurry: conf.addFurryDataset === true || conf.addFurryDataset === 'true' ? 'true' : 'false',
+          naiVibeTransfer: conf.nai3VibeTransfer === true || conf.nai3VibeTransfer === 'true' ? 'true' : 'false',
+          naiCharRef: conf.nai3CharRef === true || conf.nai3CharRef === 'true' ? 'true' : 'false',
+          naiPreciseCharRef: conf.nai5PreciseCharRef === true || conf.nai5PreciseCharRef === 'true' ? 'true' : 'false',
+        },
+      },
+      comfyui: {
+        id: 'comfyui',
+        label: 'ComfyUI',
+        active: activeMode === 'comfyui',
+        ready: Boolean(String(conf.comfyuiUrl || '').trim()),
+        activeProfileId: String(conf.comfyui_profile_id || '默认'),
+        profiles: readProfiles('comfyui_profiles'),
+        yusheId: getYusheIdFor('comfyui'),
+        workers: comfyWorkers,
+        current: {
+          comfyUrl: String(conf.comfyuiUrl || ''),
+          comfyModel: String(conf.MODEL_NAME || ''),
+          comfyVae: String(conf.comfyui_vae || ''),
+          comfyClip: String(conf.comfyuiCLIPName || ''),
+          comfyWorkerId: String(conf.workerid || ''),
+          comfySteps: String(conf.comfyui_steps ?? '20'),
+          comfyCfg: String(conf.cfg_comfyui ?? '7'),
+          comfySampler: String(conf.comfyuisamplerName || 'euler'),
+          comfyScheduler: String(conf.comfyui_scheduler || 'normal'),
+          comfySeed: String(conf.comfyui_seed ?? '-1'),
+          comfyAqt: String(conf.AQT_comfyui || ''),
+          comfyUcp: String(conf.UCP_comfyui || ''),
+        },
+      },
+      sd: {
+        id: 'sd',
+        label: 'SD WebUI',
+        active: activeMode === 'sd',
+        ready: Boolean(String(conf.sdUrl || '').trim()),
+        activeProfileId: '默认',
+        profiles: {},
+        yusheId: getYusheIdFor('sd'),
+        current: {
+          sdUrl: String(conf.sdUrl || ''),
+        },
+      },
+      runninghub: {
+        id: 'runninghub',
+        label: 'RunningHub',
+        active: activeMode === 'runninghub',
+        ready: Boolean(String(conf.runninghub_apiKey || '').trim()),
+        activeProfileId: String(conf.runninghub_profile_id || '默认'),
+        profiles: readProfiles('runninghub_profiles'),
+        yusheId: getYusheIdFor('runninghub'),
+        current: {
+          rhModel: String(conf.runninghub_model || ''),
+          rhSteps: String(conf.runninghub_steps ?? '20'),
+          rhCfg: String(conf.runninghub_cfg ?? '7'),
+          rhSampler: String(conf.runninghub_sampler_name || 'euler'),
+          rhScheduler: String(conf.runninghub_scheduler || 'normal'),
+          rhSeed: String(conf.runninghub_seed ?? '-1'),
+          rhAqt: String(conf.AQT_runninghub || ''),
+          rhUcp: String(conf.UCP_runninghub || ''),
+        },
+      },
+    };
+
+    return {
+      available: true,
+      enabled: conf.scriptEnabled === true || conf.scriptEnabled === 'true',
+      mode: activeMode,
+      activeMode,
+      naiModel,
+      isNaiV4Plus,
+      isComfyOrSd: activeMode === 'comfyui' || activeMode === 'sd' || activeMode === 'runninghub',
+      activeYusheId: getYusheIdFor(activeMode),
+      yusheNames,
+      yusheMap,
+      comfyWorkers,
+      backends,
+      hiddenFlags: {
+        randomYushe: conf.randomYushe === true || conf.randomYushe === 'true',
+        promptTriggersEnabled: conf.promptTriggersEnabled === true || conf.promptTriggersEnabled === 'true',
+        aiAutonomousResolution: conf.aiAutonomousResolution === true || conf.aiAutonomousResolution === 'true',
+        naiAqt: backends.novelai.current.naiAqt === 'on',
+        naiUcp: backends.novelai.current.naiUcp,
+        naiAiUseCoords: backends.novelai.current.naiAiUseCoords === 'true',
+        comfyAqt: backends.comfyui.current.comfyAqt,
+        comfyUcp: backends.comfyui.current.comfyUcp,
+      },
+      conf,
+      ctx: raw.ctx,
+    };
+  }
+
+  function moyutaiGetEffectiveBackend(state, chatu8Info) {
+    const sb = state && state.sandbox ? state.sandbox : {};
+    if (sb.targetBackend && sb.targetBackend !== 'follow') return sb.targetBackend;
+    return (chatu8Info && chatu8Info.mode) || 'novelai';
+  }
+
+  // 把智绘姬某个已保存的 profile 档位快速导入到摸鱼台沙盒字段（绝不修改智绘姬原对象）
+  function moyutaiImportChatu8ProfileIntoSandbox(sandbox, backendId, profileName, profileObj) {
+    const sb = { ...moyutaiDefaultSandbox(), ...(sandbox || {}) };
+    const p = profileObj && typeof profileObj === 'object' ? profileObj : {};
+    sb.targetBackend = backendId || sb.targetBackend;
+    sb.sourceProfile = `${backendId}:${profileName}`;
+    if (backendId === 'novelai') {
+      if (p.novelaimode != null) sb.naiModel = String(p.novelaimode);
+      if (p.novelai_steps != null) sb.naiSteps = String(p.novelai_steps);
+      if (p.nai3Scale != null) sb.naiScale = String(p.nai3Scale);
+      if (p.cfg_rescale != null) sb.naiCfgRescale = String(p.cfg_rescale);
+      if (p.novelai_sampler != null) sb.naiSampler = String(p.novelai_sampler);
+      if (p.novelai_v5_schedule || p.Schedule) sb.naiSchedule = String(p.novelai_v5_schedule || p.Schedule);
+      if (p.novelai_seed != null) sb.naiSeed = String(p.novelai_seed);
+      if (p.UCP_novelai != null) sb.naiUcp = String(p.UCP_novelai);
+      if (p.AQT_novelai != null) sb.naiAqt = (p.AQT_novelai === true || p.AQT_novelai === 'true') ? 'on' : 'off';
+      if (p.AI_use_coords != null) sb.naiAiUseCoords = (p.AI_use_coords === true || p.AI_use_coords === 'true') ? 'true' : 'false';
+      if (p.nai3Variety != null) sb.naiVariety = (p.nai3Variety === true || p.nai3Variety === 'true') ? 'true' : 'false';
+      if (p.nai3Deceisp != null) sb.naiDecrisp = (p.nai3Deceisp === true || p.nai3Deceisp === 'true') ? 'true' : 'false';
+      if (p.sm != null) sb.naiSm = (p.sm === true || p.sm === 'true') ? 'true' : 'false';
+      if (p.dyn != null) sb.naiDyn = (p.dyn === true || p.dyn === 'true') ? 'true' : 'false';
+      if (p.novelai_v5_effort != null) sb.naiV5Effort = String(p.novelai_v5_effort);
+      if (p.addFurryDataset != null) sb.naiFurry = (p.addFurryDataset === true || p.addFurryDataset === 'true') ? 'true' : 'false';
+      if (p.nai3VibeTransfer != null) sb.naiVibeTransfer = (p.nai3VibeTransfer === true || p.nai3VibeTransfer === 'true') ? 'true' : 'false';
+      if (p.nai3CharRef != null) sb.naiCharRef = (p.nai3CharRef === true || p.nai3CharRef === 'true') ? 'true' : 'false';
+      if (p.nai5PreciseCharRef != null) sb.naiPreciseCharRef = (p.nai5PreciseCharRef === true || p.nai5PreciseCharRef === 'true') ? 'true' : 'false';
+    } else if (backendId === 'comfyui') {
+      if (p.MODEL_NAME != null) sb.comfyModel = String(p.MODEL_NAME);
+      if (p.comfyui_vae != null) sb.comfyVae = String(p.comfyui_vae);
+      if (p.comfyuiCLIPName != null) sb.comfyClip = String(p.comfyuiCLIPName);
+      if (p.workerid != null) sb.comfyWorkerId = String(p.workerid);
+      if (p.comfyui_steps != null) sb.comfySteps = String(p.comfyui_steps);
+      if (p.cfg_comfyui != null) sb.comfyCfg = String(p.cfg_comfyui);
+      if (p.comfyuisamplerName != null) sb.comfySampler = String(p.comfyuisamplerName);
+      if (p.comfyui_scheduler != null) sb.comfyScheduler = String(p.comfyui_scheduler);
+      if (p.comfyui_seed != null) sb.comfySeed = String(p.comfyui_seed);
+      if (p.AQT_comfyui != null) sb.comfyAqt = String(p.AQT_comfyui);
+      if (p.UCP_comfyui != null) sb.comfyUcp = String(p.UCP_comfyui);
+    } else if (backendId === 'runninghub') {
+      if (p.runninghub_model != null) sb.rhModel = String(p.runninghub_model);
+      if (p.runninghub_steps != null) sb.rhSteps = String(p.runninghub_steps);
+      if (p.runninghub_cfg != null) sb.rhCfg = String(p.runninghub_cfg);
+      if (p.runninghub_sampler_name != null) sb.rhSampler = String(p.runninghub_sampler_name);
+      if (p.runninghub_scheduler != null) sb.rhScheduler = String(p.runninghub_scheduler);
+      if (p.runninghub_seed != null) sb.rhSeed = String(p.runninghub_seed);
+      if (p.AQT_runninghub != null) sb.rhAqt = String(p.AQT_runninghub);
+      if (p.UCP_runninghub != null) sb.rhUcp = String(p.UCP_runninghub);
+    }
+    return sb;
+  }
+
+  // ==================== 跨引擎零污染沙盒（100% 原子恢复，绝不触碰 API Key，绝不污染原预设） ====================
+  function moyutaiApplyChatu8SandboxOverrides(conf, sandbox, modeOverride, extraOpts) {
+    if (!conf || typeof conf !== 'object' || !sandbox || typeof sandbox !== 'object') {
+      return { applied: false, crossEngineSwitched: false, restore: () => {} };
+    }
+    const origMode = String(conf.mode || '').toLowerCase();
+    const targetMode = String(
+      modeOverride
+      || (sandbox.targetBackend && sandbox.targetBackend !== 'follow' ? sandbox.targetBackend : '')
+      || origMode
+      || 'novelai'
+    ).toLowerCase();
+
+    const yusheIdKey = targetMode === 'novelai' ? 'yusheid_novelai'
+      : targetMode === 'comfyui' ? 'yusheid_comfyui'
+      : targetMode === 'sd' ? 'yusheid_sd'
+      : targetMode === 'runninghub' ? 'yusheid_runninghub'
+      : 'yusheid_novelai';
+
+    const savedFields = new Map();
+    const setField = (k, val) => {
+      if (!savedFields.has(k)) {
+        savedFields.set(k, { existed: Object.prototype.hasOwnProperty.call(conf, k), value: conf[k] });
+      }
+      conf[k] = val;
+    };
+    const setBoolLike = (k, flagStr) => {
+      if (flagStr !== 'true' && flagStr !== 'false' && flagStr !== 'on' && flagStr !== 'off') return;
+      const truthy = flagStr === 'true' || flagStr === 'on';
+      const origIsBool = typeof conf[k] === 'boolean';
+      setField(k, origIsBool ? truthy : (truthy ? 'true' : 'false'));
+    };
+
+    // 1. 跨引擎临时借用：当目标引擎与智绘姬当前活跃 mode 不同时，借用智绘姬内部 DOM 切换器挂载目标监听器
+    let crossEngineSwitched = false;
+    const switchModeDom = (extraOpts && typeof extraOpts.switchModeDom === 'function')
+      ? extraOpts.switchModeDom
+      : (newMode) => {
+        try {
+          const sel = topDoc.querySelector('#st-chatu8-settings #mode, #ch-settings-modal #mode');
+          if (!sel) return false;
+          sel.value = newMode;
+          sel.dispatchEvent(new topWin.Event('change', { bubbles: true }));
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+    if (origMode && targetMode && targetMode !== origMode) {
+      setField('mode', targetMode);
+      crossEngineSwitched = Boolean(switchModeDom(targetMode));
+    }
+
+    // 2. 画风预设隔离（绝不改动原预设内容；custom 模式只写隔离临时键 __fg_moyutai_tmp__）
+    let tmpYusheCreated = false;
+    let savedTmpYushe = null;
+    const TMP_KEY = '__fg_moyutai_tmp__';
+
+    if (sandbox.mode === 'preset' && sandbox.presetId) {
+      if (conf.yushe && Object.prototype.hasOwnProperty.call(conf.yushe, sandbox.presetId)) {
+        setField(yusheIdKey, sandbox.presetId);
+        if (Object.prototype.hasOwnProperty.call(conf, 'randomYushe')) {
+          setField('randomYushe', typeof conf.randomYushe === 'boolean' ? false : 'false');
+        }
+      }
+    } else if (sandbox.mode === 'custom') {
+      if (!conf.yushe || typeof conf.yushe !== 'object') {
+        setField('yushe', {});
+      }
+      if (Object.prototype.hasOwnProperty.call(conf.yushe, TMP_KEY)) {
+        savedTmpYushe = conf.yushe[TMP_KEY];
+      }
+      conf.yushe[TMP_KEY] = {
+        fixedPrompt: String(sandbox.fixedPrompt || ''),
+        fixedPrompt_end: String(sandbox.fixedPromptEnd || ''),
+        negativePrompt: String(sandbox.negativePrompt || ''),
+      };
+      tmpYusheCreated = true;
+      setField(yusheIdKey, TMP_KEY);
+      if (Object.prototype.hasOwnProperty.call(conf, 'randomYushe')) {
+        setField('randomYushe', typeof conf.randomYushe === 'boolean' ? false : 'false');
+      }
+    }
+
+    // 3. 临时屏蔽可能干扰出图的触发词
+    if (sandbox.disablePromptTriggers && Object.prototype.hasOwnProperty.call(conf, 'promptTriggersEnabled')) {
+      setBoolLike('promptTriggersEnabled', 'false');
+    }
+
+    // 4. 分引擎全参数覆写（绝不触碰 novelaiApi / comfyuiUrl / sdUrl / runninghub_apiKey）
+    if (targetMode === 'novelai') {
+      if (sandbox.naiModel) setField('novelaimode', String(sandbox.naiModel));
+      if (sandbox.naiSteps !== '' && sandbox.naiSteps != null) setField('novelai_steps', String(sandbox.naiSteps));
+      if (sandbox.naiScale !== '' && sandbox.naiScale != null) setField('nai3Scale', String(sandbox.naiScale));
+      if (sandbox.naiCfgRescale !== '' && sandbox.naiCfgRescale != null) setField('cfg_rescale', String(sandbox.naiCfgRescale));
+      if (sandbox.naiSampler) setField('novelai_sampler', String(sandbox.naiSampler));
+      if (sandbox.naiSchedule) {
+        setField('Schedule', String(sandbox.naiSchedule));
+        setField('novelai_v5_schedule', String(sandbox.naiSchedule));
+      }
+      if (sandbox.naiSeed !== '' && sandbox.naiSeed != null) setField('novelai_seed', String(sandbox.naiSeed));
+      if (sandbox.naiUcp !== '' && sandbox.naiUcp != null) setField('UCP_novelai', String(sandbox.naiUcp));
+      if (sandbox.naiV5Effort !== '' && sandbox.naiV5Effort != null) setField('novelai_v5_effort', String(sandbox.naiV5Effort));
+      setBoolLike('AQT_novelai', sandbox.naiAqt);
+      setBoolLike('AI_use_coords', sandbox.naiAiUseCoords);
+      setBoolLike('nai3Variety', sandbox.naiVariety);
+      setBoolLike('nai3Deceisp', sandbox.naiDecrisp);
+      setBoolLike('sm', sandbox.naiSm);
+      setBoolLike('dyn', sandbox.naiDyn);
+      setBoolLike('addFurryDataset', sandbox.naiFurry);
+      setBoolLike('nai3VibeTransfer', sandbox.naiVibeTransfer);
+      setBoolLike('nai3CharRef', sandbox.naiCharRef);
+      setBoolLike('nai5PreciseCharRef', sandbox.naiPreciseCharRef);
+    } else if (targetMode === 'comfyui') {
+      if (sandbox.comfySteps !== '' && sandbox.comfySteps != null) setField('comfyui_steps', String(sandbox.comfySteps));
+      if (sandbox.comfyCfg !== '' && sandbox.comfyCfg != null) setField('cfg_comfyui', String(sandbox.comfyCfg));
+      if (sandbox.comfySampler) setField('comfyuisamplerName', String(sandbox.comfySampler));
+      if (sandbox.comfyScheduler) setField('comfyui_scheduler', String(sandbox.comfyScheduler));
+      if (sandbox.comfySeed !== '' && sandbox.comfySeed != null) setField('comfyui_seed', String(sandbox.comfySeed));
+      if (sandbox.comfyModel) setField('MODEL_NAME', String(sandbox.comfyModel));
+      if (sandbox.comfyVae) setField('comfyui_vae', String(sandbox.comfyVae));
+      if (sandbox.comfyClip) setField('comfyuiCLIPName', String(sandbox.comfyClip));
+      if (sandbox.comfyWorkerId && conf.workers && Object.prototype.hasOwnProperty.call(conf.workers, sandbox.comfyWorkerId)) {
+        setField('workerid', String(sandbox.comfyWorkerId));
+        setField('worker', conf.workers[sandbox.comfyWorkerId]);
+      }
+      if (sandbox.comfyAqt !== null && sandbox.comfyAqt !== undefined) {
+        setField('AQT_comfyui', String(sandbox.comfyAqt));
+      }
+      if (sandbox.comfyUcp !== null && sandbox.comfyUcp !== undefined) {
+        setField('UCP_comfyui', String(sandbox.comfyUcp));
+      }
+    } else if (targetMode === 'runninghub') {
+      if (sandbox.rhSteps !== '' && sandbox.rhSteps != null) setField('runninghub_steps', String(sandbox.rhSteps));
+      if (sandbox.rhCfg !== '' && sandbox.rhCfg != null) setField('runninghub_cfg', String(sandbox.rhCfg));
+      if (sandbox.rhSampler) setField('runninghub_sampler_name', String(sandbox.rhSampler));
+      if (sandbox.rhScheduler) setField('runninghub_scheduler', String(sandbox.rhScheduler));
+      if (sandbox.rhSeed !== '' && sandbox.rhSeed != null) setField('runninghub_seed', String(sandbox.rhSeed));
+      if (sandbox.rhModel) setField('runninghub_model', String(sandbox.rhModel));
+      if (sandbox.rhAqt !== null && sandbox.rhAqt !== undefined) setField('AQT_runninghub', String(sandbox.rhAqt));
+      if (sandbox.rhUcp !== null && sandbox.rhUcp !== undefined) setField('UCP_runninghub', String(sandbox.rhUcp));
+    }
+
+    let restored = false;
+    const restore = () => {
+      if (restored) return;
+      restored = true;
+      try {
+        if (tmpYusheCreated && conf.yushe && typeof conf.yushe === 'object') {
+          if (savedTmpYushe !== null) conf.yushe[TMP_KEY] = savedTmpYushe;
+          else delete conf.yushe[TMP_KEY];
+        }
+        for (const [k, snap] of savedFields.entries()) {
+          if (snap.existed) conf[k] = snap.value;
+          else delete conf[k];
+        }
+        if (crossEngineSwitched && origMode) {
+          switchModeDom(origMode);
+          conf.mode = origMode;
+        }
+      } catch {}
+    };
+
+    return { applied: savedFields.size > 0 || tmpYusheCreated, targetMode, crossEngineSwitched, restore };
+  }
+
+  // ==================== 获取当前生效的画风串（前置 / 后置 / 默认负面 + AQT/UCP 说明） ====================
+  function moyutaiResolveEffectiveStyle(state, chatu8Info) {
+    const sb = state && state.sandbox ? state.sandbox : {};
+    const effBackend = moyutaiGetEffectiveBackend(state, chatu8Info);
+    const yMap = (chatu8Info && chatu8Info.yusheMap) || {};
+    const backendObj = chatu8Info && chatu8Info.backends ? chatu8Info.backends[effBackend] : null;
+    const defaultYusheId = (backendObj && backendObj.yusheId) || (chatu8Info && chatu8Info.activeYusheId) || '默认';
+
+    let sourceLabel = '未连接智绘姬';
+    let presetName = '';
+    let fixedPrompt = '';
+    let fixedPromptEnd = '';
+    let negativePrompt = '';
+
+    if (sb.mode === 'custom') {
+      sourceLabel = '摸鱼台沙盒自定义画风（不影响智绘姬）';
+      presetName = sb.presetId ? `${sb.presetId} · 已魔改` : '自定义画风';
+      fixedPrompt = String(sb.fixedPrompt || '').trim();
+      fixedPromptEnd = String(sb.fixedPromptEnd || '').trim();
+      negativePrompt = String(sb.negativePrompt || '').trim();
+    } else if (sb.mode === 'preset' && sb.presetId && yMap[sb.presetId]) {
+      sourceLabel = `借用智绘姬画风「${sb.presetId}」`;
+      presetName = sb.presetId;
+      fixedPrompt = yMap[sb.presetId].fixedPrompt;
+      fixedPromptEnd = yMap[sb.presetId].fixedPrompt_end;
+      negativePrompt = yMap[sb.presetId].negativePrompt;
+    } else if (chatu8Info && chatu8Info.available) {
+      const y = yMap[defaultYusheId] || { fixedPrompt: '', fixedPrompt_end: '', negativePrompt: '' };
+      sourceLabel = `跟随智绘姬「${defaultYusheId}」`;
+      presetName = defaultYusheId;
+      fixedPrompt = y.fixedPrompt;
+      fixedPromptEnd = y.fixedPrompt_end;
+      negativePrompt = y.negativePrompt;
+    }
+
+    // 计算生效的 AQT / UCP 附加词说明
+    let autoQualityNote = '';
+    let autoNegativeText = '';
+    if (effBackend === 'novelai') {
+      const aqtOn = sb.naiAqt === 'on'
+        ? true
+        : sb.naiAqt === 'off'
+          ? false
+          : Boolean(backendObj && backendObj.current && backendObj.current.naiAqt === 'on');
+      if (aqtOn) autoQualityNote = 'NAI 官网自动质量词 (AQT: 已开启)';
+      const ucpVal = sb.naiUcp !== '' && sb.naiUcp != null
+        ? String(sb.naiUcp)
+        : (backendObj && backendObj.current ? String(backendObj.current.naiUcp ?? '0') : '0');
+      if (ucpVal !== '3') {
+        autoNegativeText = `NAI 预设负面 UCP=${MOYUTAI_NAI_UCP_LABELS[ucpVal] || ucpVal}`;
+      }
+    } else if (effBackend === 'comfyui') {
+      const aqt = sb.comfyAqt !== null && sb.comfyAqt !== undefined
+        ? String(sb.comfyAqt).trim()
+        : String((backendObj && backendObj.current && backendObj.current.comfyAqt) || '').trim();
+      const ucp = sb.comfyUcp !== null && sb.comfyUcp !== undefined
+        ? String(sb.comfyUcp).trim()
+        : String((backendObj && backendObj.current && backendObj.current.comfyUcp) || '').trim();
+      if (aqt) autoQualityNote = aqt;
+      if (ucp) autoNegativeText = ucp;
+    } else if (effBackend === 'runninghub') {
+      const aqt = sb.rhAqt !== null && sb.rhAqt !== undefined
+        ? String(sb.rhAqt).trim()
+        : String((backendObj && backendObj.current && backendObj.current.rhAqt) || '').trim();
+      const ucp = sb.rhUcp !== null && sb.rhUcp !== undefined
+        ? String(sb.rhUcp).trim()
+        : String((backendObj && backendObj.current && backendObj.current.rhUcp) || '').trim();
+      if (aqt) autoQualityNote = aqt;
+      if (ucp) autoNegativeText = ucp;
+    }
+
+    return {
+      effBackend,
+      sourceLabel,
+      presetName,
+      fixedPrompt,
+      fixedPromptEnd,
+      negativePrompt,
+      autoQualityNote,
+      autoNegativeText,
+    };
+  }
+
+  // ==================== 核心组装器（完全兼容旧版单测 + 扩展支持 W.O.F 积木块 & 发包透视镜） ====================
+  function moyutaiAssemblePrompt(state, chatu8Info) {
+    const st = state || {};
+    const effBackend = moyutaiGetEffectiveBackend(st, chatu8Info);
+    const isNaiBackend = effBackend === 'novelai';
+    const isComfyOrSd = effBackend === 'comfyui' || effBackend === 'sd' || effBackend === 'runninghub'
+      || Boolean(chatu8Info && chatu8Info.isComfyOrSd && !(st.sandbox && st.sandbox.targetBackend === 'novelai'));
+    const naiModelStr = (st.sandbox && st.sandbox.naiModel)
+      || (chatu8Info && chatu8Info.backends && chatu8Info.backends.novelai && chatu8Info.backends.novelai.current.naiModel)
+      || (chatu8Info && chatu8Info.naiModel)
+      || 'nai-diffusion-5-full';
+    const isNaiV4Plus = isNaiBackend && (
+      (chatu8Info && typeof chatu8Info.isNaiV4Plus === 'boolean' && !(st.sandbox && st.sandbox.targetBackend === 'novelai') && !(st.sandbox && st.sandbox.naiModel))
+        ? chatu8Info.isNaiV4Plus
+        : (/nai-diffusion-[45]/i.test(naiModelStr) || !naiModelStr)
+    );
+
+    const blocks = Array.isArray(st.blocks) ? st.blocks : [];
+    const negParts = [];
+    for (const blk of blocks) {
+      if (blk && blk.enabled !== false && blk.kind === 'negative' && blk.tagsText) {
+        negParts.push(moyutaiWrapBlockWeight(blk.tagsText, blk.weight, false));
+      }
+    }
+    if (st.customNegative && String(st.customNegative).trim()) {
+      negParts.push(String(st.customNegative).trim());
+    }
+    const rawUserNegative = negParts.join(', ');
+    const negOut = isComfyOrSd ? moyutaiConvertPromptForComfyOrSd(rawUserNegative) : rawUserNegative;
+
+    // 手动纯文本覆盖模式
+    if (st.editorMode === 'raw' && st.manualPromptOverride && String(st.manualPromptOverride).trim()) {
+      const rawTxt = String(st.manualPromptOverride).trim();
+      const outTxt = isComfyOrSd ? moyutaiConvertPromptForComfyOrSd(rawTxt) : rawTxt;
+      return {
+        prompt: outTxt,
+        negative: negOut,
+        mode: isComfyOrSd ? 'comfy_sd' : 'manual',
+        sceneMain: outTxt,
+        charLines: [],
+        effBackend,
+      };
+    }
+    if (st.manualPromptOverride && String(st.manualPromptOverride).trim() && st.editorMode !== 'blocks') {
+      const rawTxt = String(st.manualPromptOverride).trim();
+      const outTxt = isComfyOrSd ? moyutaiConvertPromptForComfyOrSd(rawTxt) : rawTxt;
+      return { prompt: outTxt, negative: negOut, mode: isComfyOrSd ? 'comfy_sd' : 'manual', sceneMain: outTxt, charLines: [], effBackend };
+    }
+
+    const chars = Array.isArray(st.chars) ? st.chars : [];
+    const scene = st.sceneCard;
+    const useComfySyntax = st.useNaiDivideRoles === 'comfy_sd'
+      || (st.useNaiDivideRoles === 'auto' && isComfyOrSd);
+    const wantDivide = !useComfySyntax && (
+      st.useNaiDivideRoles === 'on'
+      || (st.useNaiDivideRoles === 'auto' && isNaiV4Plus)
+    );
+
+    // 1. 统计性别计数标签
+    let fCnt = 0; let mCnt = 0; let oCnt = 0;
+    for (const c of chars) {
+      if (c.gender === 'female') fCnt++;
+      else if (c.gender === 'male') mCnt++;
+      else oCnt++;
+    }
+    const countTags = [];
+    if (fCnt === 1) countTags.push('1girl');
+    else if (fCnt > 1) countTags.push(`${fCnt}girls`);
+    if (mCnt === 1) countTags.push('1boy');
+    else if (mCnt > 1) countTags.push(`${mCnt}boys`);
+    if (oCnt === 1 && fCnt === 0 && mCnt === 0) countTags.push('1other');
+    if (chars.length === 1) countTags.push('solo');
+
+    // 2. 全局场景主干（先聚合启用的 W.O.F 积木块，同时无缝兼容旧版 sceneCard/compCard/customTags）
+    const mainParts = [];
+    if (countTags.length) mainParts.push(countTags.join(', '));
+
+    // 收集挂载到指定角色的积木块与场景分角色组
+    const charExtraFromBlocks = chars.map(() => []);
+    const orphanCharTags = [];
+
+    if (blocks.length > 0) {
+      for (const blk of blocks) {
+        if (!blk || blk.enabled === false || blk.kind === 'negative') continue;
+        const txt = String(blk.tagsText || '').trim();
+        if (txt) {
+          const weighted = moyutaiWrapBlockWeight(txt, blk.weight, false);
+          if (Number.isInteger(blk.targetCharIdx) && blk.targetCharIdx >= 0 && blk.targetCharIdx < chars.length) {
+            charExtraFromBlocks[blk.targetCharIdx].push(weighted);
+          } else {
+            mainParts.push(weighted);
+          }
+        }
+        if (Array.isArray(blk.charGroups)) {
+          blk.charGroups.forEach((grpTxt, gi) => {
+            const gClean = String(grpTxt || '').trim();
+            if (!gClean) return;
+            const weighted = moyutaiWrapBlockWeight(gClean, blk.weight, false);
+            if (gi < chars.length) charExtraFromBlocks[gi].push(weighted);
+            else orphanCharTags.push(weighted);
+          });
+        }
+      }
+    } else if (scene && Array.isArray(scene.mainTokens)) {
+      const enabledMain = scene.mainTokens.filter((t) => t.enabled !== false).map(moyutaiFormatTokenEn).filter(Boolean);
+      if (enabledMain.length) mainParts.push(enabledMain.join(', '));
+    }
+
+    if (st.selectedMoods && st.selectedMoods.length) {
+      const moodMap = new Map(MOYUTAI_QUICK_MOODS.map((m) => [m.id, m.en]));
+      for (const id of st.selectedMoods) {
+        if (moodMap.has(id)) mainParts.push(moodMap.get(id));
+      }
+    }
+    if (blocks.length === 0 && st.compCard && st.compCard.tags) mainParts.push(st.compCard.tags);
+    if (Array.isArray(st.customTags) && st.customTags.length) {
+      const ct = st.customTags.filter((t) => t && t.enabled !== false && t.inner).map(moyutaiFormatTokenEn).filter(Boolean);
+      if (ct.length) mainParts.push(ct.join(', '));
+    }
+    if (st.customExtraPrompt && st.customExtraPrompt.trim()) mainParts.push(st.customExtraPrompt.trim());
+
+    // 3. 每个角色的完整词条
+    const charLines = [];
+    const charDetails = [];
+    const legacyCharGroups = (blocks.length === 0 && scene && Array.isArray(scene.charTokenGroups))
+      ? scene.charTokenGroups
+      : [];
+
+    for (let i = 0; i < chars.length; i++) {
+      const c = chars[i];
+      const parts = [];
+      if (c.rawOverride && c.rawOverride.trim()) {
+        parts.push(c.rawOverride.trim());
+      } else {
+        if (c.gender === 'female') parts.push('girl');
+        else if (c.gender === 'male') parts.push('boy');
+        const parsed = c._rawContent
+          ? moyutaiParseCharPrompt(c._rawContent, [c.name, [], [c.work]], c.stripDefaultOutfit !== false)
+          : { prompt: [c.ctag, c.appearance, c.body, (c.stripDefaultOutfit === false ? c.defaultOutfit : '')].filter(Boolean).join(', ') };
+        if (parsed.prompt) parts.push(parsed.prompt);
+      }
+
+      // 旧版 outfitSlot 兼容（仅当 blocks 为空时）
+      if (blocks.length === 0 && i === 0 && st.outfitSlot && st.outfitSlot.tags) {
+        parts.push(st.outfitSlot.tags);
+      }
+
+      // 挂到该角色的积木块 + 场景分组
+      if (charExtraFromBlocks[i] && charExtraFromBlocks[i].length) {
+        parts.push(charExtraFromBlocks[i].join(', '));
+      }
+
+      if (Array.isArray(c.customTags) && c.customTags.length) {
+        const cct = c.customTags.filter((t) => t && t.enabled !== false && t.inner).map(moyutaiFormatTokenEn).filter(Boolean);
+        if (cct.length) parts.push(cct.join(', '));
+      }
+
+      if (legacyCharGroups[i] && legacyCharGroups[i].length) {
+        const gTokens = legacyCharGroups[i].filter((t) => t.enabled !== false).map(moyutaiFormatTokenEn).filter(Boolean);
+        if (gTokens.length) parts.push(gTokens.join(', '));
+      }
+
+      const lineBody = parts.join(', ').replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, '');
+      const center = (Array.isArray(c.center) && c.center.length === 2) ? c.center : null;
+      const uc = String(c.uc || '').trim();
+      if (lineBody) {
+        charLines.push({ idx: i + 1, name: c.name || `角色${i + 1}`, body: lineBody, center, uc });
+        charDetails.push({ idx: i + 1, name: c.name || `角色${i + 1}`, body: lineBody, center, uc });
+      }
+    }
+
+    // 防止孤立角色槽位：若彩蛋角色分组多于已选角色数，剩余动作合并回主场景
+    if (legacyCharGroups.length > chars.length) {
+      for (let i = chars.length; i < legacyCharGroups.length; i++) {
+        const gTokens = (legacyCharGroups[i] || []).filter((t) => t.enabled !== false).map(moyutaiFormatTokenEn).filter(Boolean);
+        if (gTokens.length) orphanCharTags.push(gTokens.join(', '));
+      }
+    }
+    if (orphanCharTags.length) mainParts.push(orphanCharTags.join(', '));
+
+    const sceneMain = mainParts.join(', ').replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, '');
+
+    if (wantDivide && charLines.length >= 1) {
+      const outLines = [];
+      outLines.push(`Scene Composition: ${sceneMain || 'solo'};`);
+      for (const cl of charLines) {
+        const coordSuffix = cl.center ? ` | centers: [${Number(cl.center[0]).toFixed(2)}, ${Number(cl.center[1]).toFixed(2)}]` : '';
+        outLines.push(`Character ${cl.idx} Prompt: ${cl.body}${coordSuffix};`);
+        if (cl.uc) outLines.push(`Character ${cl.idx} UC: ${cl.uc};`);
+      }
+      return {
+        prompt: outLines.join('\n'),
+        negative: negOut,
+        mode: 'nai_divide',
+        sceneMain,
+        charLines: charDetails,
+        effBackend,
+      };
+    }
+
+    // 扁平拼接模式 / ComfyUI·SD 模式
+    const flatParts = [];
+    if (sceneMain) flatParts.push(sceneMain);
+    for (const cl of charLines) {
+      if (cl.body) flatParts.push(cl.body);
+    }
+    let flatPrompt = flatParts.join(', ').replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, '');
+    if (useComfySyntax) {
+      flatPrompt = moyutaiConvertPromptForComfyOrSd(flatPrompt);
+    }
+    return {
+      prompt: flatPrompt,
+      negative: negOut,
+      mode: useComfySyntax ? 'comfy_sd' : 'flat',
+      sceneMain: useComfySyntax ? moyutaiConvertPromptForComfyOrSd(sceneMain) : sceneMain,
+      charLines: charDetails,
+      effBackend,
+    };
+  }
+
+  // ==================== 实时发包透视镜（同时算出：加画风串前 vs 加画风串后 + 完整来源分段） ====================
+  function moyutaiBuildInspectorPayload(state, chatu8Info) {
+    const assembled = moyutaiAssemblePrompt(state, chatu8Info);
+    const style = moyutaiResolveEffectiveStyle(state, chatu8Info);
+    const isComfyOrSd = assembled.mode === 'comfy_sd';
+
+    const styleFront = style.fixedPrompt;
+    const styleEnd = style.fixedPromptEnd;
+    const styleNeg = style.negativePrompt;
+
+    // 拼接“加画风串后”的实际发送全景预览（与智绘姬真实拼接逻辑一致：fixedPrompt + prompt + fixedPrompt_end）
+    let fullFinalPrompt = '';
+    if (assembled.mode === 'nai_divide') {
+      const mergedScene = [styleFront, assembled.sceneMain, styleEnd].filter(Boolean).join(', ');
+      const lines = [`Scene Composition: ${mergedScene || 'solo'};`];
+      for (const cl of assembled.charLines) {
+        const coordSuffix = cl.center ? ` | centers: [${Number(cl.center[0]).toFixed(2)}, ${Number(cl.center[1]).toFixed(2)}]` : '';
+        lines.push(`Character ${cl.idx} Prompt: ${cl.body}${coordSuffix};`);
+        if (cl.uc) lines.push(`Character ${cl.idx} UC: ${cl.uc};`);
+      }
+      fullFinalPrompt = lines.join('\n');
+    } else {
+      fullFinalPrompt = [styleFront, assembled.prompt, styleEnd].filter(Boolean).join(', ');
+    }
+
+    const negParts = [];
+    if (styleNeg) negParts.push(styleNeg);
+    if (isComfyOrSd && style.autoNegativeText) negParts.push(style.autoNegativeText);
+    if (assembled.negative) negParts.push(assembled.negative);
+    const fullFinalNegative = negParts.join(', ');
+
+    return {
+      ...assembled,
+      style,
+      rawBlocksPrompt: assembled.prompt,
+      fullFinalPrompt,
+      rawUserNegative: assembled.negative,
+      fullFinalNegative,
+      segments: {
+        styleFront,
+        sceneMain: assembled.sceneMain,
+        charLines: assembled.charLines,
+        styleEnd,
+        autoQualityNote: style.autoQualityNote,
+        styleNeg,
+        autoNegativeText: style.autoNegativeText,
+        userNegative: assembled.negative,
+      },
+    };
+  }
