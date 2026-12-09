@@ -41,7 +41,14 @@
 4. **跨来源退让**：`curatedClaimed` 记录数据侧已认领简称（小写），`rawDerived` 自动派生遇冲突自动退让，保证全局 0 撞车。
 5. **全链路元数据透传与缓存自愈**：`downloadShardedCloudPack`、`buildIndex`、`normalizeImportedRecords`、`mergePackRecords`、`deduplicateCurrentRecords`、`getCurrentPackSnapshot`、`importFullPack` 必须完整保留 `scopeAliases` 与 `scopeAliasesMeta`，且保留 `hasLocalScopeAliasesField` 检查确保旧版缓存可自动仅补拉 `meta.json.gz`。
 
-## 5. 回复与工作规范
+## 5. DeepSeek 省额子代理（MCP）主动委派策略
+
+当环境已加载 `deepseek-subagent` MCP 工具（`deepseek_analyze_files`、`deepseek_review_diff`、`deepseek_ask`）时，**必须主动优先委派以下重 Token 体力活给 DeepSeek，以节省主代理额度**：
+- **大文件通读与模块边界梳理**（例如分析 `src/fanwork-atlas.js` 超过 500 行的区段）：优先调用 `deepseek_analyze_files` 按行号切片让 DeepSeek 直接从本机磁盘读取并输出精简函数表、状态依赖表或拆分方案，避免把数千行源码直接读入主代理上下文。
+- **改动后回归审查**：在完成较大改动后、提交前，主动调用 `deepseek_review_diff` 让 DeepSeek 复核 P0/P1/P2 边界风险（尤其核对第 4 节的 5 项红线防护）。
+- **分工边界**：DeepSeek 只负责分析、起草与审查；**所有最终代码修改、自动化测试执行、构建与 Git 推送/发版均由 Antigravity 主代理亲自核验并执行**。
+
+## 6. 回复与工作规范
 
 - 始终使用简体中文与用户沟通，面向非专业开发者，用清晰易懂的语言解释改动与影响。
 - 每完成一个里程碑：更新 `docs/PROGRESS.md` → 跑通全部测试与构建 → 本地 Git 提交并按需打 tag / 推 GitHub Release。
