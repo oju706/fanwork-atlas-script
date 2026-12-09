@@ -576,10 +576,7 @@
       </div>
     `;
 
-    // 3. ★ 1:1 NAI 官网核心正负面输入框（支持 Prompt / UC 切换，一键「📌 拆出负面框」同时显示双框 + 已挂积木条可展开改原词或一键「⬆ 拆入正面框」）
-    const showPos = moyutaiState.detachUc || moyutaiState.promptTab !== 'neg';
-    const showNeg = moyutaiState.detachUc || moyutaiState.promptTab === 'neg';
-
+    // 3. ★ 1:1 NAI 官网核心正负面输入框 + 已挂积木条
     const blocksHtml = moyutaiState.blocks.length === 0
       ? ''
       : `
@@ -640,68 +637,37 @@
         </div>
       `;
 
-    const promptBoxHtml = `
-      <div class="fg-nai-sec">
-        <div class="fg-nai-sec-hd">
-          <div style="display:flex;gap:4px;align-items:center;">
-            ${moyutaiState.detachUc ? `<span class="fg-nai-sec-title">📝 正面 & 负面提示词</span>` : `
-              <button type="button" class="fg-nb sm ${moyutaiState.promptTab !== 'neg' ? 'active' : ''}" id="fg_m_ptab_pos">正面 Prompt</button>
-              <button type="button" class="fg-nb sm ${moyutaiState.promptTab === 'neg' ? 'active' : ''}" id="fg_m_ptab_neg">负面 UC${moyutaiState.customNegative ? ' ●' : ''}</button>
-            `}
-          </div>
-          <button type="button" class="fg-nb xs ${moyutaiState.detachUc ? 'active' : ''}" id="fg_m_detach_uc" title="像 NAI 官网一样同时展开正负面双框">${moyutaiState.detachUc ? '📌 已拆双框' : '📌 拆出负面框'}</button>
-        </div>
-
-        ${showPos ? `
-          <div style="display:flex;flex-direction:column;gap:5px;">
-            ${moyutaiState.detachUc ? `<label style="font-size:10.5px;font-weight:700;color:var(--nai-pin-tx);">正面提示词（Base Prompt）</label>` : ''}
-            <div class="fg-ac-wrap">
-              <textarea class="fg-nai-ta" id="fg_m_pos_ta" rows="3" placeholder="直接打英文词，或打中文（如 微笑/白丝/抱腿）自动弹出英文补全...">${moyutaiEscapeHtml(moyutaiState.customExtraPrompt)}</textarea>
-              <div class="fg-ac-menu" id="fg_m_pos_ac"></div>
-            </div>
-            ${moyutaiState.customExtraPrompt ? moyutaiRenderBilingualPills(moyutaiState.customExtraPrompt, { maxShow: 30 }) : ''}
-            <div class="fg-pills-wrap">
-              ${MOYUTAI_QUICK_MOODS.slice(0, 8).map((m) => `
-                <button type="button" class="fg-nb xs ${moyutaiState.selectedMoods.includes(m.id) ? 'active' : ''}" data-mood-id="${m.id}">${moyutaiEscapeHtml(m.zh)}</button>
-              `).join('')}
-            </div>
-          </div>
-        ` : ''}
-
-        ${showNeg ? `
-          <div style="display:flex;flex-direction:column;gap:5px;${moyutaiState.detachUc ? 'padding-top:6px;border-top:1px dashed var(--nai-border);' : ''}">
-            ${moyutaiState.detachUc ? `<label style="font-size:10.5px;font-weight:700;color:#e11d48;">负面提示词（Undesired Content）</label>` : ''}
-            ${style.negativePrompt ? `<div style="font-size:10.5px;color:var(--nai-muted);">已自动继承画风默认负面（${moyutaiEscapeHtml(style.presetName || '默认')}）${style.autoNegativeText ? ` · ${moyutaiEscapeHtml(style.autoNegativeText)}` : ''}：</div>` : ''}
-            <div class="fg-ac-wrap">
-              <textarea class="fg-nai-ta" id="fg_m_neg_ta" rows="2" style="border-color:rgba(225,29,72,.3);" placeholder="额外追加不想出现的内容（支持打中文补全英文）...">${moyutaiEscapeHtml(moyutaiState.customNegative)}</textarea>
-              <div class="fg-ac-menu" id="fg_m_neg_ac"></div>
-            </div>
-            ${moyutaiState.customNegative ? moyutaiRenderBilingualPills(moyutaiState.customNegative, { variant: 'neg', maxShow: 24 }) : ''}
-          </div>
-        ` : ''}
-
-        ${blocksHtml}
-      </div>
-    `;
-
-    // 4. ★ V5(18人) / V4.5(6人) 动态上限分角色区 + 统一 V5 自由拖拽定位画布 + 手风琴美观紧凑卡
+    // 3. ★ 原创粉色「水平角色标签页 + 宽敞框内直写正负面提示词」+ 一览全部角色对照清单 + V5 自由站位画布
     const maxChars = moyutaiGetMaxChars(moyutaiState, chatu8);
     const effBackend = moyutaiGetEffectiveBackend(moyutaiState, chatu8);
-    const limitLabel = effBackend === 'novelai'
-      ? `${moyutaiState.chars.length} / ${maxChars} · ${maxChars >= 18 ? 'NAI V5' : 'NAI V4.5'}`
-      : `${moyutaiState.chars.length} 人 · 扁平融合`;
+    const activeCharCount = moyutaiState.chars.filter((c) => c.enabled !== false).length;
+    if (moyutaiState.activeScope !== 'global' && (!Number.isInteger(moyutaiState.activeScope) || !moyutaiState.chars[moyutaiState.activeScope])) {
+      moyutaiState.activeScope = 'global';
+    }
+    const isGlobalScope = moyutaiState.activeScope === 'global';
+    const curCharIdx = isGlobalScope ? -1 : moyutaiState.activeScope;
+    const curChar = isGlobalScope ? null : moyutaiState.chars[curCharIdx];
+    const getCharDisplayPrompt = (c) => {
+      if (!c) return '';
+      if (c.rawOverride && c.rawOverride.trim()) return c.rawOverride;
+      return [c.ctag, c.appearance, c.body, (c.stripDefaultOutfit === false ? c.defaultOutfit : '')].filter(Boolean).join(', ');
+    };
+    const activePosVal = isGlobalScope ? moyutaiState.customExtraPrompt : getCharDisplayPrompt(curChar);
+    const activeNegVal = isGlobalScope ? moyutaiState.customNegative : String((curChar && curChar.uc) || '');
+    const showPos = moyutaiState.detachUc || moyutaiState.promptTab !== 'neg';
+    const showNeg = moyutaiState.detachUc || moyutaiState.promptTab === 'neg';
 
     const compactPins = moyutaiState.chars.length > 6;
     const v5CanvasHtml = moyutaiState.v5CanvasOpen && moyutaiState.chars.length > 0 ? `
-      <div style="display:flex;flex-direction:column;gap:4px;">
+      <div style="display:flex;flex-direction:column;gap:4px;padding-top:6px;border-top:1px dashed var(--nai-border);">
         <div style="font-size:10.5px;color:var(--nai-muted);">
-          ✨ <b>NAI V5 自由坐标画布</b>：直接拖放彩色圆点到任意位置（或点空白处移动当前选中角色）
+          ✨ <b>NAI V5 自由坐标画布</b>：拖放彩色圆点到任意位置（${moyutaiState.globalAiPosition ? '⚠️ 已开全局AI选位，关闭后自定义坐标生效' : '✓ 连续坐标已启用'}）
         </div>
         <div class="fg-v5-canvas" id="fg_m_v5_canvas">
           ${moyutaiState.chars.map((c, ci) => {
-            if (!Array.isArray(c.center)) return '';
+            if (c.enabled === false || !Array.isArray(c.center)) return '';
             const clr = MOYUTAI_CHAR_COLORS[ci % MOYUTAI_CHAR_COLORS.length];
-            const isSel = moyutaiState.activeDragChar === ci;
+            const isSel = moyutaiState.activeDragChar === ci || curCharIdx === ci;
             return `
               <div class="fg-v5-pin${isSel ? ' active' : ''}" data-v5-pin="${ci}" style="left:${(c.center[0] * 100).toFixed(1)}%;top:${(c.center[1] * 100).toFixed(1)}%;background:${clr};" title="角色 ${ci + 1}: ${moyutaiEscapeHtml(c.name)} [${c.center[0].toFixed(2)}, ${c.center[1].toFixed(2)}]">
                 <span>${ci + 1}</span>${compactPins ? '' : `<span>${moyutaiEscapeHtml(c.name.slice(0, 6))}</span>`}
@@ -712,60 +678,119 @@
       </div>
     ` : '';
 
-    const charsListHtml = moyutaiState.chars.length === 0
-      ? `<div style="font-size:11px;color:var(--nai-muted);text-align:center;padding:4px 0;">未添加角色（点上方「👥 同人角色」可直选当前绿灯角色或搜 19 万全库）</div>`
-      : moyutaiState.chars.map((c, ci) => {
-        const clr = MOYUTAI_CHAR_COLORS[ci % MOYUTAI_CHAR_COLORS.length];
-        const isExp = moyutaiRuntime.expandedCharIdx === ci;
-        const posLabel = Array.isArray(c.center) ? `📍[${c.center[0].toFixed(2)},${c.center[1].toFixed(2)}]` : 'AI自动';
-        const basePrompt = c.rawOverride && c.rawOverride.trim()
-          ? c.rawOverride
-          : [c.ctag, c.appearance, c.body, (c.stripDefaultOutfit === false ? c.defaultOutfit : '')].filter(Boolean).join(', ');
-        return `
-          <div class="fg-char-card" style="--char-clr:${clr};">
-            <div class="fg-char-hd">
-              <div style="display:flex;align-items:center;gap:5px;min-width:0;flex:1;cursor:pointer;" data-char-exp="${ci}">
-                <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:999px;background:${clr};color:#fff;font-size:10.5px;font-weight:800;flex-shrink:0;">${ci + 1}</span>
-                <span style="font-weight:800;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${moyutaiEscapeHtml(c.name)}</span>
-                <span style="font-size:10px;color:var(--nai-muted);flex-shrink:0;">${posLabel}</span>
-              </div>
-              <div style="display:flex;gap:3px;flex-shrink:0;">
-                <button type="button" class="fg-nb xs ${c.center ? 'active' : ''}" data-char-pos-tog="${ci}" title="切换 AI自动 / V5自由自定义坐标">${c.center ? '📍自定' : 'AI'}</button>
-                <button type="button" class="fg-nb xs ${isExp ? 'active' : ''}" data-char-exp="${ci}">${isExp ? '收起' : '✏️'}</button>
-                <button type="button" class="fg-nb xs danger" data-char-del="${ci}">×</button>
-              </div>
-            </div>
-            ${isExp ? `
-              <div style="display:flex;flex-direction:column;gap:5px;padding-top:4px;border-top:1px dashed var(--nai-border);">
+    const overviewHtml = moyutaiState.showCharOverview ? `
+      <div style="display:flex;flex-direction:column;gap:5px;padding-top:6px;border-top:1px dashed var(--nai-border);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <span style="font-size:11px;font-weight:800;color:var(--nai-pin-tx);">📋 全部角色提示词一览（点任意一行直接切去大框编辑）</span>
+          ${moyutaiState.chars.length ? `<button type="button" class="fg-nb xs danger" id="fg_m_clear_chars">清空角色</button>` : ''}
+        </div>
+        ${moyutaiState.chars.length === 0
+          ? `<div style="font-size:11px;color:var(--nai-muted);text-align:center;padding:8px 0;">暂无角色，可点上方「＋空白女 / ＋空白男」或「👥 同人角色」添加</div>`
+          : moyutaiState.chars.map((c, ci) => {
+            const clr = MOYUTAI_CHAR_COLORS[ci % MOYUTAI_CHAR_COLORS.length];
+            const pText = getCharDisplayPrompt(c);
+            const posTxt = moyutaiState.globalAiPosition ? '全局AI选位' : (Array.isArray(c.center) ? `📍[${c.center[0].toFixed(2)},${c.center[1].toFixed(2)}]` : 'AI自动');
+            return `
+              <div class="fg-char-overview-row${curCharIdx === ci ? ' active' : ''}${c.enabled === false ? ' off' : ''}" style="--char-clr:${clr};" data-scope-tab="${ci}">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                  <span style="font-size:10.5px;color:var(--nai-muted);">${moyutaiEscapeHtml(c.work || '同人角色')}</span>
-                  <button type="button" class="fg-nb xs ${c.stripDefaultOutfit !== false ? 'active' : ''}" data-char-strip="${ci}">${c.stripDefaultOutfit !== false ? '已脱原服(推荐换装)' : '保留原作服装'}</button>
+                  <b style="font-size:11.5px;color:${clr};">${ci + 1}. ${moyutaiEscapeHtml(c.name)} <span style="font-weight:400;color:var(--nai-muted);font-size:10.5px;">(${posTxt})</span></b>
+                  <span style="font-size:10.5px;color:${c.enabled !== false ? 'var(--nai-green-tx)' : 'var(--nai-muted)'};">${c.enabled !== false ? '● 出场' : '○ 关闭'}</span>
                 </div>
-                ${moyutaiRenderBilingualPills(basePrompt, { maxShow: 18 })}
-                <input type="text" class="fg-nai-inp" style="font-size:11px;padding:4px 6px;" data-char-override="${ci}" value="${moyutaiEscapeHtml(c.rawOverride || '')}" placeholder="魔改该角色词（留空则用原版，不污染角色库）" />
-                <input type="text" class="fg-nai-inp" style="font-size:11px;padding:4px 6px;border-color:rgba(225,29,72,.3);" data-char-uc="${ci}" value="${moyutaiEscapeHtml(c.uc || '')}" placeholder="角色 ${ci + 1} 独立负面 UC（例如 glasses, hat）" />
+                <div style="font-size:11px;font-family:ui-monospace,monospace;color:var(--nai-text);word-break:break-word;">正：${moyutaiEscapeHtml(pText || '（空）')}</div>
+                ${c.uc ? `<div style="font-size:10.5px;font-family:ui-monospace,monospace;color:#e11d48;word-break:break-word;">负：${moyutaiEscapeHtml(c.uc)}</div>` : ''}
+              </div>
+            `;
+          }).join('')}
+      </div>
+    ` : '';
+
+    const limitShort = effBackend === 'novelai' ? `${moyutaiState.chars.length}/${maxChars}` : `${moyutaiState.chars.length}人`;
+
+    const promptBoxHtml = `
+      <div class="fg-nai-sec">
+        <!-- 水平角色标签页：全局画面 | 角色1 | 角色2 ... | +空白角色 -->
+        <div class="fg-role-tabs">
+          <button type="button" class="fg-rtab${isGlobalScope ? ' active' : ''}" data-scope-tab="global">🌄 全局画面</button>
+          ${moyutaiState.chars.map((c, ci) => `
+            <button type="button" class="fg-rtab${curCharIdx === ci ? ' active' : ''}${c.enabled === false ? ' off' : ''}" data-scope-tab="${ci}">
+              <span class="fg-rtab-dot" style="background:${MOYUTAI_CHAR_COLORS[ci % MOYUTAI_CHAR_COLORS.length]};"></span>
+              <span>${ci + 1}. ${moyutaiEscapeHtml(c.name)}</span>
+            </button>
+          `).join('')}
+          <button type="button" class="fg-rtab" id="fg_m_add_blank_f" style="color:var(--nai-gold);border-style:dashed;" title="快速加一个空白女性角色（${limitShort}）">＋♀女</button>
+          <button type="button" class="fg-rtab" id="fg_m_add_blank_m" style="color:var(--nai-muted);border-style:dashed;" title="快速加一个空白男性角色">＋♂男</button>
+        </div>
+
+        <!-- 正负面切换 + 当前角色快捷控制 -->
+        <div class="fg-nai-sec-hd">
+          <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+            ${moyutaiState.detachUc ? `<span class="fg-nai-sec-title">${isGlobalScope ? '🌄 全局双框' : `👤 角色 ${curCharIdx + 1} 双框`}</span>` : `
+              <button type="button" class="fg-nb sm ${moyutaiState.promptTab !== 'neg' ? 'active' : ''}" id="fg_m_ptab_pos">${isGlobalScope ? '正面 Prompt' : '角色正面'}</button>
+              <button type="button" class="fg-nb sm ${moyutaiState.promptTab === 'neg' ? 'active' : ''}" id="fg_m_ptab_neg">${isGlobalScope ? '负面 UC' : '角色负面 UC'}${activeNegVal ? ' ●' : ''}</button>
+            `}
+            <button type="button" class="fg-nb xs ${moyutaiState.detachUc ? 'active' : ''}" id="fg_m_detach_uc">${moyutaiState.detachUc ? '📌 双框' : '📌 拆双框'}</button>
+          </div>
+          ${!isGlobalScope && curChar ? `
+            <div style="display:flex;gap:3px;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="fg-nb xs ${curChar.enabled !== false ? 'active' : ''}" id="fg_m_cur_char_on">${curChar.enabled !== false ? '👁️出场' : '🚫关闭'}</button>
+              <button type="button" class="fg-nb xs ${curChar.stripDefaultOutfit !== false ? 'active' : ''}" id="fg_m_cur_char_strip">${curChar.stripDefaultOutfit !== false ? '已脱原服' : '留原服'}</button>
+              <button type="button" class="fg-nb xs ${Array.isArray(curChar.center) && !moyutaiState.globalAiPosition ? 'active' : ''}" id="fg_m_cur_char_pos">${Array.isArray(curChar.center) ? `📍${curChar.center[0].toFixed(2)},${curChar.center[1].toFixed(2)}` : 'AI站位'}</button>
+              ${curChar.rawOverride ? `<button type="button" class="fg-nb xs" id="fg_m_cur_char_reset" title="恢复角色库原版词">↺原版</button>` : ''}
+              <button type="button" class="fg-nb xs danger" id="fg_m_cur_char_del">删</button>
+            </div>
+          ` : `<span style="font-size:10.5px;color:var(--nai-muted);">角色上限 ${moyutaiEscapeHtml(limitShort)}</span>`}
+        </div>
+
+        <!-- ★ 宽敞大框：直接写当前标签页（全局或选中角色）的正面与负面提示词 -->
+        ${showPos ? `
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            ${moyutaiState.detachUc ? `<label style="font-size:10.5px;font-weight:700;color:var(--nai-pin-tx);">${isGlobalScope ? '全局正面提示词（Base Prompt）' : `角色 ${curCharIdx + 1}（${moyutaiEscapeHtml(curChar.name)}）正面提示词`}</label>` : ''}
+            <div class="fg-ac-wrap">
+              <textarea class="fg-nai-ta fg-prompt-hero" id="fg_m_pos_ta" rows="4" placeholder="${isGlobalScope ? '直接打英文，或打中文（如 微笑/白丝/抱腿）自动弹出英文补全...' : `直接在这里写角色 ${curCharIdx + 1} 的正面词（支持打中文补全英文，不污染角色库）...`}">${moyutaiEscapeHtml(activePosVal)}</textarea>
+              <div class="fg-ac-menu" id="fg_m_pos_ac"></div>
+            </div>
+            ${activePosVal ? moyutaiRenderBilingualPills(activePosVal, { maxShow: 30 }) : ''}
+            ${isGlobalScope ? `
+              <div class="fg-pills-wrap">
+                ${MOYUTAI_QUICK_MOODS.slice(0, 8).map((m) => `
+                  <button type="button" class="fg-nb xs ${moyutaiState.selectedMoods.includes(m.id) ? 'active' : ''}" data-mood-id="${m.id}">${moyutaiEscapeHtml(m.zh)}</button>
+                `).join('')}
               </div>
             ` : ''}
           </div>
-        `;
-      }).join('');
+        ` : ''}
 
-    const charSecHtml = `
-      <div class="fg-nai-sec">
-        <div class="fg-nai-sec-hd">
-          <span class="fg-nai-sec-title">👥 分角色（${moyutaiEscapeHtml(limitLabel)}）</span>
-          <div style="display:flex;gap:4px;">
-            ${moyutaiState.chars.length ? `<button type="button" class="fg-nb xs ${moyutaiState.v5CanvasOpen ? 'active' : ''}" id="fg_m_toggle_v5_canvas">${moyutaiState.v5CanvasOpen ? '收起站位' : '📍 V5站位'}</button>` : ''}
-            <button type="button" class="fg-nb xs" data-open-pick="chars">＋加角色</button>
-            ${moyutaiState.chars.length ? `<button type="button" class="fg-nb xs danger" id="fg_m_clear_chars">清空</button>` : ''}
+        ${showNeg ? `
+          <div style="display:flex;flex-direction:column;gap:5px;${moyutaiState.detachUc ? 'padding-top:6px;border-top:1px dashed var(--nai-border);' : ''}">
+            ${moyutaiState.detachUc ? `<label style="font-size:10.5px;font-weight:700;color:#e11d48;">${isGlobalScope ? '全局负面提示词（Undesired Content）' : `角色 ${curCharIdx + 1} 独立负面 UC`}</label>` : ''}
+            ${isGlobalScope && style.negativePrompt ? `<div style="font-size:10.5px;color:var(--nai-muted);">已自动继承画风默认负面（${moyutaiEscapeHtml(style.presetName || '默认')}）${style.autoNegativeText ? ` · ${moyutaiEscapeHtml(style.autoNegativeText)}` : ''}：</div>` : ''}
+            <div class="fg-ac-wrap">
+              <textarea class="fg-nai-ta" id="fg_m_neg_ta" rows="3" style="border-color:rgba(225,29,72,.3);" placeholder="${isGlobalScope ? '额外追加不想出现的内容（支持打中文补全英文）...' : `只针对角色 ${curCharIdx + 1} 屏蔽的内容（如 glasses, hat）...`}">${moyutaiEscapeHtml(activeNegVal)}</textarea>
+              <div class="fg-ac-menu" id="fg_m_neg_ac"></div>
+            </div>
+            ${activeNegVal ? moyutaiRenderBilingualPills(activeNegVal, { variant: 'neg', maxShow: 24 }) : ''}
           </div>
+        ` : ''}
+
+        ${isGlobalScope ? blocksHtml : ''}
+
+        <!-- 底部快捷条：一览全部角色对照清单 + V5 自由拖放站位 + 全局AI选位 -->
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:6px;border-top:1px dashed var(--nai-border);flex-wrap:wrap;">
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button type="button" class="fg-nb xs ${moyutaiState.showCharOverview ? 'active' : ''}" id="fg_m_toggle_overview">📋 一览全部角色 (${activeCharCount}/${moyutaiState.chars.length})</button>
+            ${moyutaiState.chars.length ? `<button type="button" class="fg-nb xs ${moyutaiState.v5CanvasOpen ? 'active' : ''}" id="fg_m_toggle_v5_canvas">📍 V5自由站位</button>` : ''}
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--nai-muted);cursor:pointer;">
+            <input type="checkbox" id="fg_m_global_ai_pos" ${moyutaiState.globalAiPosition ? 'checked' : ''} /> 全局AI选位
+          </label>
         </div>
+
+        ${overviewHtml}
         ${v5CanvasHtml}
-        ${charsListHtml}
       </div>
     `;
 
-    return styleBarHtml + quickToolboxHtml + promptBoxHtml + charSecHtml;
+    return styleBarHtml + quickToolboxHtml + promptBoxHtml;
   }
 
   // ==================== 画布与透视镜区（电脑右栏 65%+ / 手机最下方大图区） ====================
@@ -1490,32 +1515,104 @@
       renderMoyutaiTab();
     });
 
-    // NAI 官网同款 Prompt / UC 切换与拆双框
+    // 水平角色标签页切换 + 快捷加空白女/男角色 + 当前角色控制
+    pane.querySelectorAll('[data-scope-tab]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const s = el.dataset.scopeTab;
+        moyutaiState.activeScope = s === 'global' ? 'global' : Number(s);
+        if (s !== 'global') moyutaiState.activeDragChar = Number(s);
+        moyutaiSaveState();
+        renderMoyutaiTab();
+      });
+    });
+    const addBlankChar = (gender) => {
+      const maxC = moyutaiGetMaxChars(moyutaiState, chatu8);
+      if (moyutaiState.chars.length >= maxC) {
+        if (typeof showToast === 'function') showToast(`当前模型最多支持 ${maxC} 个角色`, true);
+        return;
+      }
+      const n = moyutaiState.chars.length + 1;
+      moyutaiState.chars.push({
+        idx: -1, name: gender === 'male' ? `角色${n}(男)` : `角色${n}(女)`, work: '自定义角色',
+        gender, ctag: '', appearance: '', body: '', defaultOutfit: '',
+        stripDefaultOutfit: true, enabled: true, center: null, uc: '',
+        rawOverride: gender === 'male' ? 'boy, ' : 'girl, ', customTags: [],
+      });
+      moyutaiState.activeScope = moyutaiState.chars.length - 1;
+      moyutaiSaveState();
+      renderMoyutaiTab();
+    };
+    pane.querySelector('#fg_m_add_blank_f')?.addEventListener('click', () => addBlankChar('female'));
+    pane.querySelector('#fg_m_add_blank_m')?.addEventListener('click', () => addBlankChar('male'));
+    pane.querySelector('#fg_m_toggle_overview')?.addEventListener('click', () => {
+      moyutaiState.showCharOverview = !moyutaiState.showCharOverview;
+      moyutaiSaveState(); renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_global_ai_pos')?.addEventListener('change', (e) => {
+      moyutaiState.globalAiPosition = Boolean(e.target.checked);
+      moyutaiSaveState(); renderMoyutaiTab();
+    });
+
+    const isGScope = moyutaiState.activeScope === 'global';
+    const curC = isGScope ? null : moyutaiState.chars[moyutaiState.activeScope];
+    pane.querySelector('#fg_m_cur_char_on')?.addEventListener('click', () => { if (curC) { curC.enabled = curC.enabled === false; moyutaiSaveState(); renderMoyutaiTab(); } });
+    pane.querySelector('#fg_m_cur_char_strip')?.addEventListener('click', () => { if (curC) { curC.stripDefaultOutfit = !(curC.stripDefaultOutfit !== false); moyutaiSaveState(); renderMoyutaiTab(); } });
+    pane.querySelector('#fg_m_cur_char_reset')?.addEventListener('click', () => { if (curC) { curC.rawOverride = ''; moyutaiSaveState(); renderMoyutaiTab(); } });
+    pane.querySelector('#fg_m_cur_char_del')?.addEventListener('click', () => {
+      if (!isGScope) {
+        moyutaiState.chars.splice(moyutaiState.activeScope, 1);
+        moyutaiState.activeScope = 'global';
+        moyutaiSaveState(); renderMoyutaiTab();
+      }
+    });
+    pane.querySelector('#fg_m_cur_char_pos')?.addEventListener('click', () => {
+      if (!curC) return;
+      if (Array.isArray(curC.center)) curC.center = null;
+      else {
+        const ci = moyutaiState.activeScope;
+        const x = Math.min(0.85, Math.max(0.15, (ci + 1) / (moyutaiState.chars.length + 1)));
+        curC.center = [Math.round(x * 100) / 100, 0.5];
+        moyutaiState.globalAiPosition = false;
+        moyutaiState.v5CanvasOpen = true;
+      }
+      moyutaiSaveState(); renderMoyutaiTab();
+    });
+
+    // NAI 官网同款 Prompt / UC 切换与拆双框（自动写回当前选中的全局或角色）
     pane.querySelector('#fg_m_ptab_pos')?.addEventListener('click', () => { moyutaiState.promptTab = 'pos'; moyutaiSaveState(); renderMoyutaiTab(); });
     pane.querySelector('#fg_m_ptab_neg')?.addEventListener('click', () => { moyutaiState.promptTab = 'neg'; moyutaiSaveState(); renderMoyutaiTab(); });
     pane.querySelector('#fg_m_detach_uc')?.addEventListener('click', () => { moyutaiState.detachUc = !moyutaiState.detachUc; moyutaiSaveState(); renderMoyutaiTab(); });
 
+    const setActivePos = (val) => {
+      if (isGScope) moyutaiState.customExtraPrompt = val;
+      else if (curC) curC.rawOverride = val;
+      moyutaiSaveState();
+    };
+    const setActiveNeg = (val) => {
+      if (isGScope) moyutaiState.customNegative = val;
+      else if (curC) curC.uc = val;
+      moyutaiSaveState();
+    };
+
     const posTa = pane.querySelector('#fg_m_pos_ta');
     if (posTa) {
-      posTa.addEventListener('input', () => { moyutaiState.customExtraPrompt = posTa.value; moyutaiSaveState(); });
+      posTa.addEventListener('input', () => setActivePos(posTa.value));
       posTa.addEventListener('blur', () => renderMoyutaiTab());
       moyutaiBindAutocomplete(posTa, pane.querySelector('#fg_m_pos_ac'), (tagEn) => {
         const parts = posTa.value.split(',');
         parts[parts.length - 1] = ` ${tagEn}`;
-        moyutaiState.customExtraPrompt = parts.join(',').replace(/^,\s*/, '') + ', ';
-        moyutaiSaveState();
+        setActivePos(parts.join(',').replace(/^,\s*/, '') + ', ');
         renderMoyutaiTab();
       });
     }
     const negTa = pane.querySelector('#fg_m_neg_ta');
     if (negTa) {
-      negTa.addEventListener('input', () => { moyutaiState.customNegative = negTa.value; moyutaiSaveState(); });
+      negTa.addEventListener('input', () => setActiveNeg(negTa.value));
       negTa.addEventListener('blur', () => renderMoyutaiTab());
       moyutaiBindAutocomplete(negTa, pane.querySelector('#fg_m_neg_ac'), (tagEn) => {
         const parts = negTa.value.split(',');
         parts[parts.length - 1] = ` ${tagEn}`;
-        moyutaiState.customNegative = parts.join(',').replace(/^,\s*/, '') + ', ';
-        moyutaiSaveState();
+        setActiveNeg(parts.join(',').replace(/^,\s*/, '') + ', ');
         renderMoyutaiTab();
       });
     }

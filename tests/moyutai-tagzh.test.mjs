@@ -395,3 +395,25 @@ test('moyutaiGetMaxChars adapts dynamically (V5=18, V4.5=6) and moyutaiUnpackBlo
   assert.equal(st.blocks.length, 0, '拆入后应移除原积木防止重复');
   assert.equal(st.customExtraPrompt, '1girl, smile, 1.2::beach, sunset::');
 });
+
+test('per-character enabled switch and globalAiPosition work cleanly in NAI divide mode (v4.5.2)', () => {
+  const api = loadAtlas();
+  const state = {
+    editorMode: 'blocks',
+    globalAiPosition: true,
+    blocks: [],
+    chars: [
+      { idx: 0, name: '企业', gender: 'female', ctag: 'enterprise', appearance: 'white_hair', body: '', defaultOutfit: '', stripDefaultOutfit: true, enabled: true, center: [0.25, 0.5], uc: 'hat', customTags: [] },
+      { idx: 1, name: '已关闭角色', gender: 'female', ctag: 'hidden_char', appearance: 'red_hair', body: '', defaultOutfit: '', stripDefaultOutfit: true, enabled: false, center: [0.75, 0.5], uc: '', customTags: [] },
+    ],
+    selectedMoods: [],
+    customExtraPrompt: 'sunset',
+    customNegative: '',
+    useNaiDivideRoles: 'auto',
+    sandbox: { targetBackend: 'follow', mode: 'follow' },
+  };
+  const res = api.moyutaiAssemblePrompt(state, { available: true, mode: 'novelai', isNaiV4Plus: true });
+  assert.match(res.prompt, /Character 1 Prompt:.*enterprise/);
+  assert.doesNotMatch(res.prompt, /hidden_char/, '已关闭的角色绝不能发送到提示词');
+  assert.doesNotMatch(res.prompt, /centers:/, '开启全局 AI 选位时绝不输出自定义坐标');
+});

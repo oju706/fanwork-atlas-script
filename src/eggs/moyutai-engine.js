@@ -175,8 +175,12 @@
       // W.O.F 风格积木数组
       blocks: [],
       // 分角色槽位（NAI V5 最多 18 个，V4/V4.5 最多 6 个）
-      chars: [], // [{ idx, name, work, gender, ctag, appearance, body, defaultOutfit, stripDefaultOutfit, center:[x,y]|null, uc, customTags:[], rawOverride:'' }]
-      // NAI 官网同款：Prompt / UC 切换框 + 一键拆出双框 + V5 自由站位画布开关
+      chars: [], // [{ idx, name, work, gender, ctag, appearance, body, defaultOutfit, stripDefaultOutfit, enabled, center:[x,y]|null, uc, customTags:[], rawOverride:'' }]
+      // 全局 AI 自动安排位置（true = 全部交给 AI，false = 启用各角色 V5 自由坐标）
+      globalAiPosition: false,
+      // NAI 官网同款：Prompt / UC 切换框 + 一键拆出双框 + 原创水平角色标签页 + V5 自由站位画布开关
+      activeScope: 'global', // 'global' | 0..17（当前大框正在编辑全局画面还是指定角色）
+      showCharOverview: false,
       promptTab: 'pos', // 'pos' | 'neg'
       detachUc: false,
       v5CanvasOpen: false,
@@ -221,6 +225,7 @@
     if (!Array.isArray(m.chars)) m.chars = [];
     m.chars = m.chars.filter((c) => c && typeof c === 'object').slice(0, 18).map((c) => ({
       ...c,
+      enabled: c.enabled !== false,
       stripDefaultOutfit: c.stripDefaultOutfit !== false,
       center: (Array.isArray(c.center) && c.center.length === 2 && Number.isFinite(Number(c.center[0])) && Number.isFinite(Number(c.center[1])))
         ? [Math.min(1, Math.max(0, Number(c.center[0]))), Math.min(1, Math.max(0, Number(c.center[1])))]
@@ -229,10 +234,15 @@
       rawOverride: typeof c.rawOverride === 'string' ? c.rawOverride : '',
       customTags: Array.isArray(c.customTags) ? c.customTags.filter((t) => t && t.inner) : [],
     }));
+    m.globalAiPosition = Boolean(m.globalAiPosition);
+    m.showCharOverview = Boolean(m.showCharOverview);
+    if (m.activeScope !== 'global' && (!Number.isInteger(m.activeScope) || m.activeScope < 0 || m.activeScope >= m.chars.length)) {
+      m.activeScope = 'global';
+    }
     if (!['pos', 'neg'].includes(m.promptTab)) m.promptTab = 'pos';
     m.detachUc = Boolean(m.detachUc);
     m.v5CanvasOpen = Boolean(m.v5CanvasOpen);
-    if (!['', 'chars', 'eggs', 'outfits', 'tags', 'styles', 'myblocks', 'config', 'inspector'].includes(m.pickerTab)) {
+    if (!['', 'chars', 'charstudio', 'eggs', 'outfits', 'tags', 'styles', 'myblocks', 'config', 'inspector'].includes(m.pickerTab)) {
       m.pickerTab = '';
     }
     if (!Array.isArray(m.selectedMoods)) m.selectedMoods = [];
@@ -1254,7 +1264,8 @@
       return { prompt: outTxt, negative: negOut, mode: isComfyOrSd ? 'comfy_sd' : 'manual', sceneMain: outTxt, charLines: [], effBackend };
     }
 
-    const chars = Array.isArray(st.chars) ? st.chars : [];
+    const allChars = Array.isArray(st.chars) ? st.chars : [];
+    const chars = allChars.filter((c) => c && c.enabled !== false);
     const scene = st.sceneCard;
     const useComfySyntax = st.useNaiDivideRoles === 'comfy_sd'
       || (st.useNaiDivideRoles === 'auto' && isComfyOrSd);
@@ -1368,7 +1379,7 @@
       }
 
       const lineBody = parts.join(', ').replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, '');
-      const center = (Array.isArray(c.center) && c.center.length === 2) ? c.center : null;
+      const center = (!st.globalAiPosition && Array.isArray(c.center) && c.center.length === 2) ? c.center : null;
       const uc = String(c.uc || '').trim();
       if (lineBody) {
         charLines.push({ idx: i + 1, name: c.name || `角色${i + 1}`, body: lineBody, center, uc });

@@ -193,6 +193,62 @@
 .fg-quick-tile:active { transform: scale(0.985); }
 .fg-quick-sub { font-size: 10px; font-weight: 600; opacity: .78; white-space: nowrap; }
 
+/* ===== 原创粉色 · 水平角色标签页 + 宽敞框内直写提示词 ===== */
+.fg-role-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  border-bottom: 1.5px solid var(--nai-border);
+  scrollbar-width: thin;
+}
+.fg-rtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 9px 9px 0 0;
+  border: 1px solid var(--nai-border);
+  border-bottom: none;
+  background: var(--nai-card);
+  color: var(--nai-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.fg-rtab:hover { color: var(--nai-text); background: var(--nai-pin-bg); }
+.fg-rtab.active {
+  background: var(--nai-input);
+  color: var(--nai-pin-tx);
+  border-color: var(--nai-gold);
+  box-shadow: inset 0 2.5px 0 var(--nai-gold);
+}
+.fg-rtab.off { opacity: .48; text-decoration: line-through; }
+.fg-rtab-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.fg-prompt-hero {
+  min-height: 108px !important;
+  font-size: 12.5px !important;
+  line-height: 1.5 !important;
+  padding: 8px 9px !important;
+}
+.fg-char-overview-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--nai-input);
+  border: 1px solid var(--nai-border);
+  border-left: 3.5px solid var(--char-clr, var(--nai-gold));
+  cursor: pointer;
+}
+.fg-char-overview-row.active { border-color: var(--nai-gold); }
+.fg-char-overview-row.off { opacity: .48; border-style: dashed; }
+
 /* ===== 电脑端：NAI V5 经典两栏（左写词主控台 + 右 65%+ 超大画布 + 按需右侧滑出抽屉） ===== */
 .fg-nai-shell {
   display: flex;
@@ -577,8 +633,11 @@
 /* 手机吸底操作条（桌面隐藏） */
 .fg-mobile-dock { display: none; }
 
-/* ===== 📱 手机竖屏（< 900px）：单栏顺滑一体流 + 大图画布放最下面 + 吸底一键生成 ===== */
+/* ===== 📱 手机竖屏（< 900px）：真正零白边全屏 + 极简大框 + 画布居底 ===== */
 @media (max-width: 899px) {
+  #${BACKDROP_ID}:has(#${MODAL_ID}.fg-mode-moyutai) {
+    padding: 0 !important;
+  }
   #${MODAL_ID}.fg-mode-moyutai {
     width: 100vw !important;
     max-width: 100vw !important;
