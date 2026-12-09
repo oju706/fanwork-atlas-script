@@ -43,7 +43,8 @@
 
 ## 5. DeepSeek 省额子代理（MCP）主动委派策略
 
-当环境已加载 `deepseek-subagent` MCP 工具（`deepseek_analyze_files`、`deepseek_review_diff`、`deepseek_ask`）时，**必须主动优先委派以下重 Token 体力活给 DeepSeek，以节省主代理额度**：
+当环境已加载 `deepseek-subagent` MCP 工具（`deepseek_analyze_files`、`deepseek_review_diff`、`deepseek_ask`）时，可委派以下重 Token 体力活给 DeepSeek 以节省主代理额度，但**必须严格遵守“提前通知、防止乱跑”红线**：
+- **调用前必须提前通知**：每次调用任何 `deepseek_*` 工具前，必须先用简洁的一句话告知用户**调用目的、所用模型与涉及的文件/行号范围**，严禁静默乱调；若单次任务需要连续调用超过 2 次，必须先列计划征得用户同意再继续。
 - **大文件通读与模块边界梳理**（例如分析 `src/fanwork-atlas.js` 超过 500 行的区段）：优先调用 `deepseek_analyze_files` 按行号切片让 DeepSeek 直接从本机磁盘读取并输出精简函数表、状态依赖表或拆分方案，避免把数千行源码直接读入主代理上下文。
 - **改动后回归审查**：在完成较大改动后、提交前，主动调用 `deepseek_review_diff` 让 DeepSeek 复核 P0/P1/P2 边界风险（尤其核对第 4 节的 5 项红线防护）。
 - **分工边界**：DeepSeek 只负责分析、起草与审查；**所有最终代码修改、自动化测试执行、构建与 Git 推送/发版均由 Antigravity 主代理亲自核验并执行**。
