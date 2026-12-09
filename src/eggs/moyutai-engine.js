@@ -178,8 +178,10 @@
       chars: [], // [{ idx, name, work, gender, ctag, appearance, body, defaultOutfit, stripDefaultOutfit, enabled, center:[x,y]|null, uc, customTags:[], rawOverride:'' }]
       // 全局 AI 自动安排位置（true = 全部交给 AI，false = 启用各角色 V5 自由坐标）
       globalAiPosition: false,
-      // NAI 官网同款：Prompt / UC 切换框 + 一键拆出双框 + 原创水平角色标签页 + V5 自由站位画布开关
-      activeScope: 'global', // 'global' | 0..17（当前大框正在编辑全局画面还是指定角色）
+      // 摸鱼台内部独立分页（彻底解决拥挤）：'pos' | 'neg' | 'chars' | 'assets' | 'config' | 'canvas'
+      studioPage: 'pos',
+      assetSubTab: 'eggs', // 'eggs' | 'outfits' | 'tags' | 'styles' | 'myblocks'
+      activeScope: 'global', // 'global' | 0..17
       showCharOverview: false,
       promptTab: 'pos', // 'pos' | 'neg'
       detachUc: false,
@@ -236,6 +238,8 @@
     }));
     m.globalAiPosition = Boolean(m.globalAiPosition);
     m.showCharOverview = Boolean(m.showCharOverview);
+    if (!['pos', 'neg', 'chars', 'assets', 'config', 'canvas'].includes(m.studioPage)) m.studioPage = 'pos';
+    if (!['eggs', 'outfits', 'tags', 'styles', 'myblocks'].includes(m.assetSubTab)) m.assetSubTab = 'eggs';
     if (m.activeScope !== 'global' && (!Number.isInteger(m.activeScope) || m.activeScope < 0 || m.activeScope >= m.chars.length)) {
       m.activeScope = 'global';
     }

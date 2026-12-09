@@ -249,7 +249,40 @@
 .fg-char-overview-row.active { border-color: var(--nai-gold); }
 .fg-char-overview-row.off { opacity: .48; border-style: dashed; }
 
-/* ===== 电脑端：NAI V5 经典两栏（左写词主控台 + 右 65%+ 超大画布 + 按需右侧滑出抽屉） ===== */
+/* ===== 摸鱼台内部 5 大清爽分页栏（正面 / 负面 / 角色 / 素材 / 配置） ===== */
+.fg-studio-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--nai-surface);
+  border-bottom: 1px solid var(--nai-border);
+  flex-shrink: 0;
+}
+.fg-snav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 4px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--nai-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.fg-snav-btn:hover { background: var(--nai-pin-bg); color: var(--nai-text); }
+.fg-snav-btn.active {
+  background: var(--nai-pin-bg);
+  border-color: var(--nai-gold);
+  color: var(--nai-pin-tx);
+}
+
+/* ===== 电脑端：NAI V5 经典两栏（左分页工作区 + 右 60%+ 超大画布） ===== */
 .fg-nai-shell {
   display: flex;
   flex: 1 1 auto;
@@ -633,7 +666,7 @@
 /* 手机吸底操作条（桌面隐藏） */
 .fg-mobile-dock { display: none; }
 
-/* ===== 📱 手机竖屏（< 900px）：真正零白边全屏 + 极简大框 + 画布居底 ===== */
+/* ===== 📱 手机竖屏（< 900px）：每页独占全屏，零白边零拥挤 ===== */
 @media (max-width: 899px) {
   #${BACKDROP_ID}:has(#${MODAL_ID}.fg-mode-moyutai) {
     padding: 0 !important;
@@ -650,27 +683,32 @@
   .fg-desktop-only { display: none !important; }
   .fg-nai-shell {
     flex-direction: column;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    overflow: hidden;
   }
   .fg-nai-col-left {
     width: 100% !important;
     max-width: 100% !important;
     min-width: 0 !important;
     border-right: none;
-    overflow: visible;
-    flex-shrink: 0;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow: hidden;
   }
-  .fg-left-scroll { overflow: visible; padding: 8px; }
+  .fg-left-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 9px; -webkit-overflow-scrolling: touch; }
   .fg-left-gen-dock { display: none !important; }
   .fg-nai-col-center {
-    flex: 0 0 auto;
-    overflow: visible;
-    border-top: 1px solid var(--nai-border);
+    display: none !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow: hidden;
   }
+  /* 手机切到画布页时，全屏专享看大图与透视镜 */
+  .fg-nai[data-studio-page="canvas"] .fg-nai-col-left { display: none !important; }
+  .fg-nai[data-studio-page="canvas"] .fg-nai-col-center { display: flex !important; }
   .fg-stage-wrap {
-    min-height: 360px;
-    padding: 10px 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 8px;
   }
   .fg-stage-img { max-height: 76vh; }
   .fg-mobile-dock {
@@ -685,7 +723,7 @@
   .fg-picker-mask { align-items: flex-end; }
   .fg-picker-drawer {
     width: 100%;
-    height: 78%;
+    height: 82%;
     border-left: none;
     border-top: 2px solid var(--nai-gold);
     border-radius: 16px 16px 0 0;
