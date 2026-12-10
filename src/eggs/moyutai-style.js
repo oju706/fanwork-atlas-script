@@ -1,12 +1,12 @@
   // ==================== 🎨 摸鱼台最终双端排版样式：1:1 NAI V5 排版逻辑 + 100% 同人图鉴粉色美化 (eggs/moyutai-style.js) ====================
   function ensureMoyutaiStyles() {
-    if (topDoc.getElementById('fg-moyutai-styles-v551')) return;
-    for (const oldId of ['fg-moyutai-styles', 'fg-moyutai-styles-v2', 'fg-moyutai-styles-v3', 'fg-moyutai-styles-v4', 'fg-moyutai-styles-v46', 'fg-moyutai-styles-v47', 'fg-moyutai-styles-v48', 'fg-moyutai-styles-v49', 'fg-moyutai-styles-v50', 'fg-moyutai-styles-v501', 'fg-moyutai-styles-v503', 'fg-moyutai-styles-v510', 'fg-moyutai-styles-v520', 'fg-moyutai-styles-v530', 'fg-moyutai-styles-v531', 'fg-moyutai-styles-v532', 'fg-moyutai-styles-v533', 'fg-moyutai-styles-v534', 'fg-moyutai-styles-v535', 'fg-moyutai-styles-v536', 'fg-moyutai-styles-v537', 'fg-moyutai-styles-v538', 'fg-moyutai-styles-v539', 'fg-moyutai-styles-v5310', 'fg-moyutai-styles-v5311', 'fg-moyutai-styles-v540', 'fg-moyutai-styles-v542', 'fg-moyutai-styles-v550']) {
+    if (topDoc.getElementById('fg-moyutai-styles-v560')) return;
+    for (const oldId of ['fg-moyutai-styles', 'fg-moyutai-styles-v2', 'fg-moyutai-styles-v3', 'fg-moyutai-styles-v4', 'fg-moyutai-styles-v46', 'fg-moyutai-styles-v47', 'fg-moyutai-styles-v48', 'fg-moyutai-styles-v49', 'fg-moyutai-styles-v50', 'fg-moyutai-styles-v501', 'fg-moyutai-styles-v503', 'fg-moyutai-styles-v510', 'fg-moyutai-styles-v520', 'fg-moyutai-styles-v530', 'fg-moyutai-styles-v531', 'fg-moyutai-styles-v532', 'fg-moyutai-styles-v533', 'fg-moyutai-styles-v534', 'fg-moyutai-styles-v535', 'fg-moyutai-styles-v536', 'fg-moyutai-styles-v537', 'fg-moyutai-styles-v538', 'fg-moyutai-styles-v539', 'fg-moyutai-styles-v5310', 'fg-moyutai-styles-v5311', 'fg-moyutai-styles-v540', 'fg-moyutai-styles-v542', 'fg-moyutai-styles-v550', 'fg-moyutai-styles-v551']) {
       const oldEl = topDoc.getElementById(oldId);
       if (oldEl) oldEl.remove();
     }
     const st = topDoc.createElement('style');
-    st.id = 'fg-moyutai-styles-v551';
+    st.id = 'fg-moyutai-styles-v560';
     st.textContent = `
 /* ===== 切入摸鱼台时扩宽窗口（仅调排版尺寸，100% 保留同人图鉴原版粉色/浅色/深色皮肤） ===== */
 #${MODAL_ID}.fg-mode-moyutai {
@@ -2392,6 +2392,394 @@
   display: inline-block;
   margin-left: 4px;
   vertical-align: middle;
+}
+
+/* ===== v5.6.0 积木 2.0 极简防误触胶囊区（100% 原生粉色主题变量，360px 零横滑） ===== */
+.fg-m-onboard-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--nai-pin-bg);
+  border-bottom: 1px solid var(--nai-pin-bd);
+  color: var(--nai-pin-tx);
+  font-size: 11.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.fg-blk-v2-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 11px;
+  background: var(--nai-card);
+  border: 1px solid var(--nai-border);
+  width: 100%;
+  box-sizing: border-box;
+}
+.fg-blk-v2-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--nai-text);
+  flex-wrap: wrap;
+}
+.fg-blk-v2-hint {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--nai-muted);
+}
+.fg-blk-v2-warn {
+  font-size: 10px;
+  font-weight: 700;
+  color: #d97706;
+}
+#${MODAL_ID}.dark .fg-blk-v2-warn { color: #fde68a; }
+.fg-blk-v2-rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.fg-blk-pill-v2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 31px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--nai-input);
+  border: 1px solid var(--nai-pin-bd);
+  color: var(--nai-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  user-select: none;
+  box-sizing: border-box;
+  transition: transform .1s, border-color .14s, background .14s;
+}
+.fg-blk-pill-v2:hover {
+  background: var(--nai-card-hover);
+  border-color: var(--nai-border-hi);
+}
+.fg-blk-pill-v2:active { transform: scale(0.975); }
+.fg-blk-pill-v2.is-off,
+.fg-blk-pill-v2.is-char-off {
+  opacity: 0.56;
+  border-style: dashed;
+}
+.fg-blk-pill-v2.is-proj {
+  background: var(--nai-pin-bg);
+  border-color: var(--nai-pin-bd);
+  color: var(--nai-pin-tx);
+}
+.fg-blk-pill-v2.is-nav {
+  background: var(--nai-pin-bg);
+  border-color: var(--nai-pin-bd);
+  color: var(--nai-pin-tx);
+}
+.fg-blk-pill-v2.is-orphan {
+  background: rgba(245, 158, 11, .12);
+  border: 1px dashed rgba(245, 158, 11, .65);
+  color: #b45309;
+}
+#${MODAL_ID}.dark .fg-blk-pill-v2.is-orphan { color: #fde68a; }
+.fg-blk-pill-v2.is-dashed {
+  background: transparent;
+  border: 1px dashed var(--nai-border-hi);
+  color: var(--nai-pin-tx);
+}
+.fg-blk-v2-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.fg-blk-v2-thumb.is-blurred { filter: blur(4px); }
+.fg-blk-v2-ico { flex-shrink: 0; font-size: 12px; }
+.fg-blk-v2-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 155px;
+}
+.fg-blk-v2-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--nai-pin-bg);
+  color: var(--nai-pin-tx);
+  flex-shrink: 0;
+}
+.fg-blk-v2-muted {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--nai-surface);
+  border: 1px solid var(--nai-border);
+  color: var(--nai-muted);
+  flex-shrink: 0;
+}
+.fg-blk-v2-dot {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  margin-left: 2px;
+  border-radius: 50%;
+  border: 1.5px solid var(--nai-muted);
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.fg-blk-v2-dot.is-on {
+  border-color: var(--nai-gold);
+  background: var(--nai-gold);
+  box-shadow: 0 0 0 2px var(--nai-pin-bg);
+}
+
+/* ===== v5.6.0 弹出式积木精修层（手机 Bottom Sheet / PC 居中卡，零文档流挤压） ===== */
+.fg-blk-sheet-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 65;
+  background: rgba(15, 18, 28, .48);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+.fg-blk-sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: 86%;
+  display: flex;
+  flex-direction: column;
+  background: var(--nai-surface);
+  color: var(--nai-text);
+  border-top: 1.5px solid var(--nai-gold);
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -10px 36px rgba(0, 0, 0, .26);
+  padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  overflow: hidden;
+}
+@media (min-width: 900px) {
+  .fg-blk-sheet-mask {
+    align-items: center;
+    padding: 20px;
+  }
+  .fg-blk-sheet {
+    border: 1px solid var(--nai-pin-bd);
+    border-radius: 16px;
+    max-height: 84%;
+    padding: 12px 16px 14px;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, .28);
+  }
+}
+.fg-blk-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--nai-border);
+  margin: 0 auto 8px;
+  flex-shrink: 0;
+}
+.fg-blk-sheet-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--nai-border);
+  flex-shrink: 0;
+}
+.fg-blk-sheet-hd-l {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.fg-blk-sheet-hd-r {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.fg-blk-sheet-thumb {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  object-fit: cover;
+  cursor: zoom-in;
+  border: 1px solid var(--nai-pin-bd);
+  flex-shrink: 0;
+}
+.fg-blk-sheet-thumb.is-blurred { filter: blur(6px); }
+.fg-blk-sheet-ico { font-size: 16px; flex-shrink: 0; }
+.fg-blk-sheet-ttl {
+  font-size: 13.5px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fg-blk-sheet-title-inp {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--nai-text);
+  font-size: 13.5px;
+  font-weight: 800;
+  padding: 3px 6px;
+  outline: none;
+}
+.fg-blk-sheet-title-inp:focus {
+  background: var(--nai-input);
+  border-color: var(--nai-border-hi);
+}
+.fg-blk-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fg-blk-sheet-orphan-tip {
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, .12);
+  border: 1px dashed rgba(245, 158, 11, .55);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 600;
+}
+#${MODAL_ID}.dark .fg-blk-sheet-orphan-tip { color: #fde68a; }
+.fg-blk-sheet-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.fg-blk-sheet-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--nai-muted);
+}
+.fg-blk-sheet-pills,
+.fg-blk-sheet-wrow,
+.fg-blk-sheet-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+.fg-blk-sheet-wstep {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+}
+.fg-sh-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--nai-border);
+  background: var(--nai-input);
+  color: var(--nai-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fg-sh-pill.active {
+  background: var(--nai-gold);
+  border-color: var(--nai-gold);
+  color: var(--nai-gold-text);
+  font-weight: 800;
+}
+.fg-blk-sheet-ft {
+  padding-top: 8px;
+  border-top: 1px solid var(--nai-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+/* ===== v5.6.0 中英词典 c/d 来源筛选与微徽标（360px 零横滑） ===== */
+.fg-dict-src-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+}
+.fg-dict-src-pill {
+  padding: 5px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--nai-border);
+  background: var(--nai-input);
+  color: var(--nai-muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fg-dict-src-pill.active {
+  background: var(--nai-gold);
+  border-color: var(--nai-gold);
+  color: var(--nai-gold-text);
+}
+.fg-dict-top-r {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.fg-dict-src-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 999px;
+  line-height: 1.45;
+  flex-shrink: 0;
+}
+.fg-dict-src-badge.is-c {
+  background: var(--nai-pin-bg);
+  border: 1px solid var(--nai-pin-bd);
+  color: var(--nai-pin-tx);
+}
+.fg-dict-src-badge.is-d {
+  background: var(--nai-surface);
+  border: 1px solid var(--nai-border);
+  color: var(--nai-muted);
+}
+.fg-dict-upgrade-tip {
+  padding: 16px 12px;
+  border-radius: 11px;
+  background: var(--nai-card);
+  border: 1px dashed var(--nai-pin-bd);
+  color: var(--nai-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+  text-align: center;
 }
 `;
     topDoc.head.appendChild(st);

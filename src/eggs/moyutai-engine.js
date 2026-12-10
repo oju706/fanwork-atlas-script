@@ -364,8 +364,17 @@
     if (blk.kind === 'negative') {
       state.customNegative = dedupeJoin(String(state.customNegative || '').trim(), weighted);
     } else {
+      const targetCi = Number.isInteger(blk.targetCharIdx) ? blk.targetCharIdx : -1;
       if (weighted) {
-        state.customExtraPrompt = dedupeJoin(String(state.customExtraPrompt || '').trim(), weighted);
+        if (targetCi >= 0 && Array.isArray(state.chars) && state.chars[targetCi]) {
+          const tc = state.chars[targetCi];
+          const curTc = (tc.rawOverride && tc.rawOverride.trim())
+            ? tc.rawOverride.trim()
+            : [tc.ctag, tc.appearance, tc.body, (tc.stripDefaultOutfit === false ? tc.defaultOutfit : '')].filter(Boolean).join(', ');
+          tc.rawOverride = moyutaiDedupeCharPromptLine(dedupeJoin(curTc, weighted));
+        } else {
+          state.customExtraPrompt = dedupeJoin(String(state.customExtraPrompt || '').trim(), weighted);
+        }
       }
       if (Array.isArray(blk.charGroups) && blk.charGroups.some((g) => g && g.trim())) {
         if (!Array.isArray(state.chars)) state.chars = [];
@@ -398,6 +407,80 @@
       }
     }
     state.blocks.splice(idx, 1);
+    return true;
+  }
+
+  // 删除角色 K 的纯函数闭环：不销毁其积木，自动转入待归属(-2)并前移后续角色索引，彻底防止串台与丢数据
+  function moyutaiRemoveCharAt(state, idx) {
+    if (!state || !Array.isArray(state.chars) || !Number.isInteger(idx) || idx < 0 || idx >= state.chars.length) {
+      return { orphanCount: 0, unboundSlotCount: 0, removedChar: null };
+    }
+    const [removedChar] = state.chars.splice(idx, 1);
+    let orphanCount = 0;
+    let unboundSlotCount = 0;
+    if (Array.isArray(state.blocks)) {
+      for (const blk of state.blocks) {
+        if (!blk || typeof blk !== 'object') continue;
+        if (Number.isInteger(blk.targetCharIdx) && blk.targetCharIdx >= 0) {
+          if (blk.targetCharIdx === idx) {
+            blk.targetCharIdx = -2;
+            orphanCount += 1;
+          } else if (blk.targetCharIdx > idx) {
+            blk.targetCharIdx -= 1;
+          }
+        }
+        if (Array.isArray(blk.charGroups) && blk.charGroups.length > 0) {
+          if (!Array.isArray(blk.charGroupTargets)) {
+            blk.charGroupTargets = blk.charGroups.map((_, gi) => gi);
+          }
+          for (let gi = 0; gi < blk.charGroupTargets.length; gi++) {
+            const t = blk.charGroupTargets[gi];
+            if (Number.isInteger(t) && t >= 0) {
+              if (t === idx) {
+                blk.charGroupTargets[gi] = -2;
+                unboundSlotCount += 1;
+              } else if (t > idx) {
+                blk.charGroupTargets[gi] = t - 1;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (state.chars.length === 0) {
+      state.activeScope = 'global';
+      state.activeDragChar = 0;
+    } else {
+      if (Number.isInteger(state.activeScope)) {
+        if (state.activeScope >= state.chars.length) state.activeScope = state.chars.length - 1;
+        else if (state.activeScope > idx) state.activeScope -= 1;
+      }
+      if (Number.isInteger(state.activeDragChar)) {
+        if (state.activeDragChar >= state.chars.length) state.activeDragChar = state.chars.length - 1;
+        else if (state.activeDragChar > idx) state.activeDragChar -= 1;
+      }
+    }
+    return { orphanCount, unboundSlotCount, removedChar };
+  }
+
+  // 正面清空二选一纯函数：'pos_only' 仅清正面文本 | 'all' 一键清场（保留负面词、画风预设/魔改与生图参数）
+  function moyutaiClearScene(state, mode = 'pos_only') {
+    if (!state || typeof state !== 'object') return false;
+    state.customExtraPrompt = '';
+    if (state.editorMode === 'raw' || mode === 'all') {
+      state.manualPromptOverride = '';
+    }
+    if (mode === 'all') {
+      state.blocks = Array.isArray(state.blocks) ? state.blocks.filter((b) => b && b.kind === 'negative') : [];
+      state.chars = [];
+      state.selectedMoods = [];
+      state.customTags = [];
+      state.sceneCard = null;
+      state.outfitSlot = null;
+      state.compCard = null;
+      state.activeScope = 'global';
+      state.activeDragChar = 0;
+    }
     return true;
   }
 
@@ -699,23 +782,27 @@
     const isChinese = /[\u4e00-\u9fff]/.test(q);
 
     const normalizedQuery = tagZhNormKey(q);
-    const addMatch = (en, zh, cat, bonus) => {
+    const addMatch = (en, zh, cat, bonus, srcCode = '') => {
       const key = tagZhNormKey(en);
       if (seen.has(key)) return;
       const value = isChinese ? zh.toLowerCase() : key;
       const score = value === normalizedQuery ? 100 : value.startsWith(normalizedQuery) ? 79 : value.includes(normalizedQuery) ? 50 : 0;
       if (!score) return;
       seen.add(key);
-      results.push({ en, zh, cat, score: score + bonus });
+      results.push({ en, zh, cat, srcCode, score: score + bonus });
     };
     if (tagBankData) {
-      for (const [en, zh, catIndex] of tagBankData.tags) {
-        addMatch(en, zh, tagBankData.categories[catIndex] || '', 16);
+      for (const it of tagBankData.tags) {
+        const en = it[0];
+        const zh = it[1];
+        const catIndex = it[2];
+        const sc = it.length >= 6 && (it[5] === 'c' || it[5] === 'd') ? it[5] : '';
+        addMatch(en, zh, tagBankData.categories[catIndex] || '', 16, sc);
       }
     }
     if (tagZhDict && results.length < limit * 2) {
-      for (const [en, zh] of Object.entries(tagZhDict.d)) addMatch(en, String(zh || ''), '词典', 8);
-      for (const [en, zh] of Object.entries(tagZhDict.a)) addMatch(en, String(zh || ''), '词典', 0);
+      for (const [en, zh] of Object.entries(tagZhDict.d)) addMatch(en, String(zh || ''), '词典', 8, '');
+      for (const [en, zh] of Object.entries(tagZhDict.a)) addMatch(en, String(zh || ''), '词典', 0, '');
     }
 
     results.sort((a, b) => b.score - a.score || a.en.length - b.en.length);

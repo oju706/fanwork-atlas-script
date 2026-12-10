@@ -1,4 +1,6 @@
   // ==================== 主面板挂载、服装页签、批量工具栏与 DIY 编辑器 (ui/modal-mount.js) ====================
+  let switchToSettingsCloudCenter = null;
+
   function mountUI() {
     if (vpResizeHandler) {
       try {
@@ -386,15 +388,49 @@
         <div class="fg-pane" data-pane="eggs" id="fg_pane_eggs"></div>
         <div class="fg-pane" data-pane="moyutai" id="fg_pane_moyutai"></div>
           <div class="fg-pane" data-pane="settings">
-          <div class="fg-card">
-            <div class="fg-row">
-              <strong>云端在线下载资料库（免传大文件）</strong>
+          <div class="fg-card fg-crc-card" id="fg_cloud_center_card">
+            <div class="fg-row" style="margin-bottom:6px;">
+              <strong style="font-size:13.5px;">☁️ 云端资源中心（3 大库一站式同步）</strong>
+              <button id="fg_crc_check_btn" class="fg-btn sm sec" type="button">🔍 检查更新</button>
             </div>
-            <div class="fg-toolbar" style="margin-bottom:6px;">
-              <input id="fg_cloud_url" class="fg-input" type="text" placeholder="填入 GitHub/直链 manifest.json 地址" />
-              <button id="fg_cloud_dl" class="fg-btn sm green" type="button">下载/更新</button>
+            <div class="fg-crc-list">
+              <label class="fg-crc-row">
+                <input id="fg_crc_chk_atlas" type="checkbox" checked />
+                <div class="fg-crc-info">
+                  <div class="fg-crc-name">📚 主图鉴资料库</div>
+                  <div id="fg_crc_atlas_stat" class="fg-crc-stat">检测本地缓存中...</div>
+                </div>
+                <span id="fg_crc_atlas_badge" class="fg-crc-badge">待检测</span>
+              </label>
+              <label class="fg-crc-row">
+                <input id="fg_crc_chk_eggs" type="checkbox" checked />
+                <div class="fg-crc-info">
+                  <div class="fg-crc-name">🎁 彩蛋与法典库</div>
+                  <div id="fg_crc_eggs_stat" class="fg-crc-stat">检测本地缓存中...</div>
+                </div>
+                <span id="fg_crc_eggs_badge" class="fg-crc-badge">待检测</span>
+              </label>
+              <label class="fg-crc-row">
+                <input id="fg_crc_chk_dict" type="checkbox" checked />
+                <div class="fg-crc-info">
+                  <div class="fg-crc-name">📖 中英双语词典（含法典/D站分类）</div>
+                  <div id="fg_crc_dict_stat" class="fg-crc-stat">检测本地缓存中...</div>
+                </div>
+                <span id="fg_crc_dict_badge" class="fg-crc-badge">待检测</span>
+              </label>
             </div>
-            <div id="fg_cloud_msg" class="fg-muted">支持 GitHub Raw / jsDelivr 自动加速回退与分片差分秒更（单片 < 3 MB，零 OOM）。</div>
+            <div class="fg-crc-actions">
+              <button id="fg_crc_sync_btn" class="fg-btn green" type="button" style="flex:1;">⚡ 一键同步勾选资源 (3)</button>
+            </div>
+            <div id="fg_crc_msg" class="fg-muted" style="margin-top:6px;">支持 GitHub Raw / jsDelivr 自动加速回退与分片差分秒更，按需勾选即可。</div>
+            <details class="fg-crc-adv">
+              <summary>⚙️ 自定义主图鉴云端地址（高级）</summary>
+              <div class="fg-toolbar" style="margin:6px 0 4px;">
+                <input id="fg_cloud_url" class="fg-input" type="text" placeholder="填入 GitHub/直链 manifest.json 地址" />
+                <button id="fg_cloud_dl" class="fg-btn sm green" type="button">单拉主图鉴</button>
+              </div>
+              <div id="fg_cloud_msg" class="fg-muted">留空即使用默认官方云端仓库。</div>
+            </details>
           </div>
 
           <div class="fg-card">
@@ -513,7 +549,7 @@
               <button id="fg_guide_back" class="fg-btn sm sec" type="button">← 返回</button>
             </div>
             <div class="fg-muted" style="font-size:12px;line-height:1.65;">
-              本脚本自动扫描最近 AI 回复中的同人角色，将命中角色的 5 行画图设定动态写入中转世界书（<code>${RELAY_BOOK_NAME}</code>），并自动同步给智绘姬（<code>st-chatu8</code> / <code>st-chatu8-dna</code>），同时支持 <b>柏宝绘（ST-BaiBai-Image）</b> 只读联动与 <b>🎁 彩蛋注入</b>；现已适配 <code>v5.35.0</code> 分片云端库（<b>19 万+</b> 纯简体中文精品角色 / <b>1.5 万+</b> 作品 / <b>7.89 万+</b> 服饰），并支持「仅扫/主场单名直触 + 云端系列作限定简称」，实现零卡顿、低 Token 消耗出图。
+              本脚本自动扫描最近 AI 回复中的同人角色，将命中角色的 5 行画图设定动态写入中转世界书（<code>${RELAY_BOOK_NAME}</code>），并自动同步给智绘姬（<code>st-chatu8</code> / <code>st-chatu8-dna</code>），同时支持 <b>柏宝绘（ST-BaiBai-Image）</b> 只读联动与 <b>🎁 彩蛋注入</b>；现已适配 <code>v5.37.0</code> 分片云端库（<b>21 万+</b> 纯简体中文精品角色 / <b>1.56 万+</b> 作品 / <b>10 万+</b> 服饰），并支持「仅扫/主场单名直触 + 云端系列作限定简称 + 统一云端资源中心」，实现零卡顿、低 Token 消耗出图。
             </div>
           </div>
 
@@ -702,6 +738,8 @@
           renderEggTab();
         } else if (activeTab === 'moyutai') {
           if (typeof renderMoyutaiTab === 'function') renderMoyutaiTab();
+        } else if (activeTab === 'settings') {
+          if (typeof updatePanelUI === 'function') updatePanelUI(true);
         }
         if (activeTab !== 'eggs' && typeof cleanupEggTabDom === 'function') {
           cleanupEggTabDom();
@@ -734,6 +772,17 @@
       const btn = modal.querySelector(`.fg-tab[data-tab="${tabName}"]`);
       if (btn) btn.click();
     }
+    switchToSettingsCloudCenter = function switchToSettingsCloudCenterImpl() {
+      switchToTab('settings');
+      setTimeout(() => {
+        const card = modal.querySelector('#fg_cloud_center_card');
+        if (card) {
+          try { card.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {}
+          card.classList.add('fg-crc-flash');
+          setTimeout(() => card.classList.remove('fg-crc-flash'), 1200);
+        }
+      }, 40);
+    };
 
     function applySkinVisuals() {
       const skinId = getSkinObj(cfg.skin).id;
@@ -812,7 +861,170 @@
     applySkinVisuals();
 
 
-    // 云端一键下载/更新
+    // 统一「☁️ 云端资源中心」一键勾选同步 & 轻量检查更新
+    const crcChks = ['#fg_crc_chk_atlas', '#fg_crc_chk_eggs', '#fg_crc_chk_dict'];
+    const updateCrcSyncBtnText = () => {
+      const btn = modal.querySelector('#fg_crc_sync_btn');
+      if (!btn || btn.dataset.busy === '1') return;
+      const cnt = crcChks.filter((sel) => Boolean(modal.querySelector(sel)?.checked)).length;
+      btn.disabled = cnt === 0;
+      btn.textContent = cnt > 0 ? `⚡ 一键同步勾选资源 (${cnt})` : '请至少勾选 1 项资源';
+    };
+    crcChks.forEach((sel) => modal.querySelector(sel)?.addEventListener('change', updateCrcSyncBtnText));
+    updateCrcSyncBtnText();
+
+    modal.querySelector('#fg_crc_check_btn')?.addEventListener('click', async () => {
+      const btn = modal.querySelector('#fg_crc_check_btn');
+      const msgEl = modal.querySelector('#fg_crc_msg');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ 检查中...'; }
+      if (msgEl) msgEl.textContent = '正在向云端核对主图鉴、彩蛋与词典版本...';
+      const setB = (id, text, cls) => {
+        const el = modal.querySelector(id);
+        if (!el) return;
+        el.dataset.checkedRemote = '1';
+        el.textContent = text;
+        el.className = `fg-crc-badge${cls ? ` ${cls}` : ''}`;
+      };
+      const notes = [];
+      try {
+        try {
+          const url = (cfg.manifestUrl || '').trim() || DEFAULT_MANIFEST_URL;
+          const res = await fetchWithFallback(url);
+          const mf = await res.json();
+          const remoteVer = String(mf && mf.version || '');
+          const localVer = String((packMeta && packMeta.version) || '');
+          if (records.length === 0) {
+            setB('#fg_crc_atlas_badge', '未下载', 'warn');
+            notes.push(`主图鉴可下载 (${remoteVer || '最新'})`);
+          } else if (remoteVer && remoteVer !== localVer) {
+            setB('#fg_crc_atlas_badge', '有更新', 'up');
+            notes.push(`主图鉴有新版 ${remoteVer}`);
+          } else {
+            setB('#fg_crc_atlas_badge', '已最新', 'ok');
+          }
+        } catch {
+          notes.push('主图鉴检查超时');
+        }
+        try {
+          if (typeof eggFetchCloudIndex === 'function' && typeof eggIdbGetAllManifests === 'function') {
+            const [remotePacks, localMap] = await Promise.all([eggFetchCloudIndex(), eggIdbGetAllManifests()]);
+            const needUp = remotePacks.filter((p) => {
+              const loc = localMap.get(p.packId);
+              return !loc || (p.version && loc.version !== p.version);
+            }).length;
+            if (localMap.size === 0) {
+              setB('#fg_crc_eggs_badge', '未下载', 'warn');
+              notes.push(`彩蛋库可下载 (${remotePacks.length} 包)`);
+            } else if (needUp > 0) {
+              setB('#fg_crc_eggs_badge', `${needUp}包可更`, 'up');
+              notes.push(`彩蛋库有 ${needUp} 个包可更新`);
+            } else {
+              setB('#fg_crc_eggs_badge', '已最新', 'ok');
+            }
+          }
+        } catch {
+          notes.push('彩蛋库检查超时');
+        }
+        const bStat = typeof tagBankGetStatus === 'function' ? tagBankGetStatus() : { ready: false, hasSrcCode: false };
+        const zStat = typeof tagZhGetStatus === 'function' ? tagZhGetStatus() : { ready: false };
+        if (!bStat.ready && !zStat.ready) {
+          setB('#fg_crc_dict_badge', '未下载', 'warn');
+          notes.push('词典未下载');
+        } else if (!bStat.hasSrcCode) {
+          setB('#fg_crc_dict_badge', '可升级', 'up');
+          notes.push('词典可升级至新版（含法典/D站标记）');
+        } else {
+          setB('#fg_crc_dict_badge', '已最新', 'ok');
+        }
+        if (msgEl) msgEl.textContent = notes.length ? `检查完成：${notes.join('；')}` : '✅ 三大云端资源均已是最新！';
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔍 检查更新'; }
+      }
+    });
+
+    modal.querySelector('#fg_crc_sync_btn')?.addEventListener('click', async () => {
+      const btn = modal.querySelector('#fg_crc_sync_btn');
+      const msgEl = modal.querySelector('#fg_crc_msg');
+      const wantAtlas = Boolean(modal.querySelector('#fg_crc_chk_atlas')?.checked);
+      const wantEggs = Boolean(modal.querySelector('#fg_crc_chk_eggs')?.checked);
+      const wantDict = Boolean(modal.querySelector('#fg_crc_chk_dict')?.checked);
+      const tasks = [];
+      if (wantAtlas) tasks.push('atlas');
+      if (wantEggs) tasks.push('eggs');
+      if (wantDict) tasks.push('dict');
+      if (!tasks.length || (btn && btn.dataset.busy === '1')) return;
+      if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = '⏳ 正在同步...'; }
+      const done = [];
+      const failed = [];
+      let step = 0;
+      const setMsg = (t) => { if (msgEl) msgEl.textContent = t; };
+      try {
+        if (wantAtlas) {
+          step++;
+          setMsg(`[${step}/${tasks.length}] 📚 正在同步主图鉴资料库...`);
+          try {
+            const url = (modal.querySelector('#fg_cloud_url')?.value || cfg.manifestUrl || '').trim();
+            cfg.manifestUrl = url;
+            saveCfg();
+            await downloadCloudPack(url, (t) => setMsg(`[${step}/${tasks.length}] 📚 ${t}`));
+            done.push(`主图鉴(${records.length.toLocaleString()}人/${outfits.length.toLocaleString()}服)`);
+          } catch (err) {
+            failed.push(`主图鉴：${err && err.message ? err.message : err}`);
+          }
+        }
+        if (wantEggs) {
+          step++;
+          setMsg(`[${step}/${tasks.length}] 🎁 正在同步云端彩蛋包...`);
+          try {
+            const packs = typeof eggFetchCloudIndex === 'function' ? await eggFetchCloudIndex() : [];
+            if (!packs.length) throw new Error('云端索引无可用彩蛋包');
+            const localMap = typeof eggIdbGetAllManifests === 'function' ? await eggIdbGetAllManifests() : new Map();
+            let pulled = 0;
+            for (const pack of packs) {
+              if (pack.version && localMap.get(pack.packId)?.version === pack.version) continue;
+              setMsg(`[${step}/${tasks.length}] 🎁 同步彩蛋：${pack.name}`);
+              await eggImportFromCloudUrl(pack.manifestUrl);
+              pulled++;
+            }
+            if (typeof moyutaiLoadEggCatalog === 'function') await moyutaiLoadEggCatalog(true);
+            done.push(pulled > 0 ? `彩蛋库(更新${pulled}包)` : '彩蛋库(已最新)');
+          } catch (err) {
+            failed.push(`彩蛋库：${err && err.message ? err.message : err}`);
+          }
+        }
+        if (wantDict) {
+          step++;
+          setMsg(`[${step}/${tasks.length}] 📖 正在同步中英词典与分类词库...`);
+          try {
+            await Promise.all([
+              typeof tagZhEnsureLoaded === 'function' ? tagZhEnsureLoaded(true) : Promise.resolve(),
+              typeof tagBankEnsureLoaded === 'function' ? tagBankEnsureLoaded(true) : Promise.resolve(),
+            ]);
+            if (typeof moyutaiRefreshDictionaryUi === 'function') moyutaiRefreshDictionaryUi();
+            const bCnt = typeof tagBankGetStatus === 'function' ? tagBankGetStatus().count : 0;
+            done.push(`中英词典(${bCnt.toLocaleString()}精选词)`);
+          } catch (err) {
+            failed.push(`中英词典：${err && err.message ? err.message : err}`);
+          }
+        }
+        const summary = [
+          done.length ? `✅ 已完成：${done.join(' · ')}` : '',
+          failed.length ? `⚠️ 失败：${failed.join('；')}` : '',
+        ].filter(Boolean).join(' ｜ ');
+        setMsg(summary || '同步完成');
+        showToast(summary || '同步完成', failed.length > 0);
+      } finally {
+        if (btn) { btn.dataset.busy = '0'; }
+        ['#fg_crc_atlas_badge', '#fg_crc_eggs_badge', '#fg_crc_dict_badge'].forEach((id) => {
+          const el = modal.querySelector(id);
+          if (el) delete el.dataset.checkedRemote;
+        });
+        updateCrcSyncBtnText();
+        updatePanelUI(true);
+      }
+    });
+
+    // 云端一键下载/更新（高级自定义地址单拉主图鉴）
     modal.querySelector('#fg_cloud_url').addEventListener('change', (e) => {
       cfg.manifestUrl = (e.target.value || '').trim();
       saveCfg();

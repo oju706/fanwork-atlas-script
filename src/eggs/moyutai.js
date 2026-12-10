@@ -47,6 +47,12 @@
     dictCatsOpen: true,
     lightboxPanX: 0,
     lightboxPanY: 0,
+    editingBlockId: null,
+    editingBlockCgIdx: null,
+    pendingOutfitTargetChar: null,
+    clearConfirmOpen: false,
+    dictSrcFilter: 'all',
+    emptyGuideDismissed: false,
   };
 
   function moyutaiSaveState() {
@@ -1895,124 +1901,261 @@
     });
   }
 
-  // ==================== 5 大专属分页渲染（正面 / 负面 / 角色 / 素材 / 配置） ====================
-  function moyutaiRenderBlocksSection(list, titleText, addBtnId, addBtnLabel) {
-    if (!list.length) return '';
+  // ==================== 5 大专属分页渲染（积木 2.0 分流胶囊 + 弹出式精修层 + 正面/负面/角色/素材/配置） ====================
+  function moyutaiRenderBlocksSection(scope, curCharIdx = -1, maxChars = 18) {
+    const allPosBlocks = (moyutaiState.blocks || []).filter((b) => b && b.kind !== 'negative');
     const blurOn = moyutaiState.blurEggs !== false;
-    const expandedBlk = list.find((b) => b.editingText) || null;
 
-    const railHtml = list.map((blk) => {
+    const renderPillV2 = (blk, opts = {}) => {
+      const { isProjection = false, cgIdx = null, charDisabled = false, charOverLimit = false } = opts;
       const kMeta = MOYUTAI_BLOCK_KINDS[blk.kind] || MOYUTAI_BLOCK_KINDS.custom;
-      const tokCount = String(blk.tagsText || '').split(',').map((s) => s.trim()).filter(Boolean).length;
-      const wDisp = Math.abs(blk.weight - 1) > 0.01 ? ` ${Math.round(blk.weight * 100) / 100}x` : '';
-      const targetChar = blk.targetCharIdx >= 0 && moyutaiState.chars[blk.targetCharIdx] ? `→${moyutaiState.chars[blk.targetCharIdx].name}` : '';
+      const isEnabled = blk.enabled !== false;
+      const wVal = Number(blk.weight);
+      const showWeight = Number.isFinite(wVal) && Math.abs(wVal - 1) > 0.01;
+      const wDisp = showWeight ? `${Math.round(wVal * 100) / 100}x` : '';
+      const thumb = !isProjection && blk.sourceMeta && blk.sourceMeta.thumbUrl ? blk.sourceMeta.thumbUrl : '';
+      const activeCgCount = !isProjection && Array.isArray(blk.charGroups)
+        ? blk.charGroups.filter((g) => String(g || '').trim()).length
+        : 0;
+      const label = isProjection ? `${blk.title || '彩蛋'} · 槽${cgIdx + 1}` : (blk.title || '未命名积木');
+      const mutedLabel = charOverLimit ? '超限' : (charDisabled ? '未出场' : '');
+      const statusCls = `${!isEnabled ? ' is-off' : ''}${charDisabled || charOverLimit ? ' is-char-off' : ''}${isProjection ? ' is-proj' : ''}`;
       return `
-        <div class="fg-blk-pill${blk.editingText ? ' active' : ''}${blk.enabled === false ? ' disabled' : ''}" style="--blk-accent:${kMeta.color};">
-          <button type="button" class="fg-blk-pill-mini" data-blk-toggle="${blk.id}" title="开关此积木">${blk.enabled !== false ? '👁️' : '🚫'}</button>
-          <button type="button" class="fg-blk-pill-main" data-blk-edit="${blk.id}" title="点击展开精修权重与词条">
-            <span>${kMeta.icon}</span>
-            <span class="fg-blk-pill-name">${moyutaiEscapeHtml(blk.title)}</span>
-            <span class="fg-blk-pill-meta">${tokCount}词${moyutaiEscapeHtml(targetChar)}${wDisp}</span>
-          </button>
-          <button type="button" class="fg-blk-pill-mini del" data-blk-del="${blk.id}" title="移除此积木">×</button>
+        <div class="fg-blk-pill-v2${statusCls}" style="--blk-accent:${kMeta.color};" data-open-blk-sheet="${moyutaiEscapeHtml(blk.id)}"${isProjection ? ` data-open-blk-cg="${cgIdx}"` : ''} title="点击打开积木精修层">
+          ${thumb
+            ? `<img class="fg-blk-v2-thumb${blurOn ? ' is-blurred' : ''}" src="${moyutaiEscapeHtml(thumb)}" alt="" />`
+            : `<span class="fg-blk-v2-ico">${isProjection ? '🔗' : (activeCgCount ? '👥' : kMeta.icon)}</span>`}
+          <span class="fg-blk-v2-name">${moyutaiEscapeHtml(label)}</span>
+          ${wDisp ? `<span class="fg-blk-v2-badge">${wDisp}</span>` : ''}
+          ${activeCgCount ? `<span class="fg-blk-v2-badge">${activeCgCount}槽</span>` : ''}
+          ${mutedLabel ? `<span class="fg-blk-v2-muted">${mutedLabel}</span>` : ''}
+          ${!isProjection ? `<button type="button" class="fg-blk-v2-dot${isEnabled ? ' is-on' : ''}" data-blk-quick-toggle="${moyutaiEscapeHtml(blk.id)}" title="${isEnabled ? '点击暂关此积木（不删除）' : '点击重新启用此积木'}"></button>` : ''}
         </div>
       `;
-    }).join('');
+    };
 
-    let detailHtml = '';
-    if (expandedBlk) {
-      const blk = expandedBlk;
-      const bi = moyutaiState.blocks.findIndex((x) => x.id === blk.id);
-      const kMeta = MOYUTAI_BLOCK_KINDS[blk.kind] || MOYUTAI_BLOCK_KINDS.custom;
-      const wDisp = `${Math.round(blk.weight * 100) / 100}x`;
-      const tokCount = String(blk.tagsText || '').split(',').map((s) => s.trim()).filter(Boolean).length;
-      const thumb = blk.sourceMeta && blk.sourceMeta.thumbUrl ? blk.sourceMeta.thumbUrl : '';
-      const targetChar = blk.targetCharIdx >= 0 && moyutaiState.chars[blk.targetCharIdx] ? moyutaiState.chars[blk.targetCharIdx].name : '';
-      const charTargetOpts = [
-        `<option value="-1" ${blk.targetCharIdx === -1 ? 'selected' : ''}>全局画面</option>`,
-        ...(blk.targetCharIdx === -2 ? [`<option value="-2" selected>已移除角色（请重绑）</option>`] : []),
-        ...moyutaiState.chars.map((c, ci) => `<option value="${ci}" ${blk.targetCharIdx === ci ? 'selected' : ''}>→ 角色${ci + 1} ${moyutaiEscapeHtml(c.name)}</option>`),
-      ].join('');
-      detailHtml = `
-        <div class="fg-blk${blk.enabled === false ? ' disabled' : ''}" style="--blk-accent:${kMeta.color};padding:6px 8px;">
-          <div class="fg-blk-hd">
-            <div class="fg-blk-title-wrap" style="min-width:0;flex:1;">
-              <button type="button" class="fg-nb xs ${blk.enabled !== false ? 'active' : ''}" data-blk-toggle="${blk.id}" title="开关此积木">${blk.enabled !== false ? '👁️' : '🚫'}</button>
-              ${thumb ? `<img class="fg-blk-thumb${blurOn ? ' is-blurred' : ''}" src="${moyutaiEscapeHtml(thumb)}" alt="" />` : ''}
-              <span class="fg-blk-title" data-blk-edit="${blk.id}" style="cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${kMeta.icon} ${moyutaiEscapeHtml(blk.title)}</span>
-              <span class="fg-blk-mod-tag" style="opacity:.85;">${tokCount}词</span>
-              ${Array.isArray(blk.charGroups) && blk.charGroups.some((g) => String(g || '').trim()) ? `<span class="fg-blk-mod-tag" style="color:var(--nai-accent,#ec4899);">👥${blk.charGroups.filter((g) => String(g || '').trim()).length}槽</span>` : ''}
-              ${targetChar ? `<span class="fg-blk-mod-tag">→${moyutaiEscapeHtml(targetChar)}</span>` : ''}
-              ${Math.abs(blk.weight - 1) > 0.01 ? `<span class="fg-blk-mod-tag">${wDisp}</span>` : ''}
-            </div>
-            <div class="fg-blk-ops" style="flex-shrink:0;">
-              <button type="button" class="fg-nb xs" data-blk-up="${blk.id}" ${bi <= 0 ? 'disabled' : ''} title="上移">↑</button>
-              <button type="button" class="fg-nb xs" data-blk-dn="${blk.id}" ${bi === moyutaiState.blocks.length - 1 ? 'disabled' : ''} title="下移">↓</button>
-              <button type="button" class="fg-nb xs active" data-blk-edit="${blk.id}">收起</button>
-              <button type="button" class="fg-nb xs danger" data-blk-del="${blk.id}">×</button>
-            </div>
+    if (scope === 'pos') {
+      const mainBlocks = allPosBlocks.filter((b) => {
+        const t = Number.isInteger(b.targetCharIdx) ? b.targetCharIdx : -1;
+        const hasCg = Array.isArray(b.charGroups) && b.charGroups.some((g) => String(g || '').trim());
+        return t === -1 || hasCg;
+      });
+      const charBoundCount = allPosBlocks.filter((b) => Number.isInteger(b.targetCharIdx) && b.targetCharIdx >= 0).length;
+      const orphanBlocks = allPosBlocks.filter((b) => b.targetCharIdx === -2);
+      if (!mainBlocks.length && !charBoundCount && !orphanBlocks.length) return '';
+      return `
+        <div class="fg-blk-v2-sec" data-blk-scope="pos">
+          <div class="fg-blk-v2-hd">
+            <span>🧱 积木 · 主画面${mainBlocks.length ? ` (${mainBlocks.length})` : ''}</span>
+            <span class="fg-blk-v2-hint">点胶囊弹出精修 · 点圆点暂关</span>
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;padding:5px 6px;margin-top:4px;background:var(--nai-surface);border-radius:6px;border:1px solid var(--nai-border);">
-            <div style="display:flex;align-items:center;gap:3px;">
-              <span style="font-size:10.5px;color:var(--nai-muted);">权重</span>
-              <button type="button" class="fg-nb xs" data-blk-wdown="${blk.id}">−</button>
-              <span class="fg-blk-w-pill">${wDisp}</span>
-              <button type="button" class="fg-nb xs" data-blk-wup="${blk.id}">＋</button>
-            </div>
-            ${moyutaiState.chars.length > 0 ? `<select class="fg-nai-sel" style="width:auto;padding:2px 6px;font-size:11px;" data-blk-target="${blk.id}">${charTargetOpts}</select>` : ''}
-            <div style="display:flex;gap:3px;flex-wrap:wrap;">
-              <button type="button" class="fg-nb xs" data-blk-unpack="${blk.id}" title="合并进上方正文并移除此积木（自动去重）">⬆拆入正文</button>
-              <button type="button" class="fg-nb xs" data-blk-softclean="${blk.id}" title="一键剔除画师/画质/发色瞳色词（点「↺原版」可随时恢复）">🧹软洗</button>
-              ${blk.isModified ? `<button type="button" class="fg-nb xs" data-blk-reset="${blk.id}">↺原版</button>` : ''}
-              <button type="button" class="fg-nb xs" data-blk-save="${blk.id}">⭐存我的</button>
-            </div>
+          <div class="fg-blk-v2-rail">
+            ${mainBlocks.map((b) => renderPillV2(b)).join('')}
+            ${charBoundCount > 0 ? `<button type="button" class="fg-blk-pill-v2 is-nav" data-jump-char-blocks="1" title="前往角色页查看与管理角色专属积木">👤 角色积木 ×${charBoundCount} →</button>` : ''}
+            ${orphanBlocks.length > 0 ? `<button type="button" class="fg-blk-pill-v2 is-orphan" data-open-blk-sheet="${moyutaiEscapeHtml(orphanBlocks[0].id)}" title="原角色已移除，点此重新绑定给其他角色或移除">⚠️ 待归属积木 (${orphanBlocks.length})</button>` : ''}
           </div>
-          <div class="fg-ac-wrap" style="margin-top:4px;">
-            <textarea class="fg-nai-ta" rows="3" data-blk-ta="${blk.id}">${moyutaiEscapeHtml(blk.tagsText)}</textarea>
-            <div class="fg-ac-menu" data-blk-ac="${blk.id}"></div>
-          </div>
-          <div style="font-size:10px;color:var(--nai-muted);margin-top:4px;">点词条「＋」单独放入正文，点「×」仅从积木移除</div>
-          <div data-live-pills="blk" data-blk-id="${blk.id}" style="margin-top:3px;">${moyutaiRenderBilingualPills(blk.tagsText, { blkPickId: blk.id, removableAttr: `data-blk-deltok="${blk.id}" data-tok-idx`, variant: blk.kind === 'negative' ? 'neg' : '', maxShow: 48 })}</div>
-          ${Array.isArray(blk.charGroups) && blk.charGroups.length ? `
-            <div class="fg-blk-cg-wrap">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-                <span style="font-size:11px;font-weight:800;color:var(--nai-accent,#ec4899);">👥 分角色槽词（按顺位发给对应角色）</span>
-                ${moyutaiState.chars.length < blk.charGroups.length ? `<button type="button" class="fg-nb xs gold" data-blk-fillchars="${blk.id}">＋补齐至 ${blk.charGroups.length} 个角色位</button>` : ''}
-              </div>
-              ${blk.charGroups.map((cgTxt, gi) => {
-                const targetCi = (Array.isArray(blk.charGroupTargets) && Number.isInteger(blk.charGroupTargets[gi])) ? blk.charGroupTargets[gi] : gi;
-                const clr = MOYUTAI_CHAR_COLORS[(targetCi >= 0 ? targetCi : gi) % MOYUTAI_CHAR_COLORS.length];
-                const gTag = moyutaiInferGroupGender(cgTxt);
-                const gBadge = gTag === 'male' ? '♂' : (gTag === 'female' ? '♀' : '');
-                const slotTargetOpts = [
-                  ...moyutaiState.chars.map((c, ci) => `<option value="${ci}" ${targetCi === ci ? 'selected' : ''}>→ 角色${ci + 1} ${moyutaiEscapeHtml(c.name || '')}${c.enabled === false ? '(关)' : ''}</option>`),
-                  `<option value="-1" ${targetCi === -1 ? 'selected' : ''}>→ 全局主画面</option>`,
-                  `<option value="-2" ${targetCi === -2 ? 'selected' : ''}>🚫 暂不发送</option>`,
-                ].join('');
-                return `
-                  <div class="fg-blk-cg-card">
-                    <div class="fg-blk-cg-hd">
-                      <span style="color:${clr};white-space:nowrap;">● 槽${gi + 1}${gBadge}</span>
-                      <select class="fg-nai-sel" style="flex:1;min-width:0;padding:2px 6px;font-size:11px;" data-blk-cg-target="${blk.id}" data-cg-idx="${gi}" title="指定此槽词条插入到哪个角色位置">${slotTargetOpts}</select>
-                      <button type="button" class="fg-nb xs" data-blk-cg-clean="${blk.id}" data-cg-idx="${gi}" title="剔除此角色槽的画师/外貌词">🧹软洗</button>
-                    </div>
-                    <textarea class="fg-nai-ta" rows="2" style="min-height:46px;font-size:11.5px;" data-blk-cg-ta="${blk.id}" data-cg-idx="${gi}" placeholder="该角色的专属动作/表情词...">${moyutaiEscapeHtml(cgTxt || '')}</textarea>
-                    <div data-live-pills="blkCg" data-blk-id="${blk.id}" data-cg-idx="${gi}">${moyutaiRenderBilingualPills(cgTxt || '', { blkPickId: `${blk.id}::cg::${gi}`, removableAttr: `data-blk-cg-deltok="${blk.id}" data-cg-idx="${gi}" data-tok-idx`, maxShow: 36 })}</div>
-                  </div>
-                `;
-              }).join('')}
-            </div>
-          ` : ''}
         </div>
       `;
     }
 
+    // scope === 'char'
+    const curChar = curCharIdx >= 0 ? moyutaiState.chars[curCharIdx] : null;
+    if (!curChar) return '';
+    const charDisabled = curChar.enabled === false;
+    const charOverLimit = curCharIdx >= maxChars;
+    const ownBlocks = allPosBlocks.filter((b) => b.targetCharIdx === curCharIdx);
+    const slotProjections = [];
+    for (const blk of allPosBlocks) {
+      if (!Array.isArray(blk.charGroups) || !blk.charGroups.length) continue;
+      blk.charGroups.forEach((cgTxt, gi) => {
+        if (!String(cgTxt || '').trim()) return;
+        const tCi = (Array.isArray(blk.charGroupTargets) && Number.isInteger(blk.charGroupTargets[gi])) ? blk.charGroupTargets[gi] : gi;
+        if (tCi === curCharIdx) slotProjections.push({ blk, cgIdx: gi });
+      });
+    }
+    const totalCnt = ownBlocks.length + slotProjections.length;
     return `
-      <div class="fg-blk-rail-wrap">
-        <div class="fg-blk-rail">
-          ${railHtml}
+      <div class="fg-blk-v2-sec" data-blk-scope="char">
+        <div class="fg-blk-v2-hd">
+          <span>👗 角色 ${curCharIdx + 1} 专属积木${totalCnt ? ` (${totalCnt})` : ''}</span>
+          ${charOverLimit
+            ? `<span class="fg-blk-v2-warn">超当前模型上限(${maxChars})，暂挂不丢</span>`
+            : (charDisabled ? `<span class="fg-blk-v2-hint">角色已关闭出场，积木暂不生效</span>` : `<span class="fg-blk-v2-hint">点胶囊精修或一键换装</span>`)}
         </div>
-        ${detailHtml}
+        <div class="fg-blk-v2-rail">
+          ${ownBlocks.map((b) => renderPillV2(b, { charDisabled, charOverLimit })).join('')}
+          ${slotProjections.map((p) => renderPillV2(p.blk, { isProjection: true, cgIdx: p.cgIdx, charDisabled, charOverLimit })).join('')}
+          <button type="button" class="fg-blk-pill-v2 is-dashed" data-char-add-outfit="${curCharIdx}" title="打开服装库，点选后自动绑给当前角色">＋ 换装/词库</button>
+          <button type="button" class="fg-blk-pill-v2 is-dashed" data-char-add-custom="${curCharIdx}" title="给当前角色新建一块自定义积木">＋ 自定义块</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function moyutaiRenderBlockSheet() {
+    const editId = moyutaiRuntime.editingBlockId;
+    if (!editId) return '';
+    const blk = (moyutaiState.blocks || []).find((b) => b && b.id === editId);
+    if (!blk) {
+      moyutaiRuntime.editingBlockId = null;
+      moyutaiRuntime.editingBlockCgIdx = null;
+      return '';
+    }
+    const bi = moyutaiState.blocks.findIndex((b) => b && b.id === blk.id);
+    const kMeta = MOYUTAI_BLOCK_KINDS[blk.kind] || MOYUTAI_BLOCK_KINDS.custom;
+    const blurOn = moyutaiState.blurEggs !== false;
+    const thumb = blk.sourceMeta && blk.sourceMeta.thumbUrl ? blk.sourceMeta.thumbUrl : '';
+    const cgIdx = Number.isInteger(moyutaiRuntime.editingBlockCgIdx) ? moyutaiRuntime.editingBlockCgIdx : null;
+    const isSlotMode = cgIdx !== null && Array.isArray(blk.charGroups) && typeof blk.charGroups[cgIdx] === 'string';
+    const wVal = Number(blk.weight) || 1;
+    const wDisp = `${Math.round(wVal * 100) / 100}x`;
+
+    if (isSlotMode) {
+      const slotTxt = String(blk.charGroups[cgIdx] || '');
+      const curTarget = (Array.isArray(blk.charGroupTargets) && Number.isInteger(blk.charGroupTargets[cgIdx])) ? blk.charGroupTargets[cgIdx] : cgIdx;
+      const slotTargets = [
+        ...moyutaiState.chars.map((c, ci) => ({ val: ci, lbl: `👤 角色${ci + 1}·${String(c.name || '').slice(0, 6)}` })),
+        { val: -1, lbl: '🖼️ 全局主画面' },
+        { val: -2, lbl: '🚫 暂不发送' },
+      ];
+      return `
+        <div class="fg-blk-sheet-mask" id="fg_m_blk_sheet_mask">
+          <div class="fg-blk-sheet" id="fg_m_blk_sheet">
+            <div class="fg-blk-sheet-handle"></div>
+            <div class="fg-blk-sheet-hd">
+              <div class="fg-blk-sheet-hd-l">
+                <span class="fg-blk-sheet-ico">🔗</span>
+                <strong class="fg-blk-sheet-ttl">${moyutaiEscapeHtml(blk.title)} · 槽${cgIdx + 1}</strong>
+              </div>
+              <div class="fg-blk-sheet-hd-r">
+                <button type="button" class="fg-nb xs" id="fg_m_sh_view_master">查看组合主块 →</button>
+                <button type="button" class="fg-nb xs gold" id="fg_m_blk_sheet_close">完成</button>
+              </div>
+            </div>
+            <div class="fg-blk-sheet-body">
+              <div class="fg-blk-sheet-sec">
+                <div class="fg-blk-sheet-lbl">分槽归属（点一下换绑角色）</div>
+                <div class="fg-blk-sheet-pills">
+                  ${slotTargets.map((opt) => `<button type="button" class="fg-sh-pill${curTarget === opt.val ? ' active' : ''}" data-sh-cg-target="${opt.val}">${moyutaiEscapeHtml(opt.lbl)}</button>`).join('')}
+                </div>
+              </div>
+              <div class="fg-blk-sheet-sec">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <span class="fg-blk-sheet-lbl">该槽专属英文提示词（随组合块权重 ${wDisp}）</span>
+                  <button type="button" class="fg-nb xs" data-blk-cg-clean="${moyutaiEscapeHtml(blk.id)}" data-cg-idx="${cgIdx}">🧹 软洗此槽</button>
+                </div>
+                <textarea class="fg-nai-ta" rows="3" data-blk-cg-ta="${moyutaiEscapeHtml(blk.id)}" data-cg-idx="${cgIdx}" placeholder="该角色的专属动作/表情词...">${moyutaiEscapeHtml(slotTxt)}</textarea>
+                <div data-live-pills="blkCg" data-blk-id="${moyutaiEscapeHtml(blk.id)}" data-cg-idx="${cgIdx}">${moyutaiRenderBilingualPills(slotTxt, { blkPickId: `${blk.id}::cg::${cgIdx}`, removableAttr: `data-blk-cg-deltok="${blk.id}" data-cg-idx="${cgIdx}" data-tok-idx`, maxShow: 48 })}</div>
+              </div>
+            </div>
+            <div class="fg-blk-sheet-ft">
+              <button type="button" class="fg-nb sm danger" id="fg_m_sh_unbind_slot">🔗 解绑此分槽（保留原组合主块）</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const curTarget = Number.isInteger(blk.targetCharIdx) ? blk.targetCharIdx : -1;
+    const ownerPills = [
+      { val: -1, lbl: '🖼️ 主画面' },
+      ...moyutaiState.chars.map((c, ci) => ({ val: ci, lbl: `👤 角色${ci + 1}·${String(c.name || '').slice(0, 6)}` })),
+    ];
+    const wPresets = [0.8, 1, 1.2, 1.4];
+
+    return `
+      <div class="fg-blk-sheet-mask" id="fg_m_blk_sheet_mask">
+        <div class="fg-blk-sheet" id="fg_m_blk_sheet" style="--blk-accent:${kMeta.color};">
+          <div class="fg-blk-sheet-handle"></div>
+          <div class="fg-blk-sheet-hd">
+            <div class="fg-blk-sheet-hd-l">
+              ${thumb
+                ? `<img class="fg-blk-sheet-thumb${blurOn ? ' is-blurred' : ''}" id="fg_m_sh_thumb" src="${moyutaiEscapeHtml(thumb)}" alt="" title="点击放大预览例图" />`
+                : `<span class="fg-blk-sheet-ico">${kMeta.icon}</span>`}
+              <input type="text" class="fg-blk-sheet-title-inp" id="fg_m_sh_title" value="${moyutaiEscapeHtml(blk.title)}" placeholder="输入积木名称..." />
+            </div>
+            <div class="fg-blk-sheet-hd-r">
+              <button type="button" class="fg-nb xs ${blk.enabled !== false ? 'active' : ''}" data-blk-toggle="${moyutaiEscapeHtml(blk.id)}">${blk.enabled !== false ? '● 启用' : '○ 已关'}</button>
+              <button type="button" class="fg-nb xs gold" id="fg_m_blk_sheet_close">完成</button>
+            </div>
+          </div>
+
+          <div class="fg-blk-sheet-body">
+            ${curTarget === -2 ? `<div class="fg-blk-sheet-orphan-tip">⚠️ 原绑定角色已移除，请点下方任意归属重新绑定（未重绑前暂不拼入提示词）。</div>` : ''}
+            <div class="fg-blk-sheet-sec">
+              <div class="fg-blk-sheet-lbl">归属位置（点一下即迁移到对应页面）</div>
+              <div class="fg-blk-sheet-pills">
+                ${ownerPills.map((opt) => `<button type="button" class="fg-sh-pill${curTarget === opt.val ? ' active' : ''}" data-sh-set-target="${opt.val}">${moyutaiEscapeHtml(opt.lbl)}</button>`).join('')}
+              </div>
+            </div>
+
+            <div class="fg-blk-sheet-sec">
+              <div class="fg-blk-sheet-lbl">积木权重</div>
+              <div class="fg-blk-sheet-wrow">
+                ${wPresets.map((pw) => `<button type="button" class="fg-sh-pill${Math.abs(wVal - pw) < 0.02 ? ' active' : ''}" data-sh-wset="${pw}">${pw}x</button>`).join('')}
+                <div class="fg-blk-sheet-wstep">
+                  <button type="button" class="fg-nb xs" data-blk-wdown="${moyutaiEscapeHtml(blk.id)}">−</button>
+                  <span class="fg-blk-w-pill">${wDisp}</span>
+                  <button type="button" class="fg-nb xs" data-blk-wup="${moyutaiEscapeHtml(blk.id)}">＋</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="fg-blk-sheet-sec">
+              <div class="fg-blk-sheet-lbl">英文提示词（仅英文发往后端，支持中文/角色名补全）</div>
+              <div class="fg-ac-wrap">
+                <textarea class="fg-nai-ta" rows="3" data-blk-ta="${moyutaiEscapeHtml(blk.id)}" placeholder="输入英文 tag 或中文词联想...">${moyutaiEscapeHtml(blk.tagsText)}</textarea>
+                <div class="fg-ac-menu" data-blk-ac="${moyutaiEscapeHtml(blk.id)}"></div>
+              </div>
+              <div style="font-size:10px;color:var(--nai-muted);">点词条「＋」单独摘入正文，点「×」仅从此积木移除</div>
+              <div data-live-pills="blk" data-blk-id="${moyutaiEscapeHtml(blk.id)}">${moyutaiRenderBilingualPills(blk.tagsText, { blkPickId: blk.id, removableAttr: `data-blk-deltok="${blk.id}" data-tok-idx`, variant: blk.kind === 'negative' ? 'neg' : '', maxShow: 48 })}</div>
+            </div>
+
+            ${Array.isArray(blk.charGroups) && blk.charGroups.length ? `
+              <div class="fg-blk-cg-wrap">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                  <span style="font-size:11px;font-weight:800;color:var(--nai-accent,#ec4899);">👥 分角色槽词（同步投影到对应角色页）</span>
+                  ${moyutaiState.chars.length < blk.charGroups.length ? `<button type="button" class="fg-nb xs gold" data-blk-fillchars="${moyutaiEscapeHtml(blk.id)}">＋补齐至 ${blk.charGroups.length} 个角色位</button>` : ''}
+                </div>
+                ${blk.charGroups.map((cgTxt, gi) => {
+                  const targetCi = (Array.isArray(blk.charGroupTargets) && Number.isInteger(blk.charGroupTargets[gi])) ? blk.charGroupTargets[gi] : gi;
+                  const clr = MOYUTAI_CHAR_COLORS[(targetCi >= 0 ? targetCi : gi) % MOYUTAI_CHAR_COLORS.length];
+                  const gTag = moyutaiInferGroupGender(cgTxt);
+                  const gBadge = gTag === 'male' ? '♂' : (gTag === 'female' ? '♀' : '');
+                  const slotTargetOpts = [
+                    ...moyutaiState.chars.map((c, ci) => `<option value="${ci}" ${targetCi === ci ? 'selected' : ''}>→ 角色${ci + 1} ${moyutaiEscapeHtml(c.name || '')}${c.enabled === false ? '(关)' : ''}</option>`),
+                    `<option value="-1" ${targetCi === -1 ? 'selected' : ''}>→ 全局主画面</option>`,
+                    `<option value="-2" ${targetCi === -2 ? 'selected' : ''}>🚫 暂不发送</option>`,
+                  ].join('');
+                  return `
+                    <div class="fg-blk-cg-card">
+                      <div class="fg-blk-cg-hd">
+                        <span style="color:${clr};white-space:nowrap;">● 槽${gi + 1}${gBadge}</span>
+                        <select class="fg-nai-sel" style="flex:1;min-width:0;padding:2px 6px;font-size:11px;" data-blk-cg-target="${moyutaiEscapeHtml(blk.id)}" data-cg-idx="${gi}">${slotTargetOpts}</select>
+                        <button type="button" class="fg-nb xs" data-blk-cg-clean="${moyutaiEscapeHtml(blk.id)}" data-cg-idx="${gi}" title="剔除此角色槽的画师/外貌词">🧹软洗</button>
+                      </div>
+                      <textarea class="fg-nai-ta" rows="2" style="min-height:46px;font-size:11.5px;" data-blk-cg-ta="${moyutaiEscapeHtml(blk.id)}" data-cg-idx="${gi}" placeholder="该角色的专属动作/表情词...">${moyutaiEscapeHtml(cgTxt || '')}</textarea>
+                      <div data-live-pills="blkCg" data-blk-id="${moyutaiEscapeHtml(blk.id)}" data-cg-idx="${gi}">${moyutaiRenderBilingualPills(cgTxt || '', { blkPickId: `${blk.id}::cg::${gi}`, removableAttr: `data-blk-cg-deltok="${blk.id}" data-cg-idx="${gi}" data-tok-idx`, maxShow: 36 })}</div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
+
+            <div class="fg-blk-sheet-tools">
+              <button type="button" class="fg-nb xs" data-blk-softclean="${moyutaiEscapeHtml(blk.id)}" title="一键剔除画师/画质/发色瞳色词">🧹 软洗</button>
+              <button type="button" class="fg-nb xs" data-blk-unpack="${moyutaiEscapeHtml(blk.id)}" title="拆入对应正文框并移除此积木">⬆ 拆入正文</button>
+              <button type="button" class="fg-nb xs" data-blk-save="${moyutaiEscapeHtml(blk.id)}">⭐ 存我的</button>
+              ${blk.isModified ? `<button type="button" class="fg-nb xs" data-blk-reset="${moyutaiEscapeHtml(blk.id)}">↺ 原版</button>` : ''}
+              <button type="button" class="fg-nb xs" data-blk-up="${moyutaiEscapeHtml(blk.id)}" ${bi <= 0 ? 'disabled' : ''} title="上移">↑</button>
+              <button type="button" class="fg-nb xs" data-blk-dn="${moyutaiEscapeHtml(blk.id)}" ${bi === moyutaiState.blocks.length - 1 ? 'disabled' : ''} title="下移">↓</button>
+            </div>
+          </div>
+
+          <div class="fg-blk-sheet-ft">
+            <button type="button" class="fg-nb sm danger" data-blk-del="${moyutaiEscapeHtml(blk.id)}">🗑️ 移除此积木</button>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -2080,13 +2223,15 @@
       const posTokCount = posText ? posText.split(',').map((s) => s.trim()).filter(Boolean).length : 0;
       const activeAtlasCount = moyutaiGetActiveAtlasCharIndices().length;
 
-      const qNegCount = moyutaiState.customNegative ? moyutaiState.customNegative.split(',').map((s) => s.trim()).filter(Boolean).length : 0;
+      const maxCharsPos = moyutaiGetMaxChars(moyutaiState, chatu8);
+      const hasPosTextVal = Boolean(String(posText || '').trim());
+      const nonNegBlkCnt = posBlocks.length;
+      const charCnt = moyutaiState.chars.length;
+      const posBlocksBarHtml = moyutaiRenderBlocksSection('pos', -1, maxCharsPos);
       return `
         ${moyutaiState.styleBoxOpen ? `<div class="fg-nai-sec">${styleEditorHtml}</div>` : ''}
 
-        ${posBlocks.length ? `<div class="fg-nai-sec">${moyutaiRenderBlocksSection(posBlocks, '🧱 已挂积木', 'fg_m_add_blk_2', '＋空白')}</div>` : ''}
-
-        <!-- 主角：通栏撑满剩余全屏的正面提示词大框！（360px 零横滑 5 键等分 + 清空下沉底栏） -->
+        <!-- 主角：通栏撑满剩余全屏的正面提示词大框！（输入框顶部固定，积木胶囊紧贴下方零抖动） -->
         <div class="fg-nai-sec fg-prompt-stage">
           <div class="fg-pos-toolbar">
             <div class="fg-pos-toolbar-l">
@@ -2118,7 +2263,18 @@
             <textarea class="fg-nai-ta fg-prompt-hero" id="fg_m_pos_ta" placeholder="输入提示词描述画面，打半个角色名（如 芙宁 / @初音）或中文词自动补全；不会写也可以点上方「🎲盲盒」或「素材」原地挑彩蛋和服装...">${moyutaiEscapeHtml(posText)}</textarea>
             <div class="fg-ac-menu" id="fg_m_pos_ac"></div>
           </div>
+          ${posBlocksBarHtml}
           ${moyutaiState.editorMode === 'raw' ? `<button type="button" class="fg-nb xs" id="fg_m_exit_legacy_prompt">切回积木拼接模式</button>` : ''}
+          ${moyutaiRuntime.clearConfirmOpen ? `
+            <div class="fg-lucky-confirm" id="fg_m_clear_confirm_bar">
+              <span><b>⚠️ 选择清空范围</b>（保留负面词与画风预设）</span>
+              <div class="fg-lucky-confirm-acts">
+                <button type="button" class="fg-nb xs" id="fg_m_clear_pos_only" ${hasPosTextVal ? '' : 'disabled'}>${hasPosTextVal ? '仅清正面文本' : '正文已空'}</button>
+                <button type="button" class="fg-nb xs gold" id="fg_m_clear_all_scene">🧹 一键清场${(nonNegBlkCnt || charCnt) ? `(${nonNegBlkCnt}块·${charCnt}人)` : ''}</button>
+                <button type="button" class="fg-nb xs" id="fg_m_clear_cancel">✕ 取消</button>
+              </div>
+            </div>
+          ` : ''}
           <div class="fg-prompt-foot-bar">
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:nowrap;">
               <button type="button" class="fg-nb xs ${moyutaiRuntime.activeTagSheet === 'pos' ? 'active' : ''}" data-open-tag-sheet="pos">🏷️ 译文对照 (<span data-tag-cnt="pos">${posTokCount}</span>)</button>
@@ -2126,7 +2282,7 @@
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
               <span data-char-len="pos">${posText.length} 字符</span>
-              <button type="button" class="fg-pos-clear-btn" id="fg_m_clear_pos" title="清空正面提示词">清空</button>
+              <button type="button" class="fg-pos-clear-btn" id="fg_m_clear_pos" title="清空正面提示词或一键清场">清空</button>
             </div>
           </div>
         </div>
@@ -2308,6 +2464,8 @@
                   <div class="fg-ac-menu" id="fg_m_char_pos_ac"></div>
                 </div>
               </div>
+
+              ${moyutaiRenderBlocksSection('char', curCharIdx, maxChars)}
 
               <div style="display:flex;flex-direction:column;gap:4px;padding-top:4px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
@@ -2898,7 +3056,17 @@
         hits.push({ idx: i, name, work, tags });
       }
     }
+    const pendingCi = Number.isInteger(moyutaiRuntime.pendingOutfitTargetChar) && moyutaiState.chars[moyutaiRuntime.pendingOutfitTargetChar]
+      ? moyutaiRuntime.pendingOutfitTargetChar
+      : null;
+    const pendingChar = pendingCi !== null ? moyutaiState.chars[pendingCi] : null;
     return `
+      ${pendingChar ? `
+        <div class="fg-lucky-confirm" style="margin-bottom:2px;">
+          <span>👗 正在为 <b>角色 ${pendingCi + 1}（${moyutaiEscapeHtml(pendingChar.name)}）</b> 挑服装，点选后自动绑定</span>
+          <button type="button" class="fg-nb xs" id="fg_m_cancel_pending_outfit">取消指定</button>
+        </div>
+      ` : ''}
       ${activeOutfitIds.length ? `
         <div class="fg-nai-sec">
           <div style="font-size:11.5px;font-weight:800;color:var(--nai-green-tx);">● 当前图鉴已穿戴服装（点一下直接穿上）：</div>
@@ -2914,7 +3082,7 @@
       <div style="display:flex;gap:4px;flex-wrap:wrap;">
         ${['女仆','泳装','旗袍','水手服','婚纱','礼服'].map((kw) => `<button type="button" class="fg-nb xs" data-outfit-quick="${kw}">${kw}</button>`).join('')}
       </div>
-      <input type="text" class="fg-nai-inp" id="fg_m_outfit_q" value="${moyutaiEscapeHtml(moyutaiRuntime.outfitSearchQuery)}" placeholder="搜 78,975 套服装（名字/作品/英文词）..." />
+      <input type="text" class="fg-nai-inp" id="fg_m_outfit_q" value="${moyutaiEscapeHtml(moyutaiRuntime.outfitSearchQuery)}" placeholder="搜 100,000+ 套服装（名字/作品/英文词）..." />
       <div id="fg_m_outfit_list" style="display:flex;flex-direction:column;gap:6px;">
         ${hits.length === 0
           ? `<div style="text-align:center;color:var(--nai-muted);padding:16px;">${list.length ? '无匹配服装' : '请先在状态页同步服装档案库'}</div>`
@@ -2980,8 +3148,19 @@
 
   function moyutaiRenderDictionaryResults() {
     const query = moyutaiRuntime.tagBankQuery.trim();
-    const allResults = query
-      ? moyutaiSearchAutocomplete(query, 180)
+    const srcFilter = moyutaiRuntime.dictSrcFilter || 'all';
+    const bankStat = tagBankGetStatus();
+    if (srcFilter !== 'all' && bankStat.ready && !bankStat.hasSrcCode) {
+      return `
+        <div class="fg-dict-upgrade-tip">
+          <div>当前为旧版 5 列词典缓存，更新至新版词典即可区分 <b>法典精译</b> 与 <b>D站词典</b> 并修复最新分类。</div>
+          <div style="margin-top:8px;display:flex;justify-content:center;gap:6px;">
+            <button type="button" class="fg-nb sm gold" data-goto-cloud-center="1">☁️ 前往云端资源中心更新</button>
+          </div>
+        </div>`;
+    }
+    const rawResults = query
+      ? moyutaiSearchAutocomplete(query, 240)
       : (tagBankData && Array.isArray(tagBankData.tags)
         ? tagBankData.tags
             .filter((it) => {
@@ -2989,11 +3168,21 @@
               if (moyutaiRuntime.tagBankCategory >= 0 && moyutaiRuntime.tagBankSubCat >= 0 && it[4] !== moyutaiRuntime.tagBankSubCat) return false;
               return true;
             })
-            .map(([en, zh]) => ({ en, zh }))
+            .map((it) => ({ en: it[0], zh: it[1], srcCode: (it.length >= 6 && (it[5] === 'c' || it[5] === 'd')) ? it[5] : '' }))
         : []);
+    const allResults = srcFilter === 'all'
+      ? rawResults
+      : rawResults.filter((it) => it.srcCode === srcFilter);
     if (!allResults.length) {
-      const ready = tagZhGetStatus().ready || tagBankGetStatus().ready;
-      const message = ready ? (query ? '没有匹配的词条' : '输入中文或英文查词') : '同步或导入后即可查词';
+      const ready = tagZhGetStatus().ready || bankStat.ready;
+      if (!ready) {
+        return `
+          <div class="fg-dict-upgrade-tip">
+            <div>词典尚未同步，前往设置页「☁️ 云端资源中心」一键拉取后即可按 16 大类查词。</div>
+            <div style="margin-top:8px;"><button type="button" class="fg-nb sm gold" data-goto-cloud-center="1">☁️ 前往云端资源中心</button></div>
+          </div>`;
+      }
+      const message = query ? '当前来源筛选下没有匹配的词条' : (srcFilter !== 'all' ? '该分类下暂无此来源词条，可切回「全部」查看' : '输入中文或英文查词');
       return `<div style="text-align:center;padding:24px 8px;color:var(--nai-muted);font-size:12px;">${message}</div>`;
     }
     const perPage = 36;
@@ -3005,13 +3194,16 @@
     const curStr = negative ? String(moyutaiState.customNegative || '') : String(moyutaiGetPositiveText() || '');
     const pickedSet = new Set(curStr.split(/[,，\n]/).map((s) => tagZhNormKey(s)).filter(Boolean));
 
-    const cardsHtml = pageItems.map(({ en, zh }) => {
+    const cardsHtml = pageItems.map(({ en, zh, srcCode }) => {
       const isSel = pickedSet.has(tagZhNormKey(en));
+      const srcBadge = srcCode === 'c'
+        ? '<span class="fg-dict-src-badge is-c">法典</span>'
+        : (srcCode === 'd' ? '<span class="fg-dict-src-badge is-d">D站</span>' : '');
       return `
         <button type="button" class="fg-dict-card ${isSel ? 'sel' : ''}" data-tb-add="${moyutaiEscapeHtml(en)}" title="${moyutaiEscapeHtml(en)}">
           <div class="fg-dict-card-top">
             <span class="fg-dict-zh">${moyutaiEscapeHtml(zh || en)}</span>
-            <span class="fg-dict-mark">${isSel ? '✓' : '＋'}</span>
+            <span class="fg-dict-top-r">${srcBadge}<span class="fg-dict-mark">${isSel ? '✓' : '＋'}</span></span>
           </div>
           <div class="fg-dict-en">${moyutaiEscapeHtml(en)}</div>
         </button>`;
@@ -3029,11 +3221,13 @@
 
   function moyutaiRenderPickerTagBank() {
     const busy = moyutaiRuntime.dictionaryBusy || moyutaiRuntime.syncingAll;
+    const srcFilter = moyutaiRuntime.dictSrcFilter || 'all';
+    const bankReady = tagBankGetStatus().ready;
     return `
       <div class="fg-nai-sec-hd" style="flex-wrap:nowrap;gap:6px;">
         <span class="fg-nai-sec-title" style="white-space:nowrap;">📖 中英词典</span>
         <div style="display:flex;gap:4px;flex-wrap:nowrap;">
-          <button type="button" class="fg-nb xs gold" id="fg_m_sync_dict_only" ${busy ? 'disabled' : ''}>☁️ 同步</button>
+          <button type="button" class="fg-nb xs ${bankReady ? '' : 'gold'}" data-goto-cloud-center="1" title="前往设置页统一云端资源中心同步更新">☁️ 云端中心</button>
           <button type="button" class="fg-nb xs" id="fg_m_import_dict_btn" ${busy ? 'disabled' : ''}>导入</button>
           <input type="file" id="fg_m_import_dict" accept=".json,.gz,application/json,application/gzip" hidden multiple />
         </div>
@@ -3048,6 +3242,9 @@
           <option value="pos" ${moyutaiRuntime.tagBankTarget === 'pos' ? 'selected' : ''}>加到正面</option>
           <option value="neg" ${moyutaiRuntime.tagBankTarget === 'neg' ? 'selected' : ''}>加到负面</option>
         </select>
+      </div>
+      <div class="fg-dict-src-bar" id="fg_m_tb_src_bar">
+        ${[['all', '全部来源'], ['c', '🏷️ 法典精译'], ['d', '📘 D站词典']].map(([sid, slbl]) => `<button type="button" class="fg-dict-src-pill${srcFilter === sid ? ' active' : ''}" data-tb-src="${sid}">${slbl}</button>`).join('')}
       </div>
       <div id="fg_m_tb_cats" class="fg-dict-cats-wrap">${moyutaiRenderDictionaryCategories()}</div>
       <div id="fg_m_tb_list">${moyutaiRenderDictionaryResults()}</div>
@@ -3418,9 +3615,18 @@
           </div>
           <div class="fg-nai-topbar-r">
             <button type="button" class="fg-top-icon-btn ${moyutaiState.blurEggs !== false ? 'active' : ''}" id="fg_m_toggle_blur" title="防社死模糊打码">${moyutaiState.blurEggs !== false ? '🙈打码' : '👀原图'}</button>
-            <button type="button" class="fg-top-icon-btn" id="fg_m_sync_all" ${moyutaiRuntime.syncingAll || moyutaiRuntime.dictionaryBusy ? 'disabled' : ''} title="一键云端同步彩蛋包与 12.3 万词典">☁️同步</button>
           </div>
         </div>
+
+        ${(!moyutaiRuntime.emptyGuideDismissed && (!Array.isArray(records) || records.length === 0) && moyutaiRuntime.eggCatalogLoaded && moyutaiRuntime.eggCatalog.length === 0 && !tagBankGetStatus().ready) ? `
+          <div class="fg-m-onboard-bar">
+            <span>✨ 首次使用？前往「☁️ 云端资源中心」一键同步图鉴、彩蛋与词典</span>
+            <div style="display:flex;gap:4px;flex-shrink:0;">
+              <button type="button" class="fg-nb xs gold" data-goto-cloud-center="1">去同步 →</button>
+              <button type="button" class="fg-nb xs" id="fg_m_dismiss_empty_guide" title="暂不提示">×</button>
+            </div>
+          </div>
+        ` : ''}
 
         <!-- ★ 现代高颜值粉色底线分页栏（点「📦素材」原地滑出 5 合 1 抽屉，零跳页！） -->
         <div class="fg-studio-nav">
@@ -3449,6 +3655,7 @@
           </div>
 
           ${moyutaiRenderPickerDrawer(chatu8, inspector)}
+          ${moyutaiRenderBlockSheet()}
           ${moyutaiRenderEggRubyModal()}
           ${moyutaiRenderTagSheetModal()}
           ${moyutaiRenderAspectSheetModal()}
@@ -3505,7 +3712,21 @@
         void moyutaiLuckyRoll('replace');
         return;
       }
+      moyutaiRuntime.clearConfirmOpen = false;
       moyutaiRuntime.luckyConfirmOpen = !moyutaiRuntime.luckyConfirmOpen;
+      renderMoyutaiTab();
+    });
+    pane.querySelectorAll('[data-goto-cloud-center]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (typeof switchToSettingsCloudCenter === 'function') switchToSettingsCloudCenter();
+        else {
+          const tabBtn = topDoc.querySelector(`#${MODAL_ID} .fg-tab[data-tab="settings"]`);
+          if (tabBtn) tabBtn.click();
+        }
+      });
+    });
+    pane.querySelector('#fg_m_dismiss_empty_guide')?.addEventListener('click', () => {
+      moyutaiRuntime.emptyGuideDismissed = true;
       renderMoyutaiTab();
     });
     pane.querySelector('#fg_m_lucky_do_replace')?.addEventListener('click', () => { void moyutaiLuckyRoll('replace'); });
@@ -3582,12 +3803,14 @@
     });
     pane.querySelector('#fg_m_picker_close')?.addEventListener('click', () => {
       moyutaiState.pickerTab = '';
+      moyutaiRuntime.pendingOutfitTargetChar = null;
       moyutaiSaveState();
       renderMoyutaiTab();
     });
     pane.querySelector('#fg_m_picker_mask')?.addEventListener('click', (e) => {
       if (e.target && e.target.id === 'fg_m_picker_mask') {
         moyutaiState.pickerTab = '';
+        moyutaiRuntime.pendingOutfitTargetChar = null;
         moyutaiSaveState();
         renderMoyutaiTab();
       }
@@ -3888,8 +4111,37 @@
       renderMoyutaiTab();
     });
     pane.querySelector('#fg_m_clear_pos')?.addEventListener('click', () => {
-      moyutaiSetPositiveText('');
-      moyutaiSaveState(); renderMoyutaiTab();
+      const hasPosText = Boolean(String(moyutaiGetPositiveText() || '').trim());
+      const hasBlocks = moyutaiState.blocks.some((b) => b && b.kind !== 'negative');
+      const hasChars = moyutaiState.chars.length > 0;
+      const hasMoods = Array.isArray(moyutaiState.selectedMoods) && moyutaiState.selectedMoods.length > 0;
+      if (!hasPosText && !hasBlocks && !hasChars && !hasMoods) {
+        if (typeof showToast === 'function') showToast('当前正面画布已为空');
+        return;
+      }
+      moyutaiRuntime.luckyConfirmOpen = false;
+      moyutaiRuntime.clearConfirmOpen = !moyutaiRuntime.clearConfirmOpen;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_clear_pos_only')?.addEventListener('click', () => {
+      moyutaiClearScene(moyutaiState, 'pos_only');
+      moyutaiRuntime.clearConfirmOpen = false;
+      moyutaiSaveState();
+      renderMoyutaiTab();
+      if (typeof showToast === 'function') showToast('已清空正面文本（积木与角色已保留）');
+    });
+    pane.querySelector('#fg_m_clear_all_scene')?.addEventListener('click', () => {
+      moyutaiClearScene(moyutaiState, 'all');
+      moyutaiRuntime.clearConfirmOpen = false;
+      moyutaiRuntime.editingBlockId = null;
+      moyutaiRuntime.editingBlockCgIdx = null;
+      moyutaiSaveState();
+      renderMoyutaiTab();
+      if (typeof showToast === 'function') showToast('🧹 已一键清场（负面词与画风预设已保留）');
+    });
+    pane.querySelector('#fg_m_clear_cancel')?.addEventListener('click', () => {
+      moyutaiRuntime.clearConfirmOpen = false;
+      renderMoyutaiTab();
     });
     pane.querySelector('#fg_m_clear_neg')?.addEventListener('click', () => {
       moyutaiState.customNegative = '';
@@ -3919,10 +4171,12 @@
     pane.querySelector('#fg_m_cur_char_reset')?.addEventListener('click', () => { if (curC) { curC.rawOverride = ''; moyutaiSaveState(); renderMoyutaiTab(); } });
     pane.querySelector('#fg_m_cur_char_del')?.addEventListener('click', () => {
       if (curCIdx >= 0) {
-        moyutaiRebindBlocksAfterCharRemoval(curCIdx);
-        moyutaiState.chars.splice(curCIdx, 1);
-        moyutaiState.activeScope = moyutaiState.chars.length > 0 ? Math.max(0, curCIdx - 1) : 'global';
+        const res = moyutaiRemoveCharAt(moyutaiState, curCIdx);
+        const totalOrphan = (res.orphanCount || 0) + (res.unboundSlotCount || 0);
         moyutaiSaveState(); renderMoyutaiTab();
+        if (totalOrphan > 0 && typeof showToast === 'function') {
+          showToast(`已移除角色，名下 ${totalOrphan} 项积木/分槽已暂存至「待归属」（不丢数据）`);
+        }
       }
     });
     pane.querySelector('#fg_m_cur_char_pos')?.addEventListener('click', () => {
@@ -3971,20 +4225,160 @@
       });
     });
 
-    // 积木操作（含一键拆入正面大框！）
+    // 积木 2.0 胶囊交互 + 弹出精修层（含一键拆入正文与角色页直加）
     const findBlk = (id) => moyutaiState.blocks.find((b) => b.id === id);
     pane.querySelector('#fg_m_add_blk')?.addEventListener('click', () => {
-      moyutaiState.blocks.forEach((item) => { item.editingText = false; });
-      moyutaiState.blocks.push(moyutaiCreateBlock({ kind: 'custom', title: '自定义积木', tagsText: '', editingText: true }));
+      const nb = moyutaiCreateBlock({ kind: 'custom', title: '自定义积木', tagsText: '', targetCharIdx: -1 });
+      moyutaiState.blocks.push(nb);
+      moyutaiRuntime.editingBlockId = nb.id;
+      moyutaiRuntime.editingBlockCgIdx = null;
       moyutaiSaveState();
       renderMoyutaiTab();
     });
-    pane.querySelectorAll('[data-blk-unpack]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (moyutaiUnpackBlockIntoPrompt(moyutaiState, btn.dataset.blkUnpack)) {
+    pane.querySelectorAll('[data-open-blk-sheet]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('[data-blk-quick-toggle]')) return;
+        moyutaiRuntime.editingBlockId = el.dataset.openBlkSheet || null;
+        moyutaiRuntime.editingBlockCgIdx = (el.dataset.openBlkCg !== undefined && el.dataset.openBlkCg !== '') ? Number(el.dataset.openBlkCg) : null;
+        renderMoyutaiTab();
+      });
+    });
+    pane.querySelectorAll('[data-blk-quick-toggle]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const b = findBlk(btn.dataset.blkQuickToggle);
+        if (b) {
+          b.enabled = b.enabled === false;
           moyutaiSaveState();
           renderMoyutaiTab();
-          if (typeof showToast === 'function') showToast('⬆ 已把该积木原词拆入上方输入框自由混改');
+        }
+      });
+    });
+    pane.querySelectorAll('[data-jump-char-blocks]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        moyutaiState.studioPage = 'chars';
+        moyutaiState.pickerTab = '';
+        if (moyutaiState.chars.length > 0 && !Number.isInteger(moyutaiState.activeScope)) {
+          moyutaiState.activeScope = 0;
+        }
+        moyutaiSaveState();
+        renderMoyutaiTab();
+      });
+    });
+    pane.querySelectorAll('[data-char-add-outfit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        moyutaiRuntime.pendingOutfitTargetChar = Number(btn.dataset.charAddOutfit);
+        moyutaiState.assetSubTab = 'outfits';
+        moyutaiState.pickerTab = 'outfits';
+        moyutaiSaveState();
+        renderMoyutaiTab();
+      });
+    });
+    pane.querySelectorAll('[data-char-add-custom]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ci = Number(btn.dataset.charAddCustom);
+        const nb = moyutaiCreateBlock({
+          kind: 'custom',
+          title: `角色${ci + 1}自定义块`,
+          tagsText: '',
+          targetCharIdx: Number.isInteger(ci) && ci >= 0 ? ci : -1,
+        });
+        moyutaiState.blocks.push(nb);
+        moyutaiRuntime.editingBlockId = nb.id;
+        moyutaiRuntime.editingBlockCgIdx = null;
+        moyutaiSaveState();
+        renderMoyutaiTab();
+      });
+    });
+    pane.querySelector('#fg_m_blk_sheet_close')?.addEventListener('click', () => {
+      moyutaiRuntime.editingBlockId = null;
+      moyutaiRuntime.editingBlockCgIdx = null;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_blk_sheet_mask')?.addEventListener('click', (ev) => {
+      if (ev.target && ev.target.id === 'fg_m_blk_sheet_mask') {
+        moyutaiRuntime.editingBlockId = null;
+        moyutaiRuntime.editingBlockCgIdx = null;
+        renderMoyutaiTab();
+      }
+    });
+    pane.querySelector('#fg_m_sh_title')?.addEventListener('input', (e) => {
+      const b = findBlk(moyutaiRuntime.editingBlockId);
+      if (b) {
+        b.title = String(e.target.value || '').slice(0, 60) || '自定义积木';
+        moyutaiSaveState();
+      }
+    });
+    pane.querySelector('#fg_m_sh_thumb')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const b = findBlk(moyutaiRuntime.editingBlockId);
+      if (b && b.sourceMeta && b.sourceMeta.thumbUrl) {
+        moyutaiOpenLightbox(b.sourceMeta.thumbUrl, b.title || '积木例图');
+      }
+    });
+    pane.querySelectorAll('[data-sh-set-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = findBlk(moyutaiRuntime.editingBlockId);
+        if (!b) return;
+        b.targetCharIdx = Number(btn.dataset.shSetTarget);
+        moyutaiSaveState();
+        renderMoyutaiTab();
+      });
+    });
+    pane.querySelectorAll('[data-sh-wset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = findBlk(moyutaiRuntime.editingBlockId);
+        if (!b) return;
+        const nw = Number(btn.dataset.shWset);
+        if (Number.isFinite(nw) && nw > 0) {
+          b.weight = Math.round(nw * 100) / 100;
+          moyutaiSaveState();
+          renderMoyutaiTab();
+        }
+      });
+    });
+    pane.querySelector('#fg_m_sh_view_master')?.addEventListener('click', () => {
+      moyutaiRuntime.editingBlockCgIdx = null;
+      renderMoyutaiTab();
+    });
+    pane.querySelectorAll('[data-sh-cg-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = findBlk(moyutaiRuntime.editingBlockId);
+        const gi = moyutaiRuntime.editingBlockCgIdx;
+        if (!b || !Number.isInteger(gi) || !Array.isArray(b.charGroups)) return;
+        if (!Array.isArray(b.charGroupTargets)) b.charGroupTargets = b.charGroups.map((_, idx) => idx);
+        b.charGroupTargets[gi] = Number(btn.dataset.shCgTarget);
+        moyutaiSaveState();
+        renderMoyutaiTab();
+      });
+    });
+    pane.querySelector('#fg_m_sh_unbind_slot')?.addEventListener('click', () => {
+      const b = findBlk(moyutaiRuntime.editingBlockId);
+      const gi = moyutaiRuntime.editingBlockCgIdx;
+      if (!b || !Number.isInteger(gi) || !Array.isArray(b.charGroups)) return;
+      if (!Array.isArray(b.charGroupTargets)) b.charGroupTargets = b.charGroups.map((_, idx) => idx);
+      b.charGroupTargets[gi] = -2;
+      moyutaiRuntime.editingBlockId = null;
+      moyutaiRuntime.editingBlockCgIdx = null;
+      moyutaiSaveState();
+      renderMoyutaiTab();
+      if (typeof showToast === 'function') showToast('🔗 已解绑此分槽（原组合主块已保留）');
+    });
+    pane.querySelectorAll('[data-blk-unpack]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bid = btn.dataset.blkUnpack;
+        const bBefore = findBlk(bid);
+        const toChar = bBefore && Number.isInteger(bBefore.targetCharIdx) && bBefore.targetCharIdx >= 0;
+        if (moyutaiUnpackBlockIntoPrompt(moyutaiState, bid)) {
+          if (moyutaiRuntime.editingBlockId === bid) {
+            moyutaiRuntime.editingBlockId = null;
+            moyutaiRuntime.editingBlockCgIdx = null;
+          }
+          moyutaiSaveState();
+          renderMoyutaiTab();
+          if (typeof showToast === 'function') showToast(toChar ? '⬆ 已把该积木原词拆入对应角色正文' : '⬆ 已把该积木原词拆入正面输入框');
         }
       });
     });
@@ -4041,7 +4435,15 @@
       });
     });
     pane.querySelectorAll('[data-blk-del]').forEach((btn) => {
-      btn.addEventListener('click', () => { moyutaiState.blocks = moyutaiState.blocks.filter((b) => b.id !== btn.dataset.blkDel); moyutaiSaveState(); renderMoyutaiTab(); });
+      btn.addEventListener('click', () => {
+        const delId = btn.dataset.blkDel;
+        moyutaiState.blocks = moyutaiState.blocks.filter((b) => b.id !== delId);
+        if (moyutaiRuntime.editingBlockId === delId) {
+          moyutaiRuntime.editingBlockId = null;
+          moyutaiRuntime.editingBlockCgIdx = null;
+        }
+        moyutaiSaveState(); renderMoyutaiTab();
+      });
     });
     pane.querySelectorAll('[data-blk-target]').forEach((sel) => {
       sel.addEventListener('change', () => { const b = findBlk(sel.dataset.blkTarget); if (b) { b.targetCharIdx = Number(sel.value); moyutaiSaveState(); renderMoyutaiTab(); } });
@@ -4194,10 +4596,13 @@
     pane.querySelectorAll('[data-char-del]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const delIdx = Number(btn.dataset.charDel);
-        moyutaiRebindBlocksAfterCharRemoval(delIdx);
-        moyutaiState.chars.splice(delIdx, 1);
+        const res = moyutaiRemoveCharAt(moyutaiState, delIdx);
         moyutaiRuntime.expandedCharIdx = -1;
         moyutaiSaveState(); renderMoyutaiTab();
+        const totalOrphan = (res.orphanCount || 0) + (res.unboundSlotCount || 0);
+        if (totalOrphan > 0 && typeof showToast === 'function') {
+          showToast(`已移除角色，名下 ${totalOrphan} 项积木/分槽已暂存至「待归属」`);
+        }
       });
     });
     pane.querySelectorAll('[data-char-override]').forEach((inp) => {
@@ -4728,7 +5133,11 @@
       });
     }
 
-    // 抽屉内：服装库
+    // 抽屉内：服装库（支持从角色页直达并自动绑定目标角色）
+    pane.querySelector('#fg_m_cancel_pending_outfit')?.addEventListener('click', () => {
+      moyutaiRuntime.pendingOutfitTargetChar = null;
+      renderMoyutaiTab();
+    });
     pane.querySelectorAll('[data-outfit-quick]').forEach((btn) => {
       btn.addEventListener('click', () => { moyutaiRuntime.outfitSearchQuery = btn.dataset.outfitQuick; renderMoyutaiTab(); });
     });
@@ -4745,12 +5154,28 @@
             showToast('这套服装没有可用的英文标签', true);
             return;
           }
+          const pendCi = Number.isInteger(moyutaiRuntime.pendingOutfitTargetChar) && moyutaiState.chars[moyutaiRuntime.pendingOutfitTargetChar]
+            ? moyutaiRuntime.pendingOutfitTargetChar
+            : null;
+          const fallbackCi = (moyutaiState.studioPage === 'chars' && Number.isInteger(moyutaiState.activeScope) && moyutaiState.chars[moyutaiState.activeScope])
+            ? moyutaiState.activeScope
+            : (moyutaiState.chars.length > 0 ? 0 : -1);
+          const finalTargetCi = pendCi !== null ? pendCi : fallbackCi;
           moyutaiState.blocks.push(moyutaiCreateBlock({
             kind: 'outfit', title: o[0] || '服装', tagsText: tags, origTagsText: tags,
-            targetCharIdx: moyutaiState.chars.length > 0 ? 0 : -1, sourceMeta: { source: moyutaiGetOutfitWorkLabel(o) || '服装库' },
+            targetCharIdx: finalTargetCi, sourceMeta: { source: moyutaiGetOutfitWorkLabel(o) || '服装库' },
           }));
+          if (pendCi !== null) {
+            moyutaiRuntime.pendingOutfitTargetChar = null;
+            moyutaiState.pickerTab = '';
+            moyutaiState.studioPage = 'chars';
+            moyutaiState.activeScope = finalTargetCi;
+          }
           moyutaiSaveState(); renderMoyutaiTab();
-          if (typeof showToast === 'function') showToast(`👗 已穿上服装：${o[0]}`);
+          const tgtLabel = finalTargetCi >= 0 && moyutaiState.chars[finalTargetCi]
+            ? `（已绑给角色${finalTargetCi + 1}·${moyutaiState.chars[finalTargetCi].name}）`
+            : '';
+          if (typeof showToast === 'function') showToast(`👗 已穿上服装：${o[0]}${tgtLabel}`);
         });
       });
     };
@@ -4829,7 +5254,26 @@
       moyutaiRuntime.tagBankTarget = event.target.value === 'neg' ? 'neg' : 'pos';
       refreshTagResults();
     });
+    pane.querySelector('#fg_m_tb_src_bar')?.addEventListener('click', (event) => {
+      const sBtn = event.target.closest('[data-tb-src]');
+      if (!sBtn) return;
+      moyutaiRuntime.dictSrcFilter = sBtn.dataset.tbSrc || 'all';
+      moyutaiRuntime.tagBankPage = 1;
+      pane.querySelectorAll('#fg_m_tb_src_bar [data-tb-src]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.tbSrc === moyutaiRuntime.dictSrcFilter);
+      });
+      refreshTagResults();
+    });
     tbList?.addEventListener('click', (event) => {
+      const goCloud = event.target.closest('[data-goto-cloud-center]');
+      if (goCloud) {
+        if (typeof switchToSettingsCloudCenter === 'function') switchToSettingsCloudCenter();
+        else {
+          const tabBtn = topDoc.querySelector(`#${MODAL_ID} .fg-tab[data-tab="settings"]`);
+          if (tabBtn) tabBtn.click();
+        }
+        return;
+      }
       const pgBtn = event.target.closest('[data-tb-page]');
       if (pgBtn) {
         const nextPg = Number(pgBtn.dataset.tbPage);

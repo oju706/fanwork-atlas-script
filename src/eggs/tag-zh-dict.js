@@ -339,8 +339,18 @@
     throw new Error('请选择同人图鉴中英词典或分类标签库文件');
   }
 
+  function tagBankHasSrcCode(bank) {
+    if (!bank || !Array.isArray(bank.tags) || !bank.tags.length) return false;
+    const lim = Math.min(bank.tags.length, 64);
+    for (let i = 0; i < lim; i++) {
+      const it = bank.tags[i];
+      if (Array.isArray(it) && it.length >= 6 && (it[5] === 'c' || it[5] === 'd')) return true;
+    }
+    return false;
+  }
+
   function tagBankEnsureLoaded(forceRefresh = false) {
-    if (tagBankData && !forceRefresh && Number(tagBankData.schema) >= 2 && Array.isArray(tagBankData.subCategories)) {
+    if (tagBankData && !forceRefresh && Number(tagBankData.schema) >= 2 && Array.isArray(tagBankData.subCategories) && tagBankHasSrcCode(tagBankData)) {
       return Promise.resolve(tagBankData);
     }
     if (tagBankLoadingPromise) return tagBankLoadingPromise;
@@ -353,8 +363,8 @@
             tagBankData = cached;
             tagBankRebuildLookupMap(tagBankData);
             tagBankNotifyReady();
-            // 若已是最新 16大类×64子类 (schema >= 2) 直接返回；旧版 schema 1 自动继续从云端静默升级
-            if (Number(cached.schema) >= 2 && Array.isArray(cached.subCategories)) {
+            // 若已是最新 16大类×64子类且带 c/d 来源列直接返回；旧版缓存自动继续从云端静默升级
+            if (Number(cached.schema) >= 2 && Array.isArray(cached.subCategories) && tagBankHasSrcCode(cached)) {
               return tagBankData;
             }
           }
@@ -383,6 +393,8 @@
       ready: Boolean(tagBankData && Array.isArray(tagBankData.tags)),
       loading: Boolean(tagBankLoadingPromise),
       count: tagBankData && Array.isArray(tagBankData.tags) ? tagBankData.tags.length : 0,
+      schema: Number(tagBankData && tagBankData.schema) || 0,
+      hasSrcCode: tagBankHasSrcCode(tagBankData),
       categories: tagBankData && Array.isArray(tagBankData.categories) ? tagBankData.categories : ['动作/姿势', '表情/眼神', '服装/穿搭', '场景/背景', '镜头/光影', '色色/互动', '道具/饰品', '氛围/特效'],
       error: tagBankLastError,
     };

@@ -339,11 +339,17 @@
             </div>
           </div>
           <div id="fg_egg_top_status" style="${topStatusText ? '' : 'display:none;'}margin:4px 0 8px;padding:7px 10px;border-radius:10px;font-size:12px;line-height:1.4;background:var(--fg-card-soft);border:1px solid var(--fg-border);color:var(--fg-text);word-break:break-word;">${escapeHtml(topStatusText)}</div>
-          ${eggCloudUpdateInfo ? `
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 8px;padding:7px 10px;border-radius:10px;background:var(--fg-green-bg);border:1px solid var(--fg-green-bd);font-size:12px;color:var(--fg-green-tx);">
-              <span>${eggCloudUpdateInfo.isNewPack ? '检测到云端常规彩蛋库' : '发现云端新版'}：<b>${escapeHtml(eggCloudUpdateInfo.version)}</b>（${eggCloudUpdateInfo.count} 条）</span>
-              <button type="button" class="fg-egg-subtle-btn is-picked" id="fg_egg_cloud_quick_pull" style="flex:0 0 auto;">一键同步</button>
-            </div>` : ''}
+          ${packList.length === 0 ? `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 8px;padding:8px 10px;border-radius:10px;background:var(--fg-pin-bg);border:1px dashed var(--fg-brand);font-size:12px;color:var(--fg-pin-tx);">
+              <span>✨ 彩蛋库尚未同步，前往设置页「☁️ 云端资源中心」一键拉取全部彩蛋包与词典</span>
+              <button type="button" class="fg-egg-subtle-btn is-picked" data-goto-cloud-center="1" style="flex:0 0 auto;">去同步 →</button>
+            </div>
+          ` : `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 8px;padding:6px 10px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);font-size:11.5px;color:var(--fg-muted);">
+              <span>☁️ 彩蛋库已就绪（${packList.length} 包 · ${dist.totalRaw.toLocaleString()} 条）${eggCloudUpdateInfo ? ` · <b style="color:var(--fg-brand);">发现新版</b>` : ''}</span>
+              <button type="button" class="fg-egg-subtle-btn ${eggCloudUpdateInfo ? 'is-picked' : ''}" data-goto-cloud-center="1" style="flex:0 0 auto;">云端中心 →</button>
+            </div>
+          `}
 
           <div class="fg-egg-pills">
             <label class="fg-egg-pill"><input type="checkbox" id="fg_egg_enabled" ${eggCfg.enabled ? 'checked' : ''}/> <b>开启彩蛋注入</b></label>
@@ -569,8 +575,8 @@
           </div>
         </div>` : ''}
 
-        <details class="fg-egg-card" ${!packList.length ? 'open' : ''}>
-          <summary style="cursor:pointer;font-weight:700;font-size:13px;">彩蛋云端同步与本地导入（${packList.length} 个包 · 与主图鉴彻底隔离）</summary>
+        <details class="fg-egg-card">
+          <summary style="cursor:pointer;font-weight:700;font-size:12.5px;">⚙️ 彩蛋高级管理与本地导入（${packList.length} 个包 · 本地 .docx/.json/.zip · 单包拉取）</summary>
           <div class="fg-egg-row" style="margin-top:8px;">
             <label for="fg_egg_file_input" class="fg-btn" id="fg_egg_import_btn" style="flex:1;text-align:center;cursor:pointer;">本地导入 .docx / .json / .zip</label>
           </div>
@@ -828,6 +834,12 @@
       });
 
       // 权重与分类管理弹窗事件
+      pane.querySelectorAll('[data-goto-cloud-center]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (typeof switchToSettingsCloudCenter === 'function') switchToSettingsCloudCenter();
+          else topDoc.querySelector(`#${MODAL_ID} .fg-tab[data-tab="settings"]`)?.click();
+        });
+      });
       const openWModal = () => { eggWeightModalOpen = true; renderEggTab(); };
       pane.querySelector('#fg_egg_only_zh_btn')?.addEventListener('click', () => {
         eggViewOnlyZh = !eggViewOnlyZh;

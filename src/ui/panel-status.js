@@ -1,4 +1,43 @@
   // ==================== 顶部 #fg_scope_bar 胶囊栏、诊断面板与命中/屏蔽胶囊刷新 (ui/panel-status.js) ====================
+  function updateCloudResourceCenterUI(modal) {
+    if (!modal) return;
+    const setRow = (statId, badgeId, statTxt, badgeTxt, badgeCls) => {
+      const sEl = modal.querySelector(statId);
+      if (sEl) sEl.textContent = statTxt;
+      const bEl = modal.querySelector(badgeId);
+      if (bEl && !bEl.dataset.checkedRemote) {
+        bEl.textContent = badgeTxt;
+        bEl.className = `fg-crc-badge${badgeCls ? ` ${badgeCls}` : ''}`;
+      }
+    };
+    if (records.length > 0) {
+      const ver = packMeta && packMeta.version ? ` · ${packMeta.version}` : '';
+      setRow('#fg_crc_atlas_stat', '#fg_crc_atlas_badge', `${records.length.toLocaleString()} 角色 · ${outfits.length.toLocaleString()} 服装${ver}`, '已缓存', 'ok');
+    } else {
+      setRow('#fg_crc_atlas_stat', '#fg_crc_atlas_badge', '尚未下载（支持分片秒更）', '未下载', 'warn');
+    }
+    const zStat = typeof tagZhGetStatus === 'function' ? tagZhGetStatus() : { ready: false, count: 0 };
+    const bStat = typeof tagBankGetStatus === 'function' ? tagBankGetStatus() : { ready: false, count: 0, hasSrcCode: false };
+    if (bStat.ready || zStat.ready) {
+      const dTxt = `${zStat.ready ? `${zStat.count.toLocaleString()} 全词` : '未下全词'} · ${bStat.ready ? `${bStat.count.toLocaleString()} 分类词` : '未下分类词'}${bStat.hasSrcCode ? ' · 含法典/D站标记' : ' · 旧版缓存'}`;
+      setRow('#fg_crc_dict_stat', '#fg_crc_dict_badge', dTxt, bStat.hasSrcCode ? '已就绪' : '可升级', bStat.hasSrcCode ? 'ok' : 'up');
+    } else {
+      setRow('#fg_crc_dict_stat', '#fg_crc_dict_badge', '尚未下载（12.3万词 + 16大类精选词）', '未下载', 'warn');
+    }
+    if (typeof eggIdbGetAllManifests === 'function') {
+      eggIdbGetAllManifests().then((map) => {
+        if (!map || isDestroyed) return;
+        const packs = Array.from(map.values());
+        const total = packs.reduce((acc, m) => acc + (Number(m && m.count) || 0), 0);
+        if (packs.length > 0) {
+          setRow('#fg_crc_eggs_stat', '#fg_crc_eggs_badge', `${packs.length} 个彩蛋包 · ${total.toLocaleString()} 条`, '已缓存', 'ok');
+        } else {
+          setRow('#fg_crc_eggs_stat', '#fg_crc_eggs_badge', '尚未下载（与主图鉴彻底隔离）', '未下载', 'warn');
+        }
+      }).catch(() => {});
+    }
+  }
+
   function updatePanelUI(forceFull = false) {
     const floatBtn = topDoc.getElementById(FLOAT_ID);
     if (floatBtn) {
@@ -32,6 +71,7 @@
         ? `已就绪：${records.length.toLocaleString()} 人 · ${workCatalog.length.toLocaleString()} 部作品`
         : '尚未导入全库数据包';
     }
+    updateCloudResourceCenterUI(modal);
 
     const scopeBar = modal.querySelector('#fg_scope_bar');
     if (scopeBar) {
