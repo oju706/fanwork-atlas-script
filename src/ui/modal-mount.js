@@ -550,7 +550,8 @@
               <li><b>一般所长（戒红所）</b>：所长 N4.5 / N5 常规与色色个人法典、韩网 N5 作品筛选整理（配图协助：<b>拉风de茶</b>等协作者）。</li>
               <li><b>梦神</b>：梦神·涩涩法典（配图提供：<b>无间的种</b>）、N5 / V4.5 韩网精选图包整理。</li>
               <li><b>凉夏之夜</b>：构图风格（镜头与场景氛围串）整理与配图提供。</li>
-              <li><b>中文词义词典与分类积木库</b>：仅用于前端界面中文释义与中文找标签、绝不发送至生图提示词；词库融合 <a href="https://github.com/ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table" target="_blank" rel="noopener noreferrer" style="color:#ec4899;"><b>ffdkj Danbooru 中英文对照表（MIT）</b></a>、<b>Auto-NovelAI-Refactor（GPL-3.0）</b> 与 <b>Danbooru</b> 标签体系，长尾词条整理源自法典图鉴。</li>
+              <li><b>中文词义词典与 16×64 分类词库</b>：仅用于前端界面中文释义与中文找标签、绝不发送至生图提示词；词库优先采用法典图鉴手工校对释义，融合 <a href="https://github.com/ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table" target="_blank" rel="noopener noreferrer" style="color:#ec4899;"><b>ffdkj Danbooru 中英文对照表（MIT）</b></a>、<b>Auto-NovelAI-Refactor（GPL-3.0）</b> 与 <b>Danbooru</b> 标签体系。</li>
+              <li><b>摸鱼台积木交互灵感鸣谢</b>：积木拼装、开关与权重微调交互思路参考开源项目 <a href="https://github.com/z15087716457-stack/W.O.F_NAI_Launcher" target="_blank" rel="noopener noreferrer" style="color:#ec4899;"><b>W.O.F NAI Studio（W.O.F_NAI_Launcher）</b></a>（Fork 自 <a href="https://github.com/Aaalice233/Aaalice_NAI_Launcher" target="_blank" rel="noopener noreferrer" style="color:#ec4899;"><b>Aaalice_NAI_Launcher</b></a>，MIT License），本脚本摸鱼台为 SillyTavern 浏览器环境纯原生独立实现。</li>
             </ul>
           </div>
 
