@@ -61,49 +61,103 @@
   }
 
   function eggComputePoolSig(activePacks, groupName) {
-    const parts = [groupName, eggCfg.onlyNew ? 'N' : 'A', String((eggCfg.blockedEntryIds || []).length)];
+    const tw = Object.entries(eggCfg.themeWeights || {}).sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `${k}=${v}`).join(',');
+    const parts = ['v55', groupName, eggCfg.onlyNew ? 'N' : 'A', `r18g=${eggNormalizeWeight(eggCfg.r18gWeight, 0)}`, `tw=${tw}`, String((eggCfg.blockedEntryIds || []).length)];
     for (const mf of activePacks) {
-      const bp = (eggCfg.packBlockedPaths[mf.packId] || []).slice().sort().join('|');
-      parts.push(`${mf.packId}:${mf.count}:${bp}`);
+      const pw = eggGetPackWeight(mf.packId);
+      const pm = (eggCfg.pathWeights && eggCfg.pathWeights[mf.packId]) ? Object.entries(eggCfg.pathWeights[mf.packId]).sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `${k}=${v}`).join('|') : '';
+      parts.push(`${mf.packId}:${mf.count}:w${pw}:${pm}`);
     }
     return parts.join('#');
+  }
+
+  // 通用加权随机单抽（供摸鱼台盲盒等场景复用；权重<=0 自动排除）
+  function eggPickWeightedItem(items, weightFn) {
+    if (!Array.isArray(items) || !items.length) return null;
+    let totalW = 0;
+    const weighted = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const w = Number(weightFn ? weightFn(it) : 1) || 0;
+      if (w > 0) {
+        totalW += w;
+        weighted.push({ it, w });
+      }
+    }
+    if (!weighted.length || totalW <= 0) return null;
+    let r = Math.random() * totalW;
+    for (let i = 0; i < weighted.length; i++) {
+      r -= weighted[i].w;
+      if (r <= 0) return weighted[i].it;
+    }
+    return weighted[weighted.length - 1].it;
   }
 
   async function eggDrawFromGroupBag(activePacks, groupName, persistedBags) {
     const sig = eggComputePoolSig(activePacks, groupName);
     let bagObj = persistedBags[groupName];
     if (!bagObj || bagObj.sig !== sig || !Array.isArray(bagObj.q) || !bagObj.q.length) {
-      // Rebuild shuffled queue for this group across all active packs
-      const blockedEntries = new Set(eggCfg.blockedEntryIds || []);
-      const q = [];
+      // Efraimidis-Spirakis 加权无放回抽样（最小堆取 Top-240，O(N log 240)，防 5MB 配额溢出）
+      const blockedEntries = new Set((eggCfg.blockedEntryIds || []).map(String));
+      const BAG_CAP = 240;
+      const heap = []; // [{ key, ref }]，heap[0] 为当前最小 key
+      const heapPush = (node) => {
+        heap.push(node);
+        let idx = heap.length - 1;
+        while (idx > 0) {
+          const p = (idx - 1) >> 1;
+          if (heap[p].key <= heap[idx].key) break;
+          const t = heap[p]; heap[p] = heap[idx]; heap[idx] = t;
+          idx = p;
+        }
+      };
+      const heapReplaceMin = (node) => {
+        heap[0] = node;
+        let idx = 0;
+        const len = heap.length;
+        while (true) {
+          const l = (idx << 1) + 1;
+          const r = l + 1;
+          let sm = idx;
+          if (l < len && heap[l].key < heap[sm].key) sm = l;
+          if (r < len && heap[r].key < heap[sm].key) sm = r;
+          if (sm === idx) break;
+          const t = heap[idx]; heap[idx] = heap[sm]; heap[sm] = t;
+          idx = sm;
+        }
+      };
+
+      let totalPool = 0;
       for (const mf of activePacks) {
-        const blockedPaths = new Set(eggCfg.packBlockedPaths[mf.packId] || []);
-        for (const pName of (mf.paths || [])) { if (eggIsRefOnlyPath(pName)) blockedPaths.add(pName); }
+        if (eggGetPackWeight(mf.packId) <= 0) continue;
         const paths = mf.paths || [];
+        const pathWCache = paths.map((pName) => eggGetEffectiveWeight(mf.packId, pName));
         for (let sIdx = 0; sIdx < (mf.shards || []).length; sIdx++) {
           const rows = await eggIdbGetShard(mf.packId, sIdx);
           for (let rIdx = 0; rIdx < rows.length; rIdx++) {
             const row = rows[rIdx];
             if (!Array.isArray(row)) continue;
-            if (blockedEntries.has(row[0])) continue;
-            const pName = paths[row[2]] || '';
-            if (blockedPaths.has(pName)) continue;
+            if (blockedEntries.has(String(row[0]))) continue;
+            const w = pathWCache[row[2]] || 0;
+            if (w <= 0) continue;
             if (eggCfg.onlyNew && !(row[5] & 1)) continue;
-            const grp = eggSlotGroupFor(row[3]);
-            if (grp !== groupName) continue;
-            q.push(`${mf.packId}::${sIdx}::${rIdx}`);
+            if (eggSlotGroupFor(row[3]) !== groupName) continue;
+            totalPool++;
+            const u = Math.max(1e-12, Math.random());
+            const key = Math.log(u) / w; // key 越大越优先被抽中
+            const ref = `${mf.packId}::${sIdx}::${rIdx}`;
+            if (heap.length < BAG_CAP) {
+              heapPush({ key, ref });
+            } else if (key > heap[0].key) {
+              heapReplaceMin({ key, ref });
+            }
           }
         }
       }
-      // Fisher-Yates shuffle & cap persisted batch to 240 items (prevents localStorage 5MB quota overflow on 19k+ packs!)
-      for (let i = q.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const tmp = q[i]; q[i] = q[j]; q[j] = tmp;
-      }
+      // 升序排列后，pop() 恰好按 key 从大到小弹出，符合精确加权无放回次序
+      heap.sort((a, b) => a.key - b.key);
+      const q = heap.map((x) => x.ref);
       const prevLastRef = bagObj && bagObj.lastRef ? bagObj.lastRef : '';
-      const totalPool = q.length;
-      if (q.length > 240) q.length = 240;
-      // 防止洗牌袋重新装填时首张与上一张撞车（跨轮 0 连抽）
       if (prevLastRef && q.length > 1 && q[q.length - 1] === prevLastRef) {
         const tmp = q[0]; q[0] = q[q.length - 1]; q[q.length - 1] = tmp;
       }
@@ -162,7 +216,7 @@
     const manifests = await eggIdbGetAllManifests();
     const activePacks = [];
     for (const mf of manifests.values()) {
-      if (eggCfg.packEnabled[mf.packId] === false) continue;
+      if (eggGetPackWeight(mf.packId) <= 0) continue;
       if (!mf.shards || !mf.shards.length) continue;
       activePacks.push(mf);
     }

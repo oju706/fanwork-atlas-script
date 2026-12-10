@@ -1,6 +1,6 @@
 {
   "name": "fanwork-atlas-script",
-  "version": "5.4.2",
+  "version": "5.5.0",
   "private": true,
   "description": "同人图鉴十万级全库 · SillyTavern / TT酒馆 绿灯动态联动脚本工程（对接 oju706/fanwork-atlas sharded-v1 数据包）",
   "scripts": {

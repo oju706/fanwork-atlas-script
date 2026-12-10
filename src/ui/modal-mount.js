@@ -526,6 +526,37 @@
             </ol>
           </div>
 
+          <details class="fg-card" id="fg_guide_prompt_order">
+            <summary style="cursor:pointer;font-weight:700;font-size:13px;">📖 提示词写作顺序速查（主画面 & 角色区）</summary>
+            <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;font-size:12px;line-height:1.65;">
+              <div style="padding:7px 9px;border-radius:9px;background:var(--fg-card-soft);border:1px solid var(--fg-border);">
+                <b>完整发送拼接顺序</b>：<code>顶栏🎨前置画风</code> → <b>① 主画面（正面大框 + 积木）</b> → <b>② 角色区（按槽位 1..N）</b> → <code>顶栏🎨后置画质</code>（点底栏 <b>👁️ 实发</b> 可随时透视真实英文）。
+              </div>
+              <div>
+                <b>① 主画面写什么 & 顺序</b>：
+                <ol style="margin:4px 0 0 18px;padding:0;">
+                  <li>人数与镜头构图（如 <code>1girl / 2girls, upper body, from above</code>）</li>
+                  <li>场景与背景（如 <code>classroom, sunset</code>）</li>
+                  <li>全局光影氛围（或点 <b>✨氛围</b>）</li>
+                  <li>多人互动与全局动作（画风画质词已由顶栏自动包好，不用手写）</li>
+                </ol>
+              </div>
+              <div>
+                <b>② 角色区写什么 & 顺序</b>：
+                <ol style="margin:4px 0 0 18px;padding:0;">
+                  <li>性别 + 角色名与作品名（从 19 万同人库选人会自动填）</li>
+                  <li>外貌发色瞳色</li>
+                  <li>服装与配饰（默认已脱原服，可点素材挂换装）</li>
+                  <li>该角色专属表情与动作</li>
+                  <li>站位坐标（默认 AI 自动，多人可在画布 <b>📍站位</b> 拖点）</li>
+                </ol>
+              </div>
+              <div style="padding:7px 9px;border-radius:9px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd);">
+                <b>新手 3 条避坑</b>：多人时把外貌/换装放角色区不串色；主画面人数要和启用角色数一致；想偷懒直接点 <b>🎲盲盒</b> 一键配齐。
+              </div>
+            </div>
+          </details>
+
           <div class="fg-card">
             <strong style="font-size:13px;">🎛️ 核心功能速查</strong>
             <ul style="margin:6px 0 0 18px;padding:0;font-size:12px;line-height:1.7;">

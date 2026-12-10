@@ -13,6 +13,35 @@
 
   const DEFAULT_EGG_GUIDE = '严格保留当前正文角色的基础外貌、画风与关系；词条中出现的外貌、人数与背景细节均仅供参考、切勿硬抄，请以当前正文为准自然融合下方彩蛋创意。';
 
+  const EGG_UNIFIED_THEMES = [
+    { id: 'theme_creative_oc', label: '✨ OC / 群友脑洞', short: 'OC群友', defaultWeight: 1, barOpacity: 0.95 },
+    { id: 'theme_nsfw_misc', label: '🌀 杂项涩涩 / 奇思', short: '杂项涩', defaultWeight: 1, barOpacity: 0.82 },
+    { id: 'theme_nsfw_core', label: '🔥 涩涩主题 / 梦神', short: '涩涩', defaultWeight: 1, barOpacity: 0.7 },
+    { id: 'theme_outfit_nsfw', label: '👙 涩涩服饰 / 改造', short: '涩服饰', defaultWeight: 1, barOpacity: 0.58 },
+    { id: 'theme_outfit_sfw', label: '👗 常规服饰 / 穿搭', short: '常服饰', defaultWeight: 1, barOpacity: 0.48 },
+    { id: 'theme_race_persona', label: '🧬 人外种族 / 人设', short: '人外', defaultWeight: 1, barOpacity: 0.4 },
+    { id: 'theme_scene_comp', label: '🎬 场景 / 镜头构图', short: '场景构图', defaultWeight: 0.25, barOpacity: 0.32 },
+    { id: 'theme_korean_pure', label: '🇰🇷 韩网精选图包', short: '韩网', defaultWeight: 0.25, barOpacity: 0.24 },
+    { id: 'theme_ref_extreme', label: '⚠️ 仅浏览 / 重口 / 画风', short: '重口画风', defaultWeight: 0, barOpacity: 0.16 },
+    { id: 'theme_custom', label: '📦 自导入 / 其他', short: '自导入', defaultWeight: 1, barOpacity: 0.52 },
+  ];
+  const EGG_THEME_BY_ID = new Map(EGG_UNIFIED_THEMES.map((t) => [t.id, t]));
+  const EGG_SOURCE_LIST = [
+    { id: '__ALL__', label: '全部来源' },
+    { id: 'suozhang', label: '一般所长' },
+    { id: 'mengshen', label: '梦神' },
+    { id: 'liangxia', label: '凉夏之夜' },
+    { id: 'korean', label: '韩网图包' },
+    { id: 'custom', label: '自导入' },
+  ];
+  const EGG_PACK_DEFAULT_WEIGHTS = {
+    codex_korean_packs_pure: 1,
+    codex_composition_style: 1,
+    codex_mengshen_r18: 1,
+    egg_merged_v4iaw1: 1,
+    codex_suozhang_n5: 1,
+  };
+
   const DEFAULT_EGG_CFG = {
     enabled: false,
     showPreviews: true,
@@ -29,6 +58,7 @@
     bundleCount: 1,
     slotQuotas: { content: 1, outfit: 1, persona: 1 },
     migrated100Pct: true,
+    migratedV55Weights: true,
     guidePrompt: DEFAULT_EGG_GUIDE,
     allowedSlots: [0, 1, 2],
     allowedModes: [0, 1, 2, 3],
@@ -43,35 +73,168 @@
     lastCloudCheckAt: 0,
     packEnabled: {},
     packBlockedPaths: {},
+    packWeights: {},
+    themeWeights: {},
+    pathWeights: {},
+    r18gWeight: 0,
     blockedEntryIds: [],
     blockedEntryMeta: {},
     styleAutoBlockedPacks: {},
   };
 
-  const EGG_AUTO_EXCLUDE_STYLE_RE = /(?:编纂者常用画师组|编纂者OC|各种风格|画风搜集|质量词)/;
-  function eggIsRefOnlyPath(pathStr) {
+  const EGG_R18G_PATH_RE = /(?:r18g|重口)/i;
+  const EGG_AUTO_EXCLUDE_STYLE_RE = /(?:编纂者常用画师组|编纂者OC|编纂者杂项|各种风格|画风搜集|质量词)/;
+
+  function eggIsR18gPath(pathStr) {
+    return EGG_R18G_PATH_RE.test(String(pathStr || ''));
+  }
+  function eggIsStyleRefPath(pathStr) {
     return EGG_AUTO_EXCLUDE_STYLE_RE.test(String(pathStr || ''));
   }
+  // 严格仅匹配画风/编纂者杂项/质量词，绝不锁定 r18g/重口，保证重口可自由浏览、手动点选及独立调权
+  function eggIsRefOnlyPath(pathStr) {
+    return eggIsStyleRefPath(pathStr);
+  }
+  function eggNormalizeWeight(v, fallback) {
+    const n = Number(v);
+    if (n === 0 || n === 0.25 || n === 1) return n;
+    return fallback;
+  }
+  function eggResolveUnifiedTheme(packId, pathName) {
+    const pid = String(packId || '');
+    const p = String(pathName || '');
+    if (eggIsR18gPath(p) || eggIsStyleRefPath(p)) return 'theme_ref_extreme';
+    if (pid === 'codex_korean_packs_pure') return 'theme_korean_pure';
+    if (/(?:^OC杂项|\/ *OC杂项|群友处收录|群友色色串收录|网络色色串收录)/.test(p)) return 'theme_creative_oc';
+    if (/杂项涩涩/.test(p)) return 'theme_nsfw_misc';
+    if (/涩涩服饰/.test(p)) return 'theme_outfit_nsfw';
+    if (pid === 'codex_mengshen_r18' || /(?:各种涩涩|基础涩涩)/.test(p)) return 'theme_nsfw_core';
+    if (/(?:人外种族|服饰、人设杂项\s*\/\s*人设)/.test(p)) return 'theme_race_persona';
+    if (/(?:各式服装|服饰、人设杂项\s*\/\s*服饰)/.test(p)) return 'theme_outfit_sfw';
+    if (pid === 'codex_composition_style' || /(?:各式场景|自然语言|连续场景|连续漫画)/.test(p)) return 'theme_scene_comp';
+    return 'theme_custom';
+  }
+  function eggResolveSourceKey(packId, pathName) {
+    const pid = String(packId || '');
+    if (pid === 'codex_korean_packs_pure') return 'korean';
+    if (pid === 'codex_composition_style') return 'liangxia';
+    if (pid === 'codex_mengshen_r18') return 'mengshen';
+    if (pid === 'egg_merged_v4iaw1' || pid === 'codex_suozhang_n5') return 'suozhang';
+    const p = String(pathName || '');
+    if (/梦神/.test(p)) return 'mengshen';
+    if (/凉夏/.test(p)) return 'liangxia';
+    if (/所长|戒红所/.test(p)) return 'suozhang';
+    return 'custom';
+  }
+  function eggResolveSubLabel(packId, pathName, themeId) {
+    const p = String(pathName || '未分组');
+    if (themeId === 'theme_ref_extreme') {
+      if (eggIsR18gPath(p)) return 'r18g/重口';
+      if (/画风搜集|各种风格/.test(p)) return '画风与风格';
+      if (/编纂者/.test(p)) return '编纂者杂项';
+      return '质量词';
+    }
+    if (packId === 'codex_composition_style') return '凉夏 · 构图风格';
+    const segs = p.split(' / ').map((s) => s.trim()).filter(Boolean);
+    if (packId === 'codex_suozhang_n5' && segs.length >= 2) return segs[1];
+    if (packId === 'codex_korean_packs_pure') return segs[0] || '韩网图包';
+    if (packId === 'codex_mengshen_r18') return segs[1] ? `梦神 · ${segs[1]}` : '梦神涩涩';
+    if (segs.length >= 2 && (segs[0] === '各式场景' || segs[0] === '各种涩涩' || segs[0] === '杂项涩涩' || segs[0] === '各式服装' || segs[0] === '涩涩服饰' || segs[0] === '基础涩涩')) {
+      return segs[1] === '场景' && segs[2] ? segs[2] : segs[1];
+    }
+    return segs[0] || '未分组';
+  }
+  function eggGetPackWeight(packId) {
+    const pid = String(packId || '');
+    if (eggCfg.packWeights && Object.prototype.hasOwnProperty.call(eggCfg.packWeights, pid)) {
+      return eggNormalizeWeight(eggCfg.packWeights[pid], 1);
+    }
+    if (eggCfg.packEnabled && eggCfg.packEnabled[pid] === false) return 0;
+    return Object.prototype.hasOwnProperty.call(EGG_PACK_DEFAULT_WEIGHTS, pid) ? EGG_PACK_DEFAULT_WEIGHTS[pid] : 1;
+  }
+  function eggGetCategoryWeight(packId, pathName) {
+    const pid = String(packId || '');
+    const p = String(pathName || '');
+    const byPack = eggCfg.pathWeights && eggCfg.pathWeights[pid];
+    if (byPack && Object.prototype.hasOwnProperty.call(byPack, p)) {
+      return eggNormalizeWeight(byPack[p], 1);
+    }
+    // 严格隔离：画风/编纂者杂项/质量词永不继承 r18g 或外层开关
+    if (eggIsStyleRefPath(p)) return 0;
+    // r18g/重口独立档位，默认 0，可随时切 0.25 / 1
+    if (eggIsR18gPath(p)) return eggNormalizeWeight(eggCfg.r18gWeight, 0);
+    // 凉夏构图在「场景/镜头构图」大类默认 0.25x 下独立保权 1.0x
+    if (pid === 'codex_composition_style') return 1;
+    const tid = eggResolveUnifiedTheme(pid, p);
+    if (eggCfg.themeWeights && Object.prototype.hasOwnProperty.call(eggCfg.themeWeights, tid)) {
+      return eggNormalizeWeight(eggCfg.themeWeights[tid], 1);
+    }
+    const meta = EGG_THEME_BY_ID.get(tid);
+    return meta ? meta.defaultWeight : 1;
+  }
+  function eggGetEffectiveWeight(packId, pathName, entryId) {
+    if (entryId !== undefined && entryId !== null && Array.isArray(eggCfg.blockedEntryIds) && eggCfg.blockedEntryIds.includes(String(entryId))) {
+      return 0;
+    }
+    const pw = eggGetPackWeight(packId);
+    if (pw <= 0) return 0;
+    const cw = eggGetCategoryWeight(packId, pathName);
+    if (cw <= 0) return 0;
+    return Number((pw * cw).toFixed(4));
+  }
+  function eggResetRecommendedWeights() {
+    eggCfg.packWeights = { ...EGG_PACK_DEFAULT_WEIGHTS };
+    eggCfg.themeWeights = {};
+    eggCfg.pathWeights = {};
+    eggCfg.r18gWeight = 0;
+    eggCfg.packEnabled = {};
+    eggCfg.packBlockedPaths = {};
+    eggClearAllBags();
+    saveEggCfg();
+  }
+  function eggComputePoolDistribution(packList) {
+    const byThemeMap = new Map();
+    for (const t of EGG_UNIFIED_THEMES) {
+      byThemeMap.set(t.id, { ...t, rawCount: 0, effMass: 0, r18gCount: 0, styleRefCount: 0 });
+    }
+    let totalRaw = 0;
+    let totalEff = 0;
+    let offCount = 0;
+    for (const mf of (packList || [])) {
+      const paths = mf.paths || [];
+      const pCounts = Array.isArray(mf.pathCounts) ? mf.pathCounts : [];
+      for (let i = 0; i < paths.length; i++) {
+        const p = paths[i] || '';
+        const cnt = Number(pCounts[i]) || 0;
+        if (cnt <= 0) continue;
+        const tid = eggResolveUnifiedTheme(mf.packId, p);
+        const rec = byThemeMap.get(tid) || byThemeMap.get('theme_custom');
+        const w = eggGetEffectiveWeight(mf.packId, p);
+        rec.rawCount += cnt;
+        if (eggIsR18gPath(p)) rec.r18gCount += cnt;
+        if (eggIsStyleRefPath(p)) rec.styleRefCount += cnt;
+        totalRaw += cnt;
+        if (w <= 0) {
+          offCount += cnt;
+        } else {
+          rec.effMass += cnt * w;
+          totalEff += cnt * w;
+        }
+      }
+    }
+    const byTheme = Array.from(byThemeMap.values())
+      .filter((x) => x.rawCount > 0)
+      .map((x) => ({ ...x, pct: totalEff > 0 ? (x.effMass / totalEff) * 100 : 0 }));
+    return { totalRaw, totalEff, offCount, byTheme };
+  }
+
   function eggApplyDefaultStyleBlocks(manifest) {
     if (!manifest || !manifest.packId) return false;
     if (!eggCfg.styleAutoBlockedPacks || typeof eggCfg.styleAutoBlockedPacks !== 'object') eggCfg.styleAutoBlockedPacks = {};
     if (eggCfg.styleAutoBlockedPacks[manifest.packId]) return false;
-    const allPaths = Array.isArray(manifest.paths) ? manifest.paths : [];
-    const autoList = [];
-    if (Array.isArray(manifest.defaultBlockedPaths)) {
-      for (const p of manifest.defaultBlockedPaths) if (p && !autoList.includes(p)) autoList.push(p);
-    }
-    for (const p of allPaths) {
-      if (EGG_AUTO_EXCLUDE_STYLE_RE.test(String(p || '')) && !autoList.includes(p)) autoList.push(p);
-    }
     eggCfg.styleAutoBlockedPacks[manifest.packId] = true;
-    if (!autoList.length) { saveEggCfg(); return false; }
-    const existing = Array.isArray(eggCfg.packBlockedPaths[manifest.packId]) ? eggCfg.packBlockedPaths[manifest.packId] : [];
-    const merged = Array.from(new Set([...existing, ...autoList]));
-    eggCfg.packBlockedPaths[manifest.packId] = merged;
     saveEggCfg();
-    eggClearAllBags();
-    return true;
+    return false;
   }
 
   let eggCfg = (() => {
@@ -83,8 +246,12 @@
           const merged = { ...DEFAULT_EGG_CFG, ...parsed };
           if (!merged.packEnabled || typeof merged.packEnabled !== 'object') merged.packEnabled = {};
           if (!merged.packBlockedPaths || typeof merged.packBlockedPaths !== 'object') merged.packBlockedPaths = {};
+          if (!merged.packWeights || typeof merged.packWeights !== 'object') merged.packWeights = {};
+          if (!merged.themeWeights || typeof merged.themeWeights !== 'object') merged.themeWeights = {};
+          if (!merged.pathWeights || typeof merged.pathWeights !== 'object') merged.pathWeights = {};
           if (!merged.blockedEntryMeta || typeof merged.blockedEntryMeta !== 'object') merged.blockedEntryMeta = {};
           if (!Array.isArray(merged.blockedEntryIds)) merged.blockedEntryIds = [];
+          merged.r18gWeight = eggNormalizeWeight(merged.r18gWeight, 0);
           if (!merged.cloudManifestUrl || merged.cloudManifestUrl.includes('oju706/fanwork-atlas-eggs/')) merged.cloudManifestUrl = 'https://raw.githubusercontent.com/oju706/egg-sharded-v2-/main/suozhang/egg_manifest.json';
           if (!merged.cloudIndexUrl) merged.cloudIndexUrl = 'https://raw.githubusercontent.com/oju706/egg-sharded-v2-/main/index.json';
           if (typeof merged.contentChance !== 'number') merged.contentChance = 100;
@@ -104,11 +271,32 @@
             merged.blurByDefault = true;
             merged.migratedPreviewV49 = true;
           }
+          // v5.5.0 一次性零破坏迁移：无缝承接旧包开关与旧分类屏蔽，不重下任何分片
+          if (!parsed.migratedV55Weights) {
+            for (const [pid, en] of Object.entries(merged.packEnabled)) {
+              if (en === false && !Object.prototype.hasOwnProperty.call(merged.packWeights, pid)) {
+                merged.packWeights[pid] = 0;
+              }
+            }
+            for (const [pid, bps] of Object.entries(merged.packBlockedPaths)) {
+              if (!Array.isArray(bps) || !bps.length) continue;
+              if (!merged.pathWeights[pid] || typeof merged.pathWeights[pid] !== 'object') merged.pathWeights[pid] = {};
+              for (const bp of bps) {
+                if (!bp || eggIsStyleRefPath(bp) || eggIsR18gPath(bp)) continue;
+                if (!Object.prototype.hasOwnProperty.call(merged.pathWeights[pid], bp)) {
+                  merged.pathWeights[pid][bp] = 0;
+                }
+              }
+            }
+            merged.r18gWeight = 0;
+            merged.migratedV55Weights = true;
+            try { topWin.localStorage.setItem(EGG_CFG_KEY, JSON.stringify(merged)); } catch {}
+          }
           return merged;
         }
       }
     } catch {}
-    return { ...DEFAULT_EGG_CFG };
+    return { ...DEFAULT_EGG_CFG, packWeights: { ...EGG_PACK_DEFAULT_WEIGHTS } };
   })();
 
   function saveEggCfg() {
@@ -245,8 +433,12 @@
   let eggRotateInFlight = false;
   let eggBagStats = { content: 0, outfit: 0, persona: 0 };
 
-  // 官网同款浏览状态
+  // 跨包统一主题浏览 & 权重弹窗状态（v5.5.0）
   let eggViewPackId = '';
+  let eggViewTheme = '__ALL__';
+  let eggViewSource = '__ALL__';
+  let eggViewSub = '__ALL__';
+  let eggViewOnlyZh = false;
   let eggViewL1 = '__ALL__';
   let eggViewL2 = '__ALL__';
   let eggViewPath = '__ALL__';
@@ -255,9 +447,14 @@
   const EGG_PAGE_SIZE = 12;
   let eggViewTreeOpen = true;
   let eggExpandedCardId = '';
+  let eggExpandedCardPackId = '';
   let eggShowPayloadPreview = false;
   let eggShowHistoryPanel = false;
   let eggHistoryExpandedIdx = -1;
+  let eggWeightModalOpen = false;
+  let eggWeightModalTab = 'themes'; // themes | packs | entries | guide
+  let eggExpandedWeightTheme = 'theme_ref_extreme';
+  let eggFineTuneChannel = ''; // '' | 'content' | 'outfit' | 'persona' | 'ratio'
 
   function eggLoadSendHistory() {
     try {
@@ -1252,11 +1449,17 @@
     const thumbUrl = eggResolveThumbUrl(mf, rawThumb);
     const pathName = (mf.paths && mf.paths[row[2]]) || '未分组';
     const authors = eggInferEntryAuthor(mf, pathName);
+    const sourceUrl = (mf && mf.credits && mf.credits.sourceUrl) ? String(mf.credits.sourceUrl) : 'https://novelai.quicktagcloud.com/';
+    const themeId = eggResolveUnifiedTheme(mf.packId, pathName);
+    const sourceKey = eggResolveSourceKey(mf.packId, pathName);
     return {
       packName: mf.name,
       packId: mf.packId,
       authors,
-      pathName: mf.paths[row[2]] || '未分组',
+      sourceUrl,
+      themeId,
+      sourceKey,
+      pathName,
       id: row[0],
       title: row[1],
       slot: EGG_SLOT_NAMES[row[3]] || 'scene',

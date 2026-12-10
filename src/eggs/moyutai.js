@@ -43,6 +43,9 @@
     activeEggRuby: null,
     luckyConfirmOpen: false,
     charRosterOpen: true,
+    promptGuideOpen: false,
+    lightboxPanX: 0,
+    lightboxPanY: 0,
   };
 
   function moyutaiSaveState() {
@@ -254,6 +257,59 @@
       };
     }
     return null;
+  }
+
+  function moyutaiRenderPromptGuideModal() {
+    if (!moyutaiRuntime.promptGuideOpen) return '';
+    return `
+      <div class="fg-egg-ruby-mask" id="fg_m_prompt_guide_mask">
+        <div class="fg-egg-ruby-sheet">
+          <div class="fg-egg-ruby-hd">
+            <div style="font-size:13.5px;font-weight:800;color:var(--nai-text);">📖 主画面与角色区写词顺序指南</div>
+            <button type="button" class="fg-nb xs" id="fg_m_prompt_guide_close">✕ 关闭</button>
+          </div>
+          <div class="fg-egg-ruby-body" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="fg-guide-box">
+              <div class="fg-guide-title">🔗 完整发送拼接顺序</div>
+              <div class="fg-guide-flow">
+                <span>顶栏🎨前置画风</span> → <b>① 主画面（正面大框 + 积木）</b> → <b>② 角色区（按槽位 1..N）</b> → <span>顶栏🎨后置画质</span>
+              </div>
+              <div class="fg-guide-tip">随时点底栏 <b>👁️ 实发</b> 可透视最终发给生图模型的真实英文原文。</div>
+            </div>
+
+            <div class="fg-guide-box">
+              <div class="fg-guide-title">🖼️ ① 主画面写什么 & 顺序</div>
+              <ol class="fg-guide-ol">
+                <li><b>人数与镜头构图</b>：如 <code>1girl / 2girls, upper body, from above</code></li>
+                <li><b>场景与背景</b>：如 <code>classroom, sunset</code></li>
+                <li><b>全局光影氛围</b>：如 <code>cinematic lighting, soft bloom</code>（或直接点 <b>✨氛围</b>）</li>
+                <li><b>多人互动与全局动作</b>：如 <code>holding hands, hugging</code>（画风与画质词已由顶栏自动包好，无需手写）</li>
+              </ol>
+            </div>
+
+            <div class="fg-guide-box">
+              <div class="fg-guide-title">👥 ② 角色区写什么 & 顺序</div>
+              <ol class="fg-guide-ol">
+                <li><b>性别 + 角色名与作品名</b>：从 19 万同人库选人会自动填好</li>
+                <li><b>外貌发色瞳色</b>：如 <code>long silver hair, blue eyes</code></li>
+                <li><b>服装与配饰</b>：默认已脱原服，可直接点素材挂换装</li>
+                <li><b>该角色专属表情与动作</b>：如 <code>blushing, smiling, peace sign</code></li>
+                <li><b>站位坐标</b>：默认 AI 自动，多人可在画布点 <b>📍站位</b> 拖点定位</li>
+              </ol>
+            </div>
+
+            <div class="fg-guide-box is-pin">
+              <div class="fg-guide-title">💡 新手 3 条避坑</div>
+              <ul class="fg-guide-ul">
+                <li>多人同框时把外貌与换装放进各自<b>角色区</b>，绝不串色串服。</li>
+                <li>主画面里写的人数（如 <code>2girls</code>）要和当前启用的角色数一致。</li>
+                <li>想偷懒直接点 <b>🎲 盲盒</b>，一键按 3 档权重自动配齐角色、场景与服装。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   function moyutaiRenderTagSheetModal() {
@@ -1114,7 +1170,9 @@
 
     const eggPool = moyutaiFilterEggs();
     if (eggPool.length) {
-      const pickedEgg = eggPool[Math.floor(Math.random() * eggPool.length)];
+      const pickedEgg = (typeof eggPickWeightedItem === 'function' && typeof eggGetEffectiveWeight === 'function')
+        ? (eggPickWeightedItem(eggPool, (e) => eggGetEffectiveWeight(e.packId, e.pathName, e.id)) || eggPool[Math.floor(Math.random() * eggPool.length)])
+        : eggPool[Math.floor(Math.random() * eggPool.length)];
       const spec = moyutaiParseEggToBlockSpec(pickedEgg);
       if (spec) {
         const blk = moyutaiCreateBlock(spec);
@@ -1316,6 +1374,8 @@
     }
     moyutaiRuntime.lightboxOpen = true;
     moyutaiRuntime.lightboxZoom = 1;
+    moyutaiRuntime.lightboxPanX = 0;
+    moyutaiRuntime.lightboxPanY = 0;
     try { topWin.removeEventListener('keydown', moyutaiOnLightboxKeydown, true); topWin.addEventListener('keydown', moyutaiOnLightboxKeydown, true); } catch {}
     moyutaiRenderLightbox();
   }
@@ -1324,6 +1384,9 @@
     moyutaiRuntime.lightboxOpen = false;
     moyutaiRuntime.lightboxCustomUrl = '';
     moyutaiRuntime.lightboxCustomTitle = '';
+    moyutaiRuntime.lightboxZoom = 1;
+    moyutaiRuntime.lightboxPanX = 0;
+    moyutaiRuntime.lightboxPanY = 0;
     try { topWin.removeEventListener('keydown', moyutaiOnLightboxKeydown, true); } catch {}
     const lb = topDoc.getElementById('fg_moyutai_lightbox');
     if (lb) lb.remove();
@@ -1345,46 +1408,226 @@
       lb.className = 'fg-lightbox';
       topDoc.body.appendChild(lb);
     }
-    const zoomPct = Math.round(moyutaiRuntime.lightboxZoom * 100);
+    const zoomPct = Math.round((moyutaiRuntime.lightboxZoom || 1) * 100);
     const dlExt = moyutaiInferImgExt(imgSrc);
+    const titleLabel = isCustom
+      ? (moyutaiRuntime.lightboxCustomTitle || '图片预览')
+      : `${curIdx + 1} / ${hist.length} · ${active.backend || 'novelai'}`;
+
     lb.innerHTML = `
-      <div class="fg-lightbox-stage" id="fg_lb_stage">
-        <img class="fg-lightbox-img" id="fg_lb_img" src="${moyutaiEscapeHtml(imgSrc)}" style="transform:scale(${moyutaiRuntime.lightboxZoom});" alt="预览大图" />
+      <div class="fg-lb-top">
+        <div class="fg-lb-title">${moyutaiEscapeHtml(titleLabel)}</div>
+        <button class="fg-lb-btn close" type="button" id="fg_lb_close">✕ 关闭</button>
       </div>
-      <div class="fg-lightbox-bar">
-        ${isCustom
-          ? `<span style="color:#fff;font-size:12px;font-weight:700;max-width:45vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${moyutaiEscapeHtml(moyutaiRuntime.lightboxCustomTitle || '图片预览')}</span>`
-          : `
-            <button class="fg-nb" type="button" id="fg_lb_prev" ${curIdx >= hist.length - 1 ? 'disabled' : ''}>◀ 上一张</button>
-            <span style="color:#fff;font-size:12px;">${curIdx + 1} / ${hist.length} · ${moyutaiEscapeHtml(active.backend)}</span>
-            <button class="fg-nb" type="button" id="fg_lb_next" ${curIdx <= 0 ? 'disabled' : ''}>下一张 ▶</button>
-          `}
-        <button class="fg-nb" type="button" id="fg_lb_zout">－</button>
-        <button class="fg-nb" type="button" id="fg_lb_zreset">${zoomPct}%</button>
-        <button class="fg-nb" type="button" id="fg_lb_zin">＋</button>
-        ${!isCustom ? `<button class="fg-nb" type="button" id="fg_lb_cover">🎨 设为画风封面</button>` : ''}
-        <a class="fg-nb gold" href="${moyutaiEscapeHtml(imgSrc)}" download="${isCustom ? `egg_preview.${dlExt}` : `moyutai_${active.ts}.${dlExt}`}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">💾 保存</a>
-        <button class="fg-nb danger" type="button" id="fg_lb_close">✕ 关闭</button>
+      <div class="fg-lightbox-stage" id="fg_lb_stage">
+        <img class="fg-lightbox-img" id="fg_lb_img" src="${moyutaiEscapeHtml(imgSrc)}" alt="预览大图" draggable="false" />
+        <div class="fg-lb-hint">双击或双指捏合缩放 · 放大后单指拖移</div>
+      </div>
+      <div class="fg-lb-foot">
+        <div class="fg-lightbox-bar">
+          ${!isCustom && hist.length > 1 ? `<button class="fg-lb-btn icon" type="button" id="fg_lb_prev" ${curIdx >= hist.length - 1 ? 'disabled' : ''} title="上一张">◀</button>` : ''}
+          <button class="fg-lb-btn" type="button" id="fg_lb_zoom_toggle" title="点击切换 100% / 200%">🔍 ${zoomPct}%</button>
+          ${!isCustom && hist.length > 1 ? `<button class="fg-lb-btn icon" type="button" id="fg_lb_next" ${curIdx <= 0 ? 'disabled' : ''} title="下一张">▶</button>` : ''}
+          ${!isCustom ? `<button class="fg-lb-btn" type="button" id="fg_lb_cover" title="设为当前画风本机封面">🎨 封面</button>` : ''}
+          <a class="fg-lb-btn primary" href="${moyutaiEscapeHtml(imgSrc)}" download="${isCustom ? `egg_preview.${dlExt}` : `moyutai_${active.ts}.${dlExt}`}" target="_blank" rel="noopener noreferrer">💾 保存</a>
+        </div>
       </div>
     `;
-    lb.onclick = (e) => { e.stopPropagation(); };
-    lb.querySelector('#fg_lb_stage')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (e.target && e.target.id === 'fg_lb_stage') moyutaiCloseLightbox();
-    });
-    lb.querySelector('#fg_lb_img')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); });
-    lb.querySelector('#fg_lb_stage')?.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      moyutaiRuntime.lightboxZoom = Math.min(4, Math.max(0.4, Math.round((moyutaiRuntime.lightboxZoom + (e.deltaY < 0 ? 0.2 : -0.2)) * 10) / 10));
+
+    const stage = lb.querySelector('#fg_lb_stage');
+    const imgEl = lb.querySelector('#fg_lb_img');
+    const zoomBtn = lb.querySelector('#fg_lb_zoom_toggle');
+
+    const clampPan = () => {
+      const z = moyutaiRuntime.lightboxZoom || 1;
+      if (z <= 1.01) {
+        moyutaiRuntime.lightboxPanX = 0;
+        moyutaiRuntime.lightboxPanY = 0;
+        return;
+      }
+      const sw = stage ? stage.clientWidth : 360;
+      const sh = stage ? stage.clientHeight : 600;
+      const maxX = Math.max(60, (sw * (z - 1)) * 0.65);
+      const maxY = Math.max(60, (sh * (z - 1)) * 0.65);
+      moyutaiRuntime.lightboxPanX = Math.max(-maxX, Math.min(maxX, moyutaiRuntime.lightboxPanX || 0));
+      moyutaiRuntime.lightboxPanY = Math.max(-maxY, Math.min(maxY, moyutaiRuntime.lightboxPanY || 0));
+    };
+
+    const applyTransform = (animate) => {
+      clampPan();
+      const z = moyutaiRuntime.lightboxZoom || 1;
+      const tx = Math.round(moyutaiRuntime.lightboxPanX || 0);
+      const ty = Math.round(moyutaiRuntime.lightboxPanY || 0);
+      if (imgEl) {
+        imgEl.style.transition = animate ? 'transform .18s ease-out' : 'none';
+        imgEl.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${z})`;
+      }
+      if (zoomBtn) zoomBtn.textContent = `🔍 ${Math.round(z * 100)}%`;
+    };
+    applyTransform(false);
+
+    const switchHistory = (delta) => {
+      if (isCustom || hist.length <= 1) return;
+      const nextIdx = curIdx + delta;
+      if (nextIdx < 0 || nextIdx >= hist.length) return;
+      moyutaiRuntime.activeHistoryId = hist[nextIdx].id;
+      moyutaiRuntime.lightboxZoom = 1;
+      moyutaiRuntime.lightboxPanX = 0;
+      moyutaiRuntime.lightboxPanY = 0;
       moyutaiRenderLightbox();
-    }, { passive: false });
+      renderMoyutaiTab();
+    };
+
+    const toggleQuickZoom = () => {
+      const curZ = moyutaiRuntime.lightboxZoom || 1;
+      moyutaiRuntime.lightboxZoom = curZ > 1.25 ? 1 : 2.2;
+      moyutaiRuntime.lightboxPanX = 0;
+      moyutaiRuntime.lightboxPanY = 0;
+      applyTransform(true);
+    };
+
+    lb.onclick = (e) => { e.stopPropagation(); };
     lb.querySelector('#fg_lb_close')?.addEventListener('click', (e) => { e.stopPropagation(); moyutaiCloseLightbox(); });
-    lb.querySelector('#fg_lb_zin')?.addEventListener('click', (e) => { e.stopPropagation(); moyutaiRuntime.lightboxZoom = Math.min(4, Math.round((moyutaiRuntime.lightboxZoom + 0.25) * 100) / 100); moyutaiRenderLightbox(); });
-    lb.querySelector('#fg_lb_zout')?.addEventListener('click', (e) => { e.stopPropagation(); moyutaiRuntime.lightboxZoom = Math.max(0.4, Math.round((moyutaiRuntime.lightboxZoom - 0.25) * 100) / 100); moyutaiRenderLightbox(); });
-    lb.querySelector('#fg_lb_zreset')?.addEventListener('click', (e) => { e.stopPropagation(); moyutaiRuntime.lightboxZoom = 1; moyutaiRenderLightbox(); });
+    zoomBtn?.addEventListener('click', (e) => { e.stopPropagation(); toggleQuickZoom(); });
+
+    if (stage) {
+      // 1) 桌面滚轮缩放
+      stage.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const curZ = moyutaiRuntime.lightboxZoom || 1;
+        moyutaiRuntime.lightboxZoom = Math.min(4, Math.max(0.5, Math.round((curZ + (e.deltaY < 0 ? 0.25 : -0.25)) * 100) / 100));
+        if (moyutaiRuntime.lightboxZoom <= 1.01) { moyutaiRuntime.lightboxPanX = 0; moyutaiRuntime.lightboxPanY = 0; }
+        applyTransform(false);
+      }, { passive: false });
+
+      // 2) 桌面双击缩放 + 拖拽平移 + 点击暗背景关闭
+      let mouseDragging = false;
+      let mouseMoved = false;
+      let mStartX = 0;
+      let mStartY = 0;
+      let mBasePanX = 0;
+      let mBasePanY = 0;
+      stage.addEventListener('dblclick', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        toggleQuickZoom();
+      });
+      stage.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        mouseMoved = false;
+        if ((moyutaiRuntime.lightboxZoom || 1) > 1.02) {
+          mouseDragging = true;
+          mStartX = e.clientX; mStartY = e.clientY;
+          mBasePanX = moyutaiRuntime.lightboxPanX || 0;
+          mBasePanY = moyutaiRuntime.lightboxPanY || 0;
+          stage.classList.add('is-dragging');
+        }
+      });
+      const onMouseMove = (e) => {
+        if (!mouseDragging) return;
+        const dx = e.clientX - mStartX;
+        const dy = e.clientY - mStartY;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) mouseMoved = true;
+        moyutaiRuntime.lightboxPanX = mBasePanX + dx;
+        moyutaiRuntime.lightboxPanY = mBasePanY + dy;
+        applyTransform(false);
+      };
+      const onMouseUp = () => {
+        if (mouseDragging) {
+          mouseDragging = false;
+          stage.classList.remove('is-dragging');
+        }
+      };
+      stage.addEventListener('mousemove', onMouseMove);
+      stage.addEventListener('mouseup', onMouseUp);
+      stage.addEventListener('mouseleave', onMouseUp);
+      stage.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!mouseMoved && e.target === stage && (moyutaiRuntime.lightboxZoom || 1) <= 1.02) {
+          moyutaiCloseLightbox();
+        }
+      });
+
+      // 3) 手机原生触摸手势：双指捏合缩放 + 单指拖移 + 双击 100%/220% + 未放大时左右滑切图
+      let tMode = ''; // 'pan' | 'pinch' | 'swipe'
+      let tStartX = 0;
+      let tStartY = 0;
+      let tBasePanX = 0;
+      let tBasePanY = 0;
+      let tPinchDist0 = 0;
+      let tPinchZoom0 = 1;
+      let tMoved = false;
+      let lastTapTs = 0;
+      const getTouchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+      stage.addEventListener('touchstart', (e) => {
+        if (!e.touches || !e.touches.length) return;
+        if (e.touches.length >= 2) {
+          e.preventDefault();
+          tMode = 'pinch';
+          tMoved = true;
+          tPinchDist0 = Math.max(10, getTouchDist(e.touches[0], e.touches[1]));
+          tPinchZoom0 = moyutaiRuntime.lightboxZoom || 1;
+        } else if (e.touches.length === 1) {
+          tMoved = false;
+          tStartX = e.touches[0].clientX;
+          tStartY = e.touches[0].clientY;
+          tBasePanX = moyutaiRuntime.lightboxPanX || 0;
+          tBasePanY = moyutaiRuntime.lightboxPanY || 0;
+          tMode = (moyutaiRuntime.lightboxZoom || 1) > 1.02 ? 'pan' : 'swipe';
+        }
+      }, { passive: false });
+
+      stage.addEventListener('touchmove', (e) => {
+        if (!e.touches || !e.touches.length) return;
+        if (tMode === 'pinch' && e.touches.length >= 2) {
+          e.preventDefault();
+          const d = getTouchDist(e.touches[0], e.touches[1]);
+          const nextZ = Math.min(4, Math.max(0.5, tPinchZoom0 * (d / tPinchDist0)));
+          moyutaiRuntime.lightboxZoom = Math.round(nextZ * 100) / 100;
+          applyTransform(false);
+        } else if (tMode === 'pan' && e.touches.length === 1) {
+          e.preventDefault();
+          const dx = e.touches[0].clientX - tStartX;
+          const dy = e.touches[0].clientY - tStartY;
+          if (Math.abs(dx) > 5 || Math.abs(dy) > 5) tMoved = true;
+          moyutaiRuntime.lightboxPanX = tBasePanX + dx;
+          moyutaiRuntime.lightboxPanY = tBasePanY + dy;
+          applyTransform(false);
+        } else if (tMode === 'swipe' && e.touches.length === 1) {
+          const dx = e.touches[0].clientX - tStartX;
+          const dy = e.touches[0].clientY - tStartY;
+          if (Math.abs(dx) > 12 || Math.abs(dy) > 12) tMoved = true;
+        }
+      }, { passive: false });
+
+      stage.addEventListener('touchend', (e) => {
+        const endTouch = (e.changedTouches && e.changedTouches[0]) || null;
+        if (tMode === 'swipe' && endTouch && tMoved && !isCustom && hist.length > 1) {
+          const dx = endTouch.clientX - tStartX;
+          const dy = endTouch.clientY - tStartY;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            switchHistory(dx > 0 ? 1 : -1);
+            tMode = '';
+            return;
+          }
+        }
+        if (!tMoved && e.touches.length === 0) {
+          const now = Date.now();
+          if (now - lastTapTs < 300) {
+            e.preventDefault();
+            lastTapTs = 0;
+            toggleQuickZoom();
+          } else {
+            lastTapTs = now;
+          }
+        }
+        if (e.touches.length === 0) tMode = '';
+      }, { passive: false });
+    }
+
     if (!isCustom) {
-      lb.querySelector('#fg_lb_prev')?.addEventListener('click', (e) => { e.stopPropagation(); if (curIdx < hist.length - 1) { moyutaiRuntime.activeHistoryId = hist[curIdx + 1].id; moyutaiRuntime.lightboxZoom = 1; moyutaiRenderLightbox(); renderMoyutaiTab(); } });
-      lb.querySelector('#fg_lb_next')?.addEventListener('click', (e) => { e.stopPropagation(); if (curIdx > 0) { moyutaiRuntime.activeHistoryId = hist[curIdx - 1].id; moyutaiRuntime.lightboxZoom = 1; moyutaiRenderLightbox(); renderMoyutaiTab(); } });
+      lb.querySelector('#fg_lb_prev')?.addEventListener('click', (e) => { e.stopPropagation(); switchHistory(1); });
+      lb.querySelector('#fg_lb_next')?.addEventListener('click', (e) => { e.stopPropagation(); switchHistory(-1); });
       lb.querySelector('#fg_lb_cover')?.addEventListener('click', async (e) => {
         e.stopPropagation();
         const thumb = await moyutaiCompressImageToThumb(active.imageData, 260);
@@ -1871,7 +2114,10 @@
           </div>
           ${moyutaiState.editorMode === 'raw' ? `<button type="button" class="fg-nb xs" id="fg_m_exit_legacy_prompt">切回积木拼接模式</button>` : ''}
           <div class="fg-prompt-foot-bar">
-            <button type="button" class="fg-nb xs ${moyutaiRuntime.activeTagSheet === 'pos' ? 'active' : ''}" data-open-tag-sheet="pos">🏷️ 译文对照 (<span data-tag-cnt="pos">${posTokCount}</span>)</button>
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:nowrap;">
+              <button type="button" class="fg-nb xs ${moyutaiRuntime.activeTagSheet === 'pos' ? 'active' : ''}" data-open-tag-sheet="pos">🏷️ 译文对照 (<span data-tag-cnt="pos">${posTokCount}</span>)</button>
+              <button type="button" class="fg-nb xs" data-open-prompt-guide="1" title="主画面与角色区写词顺序教程">📖指南</button>
+            </div>
             <div style="display:flex;align-items:center;gap:6px;">
               <span data-char-len="pos">${posText.length} 字符</span>
               <button type="button" class="fg-pos-clear-btn" id="fg_m_clear_pos" title="清空正面提示词">清空</button>
@@ -1971,6 +2217,7 @@
             <button type="button" class="fg-nb xs" id="fg_m_add_blank_m">＋♂</button>
             <button type="button" class="fg-nb xs" id="fg_m_sync_atlas_hdr">🔗同步</button>
             <button type="button" class="fg-nb xs ${moyutaiState.pickerTab === 'chars' ? 'active' : ''}" id="fg_m_toggle_char_bank">🔍搜库</button>
+            <button type="button" class="fg-nb xs" data-open-prompt-guide="1" title="主画面与角色区写词顺序教程">📖指南</button>
             ${moyutaiState.chars.length ? `<button type="button" class="fg-nb xs danger" id="fg_m_clear_chars">清空</button>` : ''}
           </div>
         </div>
@@ -2566,17 +2813,24 @@
         ${items.map((e, i) => {
           const cardKey = `${e.packId}::${e.id}`;
           const isBlurred = globalBlur && !moyutaiRuntime.unblurredEggKeys.has(cardKey);
+          const effW = (typeof eggGetEffectiveWeight === 'function') ? eggGetEffectiveWeight(e.packId, e.pathName, e.id) : 1;
+          const wBadge = effW === 0 ? '○不随' : (effW < 1 ? '◐低权' : '');
+          const hasCodexZh = Boolean(e.zhMap && typeof e.zhMap === 'object' && Object.keys(e.zhMap).length > 0);
+          const hasCodexNote = Boolean(e.note && String(e.note).trim());
+          const zhBadge = hasCodexZh && hasCodexNote ? '📖专译·注' : (hasCodexZh ? '🏷️专译' : (hasCodexNote ? '📝有注' : ''));
           return `
           <div class="fg-egg-tile-wrap">
             ${e.thumbUrl ? `
               <div class="fg-egg-tile-media">
                 <img class="fg-egg-tile-img${isBlurred ? ' is-blurred' : ''}" loading="lazy" src="${moyutaiEscapeHtml(e.thumbUrl)}" alt="${moyutaiEscapeHtml(e.title)}" />
                 ${isBlurred ? `<div class="fg-egg-blur-veil">🙈 已打码</div>` : ''}
+                ${wBadge ? `<span class="fg-egg-wbadge">${wBadge}</span>` : ''}
+                ${zhBadge ? `<span class="fg-egg-wbadge zh">${zhBadge}</span>` : ''}
                 ${globalBlur ? `<button type="button" class="fg-egg-unblur-btn" data-egg-unblur="${moyutaiEscapeHtml(cardKey)}">${isBlurred ? '👁看图' : '🙈打码'}</button>` : ''}
               </div>
             ` : (e.prompt ? `<div class="fg-egg-tile-snip">${moyutaiEscapeHtml(String(e.prompt).slice(0, 90))}</div>` : '')}
             <div class="fg-egg-tile-meta" style="padding:5px 6px;">
-              <div class="fg-egg-tile-t">${moyutaiEscapeHtml(e.title || `彩蛋 #${i + 1}`)}</div>
+              <div class="fg-egg-tile-t">${moyutaiEscapeHtml(e.title || `彩蛋 #${i + 1}`)}${!e.thumbUrl && wBadge ? ` <span class="fg-egg-wbadge inline">${wBadge}</span>` : ''}${!e.thumbUrl && zhBadge ? ` <span class="fg-egg-wbadge zh inline">${zhBadge}</span>` : ''}</div>
               <div class="fg-egg-tile-s">${moyutaiEscapeHtml(e.pathName || e.packName || e.packId)}</div>
             </div>
             <div class="fg-egg-tile-acts">
@@ -2695,12 +2949,12 @@
         if (it[2] === curCat && Number.isInteger(it[4]) && it[4] >= 0 && it[4] < subCounts.length) subCounts[it[4]]++;
       }
       subHtml = `
-        <div class="fg-dict-subbar" style="width:100%;">
+        <div class="fg-dict-subbar">
           <button type="button" class="fg-dict-subchip ${moyutaiRuntime.tagBankSubCat < 0 ? 'active' : ''}" data-tb-sub="-1">全部子类 (${counts[curCat] || 0})</button>
           ${subs.map((sName, si) => `<button type="button" class="fg-dict-subchip ${moyutaiRuntime.tagBankSubCat === si ? 'active' : ''}" data-tb-sub="${si}">${moyutaiEscapeHtml(sName)} (${subCounts[si] || 0})</button>`).join('')}
         </div>`;
     }
-    return mainHtml + subHtml;
+    return `<div class="fg-dict-cats">${mainHtml}</div>${subHtml}`;
   }
 
   function moyutaiRenderDictionaryResults() {
@@ -2774,7 +3028,7 @@
           <option value="neg" ${moyutaiRuntime.tagBankTarget === 'neg' ? 'selected' : ''}>加到负面</option>
         </select>
       </div>
-      <div id="fg_m_tb_cats" class="fg-dict-cats">${moyutaiRenderDictionaryCategories()}</div>
+      <div id="fg_m_tb_cats" class="fg-dict-cats-wrap">${moyutaiRenderDictionaryCategories()}</div>
       <div id="fg_m_tb_list">${moyutaiRenderDictionaryResults()}</div>
     `;
   }
@@ -3177,6 +3431,7 @@
           ${moyutaiRenderEggRubyModal()}
           ${moyutaiRenderTagSheetModal()}
           ${moyutaiRenderAspectSheetModal()}
+          ${moyutaiRenderPromptGuideModal()}
         </div>
 
         <!-- 📱 手机吸底固定条：极简实发 + 分辨率胶囊 + 宽大主生成键 -->
@@ -4367,6 +4622,22 @@
     pane.querySelector('#fg_m_tag_sheet_mask')?.addEventListener('click', (ev) => {
       if (ev.target && ev.target.id === 'fg_m_tag_sheet_mask') {
         moyutaiRuntime.activeTagSheet = null;
+        renderMoyutaiTab();
+      }
+    });
+    pane.querySelectorAll('[data-open-prompt-guide]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        moyutaiRuntime.promptGuideOpen = true;
+        renderMoyutaiTab();
+      });
+    });
+    pane.querySelector('#fg_m_prompt_guide_close')?.addEventListener('click', () => {
+      moyutaiRuntime.promptGuideOpen = false;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_prompt_guide_mask')?.addEventListener('click', (ev) => {
+      if (ev.target && ev.target.id === 'fg_m_prompt_guide_mask') {
+        moyutaiRuntime.promptGuideOpen = false;
         renderMoyutaiTab();
       }
     });

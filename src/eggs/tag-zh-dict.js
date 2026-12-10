@@ -238,16 +238,25 @@
     return out;
   }
 
-  function tagZhRenderPillsHtml(promptStr, maxItems = 48) {
+  function tagZhRenderPillsHtml(promptStr, maxItems = 48, entryZhMap = null) {
     const toks = tagZhSplitTokens(promptStr);
     if (!toks.length) return '';
     const slice = toks.slice(0, maxItems);
+    const hasMap = entryZhMap && typeof entryZhMap === 'object' && !Array.isArray(entryZhMap);
     const pills = slice.map((tk) => {
       const info = tagZhLookup(tk.raw);
+      const normK = tagZhNormKey(info.inner || tk.raw);
+      const codexZh = hasMap && normK && Object.prototype.hasOwnProperty.call(entryZhMap, normK)
+        ? String(entryZhMap[normK] || '').trim()
+        : '';
+      const finalZh = codexZh || info.zh;
       const wBadge = (Math.abs(info.weight - 1) > 0.01) ? `<span style="opacity:.75;font-size:9.5px;margin-left:2px;">×${info.weight}</span>` : '';
-      if (info.zh) {
-        const dashStyle = info.isAi ? 'border-bottom:1px dashed rgba(100,116,139,.6);' : '';
-        return `<span class="fg-egg-tag" title="${escapeHtml(tk.raw)}${info.isAi ? '（AI补全释义，仅供参考，绝不发送）' : '（词典释义，绝不发送）'}"><span style="${dashStyle}">${escapeHtml(info.zh)}</span>${wBadge} <span style="opacity:.55;font-size:9.5px;">${escapeHtml(info.inner)}</span></span>`;
+      if (finalZh) {
+        const isCodex = Boolean(codexZh);
+        const dashStyle = (!isCodex && info.isAi) ? 'border-bottom:1px dashed rgba(100,116,139,.6);' : '';
+        const codexTag = isCodex ? `<span style="font-size:9px;padding:0 3px;border-radius:4px;background:var(--fg-brand,#ff2e88);color:var(--fg-brand-tx,#fff);margin-right:3px;font-weight:700;">专译</span>` : '';
+        const srcHint = isCodex ? '（法典专属中文释义，绝不发送）' : (info.isAi ? '（AI补全释义，仅供参考，绝不发送）' : '（词典释义，绝不发送）');
+        return `<span class="fg-egg-tag" ${isCodex ? 'style="border-color:var(--fg-brand,#ff2e88) !important;"' : ''} title="${escapeHtml(tk.raw)}${srcHint}">${codexTag}<span style="${dashStyle}">${escapeHtml(finalZh)}</span>${wBadge} <span style="opacity:.55;font-size:9.5px;">${escapeHtml(info.inner)}</span></span>`;
       }
       return `<span class="fg-egg-tag" title="原英文标签">${escapeHtml(tk.raw)}</span>`;
     }).join('');
@@ -331,7 +340,9 @@
   }
 
   function tagBankEnsureLoaded(forceRefresh = false) {
-    if (tagBankData && !forceRefresh) return Promise.resolve(tagBankData);
+    if (tagBankData && !forceRefresh && Number(tagBankData.schema) >= 2 && Array.isArray(tagBankData.subCategories)) {
+      return Promise.resolve(tagBankData);
+    }
     if (tagBankLoadingPromise) return tagBankLoadingPromise;
     tagBankLastError = '';
     tagBankLoadingPromise = (async () => {
@@ -342,7 +353,10 @@
             tagBankData = cached;
             tagBankRebuildLookupMap(tagBankData);
             tagBankNotifyReady();
-            return tagBankData;
+            // 若已是最新 16大类×64子类 (schema >= 2) 直接返回；旧版 schema 1 自动继续从云端静默升级
+            if (Number(cached.schema) >= 2 && Array.isArray(cached.subCategories)) {
+              return tagBankData;
+            }
           }
         }
         const bankUrl = (eggCfg && typeof eggCfg.cloudIndexUrl === 'string' && /\/index\.json/i.test(eggCfg.cloudIndexUrl))
