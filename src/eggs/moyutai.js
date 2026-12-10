@@ -10,6 +10,7 @@
     eggSearchQuery: '',
     outfitSearchQuery: '',
     tagBankCategory: -1,
+    tagBankSubCat: -1,
     tagBankTarget: 'pos',
     dictionaryStarted: false,
     dictionaryBusy: false,
@@ -22,6 +23,8 @@
     pendingCancelRestore: null,
     lightboxOpen: false,
     lightboxZoom: 1,
+    lightboxCustomUrl: '',
+    lightboxCustomTitle: '',
     previewProfileKey: '',
     expandedCharIdx: -1, // 手风琴式角色精修卡：一次只展开 1 个，18 人也不乱
     posPillsOpen: true,
@@ -173,7 +176,10 @@
               <div style="font-size:14px;font-weight:800;color:var(--nai-text);">${moyutaiEscapeHtml(e.title || '彩蛋词条详情')}</div>
               <div style="font-size:11px;color:var(--nai-muted);margin-top:2px;">${moyutaiEscapeHtml(e.pathName || e.packName || '')}${e.authors ? ` · ${moyutaiEscapeHtml(e.authors)}` : ''}</div>
             </div>
-            <button type="button" class="fg-nb xs" id="fg_m_egg_ruby_close">✕ 关闭</button>
+            <div style="display:flex;gap:5px;flex-shrink:0;">
+              ${e.thumbUrl ? `<button type="button" class="fg-nb xs" id="fg_m_egg_ruby_zoom">🔍 看大图</button>` : ''}
+              <button type="button" class="fg-nb xs" id="fg_m_egg_ruby_close">✕ 关闭</button>
+            </div>
           </div>
           <div class="fg-egg-ruby-acts">
             <button type="button" class="fg-nb xs gold" id="fg_m_egg_ruby_add">＋整组叠积木</button>
@@ -182,6 +188,7 @@
             <span style="font-size:10.5px;color:var(--nai-muted);margin-left:auto;">点任意词块单独加词</span>
           </div>
           <div class="fg-egg-ruby-body">
+            ${e.note ? `<div class="fg-egg-note-box">📝 <b>法典备注 / 参数</b>：${moyutaiEscapeHtml(e.note)}</div>` : ''}
             <div style="font-size:11.5px;font-weight:700;color:var(--nai-text);">✨ 主场景提示词对照（中文仅展示，绝不误发）</div>
             ${moyutaiRenderEggRubyHtml(e)}
             ${Array.isArray(e.charSlots) && e.charSlots.some((s) => String(s || '').trim()) ? `
@@ -1212,10 +1219,18 @@
     if (lb) lb.remove();
   }
 
-  // ==================== 全屏无边框缩放灯箱 ====================
-  function moyutaiOpenLightbox() {
-    const active = moyutaiRuntime.history.find((h) => h.id === moyutaiRuntime.activeHistoryId) || moyutaiRuntime.history[0];
-    if (!active) return;
+  // ==================== 全站最高层级无遮挡缩放灯箱（画布成图 / 彩蛋例图 / 封面通用） ====================
+  function moyutaiOpenLightbox(customUrl, customTitle) {
+    const isCustom = typeof customUrl === 'string' && customUrl.trim().length > 0;
+    if (isCustom) {
+      moyutaiRuntime.lightboxCustomUrl = customUrl.trim();
+      moyutaiRuntime.lightboxCustomTitle = typeof customTitle === 'string' ? customTitle : '图片预览';
+    } else {
+      const active = moyutaiRuntime.history.find((h) => h.id === moyutaiRuntime.activeHistoryId) || moyutaiRuntime.history[0];
+      if (!active) return;
+      moyutaiRuntime.lightboxCustomUrl = '';
+      moyutaiRuntime.lightboxCustomTitle = '';
+    }
     moyutaiRuntime.lightboxOpen = true;
     moyutaiRuntime.lightboxZoom = 1;
     moyutaiRenderLightbox();
@@ -1223,6 +1238,8 @@
 
   function moyutaiCloseLightbox() {
     moyutaiRuntime.lightboxOpen = false;
+    moyutaiRuntime.lightboxCustomUrl = '';
+    moyutaiRuntime.lightboxCustomTitle = '';
     const lb = topDoc.getElementById('fg_moyutai_lightbox');
     if (lb) lb.remove();
   }
@@ -1230,10 +1247,12 @@
   function moyutaiRenderLightbox() {
     let lb = topDoc.getElementById('fg_moyutai_lightbox');
     if (!moyutaiRuntime.lightboxOpen) { if (lb) lb.remove(); return; }
+    const isCustom = Boolean(moyutaiRuntime.lightboxCustomUrl);
     const hist = moyutaiRuntime.history;
-    const curIdx = Math.max(0, hist.findIndex((h) => h.id === moyutaiRuntime.activeHistoryId));
-    const active = hist[curIdx];
-    if (!active) { moyutaiCloseLightbox(); return; }
+    const curIdx = isCustom ? -1 : Math.max(0, hist.findIndex((h) => h.id === moyutaiRuntime.activeHistoryId));
+    const active = isCustom ? null : hist[curIdx];
+    const imgSrc = isCustom ? moyutaiRuntime.lightboxCustomUrl : (active && active.imageData);
+    if (!imgSrc) { moyutaiCloseLightbox(); return; }
     if (!lb) {
       lb = topDoc.createElement('div');
       lb.id = 'fg_moyutai_lightbox';
@@ -1243,40 +1262,52 @@
     const zoomPct = Math.round(moyutaiRuntime.lightboxZoom * 100);
     lb.innerHTML = `
       <div class="fg-lightbox-stage" id="fg_lb_stage">
-        <img class="fg-lightbox-img" id="fg_lb_img" src="${active.imageData}" style="transform:scale(${moyutaiRuntime.lightboxZoom});" alt="预览大图" />
+        <img class="fg-lightbox-img" id="fg_lb_img" src="${moyutaiEscapeHtml(imgSrc)}" style="transform:scale(${moyutaiRuntime.lightboxZoom});" alt="预览大图" />
       </div>
       <div class="fg-lightbox-bar">
-        <button class="fg-nb" type="button" id="fg_lb_prev" ${curIdx >= hist.length - 1 ? 'disabled' : ''}>◀ 上一张</button>
-        <span style="color:#fff;font-size:12px;">${curIdx + 1} / ${hist.length} · ${moyutaiEscapeHtml(active.backend)}</span>
-        <button class="fg-nb" type="button" id="fg_lb_next" ${curIdx <= 0 ? 'disabled' : ''}>下一张 ▶</button>
+        ${isCustom
+          ? `<span style="color:#fff;font-size:12px;font-weight:700;max-width:45vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${moyutaiEscapeHtml(moyutaiRuntime.lightboxCustomTitle || '图片预览')}</span>`
+          : `
+            <button class="fg-nb" type="button" id="fg_lb_prev" ${curIdx >= hist.length - 1 ? 'disabled' : ''}>◀ 上一张</button>
+            <span style="color:#fff;font-size:12px;">${curIdx + 1} / ${hist.length} · ${moyutaiEscapeHtml(active.backend)}</span>
+            <button class="fg-nb" type="button" id="fg_lb_next" ${curIdx <= 0 ? 'disabled' : ''}>下一张 ▶</button>
+          `}
         <button class="fg-nb" type="button" id="fg_lb_zout">－</button>
         <button class="fg-nb" type="button" id="fg_lb_zreset">${zoomPct}%</button>
         <button class="fg-nb" type="button" id="fg_lb_zin">＋</button>
-        <button class="fg-nb" type="button" id="fg_lb_cover">🎨 设为画风封面</button>
-        <a class="fg-nb gold" href="${active.imageData}" download="moyutai_${active.ts}.png" style="text-decoration:none;">💾 下载原图</a>
+        ${!isCustom ? `<button class="fg-nb" type="button" id="fg_lb_cover">🎨 设为画风封面</button>` : ''}
+        <a class="fg-nb gold" href="${moyutaiEscapeHtml(imgSrc)}" download="${isCustom ? 'egg_preview.webp' : `moyutai_${active.ts}.png`}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">💾 保存</a>
         <button class="fg-nb danger" type="button" id="fg_lb_close">✕ 关闭</button>
       </div>
     `;
-    lb.querySelector('#fg_lb_stage')?.addEventListener('click', (e) => { if (e.target && e.target.id === 'fg_lb_stage') moyutaiCloseLightbox(); });
+    lb.onclick = (e) => { e.stopPropagation(); };
+    lb.querySelector('#fg_lb_stage')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (e.target && e.target.id === 'fg_lb_stage') moyutaiCloseLightbox();
+    });
+    lb.querySelector('#fg_lb_img')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); });
     lb.querySelector('#fg_lb_stage')?.addEventListener('wheel', (e) => {
       e.preventDefault();
       moyutaiRuntime.lightboxZoom = Math.min(4, Math.max(0.4, Math.round((moyutaiRuntime.lightboxZoom + (e.deltaY < 0 ? 0.2 : -0.2)) * 10) / 10));
       moyutaiRenderLightbox();
     }, { passive: false });
-    lb.querySelector('#fg_lb_close')?.addEventListener('click', moyutaiCloseLightbox);
-    lb.querySelector('#fg_lb_zin')?.addEventListener('click', () => { moyutaiRuntime.lightboxZoom = Math.min(4, Math.round((moyutaiRuntime.lightboxZoom + 0.25) * 100) / 100); moyutaiRenderLightbox(); });
-    lb.querySelector('#fg_lb_zout')?.addEventListener('click', () => { moyutaiRuntime.lightboxZoom = Math.max(0.4, Math.round((moyutaiRuntime.lightboxZoom - 0.25) * 100) / 100); moyutaiRenderLightbox(); });
-    lb.querySelector('#fg_lb_zreset')?.addEventListener('click', () => { moyutaiRuntime.lightboxZoom = 1; moyutaiRenderLightbox(); });
-    lb.querySelector('#fg_lb_prev')?.addEventListener('click', () => { if (curIdx < hist.length - 1) { moyutaiRuntime.activeHistoryId = hist[curIdx + 1].id; moyutaiRuntime.lightboxZoom = 1; moyutaiRenderLightbox(); renderMoyutaiTab(); } });
-    lb.querySelector('#fg_lb_next')?.addEventListener('click', () => { if (curIdx > 0) { moyutaiRuntime.activeHistoryId = hist[curIdx - 1].id; moyutaiRuntime.lightboxZoom = 1; moyutaiRenderLightbox(); renderMoyutaiTab(); } });
-    lb.querySelector('#fg_lb_cover')?.addEventListener('click', async () => {
-      const thumb = await moyutaiCompressImageToThumb(active.imageData, 260);
-      if (thumb) {
-        moyutaiSaveStyleCover(active.styleName || '默认', thumb);
-        if (typeof showToast === 'function') showToast(`🎨 已设为「${active.styleName || '默认'}」本机封面`);
-        renderMoyutaiTab();
-      }
-    });
+    lb.querySelector('#fg_lb_close')?.addEventListener('click', (e) => { e.stopPropagation(); moyutaiCloseLightbox(); });
+    lb.querySelector('#fg_lb_zin')?.addEventListener('click', (e) => { e.stopPropagation(); moyutaiRuntime.lightboxZoom = Math.min(4, Math.round((moyutaiRuntime.lightboxZoom + 0.25) * 100) / 100); moyutaiRenderLightbox(); });
+    lb.querySelector('#fg_lb_zout')?.addEventListener('click', (e) => { e.stopPropagation(); moyutaiRuntime.lightboxZoom = Math.max(0.4, Math.round((moyutaiRuntime.lightboxZoom - 0.25) * 100) / 100); moyutaiRenderLightbox(); });
+    lb.querySelector('#fg_lb_zreset')?.addEventListener('click', (e) => { e.stopPropagation(); moyutaiRuntime.lightboxZoom = 1; moyutaiRenderLightbox(); });
+    if (!isCustom) {
+      lb.querySelector('#fg_lb_prev')?.addEventListener('click', (e) => { e.stopPropagation(); if (curIdx < hist.length - 1) { moyutaiRuntime.activeHistoryId = hist[curIdx + 1].id; moyutaiRuntime.lightboxZoom = 1; moyutaiRenderLightbox(); renderMoyutaiTab(); } });
+      lb.querySelector('#fg_lb_next')?.addEventListener('click', (e) => { e.stopPropagation(); if (curIdx > 0) { moyutaiRuntime.activeHistoryId = hist[curIdx - 1].id; moyutaiRuntime.lightboxZoom = 1; moyutaiRenderLightbox(); renderMoyutaiTab(); } });
+      lb.querySelector('#fg_lb_cover')?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const thumb = await moyutaiCompressImageToThumb(active.imageData, 260);
+        if (thumb) {
+          moyutaiSaveStyleCover(active.styleName || '默认', thumb);
+          if (typeof showToast === 'function') showToast(`🎨 已设为「${active.styleName || '默认'}」本机封面`);
+          renderMoyutaiTab();
+        }
+      });
+    }
   }
 
   // ==================== 惰性 O(1) 图鉴角色倒排桶 + 角色/作品中文反查表 ====================
@@ -1721,42 +1752,21 @@
 
       const qNegCount = moyutaiState.customNegative ? moyutaiState.customNegative.split(',').map((s) => s.trim()).filter(Boolean).length : 0;
       return `
-        <!-- 1行极简画风条（不占屏，点✏️再展开三框编辑） -->
-        <div class="fg-compact-row">
-          <span style="font-size:12px;flex-shrink:0;">🎨</span>
-          <select class="fg-nai-sel" id="fg_m_style_preset_sel" style="flex:1 1 auto;min-width:0;padding:4px 6px;font-size:12px;">
-            <option value="__follow__" ${curSelVal === '__follow__' ? 'selected' : ''}>画风: 跟随 (${moyutaiEscapeHtml(chatu8.activeYusheId || '默认')})</option>
-            ${yNames.map((n) => `<option value="preset:${moyutaiEscapeHtml(n)}" ${curSelVal === `preset:${n}` ? 'selected' : ''}>画风: ${moyutaiEscapeHtml(n)}</option>`).join('')}
-            <option value="__custom__" ${curSelVal === '__custom__' ? 'selected' : ''}>✏️ 摸鱼台自定义画风</option>
-          </select>
-          <button type="button" class="fg-nb xs ${moyutaiState.styleBoxOpen ? 'active' : ''}" id="fg_m_toggle_style_box" style="flex-shrink:0;">${moyutaiState.styleBoxOpen ? '收起' : '✏️改串'}</button>
-          <button type="button" class="fg-nb xs" data-goto-asset="styles" style="flex-shrink:0;">封面</button>
-        </div>
         ${moyutaiState.styleBoxOpen ? `<div class="fg-nai-sec">${styleEditorHtml}</div>` : ''}
-
-        <!-- 1行极简角色/积木入口条（横向可滑不折行） -->
-        <div class="fg-compact-row">
-          <div class="fg-compact-row-scroll">
-            <button type="button" class="fg-nb xs gold" data-open-pick="eggs">＋彩蛋</button>
-            <button type="button" class="fg-nb xs" data-open-pick="outfits">＋服装</button>
-            <button type="button" class="fg-nb xs" id="fg_m_sync_atlas_pos" title="同步同人图鉴绿灯角色">🔗同步${activeAtlasCount ? `(${activeAtlasCount})` : ''}</button>
-            ${moyutaiState.chars.map((c, ci) => `<button type="button" class="fg-nb xs ${c.enabled !== false ? 'active' : ''}" data-studio-page="chars">👤${moyutaiEscapeHtml(c.name || `角色${ci + 1}`)}</button>`).join('')}
-            <button type="button" class="fg-nb xs" id="fg_m_add_blk">＋空白块</button>
-          </div>
-        </div>
 
         ${posBlocks.length ? `<div class="fg-nai-sec">${moyutaiRenderBlocksSection(posBlocks, '🧱 已挂积木', 'fg_m_add_blk_2', '＋空白')}</div>` : ''}
 
-        <!-- 主角：通栏撑满剩余全屏的正面提示词大框！ -->
+        <!-- 主角：通栏撑满剩余全屏的正面提示词大框！（瘦身唯一清爽工具条，零重复、零截断、零功能丢失） -->
         <div class="fg-nai-sec fg-prompt-stage">
-          <div class="fg-nai-sec-hd">
-            <div style="display:flex;gap:4px;align-items:center;">
-              <button type="button" class="fg-nb xs" id="fg_m_lucky_roll" title="随机摸鱼">🎲 随机</button>
-              <button type="button" class="fg-nb xs" data-open-dictionary="pos" title="打开词典">📖 查词</button>
-              <button type="button" class="fg-nb xs ${moyutaiRuntime.moodsOpen || moyutaiState.selectedMoods.length ? 'active' : ''}" id="fg_m_toggle_moods">✨ 氛围${moyutaiState.selectedMoods.length ? `(${moyutaiState.selectedMoods.length})` : ''}</button>
-              <button type="button" class="fg-nb xs danger" id="fg_m_clear_pos">✕ 清空</button>
+          <div class="fg-pos-toolbar">
+            <div class="fg-pos-toolbar-l">
+              <button type="button" class="fg-pos-chip primary" id="fg_m_lucky_roll" title="一键随机摸鱼组合">🎲 盲盒</button>
+              <button type="button" class="fg-pos-chip" data-open-dictionary="pos" title="原地打开 16 大类中文词典">📖 查词</button>
+              <button type="button" class="fg-pos-chip ${moyutaiRuntime.moodsOpen || moyutaiState.selectedMoods.length ? 'active' : ''}" id="fg_m_toggle_moods">✨ 氛围${moyutaiState.selectedMoods.length ? `(${moyutaiState.selectedMoods.length})` : ''}</button>
+              <button type="button" class="fg-pos-chip" id="fg_m_sync_atlas_pos" title="同步同人图鉴当前绿灯角色">🔗 绿灯${activeAtlasCount ? `(${activeAtlasCount})` : ''}</button>
+              <button type="button" class="fg-pos-chip" id="fg_m_add_blk" title="新增自定义提示词积木">＋积木</button>
             </div>
-            <span style="font-size:11px;color:var(--nai-muted);">${posTokCount} 词</span>
+            <button type="button" class="fg-pos-clear-btn" id="fg_m_clear_pos" title="清空正面提示词">清空</button>
           </div>
           ${moyutaiRuntime.moodsOpen ? `
             <div class="fg-pills-wrap" style="padding:2px 0;">
@@ -1766,13 +1776,13 @@
             </div>
           ` : ''}
           <div class="fg-ac-wrap fg-ac-stretch">
-            <textarea class="fg-nai-ta fg-prompt-hero" id="fg_m_pos_ta" placeholder="输入提示词描述画面，打半个角色名（如 芙宁 / @初音）或中文词自动补全；点主行只插角色名，点+作品/+完整按需补齐...">${moyutaiEscapeHtml(posText)}</textarea>
+            <textarea class="fg-nai-ta fg-prompt-hero" id="fg_m_pos_ta" placeholder="输入提示词描述画面，打半个角色名（如 芙宁 / @初音）或中文词自动补全；不会写也可以点上方「🎲 盲盒」或「素材」原地挑彩蛋和服装...">${moyutaiEscapeHtml(posText)}</textarea>
             <div class="fg-ac-menu" id="fg_m_pos_ac"></div>
           </div>
           ${moyutaiState.editorMode === 'raw' ? `<button type="button" class="fg-nb xs" id="fg_m_exit_legacy_prompt">切回积木拼接模式</button>` : ''}
           <div class="fg-prompt-foot-bar">
             <button type="button" class="fg-nb xs ${moyutaiRuntime.activeTagSheet === 'pos' ? 'active' : ''}" data-open-tag-sheet="pos">🏷️ 译文对照 (<span data-tag-cnt="pos">${posTokCount}</span>)</button>
-            <span data-char-len="pos">${posText.length} 字符</span>
+            <span data-char-len="pos">${posTokCount} 词 · ${posText.length} 字符</span>
           </div>
         </div>
       `;
@@ -1867,22 +1877,17 @@
             <button type="button" class="fg-nb xs gold" id="fg_m_add_blank_f">＋♀</button>
             <button type="button" class="fg-nb xs" id="fg_m_add_blank_m">＋♂</button>
             <button type="button" class="fg-nb xs" id="fg_m_sync_atlas_hdr">🔗同步</button>
-            <button type="button" class="fg-nb xs ${moyutaiRuntime.charBankOpen ? 'active' : ''}" id="fg_m_toggle_char_bank">🔍搜库</button>
+            <button type="button" class="fg-nb xs ${moyutaiState.pickerTab === 'chars' ? 'active' : ''}" id="fg_m_toggle_char_bank">🔍搜库</button>
             ${moyutaiState.chars.length ? `<button type="button" class="fg-nb xs danger" id="fg_m_clear_chars">清空</button>` : ''}
           </div>
         </div>
-        <div class="fg-nai-sec" style="${(overLimit || moyutaiRuntime.charBankOpen) ? '' : 'display:none;'}">
-          ${overLimit ? `
-            <div style="margin-top:6px;padding:7px 9px;border-radius:7px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);color:#f59e0b;font-size:11.5px;font-weight:600;">
+        ${overLimit ? `
+          <div class="fg-nai-sec">
+            <div style="padding:7px 9px;border-radius:7px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);color:#f59e0b;font-size:11.5px;font-weight:600;">
               ⚠️ 当前有效模型最多支持 ${maxChars} 个分角色槽，你启用了 ${charLimit.sendCharCount} 位需要发送的角色。请关闭至少 ${charLimit.sendCharCount - maxChars} 位（角色与编辑内容都会保留），或切回 NAI V5 再生成。
             </div>
-          ` : ''}
-          ${moyutaiRuntime.charBankOpen ? `
-            <div style="padding-top:6px;border-top:1px dashed var(--nai-border);display:flex;flex-direction:column;gap:6px;">
-              ${moyutaiRenderPickerChars(chatu8)}
-            </div>
-          ` : ''}
-        </div>
+          </div>
+        ` : ''}
 
         ${moyutaiState.chars.length === 0 ? `
           <div class="fg-nai-sec" style="align-items:center;text-align:center;padding:24px 14px;gap:10px;">
@@ -2222,7 +2227,7 @@
     return segsHtml.join('');
   }
 
-  // ==================== 按需滑出抽屉（电脑右侧滑出 / 手机底部弹出） ====================
+  // ==================== 按需滑出抽屉（方案 A：统一 5 合 1 素材滑出抽屉 + 专属实发抽屉 + 角色搜库抽屉） ====================
   function moyutaiRenderPickerDrawer(chatu8, inspector) {
     const pt = moyutaiState.pickerTab;
     if (!pt) return '';
@@ -2236,9 +2241,60 @@
     else if (pt === 'config') bodyHtml = moyutaiRenderPickerConfig(chatu8);
     else if (pt === 'inspector') bodyHtml = moyutaiRenderInspectorBody(inspector);
 
+    if (pt === 'inspector') {
+      const withStyle = moyutaiState.inspectorWithStyle !== false;
+      const isZh = moyutaiState.inspectorLang !== 'en';
+      const effBackend = (inspector && inspector.effBackend) || 'novelai';
+      const bLabel = (chatu8.backends && chatu8.backends[effBackend] && chatu8.backends[effBackend].label) || effBackend;
+      return `
+        <div class="fg-picker-mask" id="fg_m_picker_mask">
+          <div class="fg-picker-drawer" id="fg_m_picker_drawer">
+            <div class="fg-picker-hd">
+              <span class="fg-nai-sec-title" style="white-space:nowrap;">👁️ 实发透视镜</span>
+              <div style="display:flex;align-items:center;gap:4px;">
+                <button type="button" class="fg-nb xs" id="fg_m_p_copy_en">📋 复制英文</button>
+                <button type="button" class="fg-nb xs" id="fg_m_picker_close">✕ 完成</button>
+              </div>
+            </div>
+            <div class="fg-picker-insp-bar">
+              <div class="fg-picker-insp-group">
+                <button type="button" class="fg-nb xs ${withStyle ? 'active' : ''}" id="fg_m_p_insp_with_style">含画风后</button>
+                <button type="button" class="fg-nb xs ${!withStyle ? 'active' : ''}" id="fg_m_p_insp_raw_only">仅正文积木</button>
+                <button type="button" class="fg-nb xs ${isZh ? 'active' : ''}" id="fg_m_p_insp_zh">中文对照</button>
+                <button type="button" class="fg-nb xs ${!isZh ? 'active' : ''}" id="fg_m_p_insp_en">实发英文</button>
+              </div>
+              <select class="fg-nai-sel" id="fg_m_p_syntax_mode" style="width:auto;padding:2px 6px;font-size:10.5px;">
+                <option value="auto" ${moyutaiState.useNaiDivideRoles === 'auto' ? 'selected' : ''}>格式: 自动 (${moyutaiEscapeHtml(bLabel)})</option>
+                <option value="on" ${moyutaiState.useNaiDivideRoles === 'on' ? 'selected' : ''}>NAI 分角色</option>
+                <option value="off" ${moyutaiState.useNaiDivideRoles === 'off' ? 'selected' : ''}>扁平拼接</option>
+                <option value="comfy_sd" ${moyutaiState.useNaiDivideRoles === 'comfy_sd' ? 'selected' : ''}>ComfyUI / SD</option>
+              </select>
+            </div>
+            <div class="fg-picker-body" id="fg_m_picker_body" data-picker-insp-body="1">${bodyHtml}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (pt === 'chars') {
+      return `
+        <div class="fg-picker-mask" id="fg_m_picker_mask">
+          <div class="fg-picker-drawer" id="fg_m_picker_drawer">
+            <div class="fg-picker-hd">
+              <span class="fg-nai-sec-title">🔍 19 万同人角色库（点击即加入角色槽）</span>
+              <button type="button" class="fg-nb xs" id="fg_m_picker_close">✕ 完成</button>
+            </div>
+            <div class="fg-picker-body" id="fg_m_picker_body">${bodyHtml}</div>
+          </div>
+        </div>
+      `;
+    }
+
     const navTabs = [
       ['eggs', '✨彩蛋'],
       ['outfits', '👗服装'],
+      ['tags', '📖词典'],
+      ['styles', '🎨画风'],
       ['myblocks', '⭐我的'],
     ];
 
@@ -2246,10 +2302,10 @@
       <div class="fg-picker-mask" id="fg_m_picker_mask">
         <div class="fg-picker-drawer" id="fg_m_picker_drawer">
           <div class="fg-picker-hd">
-            <div class="fg-picker-tabs">
-              ${navTabs.map(([k, lbl]) => `<button type="button" class="fg-nb xs ${pt === k ? 'active' : ''}" data-open-pick="${k}">${lbl}</button>`).join('')}
+            <div class="fg-picker-tabs" style="overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none;">
+              ${navTabs.map(([k, lbl]) => `<button type="button" class="fg-nb xs ${pt === k ? 'active' : ''}" data-open-pick="${k}" style="flex-shrink:0;">${lbl}</button>`).join('')}
             </div>
-            <button type="button" class="fg-nb xs" id="fg_m_picker_close">✕ 完成</button>
+            <button type="button" class="fg-nb xs" id="fg_m_picker_close" style="flex-shrink:0;">✕ 完成</button>
           </div>
           <div class="fg-picker-body" id="fg_m_picker_body">${bodyHtml}</div>
         </div>
@@ -2502,10 +2558,27 @@
       if (ci >= 0 && ci < counts.length) counts[ci]++;
     }
     const choices = [['全部', tagBankData.tags.length], ...bank.categories.map((c, idx) => [c, counts[idx] || 0])];
-    return choices.map(([cat, cnt], index) => {
+    const mainHtml = choices.map(([cat, cnt], index) => {
       const isAct = moyutaiRuntime.tagBankCategory === index - 1 && !moyutaiRuntime.tagBankQuery.trim();
       return `<button type="button" class="fg-dict-cat ${isAct ? 'active' : ''}" data-tb-cat="${index - 1}"><span>${moyutaiEscapeHtml(cat)}</span><span class="fg-dc-cnt">${cnt}</span></button>`;
     }).join('');
+
+    let subHtml = '';
+    const curCat = moyutaiRuntime.tagBankCategory;
+    if (curCat >= 0 && Array.isArray(tagBankData.subCategories) && Array.isArray(tagBankData.subCategories[curCat]) && !moyutaiRuntime.tagBankQuery.trim()) {
+      const subs = tagBankData.subCategories[curCat];
+      const subCounts = new Array(subs.length).fill(0);
+      for (let i = 0; i < tagBankData.tags.length; i++) {
+        const it = tagBankData.tags[i];
+        if (it[2] === curCat && Number.isInteger(it[4]) && it[4] >= 0 && it[4] < subCounts.length) subCounts[it[4]]++;
+      }
+      subHtml = `
+        <div class="fg-dict-subbar" style="width:100%;">
+          <button type="button" class="fg-dict-subchip ${moyutaiRuntime.tagBankSubCat < 0 ? 'active' : ''}" data-tb-sub="-1">全部子类 (${counts[curCat] || 0})</button>
+          ${subs.map((sName, si) => `<button type="button" class="fg-dict-subchip ${moyutaiRuntime.tagBankSubCat === si ? 'active' : ''}" data-tb-sub="${si}">${moyutaiEscapeHtml(sName)} (${subCounts[si] || 0})</button>`).join('')}
+        </div>`;
+    }
+    return mainHtml + subHtml;
   }
 
   function moyutaiRenderDictionaryResults() {
@@ -2514,7 +2587,11 @@
       ? moyutaiSearchAutocomplete(query, 180)
       : (tagBankData && Array.isArray(tagBankData.tags)
         ? tagBankData.tags
-            .filter((it) => moyutaiRuntime.tagBankCategory < 0 || it[2] === moyutaiRuntime.tagBankCategory)
+            .filter((it) => {
+              if (moyutaiRuntime.tagBankCategory >= 0 && it[2] !== moyutaiRuntime.tagBankCategory) return false;
+              if (moyutaiRuntime.tagBankCategory >= 0 && moyutaiRuntime.tagBankSubCat >= 0 && it[4] !== moyutaiRuntime.tagBankSubCat) return false;
+              return true;
+            })
             .map(([en, zh]) => ({ en, zh }))
         : []);
     if (!allResults.length) {
@@ -2845,11 +2922,16 @@
 
   function moyutaiRefreshInspectorPreview() {
     const body = topDoc.getElementById('fg_m_insp_body');
-    if (!body || moyutaiState.inspectorOpen !== true) return;
+    const pickerBody = topDoc.querySelector('#fg_m_picker_body[data-picker-insp-body="1"]');
+    const needDesktop = Boolean(body && moyutaiState.inspectorOpen === true);
+    const needPicker = Boolean(pickerBody && moyutaiState.pickerTab === 'inspector');
+    if (!needDesktop && !needPicker) return;
     try {
       const chatu8 = moyutaiInspectChatu8();
       const inspector = moyutaiBuildInspectorPayload(moyutaiState, chatu8);
-      body.innerHTML = moyutaiRenderInspectorBody(inspector);
+      const html = moyutaiRenderInspectorBody(inspector);
+      if (needDesktop) body.innerHTML = html;
+      if (needPicker) pickerBody.innerHTML = html;
     } catch {}
   }
 
@@ -2879,20 +2961,44 @@
 
 
     const connBadge = !chatu8.available
-      ? `<span class="fg-nai-badge err">● 未检测到智绘姬</span>`
+      ? `<button type="button" class="fg-nai-badge err" data-studio-page="config" style="cursor:pointer;">● 未连智绘姬</button>`
       : isCross
-        ? `<span class="fg-nai-badge cross">🔀 跨引擎：${moyutaiEscapeHtml(effBackend)}（原 ${moyutaiEscapeHtml(chatu8.activeMode)}）</span>`
-        : `<span class="fg-nai-badge ok">● 智绘姬：${moyutaiEscapeHtml(effBackend)}</span>`;
+        ? `<button type="button" class="fg-nai-badge cross" data-studio-page="config" style="cursor:pointer;" title="跨引擎（原 ${moyutaiEscapeHtml(chatu8.activeMode)}）">🔀 ${moyutaiEscapeHtml(effBackend)}</button>`
+        : `<button type="button" class="fg-nai-badge ok" data-studio-page="config" style="cursor:pointer;" title="当前引擎：${moyutaiEscapeHtml(effBackend)}">● ${moyutaiEscapeHtml(effBackend)}</button>`;
 
+    try {
+      if (!topWin.localStorage.getItem('fg_moyutai_ui_migrated_v540')) {
+        if ((topWin.innerWidth || window.innerWidth || 0) >= 900 && moyutaiState.studioPage === 'canvas') {
+          moyutaiState.studioPage = 'pos';
+        }
+        if (moyutaiState.studioPage === 'assets') {
+          moyutaiState.studioPage = 'pos';
+        }
+        topWin.localStorage.setItem('fg_moyutai_ui_migrated_v540', '1');
+        moyutaiSaveState();
+      }
+    } catch {}
+    const isDesktopView = (topWin.innerWidth || window.innerWidth || 0) >= 900;
+    if ((isDesktopView && moyutaiState.studioPage === 'canvas') || moyutaiState.studioPage === 'assets') {
+      moyutaiState.studioPage = 'pos';
+    }
     const curPage = moyutaiState.studioPage || 'pos';
+    const isAssetDrawerOpen = ['eggs', 'outfits', 'tags', 'styles', 'myblocks'].includes(moyutaiState.pickerTab);
     const hasNeg = Boolean(moyutaiState.customNegative.trim() || moyutaiState.blocks.some((b) => b.kind === 'negative' && b.enabled !== false));
+    const sbTop = moyutaiState.sandbox;
+    const yNamesTop = chatu8.yusheNames || [];
+    const curSelTop = sbTop.mode === 'custom'
+      ? '__custom__'
+      : sbTop.mode === 'preset' && sbTop.presetId
+        ? `preset:${sbTop.presetId}`
+        : '__follow__';
     const navItems = [
-      ['pos', '✨ 正面'],
-      ['neg', `🚫 负面${hasNeg ? '<span style="display:inline-block;width:5px;height:5px;border-radius:99px;background:#e11d48;margin-left:2px;vertical-align:middle;"></span>' : ''}`],
-      ['chars', `👥 角色${moyutaiState.chars.length ? `(${moyutaiState.chars.length})` : ''}`],
-      ['canvas', `🖼️ 画布${moyutaiRuntime.history.length ? `(${moyutaiRuntime.history.length})` : ''}`],
-      ['assets', '📦 素材'],
-      ['config', '⚙️ 配置'],
+      ['pos', '正面'],
+      ['neg', `负面${hasNeg ? '<span style="display:inline-block;width:5px;height:5px;border-radius:99px;background:#e11d48;margin-left:2px;vertical-align:middle;"></span>' : ''}`],
+      ['chars', `角色${moyutaiState.chars.length ? `<span class="fg-snav-cnt">${moyutaiState.chars.length}</span>` : ''}`],
+      ['canvas', `画布${moyutaiRuntime.history.length ? `<span class="fg-snav-cnt">${moyutaiRuntime.history.length}</span>` : ''}`],
+      ['assets', '📦素材'],
+      ['config', '配置'],
     ];
 
     pane.innerHTML = `
@@ -2900,20 +3006,29 @@
         <div class="fg-nai-topbar">
           <div class="fg-nai-topbar-l">
             ${connBadge}
-            ${moyutaiRuntime.syncingAll ? `<span class="fg-nai-badge warn" id="fg_m_sync_progress">⏳ ${moyutaiEscapeHtml(moyutaiRuntime.syncProgressText)}</span>` : ''}
+            <div class="fg-top-style-wrap" title="快速切换智绘姬画风预设（不污染智绘姬）">
+              <span style="font-size:11px;flex-shrink:0;">🎨</span>
+              <select class="fg-top-style-sel" id="fg_m_style_preset_sel">
+                <option value="__follow__" ${curSelTop === '__follow__' ? 'selected' : ''}>${moyutaiEscapeHtml(chatu8.activeYusheId || '默认画风')}</option>
+                ${yNamesTop.map((n) => `<option value="preset:${moyutaiEscapeHtml(n)}" ${curSelTop === `preset:${n}` ? 'selected' : ''}>${moyutaiEscapeHtml(n)}</option>`).join('')}
+                <option value="__custom__" ${curSelTop === '__custom__' ? 'selected' : ''}>✏️ 自定义画风</option>
+              </select>
+              <button type="button" class="fg-top-icon-btn ${moyutaiState.styleBoxOpen ? 'active' : ''}" id="fg_m_toggle_style_box" style="height:22px;padding:0 5px;" title="展开/收起画风三框编辑">✏️</button>
+            </div>
+            ${moyutaiRuntime.syncingAll ? `<span class="fg-nai-badge warn" id="fg_m_sync_progress" style="flex-shrink:0;">⏳</span>` : ''}
           </div>
           <div class="fg-nai-topbar-r">
-            <button type="button" class="fg-nb xs ${moyutaiState.blurEggs !== false ? 'active' : ''}" id="fg_m_toggle_blur" title="防社死模糊打码">${moyutaiState.blurEggs !== false ? '🙈打码' : '👀原图'}</button>
-            <button type="button" class="fg-nb xs" id="fg_m_dictionary" data-open-dictionary="current" title="${moyutaiEscapeHtml(moyutaiDictionarySummary())}">📖词典</button>
-            <button type="button" class="fg-nb xs" id="fg_m_sync_all" ${moyutaiRuntime.syncingAll || moyutaiRuntime.dictionaryBusy ? 'disabled' : ''}>☁️同步</button>
+            <button type="button" class="fg-top-icon-btn ${moyutaiState.blurEggs !== false ? 'active' : ''}" id="fg_m_toggle_blur" title="防社死模糊打码">${moyutaiState.blurEggs !== false ? '🙈打码' : '👀原图'}</button>
+            <button type="button" class="fg-top-icon-btn" id="fg_m_sync_all" ${moyutaiRuntime.syncingAll || moyutaiRuntime.dictionaryBusy ? 'disabled' : ''} title="一键云端同步彩蛋包与 12.3 万词典">☁️同步</button>
           </div>
         </div>
 
-        <!-- ★ 摸鱼台内部 5 大清爽专属分页（正面 / 负面 / 角色 / 素材 / 配置），手机看图时也常驻一键切回 -->
+        <!-- ★ 现代高颜值粉色底线分页栏（点「📦素材」原地滑出 5 合 1 抽屉，零跳页！） -->
         <div class="fg-studio-nav">
-          ${navItems.map(([k, lbl]) => `
-            <button type="button" class="fg-snav-btn${curPage === k ? ' active' : ''}" data-studio-page="${k}">${lbl}</button>
-          `).join('')}
+          ${navItems.map(([k, lbl]) => {
+            const isAct = k === 'assets' ? isAssetDrawerOpen : (!isAssetDrawerOpen && curPage === k);
+            return `<button type="button" class="fg-snav-btn${isAct ? ' active' : ''}" data-studio-page="${k}">${lbl}</button>`;
+          }).join('')}
         </div>
 
         ${moyutaiRuntime.genError ? `<div role="alert" style="flex-shrink:0;padding:6px 10px;background:rgba(225,29,72,.12);color:var(--nai-text);font-size:12px;">${moyutaiEscapeHtml(moyutaiRuntime.genError)}</div>` : ''}
@@ -2971,12 +3086,11 @@
         const target = button.dataset.openDictionary;
         if (target === 'neg' || (target === 'current' && moyutaiState.studioPage === 'neg')) {
           moyutaiRuntime.tagBankTarget = 'neg';
-        } else if (target === 'pos' || moyutaiState.studioPage !== 'assets') {
+        } else {
           moyutaiRuntime.tagBankTarget = 'pos';
         }
-        moyutaiState.studioPage = 'assets';
         moyutaiState.assetSubTab = 'tags';
-        moyutaiState.pickerTab = '';
+        moyutaiState.pickerTab = 'tags';
         moyutaiSaveState();
         renderMoyutaiTab();
       });
@@ -2990,10 +3104,17 @@
       renderMoyutaiTab();
     });
 
-    // 5 大专属分页切换 & 素材子页切换
+    // 5 大专属分页切换 & 方案 A：点「📦素材」原地滑出/收起 5 合 1 素材抽屉，彻底零跳页！
     pane.querySelectorAll('button[data-studio-page]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = btn.dataset.studioPage || 'pos';
+        if (next === 'assets') {
+          const isOpen = ['eggs', 'outfits', 'tags', 'styles', 'myblocks'].includes(moyutaiState.pickerTab);
+          moyutaiState.pickerTab = isOpen ? '' : (moyutaiState.assetSubTab || 'eggs');
+          moyutaiSaveState();
+          renderMoyutaiTab();
+          return;
+        }
         moyutaiState.studioPage = next;
         moyutaiState.pickerTab = '';
         moyutaiSaveState();
@@ -3002,21 +3123,24 @@
     });
     pane.querySelectorAll('[data-asset-sub]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        moyutaiState.assetSubTab = btn.dataset.assetSub || 'eggs';
+        const sub = btn.dataset.assetSub || 'eggs';
+        moyutaiState.assetSubTab = sub;
+        moyutaiState.pickerTab = sub;
         moyutaiSaveState();
         renderMoyutaiTab();
       });
     });
     pane.querySelectorAll('[data-goto-asset]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        moyutaiState.studioPage = 'assets';
-        moyutaiState.assetSubTab = btn.dataset.gotoAsset || 'eggs';
+        const sub = btn.dataset.gotoAsset || 'eggs';
+        moyutaiState.assetSubTab = sub;
+        moyutaiState.pickerTab = sub;
         moyutaiSaveState();
         renderMoyutaiTab();
       });
     });
 
-    // 统一抽屉开关（实发透视镜用轻弹层，其余自动跳转专属分页）
+    // 统一抽屉开关（方案 A：5 合 1 素材 + 实发透视镜 + 角色搜库全部原地抽屉零跳页）
     pane.querySelectorAll('[data-open-pick]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = btn.dataset.openPick || '';
@@ -3026,16 +3150,11 @@
           moyutaiState.studioPage = 'config';
           moyutaiState.pickerTab = '';
         } else if (next === 'chars') {
-          moyutaiState.studioPage = 'chars';
-          moyutaiRuntime.charBankOpen = true;
-          moyutaiState.pickerTab = '';
-        } else if (['eggs', 'outfits', 'myblocks'].includes(next)) {
+          moyutaiState.pickerTab = moyutaiState.pickerTab === 'chars' ? '' : 'chars';
+        } else if (['eggs', 'outfits', 'tags', 'styles', 'myblocks'].includes(next)) {
           const inDrawer = Boolean(btn.closest('#fg_m_picker_drawer'));
-          moyutaiState.pickerTab = (!inDrawer && moyutaiState.pickerTab === next) ? '' : next;
-        } else if (['tags', 'styles'].includes(next)) {
-          moyutaiState.studioPage = 'assets';
           moyutaiState.assetSubTab = next;
-          moyutaiState.pickerTab = '';
+          moyutaiState.pickerTab = (!inDrawer && moyutaiState.pickerTab === next) ? '' : next;
         } else {
           moyutaiState.pickerTab = '';
         }
@@ -3056,9 +3175,13 @@
       }
     });
 
-    // 智绘姬同款画风下拉与三框
+    // 智绘姬同款画风下拉与三框（任意页点✏️展开时自动切回正面页展示三框，零困惑）
     pane.querySelector('#fg_m_toggle_style_box')?.addEventListener('click', () => {
       moyutaiState.styleBoxOpen = !moyutaiState.styleBoxOpen;
+      if (moyutaiState.styleBoxOpen && moyutaiState.studioPage !== 'pos') {
+        moyutaiState.studioPage = 'pos';
+        moyutaiState.pickerTab = '';
+      }
       moyutaiSaveState();
       renderMoyutaiTab();
     });
@@ -3287,11 +3410,13 @@
     pane.querySelector('#fg_m_add_blank_m')?.addEventListener('click', () => addBlankChar('male'));
     pane.querySelector('#fg_m_empty_add_f')?.addEventListener('click', () => addBlankChar('female'));
     pane.querySelector('#fg_m_toggle_char_bank')?.addEventListener('click', () => {
-      moyutaiRuntime.charBankOpen = !moyutaiRuntime.charBankOpen;
+      moyutaiState.pickerTab = moyutaiState.pickerTab === 'chars' ? '' : 'chars';
+      moyutaiSaveState();
       renderMoyutaiTab();
     });
     pane.querySelector('#fg_m_empty_open_bank')?.addEventListener('click', () => {
-      moyutaiRuntime.charBankOpen = true;
+      moyutaiState.pickerTab = 'chars';
+      moyutaiSaveState();
       renderMoyutaiTab();
     });
     pane.querySelector('#fg_m_clear_pos')?.addEventListener('click', () => {
@@ -3655,9 +3780,14 @@
       v5Canvas.addEventListener('pointercancel', endDrag);
     }
 
-    // 画布 / 灯箱 / 透视镜事件
-    pane.querySelector('#fg_m_stage_img')?.addEventListener('click', moyutaiOpenLightbox);
-    pane.querySelector('#fg_m_zoom_open')?.addEventListener('click', moyutaiOpenLightbox);
+    // 画布 / 灯箱 / 透视镜事件（严格阻止冒泡，防止拉起酒馆底层被弹窗遮住的幽灵大图）
+    pane.querySelector('#fg_m_stage_img')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); moyutaiOpenLightbox(); });
+    pane.querySelector('#fg_m_zoom_open')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); moyutaiOpenLightbox(); });
+    pane.querySelector('#fg_m_egg_ruby_zoom')?.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const ae = moyutaiRuntime.activeEggRuby;
+      if (ae && ae.thumbUrl) moyutaiOpenLightbox(ae.thumbUrl, ae.title || '彩蛋例图');
+    });
     pane.querySelector('#fg_m_blur_toggle')?.addEventListener('click', () => { moyutaiState.blurResult = !moyutaiState.blurResult; moyutaiSaveState(); renderMoyutaiTab(); });
     pane.querySelector('#fg_m_set_style_cover')?.addEventListener('click', async () => {
       const active = moyutaiRuntime.history.find((h) => h.id === moyutaiRuntime.activeHistoryId) || moyutaiRuntime.history[0];
@@ -3760,17 +3890,26 @@
       cGrid.addEventListener('pointerup', finishPinDrag);
       cGrid.addEventListener('pointercancel', finishPinDrag);
     }
+    const copyInspectorEn = async () => {
+      const latest = moyutaiBuildInspectorPayload(moyutaiState, moyutaiInspectChatu8());
+      const txt = moyutaiState.inspectorWithStyle !== false ? latest.fullFinalPrompt : latest.rawBlocksPrompt;
+      try { await topWin.navigator.clipboard.writeText(txt || ''); if (typeof showToast === 'function') showToast('📋 已复制纯英文提示词'); } catch {}
+    };
     pane.querySelector('#fg_m_insp_toggle')?.addEventListener('click', () => { moyutaiState.inspectorOpen = !moyutaiState.inspectorOpen; moyutaiSaveState(); renderMoyutaiTab(); });
     pane.querySelector('#fg_m_insp_with_style')?.addEventListener('click', () => { moyutaiState.inspectorWithStyle = true; moyutaiState.inspectorOpen = true; moyutaiSaveState(); renderMoyutaiTab(); });
     pane.querySelector('#fg_m_insp_raw_only')?.addEventListener('click', () => { moyutaiState.inspectorWithStyle = false; moyutaiState.inspectorOpen = true; moyutaiSaveState(); renderMoyutaiTab(); });
     pane.querySelector('#fg_m_insp_zh')?.addEventListener('click', () => { moyutaiState.inspectorLang = 'zh'; moyutaiState.inspectorOpen = true; moyutaiSaveState(); renderMoyutaiTab(); });
     pane.querySelector('#fg_m_insp_en')?.addEventListener('click', () => { moyutaiState.inspectorLang = 'en'; moyutaiState.inspectorOpen = true; moyutaiSaveState(); renderMoyutaiTab(); });
     pane.querySelector('#fg_m_syntax_mode')?.addEventListener('change', (e) => { moyutaiState.useNaiDivideRoles = e.target.value; moyutaiSaveState(); renderMoyutaiTab(); });
-    pane.querySelector('#fg_m_copy_en')?.addEventListener('click', async () => {
-      const latest = moyutaiBuildInspectorPayload(moyutaiState, moyutaiInspectChatu8());
-      const txt = moyutaiState.inspectorWithStyle !== false ? latest.fullFinalPrompt : latest.rawBlocksPrompt;
-      try { await topWin.navigator.clipboard.writeText(txt || ''); if (typeof showToast === 'function') showToast('📋 已复制纯英文提示词'); } catch {}
-    });
+    pane.querySelector('#fg_m_copy_en')?.addEventListener('click', copyInspectorEn);
+
+    // 手机底栏「👁️ 实发」抽屉内专属控件同步绑定
+    pane.querySelector('#fg_m_p_insp_with_style')?.addEventListener('click', () => { moyutaiState.inspectorWithStyle = true; moyutaiSaveState(); renderMoyutaiTab(); });
+    pane.querySelector('#fg_m_p_insp_raw_only')?.addEventListener('click', () => { moyutaiState.inspectorWithStyle = false; moyutaiSaveState(); renderMoyutaiTab(); });
+    pane.querySelector('#fg_m_p_insp_zh')?.addEventListener('click', () => { moyutaiState.inspectorLang = 'zh'; moyutaiSaveState(); renderMoyutaiTab(); });
+    pane.querySelector('#fg_m_p_insp_en')?.addEventListener('click', () => { moyutaiState.inspectorLang = 'en'; moyutaiSaveState(); renderMoyutaiTab(); });
+    pane.querySelector('#fg_m_p_syntax_mode')?.addEventListener('change', (e) => { moyutaiState.useNaiDivideRoles = e.target.value; moyutaiSaveState(); renderMoyutaiTab(); });
+    pane.querySelector('#fg_m_p_copy_en')?.addEventListener('click', copyInspectorEn);
 
     // 抽屉内：搜同人角色 & 一键同步同人图鉴
     pane.querySelector('#fg_m_sync_atlas_hdr')?.addEventListener('click', () => moyutaiSyncFromAtlas());
@@ -4164,9 +4303,17 @@
       if (tbList) tbList.innerHTML = moyutaiRenderDictionaryResults();
     };
     tbCats?.addEventListener('click', (event) => {
+      const subBtn = event.target.closest('[data-tb-sub]');
+      if (subBtn) {
+        moyutaiRuntime.tagBankSubCat = Number(subBtn.dataset.tbSub);
+        moyutaiRuntime.tagBankPage = 1;
+        refreshTagResults();
+        return;
+      }
       const button = event.target.closest('[data-tb-cat]');
       if (!button) return;
       moyutaiRuntime.tagBankCategory = Number(button.dataset.tbCat);
+      moyutaiRuntime.tagBankSubCat = -1;
       moyutaiRuntime.tagBankQuery = '';
       moyutaiRuntime.tagBankPage = 1;
       if (tbQ) tbQ.value = '';
@@ -4200,9 +4347,17 @@
       const current = (negative ? moyutaiState.customNegative : moyutaiGetPositiveText()).trim().replace(/[,，]+\s*$/, '').trim();
       if (!current.split(/[,，]/).some((prev) => tagZhNormKey(prev) === tagZhNormKey(tag))) {
         const combined = [current, tag].filter(Boolean).join(', ');
-        if (negative) moyutaiState.customNegative = combined;
-        else moyutaiSetPositiveText(combined);
+        if (negative) {
+          moyutaiState.customNegative = combined;
+          const nTa = topDoc.getElementById('fg_m_neg_ta');
+          if (nTa) nTa.value = combined;
+        } else {
+          moyutaiSetPositiveText(combined);
+          const pTa = topDoc.getElementById('fg_m_pos_ta');
+          if (pTa) pTa.value = combined;
+        }
         moyutaiSaveState();
+        moyutaiRefreshInputPreviews();
         moyutaiRefreshInspectorPreview();
         button.classList.add('sel');
         const mk = button.querySelector('.fg-dict-mark');

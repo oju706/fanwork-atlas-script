@@ -1270,6 +1270,7 @@
       aspect: row[9] || '',
       thumbUrl,
       zhMap: (row[11] && typeof row[11] === 'object') ? row[11] : null,
+      note: typeof row[12] === 'string' ? row[12] : '',
       rolledAt: new Date().toLocaleTimeString(),
     };
   }

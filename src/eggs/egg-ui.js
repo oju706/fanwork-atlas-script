@@ -12,96 +12,93 @@
 
   function ensureEggUiCss() {
     let st = topDoc.getElementById('fg_egg_extra_css');
-    if (st && st.dataset.ver === SCRIPT_VERSION) return;
+    const cssVer = `${SCRIPT_VERSION}-v540`;
+    if (st && st.dataset.ver === cssVer) return;
     if (!st) { st = topDoc.createElement('style'); st.id = 'fg_egg_extra_css'; topDoc.head.appendChild(st); }
-    st.dataset.ver = SCRIPT_VERSION;
+    st.dataset.ver = cssVer;
     st.textContent = `
-      #${MODAL_ID} #fg_pane_eggs{padding:12px 10px 36px !important;box-sizing:border-box !important;overflow:visible !important;flex:0 0 auto !important;width:100% !important;min-height:120px !important;}
+      #${MODAL_ID} #fg_pane_eggs{padding:12px 10px 36px !important;box-sizing:border-box !important;overflow:visible !important;flex:0 0 auto !important;width:100% !important;min-height:120px !important;color:var(--fg-text,#18101c);}
       #${MODAL_ID} #fg_pane_eggs.active{display:block !important;}
       #${MODAL_ID} #fg_pane_eggs *{box-sizing:border-box;min-width:0;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-card{display:block;flex:0 0 auto;border:1px solid var(--fg-border,#f1d5e1);border-radius:14px;padding:11px;margin-bottom:10px;background:var(--fg-card,#fff);width:100%;max-width:100%;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-card{display:block;flex:0 0 auto;border:1px solid var(--fg-border,#f0dce8);border-radius:14px;padding:11px;margin-bottom:10px;background:var(--fg-card,#fcf5f8);color:var(--fg-text,#18101c);width:100%;max-width:100%;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0;width:100%;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-pills{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;width:100%;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-pill{display:inline-flex !important;align-items:center !important;gap:5px !important;padding:5px 10px !important;margin:0 !important;border-radius:999px !important;border:1px solid var(--fg-border,#f1d5e1) !important;background:var(--fg-card-soft,#fdf2f8) !important;font-size:12px !important;line-height:1.2 !important;cursor:pointer;width:auto !important;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-pill{display:inline-flex !important;align-items:center !important;gap:5px !important;padding:5px 10px !important;margin:0 !important;border-radius:999px !important;border:1px solid var(--fg-border,#f0dce8) !important;background:var(--fg-card-soft,#fdf7fa) !important;color:var(--fg-text,#18101c) !important;font-size:12px !important;line-height:1.2 !important;cursor:pointer;width:auto !important;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-strip{display:flex;gap:6px;overflow-x:auto;padding:4px 0 6px;width:100%;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-strip::-webkit-scrollbar{display:none;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--fg-border,#f1d5e1);background:var(--fg-card);color:var(--fg-text);cursor:pointer;white-space:nowrap;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--fg-border,#f0dce8);background:var(--fg-card,#fcf5f8);color:var(--fg-text,#18101c);cursor:pointer;white-space:nowrap;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip .cnt{font-size:11px;opacity:.72;font-weight:500;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip.active{background:linear-gradient(135deg,#ec4899,#f43f5e);color:#fff;border-color:transparent;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip.active .cnt{opacity:.92;color:#fff;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip.is-blocked{opacity:.58;text-decoration:line-through;background:#f8fafc;border-style:dashed;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip.active.is-blocked{background:#64748b;color:#fff;border-color:#64748b;opacity:.92;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subbar{display:flex;flex-wrap:wrap;gap:5px;padding:6px 8px;margin:4px 0 6px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);width:100%;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subchip{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:8px;font-size:11.5px;font-weight:600;border:1px solid #e2e8f0;background:#fff;color:#334155;cursor:pointer;line-height:1.25;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip.active{background:var(--fg-brand,#ff2e88);color:var(--fg-brand-tx,#ffffff);border-color:transparent;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip.active .cnt{opacity:.92;color:var(--fg-brand-tx,#ffffff);}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip.is-blocked{opacity:.58;text-decoration:line-through;background:var(--fg-card-soft,#fdf7fa);border-style:dashed;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip.active.is-blocked{background:var(--fg-muted,#7a5c72);color:#ffffff;border-color:var(--fg-muted,#7a5c72);opacity:.92;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-subbar{display:flex;flex-wrap:wrap;gap:5px;padding:6px 8px;margin:4px 0 6px;border-radius:10px;background:var(--fg-card-soft,#fdf7fa);border:1px solid var(--fg-border,#f0dce8);width:100%;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-subchip{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:8px;font-size:11.5px;font-weight:600;border:1px solid var(--fg-border,#f0dce8);background:var(--fg-input,#ffffff);color:var(--fg-text,#18101c);cursor:pointer;line-height:1.25;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-subchip .cnt{font-size:10.5px;opacity:.68;font-weight:500;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subchip.active{background:#fdf2f8;border-color:#ec4899;color:#be185d;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-subchip.active{background:var(--fg-pin-bg,#fff0f7);border-color:var(--fg-brand,#ff2e88);color:var(--fg-pin-tx,#be185d);}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-subchip.is-blocked{opacity:.55;text-decoration:line-through;border-style:dashed;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-curbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;margin:4px 0 8px;border-radius:10px;background:#fff;border:1px solid #e2e8f0;font-size:11.5px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-author-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:7px 10px;border-radius:10px;background:linear-gradient(90deg,rgba(236,72,153,.10),rgba(245,158,11,.08));border:1px solid rgba(236,72,153,.22);font-size:12px;margin:6px 0 8px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-tree{max-height:210px;overflow-y:auto;border:1px solid var(--fg-border,#f3d6e3);border-radius:10px;padding:6px 8px;background:var(--fg-card-soft,#fff9fb);margin:6px 0;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-tree-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 6px;border-radius:8px;font-size:12px;cursor:pointer;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-tree-row:hover{background:rgba(236,72,153,.06);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-tree-row.active{background:rgba(236,72,153,.14);font-weight:700;color:#be185d;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-curbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;margin:4px 0 8px;border-radius:10px;background:var(--fg-card,#fcf5f8);border:1px solid var(--fg-border,#f0dce8);color:var(--fg-text,#18101c);font-size:11.5px;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-author-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:7px 10px;border-radius:10px;background:var(--fg-pin-bg,#fff0f7);border:1px solid var(--fg-pin-bd,#fbcfe8);color:var(--fg-text,#18101c);font-size:12px;margin:6px 0 8px;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-tree{max-height:210px;overflow-y:auto;border:1px solid var(--fg-border,#f0dce8);border-radius:10px;padding:6px 8px;background:var(--fg-card-soft,#fdf7fa);margin:6px 0;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-tree-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 6px;border-radius:8px;font-size:12px;cursor:pointer;color:var(--fg-text,#18101c);}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-tree-row:hover{background:var(--fg-pin-bg,#fff0f7);}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-tree-row.active{background:var(--fg-pin-bg,#fff0f7);font-weight:700;color:var(--fg-pin-tx,#be185d);}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-tree-row.is-blocked{opacity:.55;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-tree-row.is-blocked .fg-egg-tree-label{text-decoration:line-through;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-tree-cnt{font-size:11px;opacity:.7;white-space:nowrap;padding:1px 6px;border-radius:999px;background:rgba(15,23,42,.05);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-input{display:block !important;width:100% !important;max-width:100% !important;min-width:0 !important;padding:8px 10px !important;border-radius:10px !important;border:1px solid var(--fg-border,#e2d4dc) !important;font-size:12px !important;background:#fff !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-badge-live{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;background:#dcfce7;color:#15803d;white-space:nowrap;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-badge-off{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;background:#f3f4f6;color:#6b7280;white-space:nowrap;}
-
-      /* 实际发送内容预览框 */
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-payload-box{margin-top:8px;padding:8px 10px;border-radius:10px;background:#0f172a;color:#e2e8f0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:200px;overflow-y:auto;border:1px solid rgba(148,163,184,.25);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-wrap{margin-top:8px;padding:9px 10px;border-radius:10px;background:#fff;border:1px solid #e2e8f0;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-tree-cnt{font-size:11px;opacity:.72;white-space:nowrap;padding:1px 6px;border-radius:999px;background:var(--fg-card,#fcf5f8);border:1px solid var(--fg-border,#f0dce8);}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-input{display:block !important;width:100% !important;max-width:100% !important;min-width:0 !important;padding:8px 10px !important;border-radius:10px !important;border:1px solid var(--fg-border,#f0dce8) !important;font-size:12px !important;background:var(--fg-input,#ffffff) !important;color:var(--fg-text,#18101c) !important;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-badge-live{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;background:var(--fg-green-bg,#ecfdf5);border:1px solid var(--fg-green-bd,#a7f3d0);color:var(--fg-green-tx,#047857);white-space:nowrap;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-badge-off{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;background:var(--fg-card-soft,#fdf7fa);border:1px solid var(--fg-border,#f0dce8);color:var(--fg-muted,#7a5c72);white-space:nowrap;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-payload-box{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--fg-input,#ffffff);color:var(--fg-text,#18101c);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:200px;overflow-y:auto;border:1px solid var(--fg-border,#f0dce8);}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-wrap{margin-top:8px;padding:9px 10px;border-radius:10px;background:var(--fg-card,#fcf5f8);border:1px solid var(--fg-border,#f0dce8);}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-list{display:flex;flex-direction:column;gap:6px;margin-top:6px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-item{padding:7px 9px;border-radius:9px;background:var(--fg-card-soft);border:1px solid var(--fg-border);}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-item{padding:7px 9px;border-radius:9px;background:var(--fg-card-soft,#fdf7fa);border:1px solid var(--fg-border,#f0dce8);}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-idx{display:inline-flex;align-items:center;justify-content:center;min-width:22px;padding:1px 6px;border-radius:999px;background:#fce7f3;color:#be185d;font-size:10.5px;font-weight:700;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-reason{display:inline-block;padding:1px 6px;border-radius:6px;background:#e0f2fe;color:#0369a1;font-size:10.5px;font-weight:600;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subtle-btn{display:inline-flex !important;align-items:center !important;justify-content:center !important;gap:3px !important;padding:4px 8px !important;border-radius:8px !important;border:1px solid #e2e8f0 !important;background:#f8fafc !important;color:#334155 !important;font-size:11px !important;font-weight:600 !important;line-height:1.2 !important;cursor:pointer !important;box-shadow:none !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subtle-btn.is-picked{background:#fdf2f8 !important;border-color:#f472b6 !important;color:#be185d !important;}
-
-      /* 官网同款 2 列视觉卡片墙（align-items:start 绝不撑变形） */
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-idx{display:inline-flex;align-items:center;justify-content:center;min-width:22px;padding:1px 6px;border-radius:999px;background:var(--fg-pin-bg,#fff0f7);color:var(--fg-pin-tx,#be185d);border:1px solid var(--fg-pin-bd,#fbcfe8);font-size:10.5px;font-weight:700;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-reason{display:inline-block;padding:1px 6px;border-radius:6px;background:rgba(14,165,233,.12);border:1px solid rgba(14,165,233,.32);color:#0284c7;font-size:10.5px;font-weight:600;}
+      #${MODAL_ID}.dark #fg_pane_eggs .fg-egg-hist-reason{color:#7dd3fc;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-subtle-btn{display:inline-flex !important;align-items:center !important;justify-content:center !important;gap:3px !important;padding:4px 8px !important;border-radius:8px !important;border:1px solid var(--fg-border,#f0dce8) !important;background:var(--fg-input,#ffffff) !important;color:var(--fg-text,#18101c) !important;font-size:11px !important;font-weight:600 !important;line-height:1.2 !important;cursor:pointer !important;box-shadow:none !important;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-subtle-btn.is-picked{background:var(--fg-pin-bg,#fff0f7) !important;border-color:var(--fg-brand,#ff2e88) !important;color:var(--fg-pin-tx,#be185d) !important;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-subtle-btn.is-danger{color:#dc2626 !important;border-color:rgba(220,38,38,.36) !important;background:rgba(220,38,38,.08) !important;}
+      #${MODAL_ID}.dark #fg_pane_eggs .fg-egg-subtle-btn.is-danger{color:#fda4af !important;border-color:rgba(253,164,175,.36) !important;background:rgba(225,29,72,.14) !important;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;align-items:start;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vcard{display:flex;flex-direction:column;border:1px solid #e5e7eb;border-radius:12px;background:#fff;overflow:hidden;width:100%;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vcard.is-active-pick{border-color:#ec4899;box-shadow:0 0 0 2px rgba(236,72,153,.16);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vmedia{position:relative;width:100%;aspect-ratio:3/4;background:#0f172a;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-vcard{display:flex;flex-direction:column;border:1px solid var(--fg-border,#f0dce8);border-radius:12px;background:var(--fg-card,#fcf5f8);overflow:hidden;width:100%;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-vcard.is-active-pick{border-color:var(--fg-brand,#ff2e88);box-shadow:0 0 0 2px var(--fg-pin-bg,#fff0f7);}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-vmedia{position:relative;width:100%;aspect-ratio:3/4;background:var(--fg-card-soft,#fdf7fa);overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-vmedia img{width:100%;height:100%;object-fit:cover;display:block;transition:filter .2s,transform .2s;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-vmedia.is-blurred img{filter:blur(22px) brightness(.72);transform:scale(1.08);}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-blur-btn{position:absolute;z-index:5;padding:5px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.42);background:rgba(15,23,42,.82);color:#fff;font-size:11px;line-height:1.2;cursor:pointer;backdrop-filter:blur(6px);white-space:nowrap;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-vmedia:not(.is-blurred) .fg-egg-blur-btn{right:6px;top:6px;padding:3px 7px;font-size:10px;opacity:.85;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-vbadge{position:absolute;left:6px;top:6px;z-index:4;padding:2px 6px;border-radius:6px;background:rgba(15,23,42,.72);color:#fff;font-size:10px;backdrop-filter:blur(4px);}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-vbody{padding:7px 8px 8px;display:flex;flex-direction:column;gap:4px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vtitle{font-size:12px;font-weight:700;line-height:1.3;color:#1e293b;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:31px;cursor:pointer;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vmeta{font-size:10px;color:#64748b;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-vtitle{font-size:12px;font-weight:700;line-height:1.3;color:var(--fg-text,#18101c);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:31px;cursor:pointer;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-vmeta{font-size:10px;color:var(--fg-muted,#7a5c72);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-vactions{display:flex;gap:4px;padding-top:4px;}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-vactions .fg-egg-subtle-btn{flex:1;padding:4px 5px !important;font-size:10px !important;}
-
-      /* 独立详情弹窗（清爽阅读原文+发送内容，不破坏网格） */
-      #${MODAL_ID} .fg-egg-detail-mask{position:fixed;inset:0;z-index:2147483640;background:rgba(15,23,42,.56);display:flex;align-items:flex-end;justify-content:center;padding:12px;backdrop-filter:blur(3px);}
-      #${MODAL_ID} .fg-egg-detail-sheet{width:100%;max-width:440px;max-height:82vh;overflow-y:auto;background:#fff;color:#1e293b;border-radius:16px;padding:14px;box-shadow:0 20px 45px rgba(15,23,42,.35);display:flex;flex-direction:column;gap:8px;}
-      #${MODAL_ID} .fg-egg-detail-pre{padding:9px 10px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);color:#1e293b;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;user-select:text;}
+      #${MODAL_ID} .fg-egg-detail-mask{position:fixed;inset:0;z-index:2147483640;background:rgba(15,18,28,.56);display:flex;align-items:flex-end;justify-content:center;padding:0;backdrop-filter:blur(3px);}
+      #${MODAL_ID} .fg-egg-detail-sheet{width:100%;max-width:100%;max-height:84vh;overflow-y:auto;background:var(--fg-card,#fcf5f8);color:var(--fg-text,#18101c);border-top:1.5px solid var(--fg-brand,#ff2e88);border-radius:16px 16px 0 0;padding:14px;box-shadow:0 20px 45px rgba(0,0,0,.32);display:flex;flex-direction:column;gap:8px;}
+      #${MODAL_ID} .fg-egg-detail-pre{padding:9px 10px;border-radius:10px;background:var(--fg-card-soft,#fdf7fa);border:1px solid var(--fg-border,#f0dce8);color:var(--fg-text,#18101c);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;user-select:text;}
+      #${MODAL_ID} .fg-egg-note{padding:7px 10px;border-radius:9px;background:var(--fg-pin-bg,#fff0f7);border:1px solid var(--fg-pin-bd,#fbcfe8);color:var(--fg-text,#18101c);font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;}
       @media (max-width: 380px) {
         #${MODAL_ID} #fg_pane_eggs{padding:10px 8px 32px !important;}
         #${MODAL_ID} #fg_pane_eggs .fg-egg-grid-2{gap:6px;}
         #${MODAL_ID} #fg_pane_eggs .fg-egg-vbody{padding:6px;}
         #${MODAL_ID} #fg_pane_eggs .fg-egg-vactions .fg-egg-subtle-btn{padding:3px 4px !important;font-size:10px !important;}
       }
-      @media (min-width: 680px) {
+      @media (min-width: 900px) {
         #${MODAL_ID} #fg_pane_eggs{padding:16px 18px 36px !important;}
         #${MODAL_ID} #fg_pane_eggs .fg-egg-grid-2{grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px;}
         #${MODAL_ID} .fg-egg-detail-mask{align-items:center;padding:24px;}
-        #${MODAL_ID} .fg-egg-detail-sheet{max-width:560px;max-height:80vh;padding:18px;}
+        #${MODAL_ID} .fg-egg-detail-sheet{width:min(640px,94%);max-width:640px;max-height:84vh;border:1px solid var(--fg-border,#f0dce8);border-radius:16px;padding:18px;}
       }
-
-      /* 极速纯文本卡片网格（手机单列，电脑自动双列） */
       #${MODAL_ID} #fg_pane_eggs .fg-egg-text-grid{display:grid;grid-template-columns:1fr;gap:8px;width:100%;align-items:start;}
-      @media (min-width: 680px){#${MODAL_ID} #fg_pane_eggs .fg-egg-text-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-item-card{border:1px solid #e5e7eb;border-radius:12px;padding:10px 11px;background:#fff;width:100%;display:flex;flex-direction:column;gap:4px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-item-card.is-active-pick{border-color:#ec4899;box-shadow:0 0 0 2px rgba(236,72,153,.14);}
+      @media (min-width: 900px){#${MODAL_ID} #fg_pane_eggs .fg-egg-text-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-item-card{border:1px solid var(--fg-border,#f0dce8);border-radius:12px;padding:10px 11px;background:var(--fg-card,#fcf5f8);color:var(--fg-text,#18101c);width:100%;display:flex;flex-direction:column;gap:4px;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-item-card.is-active-pick{border-color:var(--fg-brand,#ff2e88);box-shadow:0 0 0 2px var(--fg-pin-bg,#fff0f7);}
       #${MODAL_ID} #fg_pane_eggs .fg-egg-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;width:100%;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-tag{display:inline-block !important;font-size:10px !important;line-height:1.25 !important;padding:2px 6px !important;margin:0 !important;border-radius:6px !important;border:1px solid rgba(236,72,153,.22) !important;background:rgba(236,72,153,.07) !important;color:var(--fg-text,#374151) !important;max-width:100% !important;overflow-wrap:anywhere !important;word-break:break-word !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-pager{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px;padding-top:8px;border-top:1px dashed var(--fg-border,#f1d5e1);font-size:11px;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-tag{display:inline-block !important;font-size:10px !important;line-height:1.25 !important;padding:2px 6px !important;margin:0 !important;border-radius:6px !important;border:1px solid var(--fg-pin-bd,#fbcfe8) !important;background:var(--fg-pin-bg,#fff0f7) !important;color:var(--fg-text,#18101c) !important;max-width:100% !important;overflow-wrap:anywhere !important;word-break:break-word !important;}
+      #${MODAL_ID} #fg_pane_eggs .fg-egg-pager{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px;padding-top:8px;border-top:1px dashed var(--fg-border,#f0dce8);font-size:11px;color:var(--fg-muted,#7a5c72);}
     `;
   }
 
@@ -111,7 +108,7 @@
     const mySeq = ++eggRenderSeq;
     ensureEggUiCss();
     if (!pane.innerHTML.trim()) {
-      pane.innerHTML = `<div class="fg-egg-card" style="text-align:center;padding:24px 12px;font-size:12.5px;color:#475569;">⏳ 正在读取独立彩蛋库...</div>`;
+      pane.innerHTML = `<div class="fg-egg-card" style="text-align:center;padding:24px 12px;font-size:12.5px;color:var(--fg-muted,#7a5c72);">⏳ 正在读取独立彩蛋库...</div>`;
     }
     try {
 
@@ -272,17 +269,17 @@
           <strong style="font-size:14px;">生图随机彩蛋（智绘姬绿灯融合）</strong>
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
             <label for="fg_egg_file_input" class="fg-egg-subtle-btn" id="fg_egg_import_top" style="margin:0 !important;">导入</label>
-            ${packList.length ? `<button type="button" class="fg-egg-subtle-btn" id="fg_egg_clear_top" style="color:#dc2626 !important;border-color:#fecaca !important;background:#fef2f2 !important;">清空(${packList.length})</button>` : ''}
+            ${packList.length ? `<button type="button" class="fg-egg-subtle-btn is-danger" id="fg_egg_clear_top">清空(${packList.length})</button>` : ''}
             <span class="${eggCfg.enabled ? 'fg-egg-badge-live' : 'fg-egg-badge-off'}">${eggCfg.enabled ? '● 已接入绿灯' : '○ 未开启'}</span>
           </div>
         </div>
         <div id="fg_egg_top_status" style="${topStatusText ? '' : 'display:none;'}margin:4px 0 8px;padding:7px 10px;border-radius:10px;font-size:12px;line-height:1.4;background:var(--fg-card-soft);border:1px solid var(--fg-border);color:var(--fg-text);word-break:break-word;">${escapeHtml(topStatusText)}</div>
         ${eggCloudUpdateInfo ? `
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 8px;padding:7px 10px;border-radius:10px;background:#ecfdf5;border:1px solid #6ee7b7;font-size:12px;color:#065f46;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 8px;padding:7px 10px;border-radius:10px;background:var(--fg-green-bg,#ecfdf5);border:1px solid var(--fg-green-bd,#a7f3d0);font-size:12px;color:var(--fg-green-tx,#047857);">
             <span>${eggCloudUpdateInfo.isNewPack ? '检测到云端常规彩蛋库' : '发现云端新版'}：<b>${escapeHtml(eggCloudUpdateInfo.version)}</b>（${eggCloudUpdateInfo.count} 条）</span>
             <button type="button" class="fg-egg-subtle-btn is-picked" id="fg_egg_cloud_quick_pull" style="flex:0 0 auto;">一键同步</button>
           </div>` : ''}
-        <details class="fg-egg-ctrl-fold" ${typeof window !== 'undefined' && window.innerWidth > 640 ? 'open' : ''}>
+        <details class="fg-egg-ctrl-fold" ${((typeof topWin !== 'undefined' && topWin.innerWidth) || (typeof window !== 'undefined' && window.innerWidth) || 0) >= 900 ? 'open' : ''}>
           <summary class="fg-egg-ctrl-sum">
             <span>开关与概率（主题 ${typeof eggCfg.contentChance === 'number' ? eggCfg.contentChance : 100}% · 服装 ${Number(eggCfg.outfitChance) || 0}% · 人设 ${Number(eggCfg.personaChance) || 0}%）</span>
             <span class="fg-egg-fold-hint">设置 ▾</span>
@@ -308,7 +305,7 @@
             <span style="white-space:nowrap;">人设魔改 <b id="fg_egg_persona_pct">${Number(eggCfg.personaChance) || 0}%</b></span>
             <input type="range" id="fg_egg_persona_slider" min="0" max="100" step="5" value="${Number(eggCfg.personaChance) || 0}" style="flex:1;accent-color:#8b5cf6;"/>
           </label>
-          <div style="grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:5px;border-top:1px dashed #cbd5e1;">
+          <div style="grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:5px;border-top:1px dashed var(--fg-border,#f0dce8);">
             <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="fg_egg_use_codex_outfit" ${eggCfg.useCodexOutfits !== false ? 'checked' : ''}/> 法典服装</label>
             <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="fg_egg_use_atlas_outfit" ${eggCfg.useAtlasOutfits !== false ? 'checked' : ''}/> 主图鉴服装(${typeof outfits !== 'undefined' && Array.isArray(outfits) ? outfits.length : 0})</label>
             ${eggCfg.useCodexOutfits !== false && eggCfg.useAtlasOutfits !== false ? `
@@ -329,28 +326,28 @@
               <button type="button" class="fg-egg-subtle-btn ${eggShowHistoryPanel ? 'is-picked' : ''}" id="fg_egg_history_toggle">发送历史 (${eggSendHistory.length}/${EGG_HISTORY_MAX})</button>
             </div>
           </div>
-          ${cur ? `<div style="font-size:11px;color:#475569;">原作者：<b>${escapeHtml(cur.authors)}</b> ｜ 分类：${escapeHtml(cur.pathName)}</div>` : ''}
-          ${cur && Number(cur.targetCharCount) >= 2 ? `<div style="font-size:11px;color:#0369a1;margin-top:2px;">识别为 <b>${Number(cur.targetCharCount)} 角色</b> 内容 → 已按角色数自动配齐多套不同服装/人设</div>` : ''}
+          ${cur ? `<div style="font-size:11px;color:var(--fg-muted,#7a5c72);">原作者：<b>${escapeHtml(cur.authors)}</b> ｜ 分类：${escapeHtml(cur.pathName)}</div>` : ''}
+          ${cur && Number(cur.targetCharCount) >= 2 ? `<div style="font-size:11px;color:var(--fg-pin-tx,#be185d);margin-top:2px;">识别为 <b>${Number(cur.targetCharCount)} 角色</b> 内容 → 已按角色数自动配齐多套不同服装/人设</div>` : ''}
           ${(() => {
             if (!cur) return '';
             const ol = Array.isArray(cur.outfitMods) && cur.outfitMods.length ? cur.outfitMods : (cur.outfitMod ? [cur.outfitMod] : []);
-            return ol.map((om, idx) => `<div style="font-size:11px;color:#be185d;margin-top:2px;">${ol.length > 1 ? `角色${idx + 1}服装` : '叠加服装'}：<b>${escapeHtml(om.title)}</b>（${escapeHtml(om.authors || '同人图鉴')}）</div>`).join('');
+            return ol.map((om, idx) => `<div style="font-size:11px;color:var(--fg-pin-tx,#be185d);margin-top:2px;">${ol.length > 1 ? `角色${idx + 1}服装` : '叠加服装'}：<b>${escapeHtml(om.title)}</b>（${escapeHtml(om.authors || '同人图鉴')}）</div>`).join('');
           })()}
           ${(() => {
             if (!cur) return '';
             const pl = Array.isArray(cur.personaMods) && cur.personaMods.length ? cur.personaMods : (cur.personaMod ? [cur.personaMod] : []);
-            return pl.map((pm, idx) => `<div style="font-size:11px;color:#6d28d9;margin-top:2px;">${pl.length > 1 ? `角色${idx + 1}人设` : '叠加人设'}：<b>${escapeHtml(pm.title)}</b>（${escapeHtml(pm.authors || '同人图鉴')}）</div>`).join('');
+            return pl.map((pm, idx) => `<div style="font-size:11px;color:var(--fg-pop,#e11d74);margin-top:2px;">${pl.length > 1 ? `角色${idx + 1}人设` : '叠加人设'}：<b>${escapeHtml(pm.title)}</b>（${escapeHtml(pm.authors || '同人图鉴')}）</div>`).join('');
           })()}
-          ${cur ? `<div style="font-size:10.5px;color:#64748b;margin-top:3px;">洗牌袋余量：内容 ${eggBagStats.content} · 服装 ${eggBagStats.outfit} · 人设 ${eggBagStats.persona}${cur.rotateSource ? ` ｜ 最近触发：${escapeHtml(cur.rotateSource)}` : ''}</div>` : ''}
+          ${cur ? `<div style="font-size:10.5px;color:var(--fg-muted,#7a5c72);margin-top:3px;">洗牌袋余量：内容 ${eggBagStats.content} · 服装 ${eggBagStats.outfit} · 人设 ${eggBagStats.persona}${cur.rotateSource ? ` ｜ 最近触发：${escapeHtml(cur.rotateSource)}` : ''}</div>` : ''}
           ${cur && eggShowPayloadPreview ? `
-            <div style="font-size:10.5px;color:#64748b;margin-top:6px;">${eggCfg.enabled ? '✅ 以下为当前已写入【同人图鉴_动态绿灯】、实际发给生图 AI 的完整原文：' : '⚠️ 当前总开关未开启；开启后将把以下完整原文写入【同人图鉴_动态绿灯】：'}</div>
+            <div style="font-size:10.5px;color:var(--fg-muted,#7a5c72);margin-top:6px;">${eggCfg.enabled ? '✅ 以下为当前已写入【同人图鉴_动态绿灯】、实际发给生图 AI 的完整原文：' : '⚠️ 当前总开关未开启；开启后将把以下完整原文写入【同人图鉴_动态绿灯】：'}</div>
             <div class="fg-egg-payload-box">${escapeHtml(buildEggWorldbookContent(cur))}</div>
           ` : ''}
           ${eggShowHistoryPanel ? `
             <div class="fg-egg-hist-wrap" id="fg_egg_history_panel">
               <div class="fg-egg-head" style="margin-bottom:2px;">
-                <span style="font-size:12px;font-weight:700;color:#0f172a;">最近发送历史（最多保留 ${EGG_HISTORY_MAX} 次 · 按时间倒序）</span>
-                ${eggSendHistory.length ? `<button type="button" class="fg-egg-subtle-btn" id="fg_egg_history_clear" style="color:#dc2626 !important;border-color:#fecaca !important;background:#fef2f2 !important;">清空历史</button>` : ''}
+                <span style="font-size:12px;font-weight:700;color:var(--fg-text,#18101c);">最近发送历史（最多保留 ${EGG_HISTORY_MAX} 次 · 按时间倒序）</span>
+                ${eggSendHistory.length ? `<button type="button" class="fg-egg-subtle-btn is-danger" id="fg_egg_history_clear">清空历史</button>` : ''}
               </div>
               ${eggSendHistory.length ? `
                 <div class="fg-egg-hist-list">
@@ -361,7 +358,7 @@
                         <div class="fg-egg-hist-top">
                           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                             <span class="fg-egg-hist-idx">#${idx + 1}</span>
-                            <span style="font-size:11px;color:#64748b;font-family:ui-monospace,Consolas,monospace;">${escapeHtml(eggFormatHistoryTime(h.ts))}</span>
+                            <span style="font-size:11px;color:var(--fg-muted,#7a5c72);font-family:ui-monospace,Consolas,monospace;">${escapeHtml(eggFormatHistoryTime(h.ts))}</span>
                             <span class="fg-egg-hist-reason">${escapeHtml(h.reason || '自动同步')}</span>
                           </div>
                           <div style="display:flex;gap:4px;flex-wrap:wrap;">
@@ -370,15 +367,15 @@
                             ${h.snapshot ? `<button type="button" class="fg-egg-subtle-btn fg-egg-hist-reuse" data-hidx="${idx}">复用</button>` : ''}
                           </div>
                         </div>
-                        <div style="font-size:12px;font-weight:700;color:#1e293b;margin-top:4px;word-break:break-word;">${escapeHtml(h.title || '未命名彩蛋')}</div>
-                        ${h.outfitTitle ? `<div style="font-size:11px;color:#be185d;margin-top:2px;">服装：${escapeHtml(h.outfitTitle)}</div>` : ''}
-                        ${h.personaTitle ? `<div style="font-size:11px;color:#6d28d9;margin-top:2px;">人设：${escapeHtml(h.personaTitle)}</div>` : ''}
+                        <div style="font-size:12px;font-weight:700;color:var(--fg-text,#18101c);margin-top:4px;word-break:break-word;">${escapeHtml(h.title || '未命名彩蛋')}</div>
+                        ${h.outfitTitle ? `<div style="font-size:11px;color:var(--fg-pin-tx,#be185d);margin-top:2px;">服装：${escapeHtml(h.outfitTitle)}</div>` : ''}
+                        ${h.personaTitle ? `<div style="font-size:11px;color:var(--fg-pop,#e11d74);margin-top:2px;">人设：${escapeHtml(h.personaTitle)}</div>` : ''}
                         ${isExp ? `<div class="fg-egg-payload-box">${escapeHtml(h.payload || '')}</div>` : ''}
                       </div>
                     `;
                   }).join('')}
                 </div>
-              ` : `<div style="font-size:11.5px;color:#64748b;padding:8px 2px;">暂无彩蛋发送记录（开启彩蛋注入并触发绿灯同步/生图后，会自动记录最近 ${EGG_HISTORY_MAX} 次实际发送内容）。</div>`}
+              ` : `<div style="font-size:11.5px;color:var(--fg-muted,#7a5c72);padding:8px 2px;">暂无彩蛋发送记录（开启彩蛋注入并触发绿灯同步/生图后，会自动记录最近 ${EGG_HISTORY_MAX} 次实际发送内容）。</div>`}
             </div>
           ` : ''}
         </div>
@@ -542,7 +539,7 @@
           <summary style="cursor:pointer;font-weight:700;font-size:13px;">屏蔽管理与引导语（已屏蔽 ${allBlockedPaths.length} 个分类 · ${bIds.length} 条彩蛋）</summary>
           <div style="margin-top:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
-              <span style="font-size:11.5px;font-weight:700;color:#334155;">已屏蔽的单条彩蛋（${bIds.length} 条）</span>
+              <span style="font-size:11.5px;font-weight:700;color:var(--fg-text,#18101c);">已屏蔽的单条彩蛋（${bIds.length} 条）</span>
               ${bIds.length ? `<button type="button" class="fg-egg-subtle-btn" id="fg_egg_unban_all_entries">全部恢复单条</button>` : ''}
             </div>
             ${bIds.length ? `<div style="max-height:140px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;margin-bottom:8px;">${bIds.map((eid) => {
@@ -554,7 +551,7 @@
             }).join('')}</div>` : '<div style="font-size:11px;opacity:.68;margin-bottom:8px;">暂无单独屏蔽的彩蛋（点击卡片或详情里的 🚫 即可屏蔽）。</div>'}
 
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
-              <span style="font-size:11.5px;font-weight:700;color:#334155;">已屏蔽/仅浏览不发的分类（${allBlockedPaths.length} 个）</span>
+              <span style="font-size:11.5px;font-weight:700;color:var(--fg-text,#18101c);">已屏蔽/仅浏览不发的分类（${allBlockedPaths.length} 个）</span>
               ${allBlockedPaths.length ? `<button type="button" class="fg-egg-subtle-btn" id="fg_egg_unban_all_paths">全部恢复分类</button>` : ''}
             </div>
             ${allBlockedPaths.length ? `<div style="max-height:140px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;margin-bottom:10px;">${allBlockedPaths.map((bp) => `
@@ -563,7 +560,7 @@
                 <button type="button" class="fg-egg-subtle-btn fg-egg-unban-path" data-pid="${escapeHtml(bp.packId)}" data-path="${escapeHtml(bp.path)}" style="flex:0 0 auto;">恢复抽取</button>
               </div>`).join('')}</div>` : '<div style="font-size:11px;opacity:.68;margin-bottom:10px;">当前所有分类均参与随机抽取。</div>'}
 
-            <div style="font-size:11.5px;font-weight:700;color:#334155;margin-bottom:4px;">✏️ 写入绿灯的「使用说明」引导语（可自定义）</div>
+            <div style="font-size:11.5px;font-weight:700;color:var(--fg-text,#18101c);margin-bottom:4px;">✏️ 写入绿灯的「使用说明」引导语（可自定义）</div>
             <textarea id="fg_egg_guide_input" class="fg-egg-input" rows="3" style="resize:vertical;line-height:1.45;">${escapeHtml(eggCfg.guidePrompt || DEFAULT_EGG_GUIDE)}</textarea>
             <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px;">
               <button type="button" class="fg-egg-subtle-btn" id="fg_egg_guide_reset">恢复默认</button>
@@ -581,7 +578,7 @@
         <div class="fg-egg-row">
           <input id="fg_egg_cloud_url" type="text" class="fg-egg-input" value="${escapeHtml(eggCfg.cloudManifestUrl || '')}" placeholder="独立云端清单 URL (https://.../egg_manifest.json)"/>
           <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;width:100%;">
-            <button type="button" class="fg-btn green" id="fg_egg_sync_all_btn" style="grid-column:1/-1;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="一次性拉取云端仓库全部彩蛋包（含所长N5/梦神/韩网纯内容/构图风格）及中文展示词典">⚡ 一键全拉所有彩蛋包 + 8.7万词典</button>
+            <button type="button" class="fg-btn green" id="fg_egg_sync_all_btn" style="grid-column:1/-1;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="一次性拉取云端仓库全部彩蛋包（含所长N5/梦神/韩网纯内容/构图风格）及 12.3 万中文词典与 16 大类词库">⚡ 一键全拉所有彩蛋包 + 12.3万词典</button>
             <button type="button" class="fg-btn sec" id="fg_egg_cloud_pull" style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">更新上方单包</button>
             <button type="button" class="fg-btn sec" id="fg_egg_cloud_index_btn" style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">查云端总目录</button>
           </div>
@@ -659,31 +656,35 @@
         }
         const zhMainPills = (typeof tagZhRenderPillsHtml === 'function') ? tagZhRenderPillsHtml(dObj.tags || '', 48) : '';
         const zhCharPills = (typeof tagZhRenderPillsHtml === 'function' && Array.isArray(dObj.charSlots))
-          ? dObj.charSlots.map((c, i) => `<div style="margin-top:4px;"><span style="font-size:10.5px;font-weight:700;color:#64748b;">char${i + 1}：</span><div class="fg-egg-tags">${tagZhRenderPillsHtml(c, 36)}</div></div>`).join('')
+          ? dObj.charSlots.map((c, i) => `<div style="margin-top:4px;"><span style="font-size:10.5px;font-weight:700;color:var(--fg-muted,#7a5c72);">char${i + 1}：</span><div class="fg-egg-tags">${tagZhRenderPillsHtml(c, 36)}</div></div>`).join('')
           : '';
         return `
           <div class="fg-egg-detail-mask" id="fg_egg_detail_mask">
             <div class="fg-egg-detail-sheet" id="fg_egg_detail_sheet">
               <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
                 <div>
-                  <div style="font-size:14px;font-weight:700;color:#0f172a;">${escapeHtml(dObj.title)}</div>
-                  <div style="font-size:11px;color:#64748b;margin-top:2px;">原作者：<b>${escapeHtml(dObj.authors)}</b> ｜ ${escapeHtml(dObj.pathName)} ｜ 来源：<a href="https://novelai.quicktagcloud.com/" target="_blank" rel="noopener noreferrer" style="color:#ec4899;">法典图鉴</a></div>
+                  <div style="font-size:14px;font-weight:700;color:var(--fg-text,#18101c);">${escapeHtml(dObj.title)}</div>
+                  <div style="font-size:11px;color:var(--fg-muted,#7a5c72);margin-top:2px;">原作者：<b>${escapeHtml(dObj.authors)}</b> ｜ ${escapeHtml(dObj.pathName)} ｜ 来源：<a href="https://novelai.quicktagcloud.com/" target="_blank" rel="noopener noreferrer" style="color:var(--fg-brand,#ff2e88);">法典图鉴</a></div>
                 </div>
-                <button type="button" class="fg-egg-subtle-btn" id="fg_egg_detail_close">✕ 关闭</button>
+                <div style="display:flex;gap:5px;flex-shrink:0;">
+                  ${dObj.thumbUrl ? `<button type="button" class="fg-egg-subtle-btn" id="fg_egg_detail_zoom" data-zoom-url="${escapeHtml(dObj.thumbUrl)}" data-zoom-title="${escapeHtml(dObj.title)}">🔍 看大图</button>` : ''}
+                  <button type="button" class="fg-egg-subtle-btn" id="fg_egg_detail_close">✕ 关闭</button>
+                </div>
               </div>
+              ${dObj.note ? `<div class="fg-egg-note">📝 <b>法典备注 / 参数</b>：${escapeHtml(dObj.note)}</div>` : ''}
               ${(zhMainPills || zhCharPills) ? `
-                <div style="font-size:11.5px;font-weight:700;color:#334155;">🈶 中文释义参考（仅界面阅读，绝不发送给生图或绿灯）</div>
+                <div style="font-size:11.5px;font-weight:700;color:var(--fg-text,#18101c);">🈶 中文释义参考（仅界面阅读，绝不发送给生图或绿灯）</div>
                 <div class="fg-egg-tags" style="margin-top:0;">${zhMainPills}</div>
                 ${zhCharPills}
               ` : ''}
-              <div style="font-size:11.5px;font-weight:700;color:#334155;">📝 原始英文提示词（实际可用）</div>
+              <div style="font-size:11.5px;font-weight:700;color:var(--fg-text,#18101c);">📝 原始英文提示词（实际可用）</div>
               <div class="fg-egg-detail-pre">${escapeHtml(dObj.tags)}${dObj.charSlots && dObj.charSlots.length ? '\n' + dObj.charSlots.map((c, i) => `char${i+1}: ${c}`).join('\n') : ''}${dObj.negative ? '\nUC: ' + dObj.negative : ''}</div>
-              <div style="font-size:11.5px;font-weight:700;color:#334155;">📤 选中后实际注入【同人图鉴_动态绿灯】的完整发送内容</div>
+              <div style="font-size:11.5px;font-weight:700;color:var(--fg-text,#18101c);">📤 选中后实际注入【同人图鉴_动态绿灯】的完整发送内容</div>
               <div class="fg-egg-payload-box" style="margin-top:0;">${escapeHtml(buildEggWorldbookContent(dObj))}</div>
               <div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-top:2px;">
-                <button type="button" class="fg-egg-subtle-btn fg-egg-ban-btn" data-eid="${escapeHtml(dObj.id)}" style="color:#dc2626 !important;">🚫 屏蔽此条</button>
+                <button type="button" class="fg-egg-subtle-btn is-danger fg-egg-ban-btn" data-eid="${escapeHtml(dObj.id)}">🚫 屏蔽此条</button>
                 <button type="button" class="fg-egg-subtle-btn" id="fg_egg_detail_copy">📋 复制英文</button>
-                <button type="button" class="fg-egg-subtle-btn" id="fg_egg_detail_to_moyutai" style="background:#fdf2f8 !important;border-color:#f472b6 !important;color:#be185d !important;">🐟 送去摸鱼台</button>
+                <button type="button" class="fg-egg-subtle-btn is-picked" id="fg_egg_detail_to_moyutai">🐟 送去摸鱼台</button>
                 ${eggIsRefOnlyPath(dObj.pathName)
                   ? `<span class="fg-egg-subtle-btn" style="cursor:default !important;opacity:.78;">🔒 仅参考（不发给AI）</span>`
                   : `<button type="button" class="fg-egg-subtle-btn is-picked fg-egg-pick-btn" data-eid="${escapeHtml(dObj.id)}">📌 设为下次生图彩蛋</button>`}
@@ -737,10 +738,20 @@
       saveEggCfg();
     });
 
-    pane.querySelector('#fg_egg_roll_now')?.addEventListener('click', async () => {
-      eggActiveCurrent = await eggRollOne();
-      eggActiveBundle = eggActiveCurrent ? [eggActiveCurrent] : [];
-      if (eggCfg.enabled) { try { await runSync(true, '手动换一条彩蛋'); } catch {} }
+    pane.querySelector('#fg_egg_roll_now')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
+      if (btn && btn.disabled) return;
+      if (btn) btn.disabled = true;
+      try {
+        eggActiveCurrent = await eggRollOne('手动换一条');
+        eggActiveBundle = eggActiveCurrent ? [eggActiveCurrent] : [];
+        if (!eggActiveCurrent && typeof showToast === 'function') showToast('暂无可抽取的彩蛋（请检查是否全部被屏蔽或未导入）', true);
+        if (eggCfg.enabled && eggActiveCurrent) { try { await runSync(true, '手动换一条彩蛋'); } catch {} }
+      } catch (err) {
+        if (typeof showToast === 'function') showToast(`换一条失败：${err && err.message ? err.message : err}`, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
       renderEggTab();
     });
     pane.querySelector('#fg_egg_lock_btn')?.addEventListener('click', () => { eggLocked = !eggLocked; renderEggTab(); });
@@ -780,6 +791,13 @@
         try { if (topWin.toastr) topWin.toastr.success(`已重新装载彩蛋：${eggActiveCurrent.title}`); } catch {}
         renderEggTab();
       });
+    });
+    pane.querySelector('#fg_egg_detail_zoom')?.addEventListener('click', (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      const btn = ev.currentTarget;
+      const zUrl = btn?.getAttribute('data-zoom-url') || '';
+      const zTitle = btn?.getAttribute('data-zoom-title') || '彩蛋例图';
+      if (zUrl && typeof moyutaiOpenLightbox === 'function') moyutaiOpenLightbox(zUrl, zTitle);
     });
     pane.querySelector('#fg_egg_detail_close')?.addEventListener('click', () => { eggExpandedCardId = ''; renderEggTab(); });
     pane.querySelector('#fg_egg_detail_mask')?.addEventListener('click', (ev) => { if (ev.target && ev.target.id === 'fg_egg_detail_mask') { eggExpandedCardId = ''; renderEggTab(); } });
@@ -1090,12 +1108,12 @@
     } catch (fatalErr) {
       const msg = fatalErr && fatalErr.message ? fatalErr.message : String(fatalErr);
       pane.innerHTML = `
-        <div class="fg-egg-card" style="border-color:#fecaca;background:#fef2f2;">
-          <div style="font-size:13px;font-weight:700;color:#b91c1c;margin-bottom:6px;">⚠️ 彩蛋页渲染遇到异常（已拦截防白屏）</div>
-          <div style="font-size:11.5px;color:#7f1d1d;word-break:break-all;margin-bottom:10px;">${escapeHtml(msg)}</div>
+        <div class="fg-egg-card" style="border-color:rgba(220,38,38,.4);background:rgba(220,38,38,.08);">
+          <div style="font-size:13px;font-weight:700;color:#dc2626;margin-bottom:6px;">⚠️ 彩蛋页渲染遇到异常（已拦截防白屏）</div>
+          <div style="font-size:11.5px;color:var(--fg-text,#18101c);word-break:break-all;margin-bottom:10px;">${escapeHtml(msg)}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="fg-egg-subtle-btn" id="fg_egg_fatal_retry">🔄 重试加载</button>
-            <button type="button" class="fg-egg-subtle-btn" id="fg_egg_fatal_reset" style="color:#dc2626 !important;">🗑️ 重置彩蛋库并恢复</button>
+            <button type="button" class="fg-egg-subtle-btn is-danger" id="fg_egg_fatal_reset">🗑️ 重置彩蛋库并恢复</button>
           </div>
         </div>`;
       pane.querySelector('#fg_egg_fatal_retry')?.addEventListener('click', () => { eggDbPromise = null; eggManifestsCache = null; renderEggTab(); });
