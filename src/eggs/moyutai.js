@@ -44,6 +44,7 @@
     luckyConfirmOpen: false,
     charRosterOpen: true,
     promptGuideOpen: false,
+    dictCatsOpen: true,
     lightboxPanX: 0,
     lightboxPanY: 0,
   };
@@ -1402,11 +1403,16 @@
     const active = isCustom ? null : hist[curIdx];
     const imgSrc = isCustom ? moyutaiRuntime.lightboxCustomUrl : (active && active.imageData);
     if (!imgSrc || !moyutaiIsSafeLightboxUrl(imgSrc)) { moyutaiCloseLightbox(); return; }
+    const lbMountRoot = (typeof getMountRoot === 'function' ? getMountRoot() : null) || topDoc.documentElement || topDoc.body;
     if (!lb) {
       lb = topDoc.createElement('div');
       lb.id = 'fg_moyutai_lightbox';
       lb.className = 'fg-lightbox';
-      topDoc.body.appendChild(lb);
+      lb.setAttribute('data-tt-mobile-surface', 'fullscreen-window');
+      lbMountRoot.appendChild(lb);
+    } else if (lb.parentNode !== lbMountRoot || lbMountRoot.lastElementChild !== lb) {
+      lb.setAttribute('data-tt-mobile-surface', 'fullscreen-window');
+      lbMountRoot.appendChild(lb);
     }
     const zoomPct = Math.round((moyutaiRuntime.lightboxZoom || 1) * 100);
     const dlExt = moyutaiInferImgExt(imgSrc);
@@ -2933,15 +2939,30 @@
       const ci = tagBankData.tags[i][2];
       if (ci >= 0 && ci < counts.length) counts[ci]++;
     }
+    const curCat = moyutaiRuntime.tagBankCategory;
+    const isSearching = Boolean(moyutaiRuntime.tagBankQuery.trim());
     const choices = [['全部', tagBankData.tags.length], ...bank.categories.map((c, idx) => [c, counts[idx] || 0])];
-    const mainHtml = choices.map(([cat, cnt], index) => {
-      const isAct = moyutaiRuntime.tagBankCategory === index - 1 && !moyutaiRuntime.tagBankQuery.trim();
-      return `<button type="button" class="fg-dict-cat ${isAct ? 'active' : ''}" data-tb-cat="${index - 1}"><span>${moyutaiEscapeHtml(cat)}</span><span class="fg-dc-cnt">${cnt}</span></button>`;
-    }).join('');
+    const curLabel = curCat >= 0 && bank.categories[curCat]
+      ? `${bank.categories[curCat]} (${counts[curCat] || 0})`
+      : `全部 (${tagBankData.tags.length})`;
+    const isOpen = moyutaiRuntime.dictCatsOpen !== false;
+
+    const focusBarHtml = `
+      <div class="fg-dict-focus-bar">
+        <span class="fg-dict-focus-lbl">📂 分类：<b>${moyutaiEscapeHtml(curLabel)}</b></span>
+        <button type="button" class="fg-nb xs ${isOpen ? 'active' : ''}" data-tb-toggle-cats="1">${isOpen ? '收起分类 ▴' : `展开全部 ${bank.categories.length} 类 ▾`}</button>
+      </div>`;
+
+    const gridHtml = isOpen ? `
+      <div class="fg-dict-cat-grid">
+        ${choices.map(([cat, cnt], index) => {
+          const isAct = curCat === index - 1 && !isSearching;
+          return `<button type="button" class="fg-dict-cat-cell ${isAct ? 'active' : ''}" data-tb-cat="${index - 1}" title="${moyutaiEscapeHtml(cat)} (${cnt})"><span class="fg-dc-lbl">${moyutaiEscapeHtml(cat)}</span><span class="fg-dc-cnt">${cnt}</span></button>`;
+        }).join('')}
+      </div>` : '';
 
     let subHtml = '';
-    const curCat = moyutaiRuntime.tagBankCategory;
-    if (curCat >= 0 && Array.isArray(tagBankData.subCategories) && Array.isArray(tagBankData.subCategories[curCat]) && !moyutaiRuntime.tagBankQuery.trim()) {
+    if (curCat >= 0 && Array.isArray(tagBankData.subCategories) && Array.isArray(tagBankData.subCategories[curCat]) && !isSearching) {
       const subs = tagBankData.subCategories[curCat];
       const subCounts = new Array(subs.length).fill(0);
       for (let i = 0; i < tagBankData.tags.length; i++) {
@@ -2954,7 +2975,7 @@
           ${subs.map((sName, si) => `<button type="button" class="fg-dict-subchip ${moyutaiRuntime.tagBankSubCat === si ? 'active' : ''}" data-tb-sub="${si}">${moyutaiEscapeHtml(sName)} (${subCounts[si] || 0})</button>`).join('')}
         </div>`;
     }
-    return `<div class="fg-dict-cats">${mainHtml}</div>${subHtml}`;
+    return focusBarHtml + gridHtml + subHtml;
   }
 
   function moyutaiRenderDictionaryResults() {
@@ -4775,6 +4796,12 @@
       if (tbList) tbList.innerHTML = moyutaiRenderDictionaryResults();
     };
     tbCats?.addEventListener('click', (event) => {
+      const toggleBtn = event.target.closest('[data-tb-toggle-cats]');
+      if (toggleBtn) {
+        moyutaiRuntime.dictCatsOpen = moyutaiRuntime.dictCatsOpen === false;
+        refreshTagResults();
+        return;
+      }
       const subBtn = event.target.closest('[data-tb-sub]');
       if (subBtn) {
         moyutaiRuntime.tagBankSubCat = Number(subBtn.dataset.tbSub);
@@ -4784,11 +4811,13 @@
       }
       const button = event.target.closest('[data-tb-cat]');
       if (!button) return;
-      moyutaiRuntime.tagBankCategory = Number(button.dataset.tbCat);
+      const nextCat = Number(button.dataset.tbCat);
+      moyutaiRuntime.tagBankCategory = nextCat;
       moyutaiRuntime.tagBankSubCat = -1;
       moyutaiRuntime.tagBankQuery = '';
       moyutaiRuntime.tagBankPage = 1;
       if (tbQ) tbQ.value = '';
+      if (nextCat >= 0) moyutaiRuntime.dictCatsOpen = false;
       refreshTagResults();
     });
     tbQ?.addEventListener('input', () => {

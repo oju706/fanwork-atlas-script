@@ -1,12 +1,12 @@
   // ==================== 🎨 摸鱼台最终双端排版样式：1:1 NAI V5 排版逻辑 + 100% 同人图鉴粉色美化 (eggs/moyutai-style.js) ====================
   function ensureMoyutaiStyles() {
-    if (topDoc.getElementById('fg-moyutai-styles-v550')) return;
-    for (const oldId of ['fg-moyutai-styles', 'fg-moyutai-styles-v2', 'fg-moyutai-styles-v3', 'fg-moyutai-styles-v4', 'fg-moyutai-styles-v46', 'fg-moyutai-styles-v47', 'fg-moyutai-styles-v48', 'fg-moyutai-styles-v49', 'fg-moyutai-styles-v50', 'fg-moyutai-styles-v501', 'fg-moyutai-styles-v503', 'fg-moyutai-styles-v510', 'fg-moyutai-styles-v520', 'fg-moyutai-styles-v530', 'fg-moyutai-styles-v531', 'fg-moyutai-styles-v532', 'fg-moyutai-styles-v533', 'fg-moyutai-styles-v534', 'fg-moyutai-styles-v535', 'fg-moyutai-styles-v536', 'fg-moyutai-styles-v537', 'fg-moyutai-styles-v538', 'fg-moyutai-styles-v539', 'fg-moyutai-styles-v5310', 'fg-moyutai-styles-v5311', 'fg-moyutai-styles-v540', 'fg-moyutai-styles-v542']) {
+    if (topDoc.getElementById('fg-moyutai-styles-v551')) return;
+    for (const oldId of ['fg-moyutai-styles', 'fg-moyutai-styles-v2', 'fg-moyutai-styles-v3', 'fg-moyutai-styles-v4', 'fg-moyutai-styles-v46', 'fg-moyutai-styles-v47', 'fg-moyutai-styles-v48', 'fg-moyutai-styles-v49', 'fg-moyutai-styles-v50', 'fg-moyutai-styles-v501', 'fg-moyutai-styles-v503', 'fg-moyutai-styles-v510', 'fg-moyutai-styles-v520', 'fg-moyutai-styles-v530', 'fg-moyutai-styles-v531', 'fg-moyutai-styles-v532', 'fg-moyutai-styles-v533', 'fg-moyutai-styles-v534', 'fg-moyutai-styles-v535', 'fg-moyutai-styles-v536', 'fg-moyutai-styles-v537', 'fg-moyutai-styles-v538', 'fg-moyutai-styles-v539', 'fg-moyutai-styles-v5310', 'fg-moyutai-styles-v5311', 'fg-moyutai-styles-v540', 'fg-moyutai-styles-v542', 'fg-moyutai-styles-v550']) {
       const oldEl = topDoc.getElementById(oldId);
       if (oldEl) oldEl.remove();
     }
     const st = topDoc.createElement('style');
-    st.id = 'fg-moyutai-styles-v550';
+    st.id = 'fg-moyutai-styles-v551';
     st.textContent = `
 /* ===== 切入摸鱼台时扩宽窗口（仅调排版尺寸，100% 保留同人图鉴原版粉色/浅色/深色皮肤） ===== */
 #${MODAL_ID}.fg-mode-moyutai {
@@ -1747,17 +1747,84 @@
   gap: 5px;
   width: 100%;
 }
+.fg-dict-focus-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: var(--nai-card);
+  border: 1px solid var(--nai-border);
+}
+.fg-dict-focus-lbl {
+  font-size: 11.5px;
+  color: var(--nai-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.fg-dict-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+@media (min-width: 900px) {
+  .fg-dict-cat-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 5px;
+  }
+}
+.fg-dict-cat-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 5px 3px;
+  border-radius: 8px;
+  border: 1px solid var(--nai-border);
+  background: var(--nai-surface);
+  color: var(--nai-text);
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color .12s, background .12s, color .12s;
+}
+.fg-dict-cat-cell:hover {
+  border-color: var(--nai-accent, #ec4899);
+  background: var(--nai-pin-bg);
+}
+.fg-dict-cat-cell.active {
+  background: var(--nai-accent, #ec4899);
+  border-color: var(--nai-accent, #ec4899);
+  color: #fff;
+}
+.fg-dict-cat-cell .fg-dc-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.fg-dict-cat-cell .fg-dc-cnt {
+  font-size: 9.5px;
+  opacity: .68;
+  font-variant-numeric: tabular-nums;
+}
+.fg-dict-cat-cell.active .fg-dc-cnt { opacity: .92; }
 .fg-dict-subbar {
   display: flex;
   align-items: center;
   gap: 5px;
-  overflow-x: auto;
-  flex-wrap: nowrap;
-  padding: 4px 6px;
+  flex-wrap: wrap;
+  padding: 5px 6px;
   border-radius: 8px;
   background: var(--nai-card);
   border: 1px solid var(--nai-border);
-  scrollbar-width: none;
   width: 100%;
 }
 .fg-dict-subbar::-webkit-scrollbar { display: none; }
