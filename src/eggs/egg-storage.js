@@ -15,7 +15,7 @@
 
   const DEFAULT_EGG_CFG = {
     enabled: false,
-    showPreviews: false,
+    showPreviews: true,
     blurByDefault: true,
     onlyNew: false,
     autoRotateOnImage: true,
@@ -98,6 +98,11 @@
             merged.outfitChance = 100;
             merged.personaChance = 100;
             merged.migrated100Pct = true;
+          }
+          if (!parsed.migratedPreviewV49) {
+            merged.showPreviews = true;
+            merged.blurByDefault = true;
+            merged.migratedPreviewV49 = true;
           }
           return merged;
         }
@@ -1264,6 +1269,7 @@
       negative: row[8] || '',
       aspect: row[9] || '',
       thumbUrl,
+      zhMap: (row[11] && typeof row[11] === 'object') ? row[11] : null,
       rolledAt: new Date().toLocaleTimeString(),
     };
   }

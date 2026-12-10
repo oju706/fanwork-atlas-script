@@ -261,7 +261,7 @@
         : (eggViewL1 !== '__ALL__' ? eggInferEntryAuthor(activeMf, eggViewL1) : packAuthors))
       : '原作者';
     const activeSourceUrl = activeMf && activeMf.credits && activeMf.credits.sourceUrl ? activeMf.credits.sourceUrl : '';
-    const useVisualWall = Boolean(eggCfg.showPreviews && activeMf && activeMf.hasPreviews);
+    const useVisualWall = Boolean(eggCfg.showPreviews && activeMf && (activeMf.hasPreviews || pageRows.some((r) => Boolean(eggRowToObj(activeMf, r).thumbUrl))));
     if (mySeq !== eggRenderSeq) return;
     const topStatusText = eggLastStatusMsg || idbWarn || '';
 

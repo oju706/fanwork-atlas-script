@@ -21,24 +21,36 @@
     try { topWin.localStorage.removeItem(EGG_BAGS_KEY); } catch {}
   }
 
-  // 中英双语智能发送格式化：纯中文原样保留（NAI V5原生懂中文）；中英对照词条只发英文、中文留前端给人看
-  function eggFormatPromptForSend(rawTags) {
+  // 中英双语智能发送格式化 + 彩蛋区运行时轻过滤：
+  // 仓库分片可放心存未清洗原文，彩蛋区自动发词时才动态剥离画师/画质/发色瞳色防串味；若滤空则安全回退原英文词
+  function eggFormatPromptForSend(rawTags, slotIdx) {
     const toks = eggSplitTokens(rawTags);
     if (!toks.length) return '';
     const hasLatinTok = toks.filter((t) => /[a-zA-Z]{2,}/.test(t)).length >= 2;
     if (!hasLatinTok) {
-      // 纯中文或中文自然语言：完整保留
       return toks.slice(0, 24).join(', ');
     }
-    const out = [];
+    const rawEn = [];
+    const cleanEn = [];
     for (let t of toks) {
-      // 若单个 token 仅含中文/标点（无英文字母），属于附带中文翻译，发送时省略
       if (!/[a-zA-Z]/.test(t) && /[\u4e00-\u9fff]/.test(t)) continue;
-      // 去掉英文 token 末尾括号里的中文翻译注释，例如 "sitting (坐着)" -> "sitting"
       t = t.replace(/[（(][^）)]*[\u4e00-\u9fff][^）)]*[）)]/g, '').trim();
-      if (t) out.push(t);
+      if (!t) continue;
+      rawEn.push(t);
+      let norm = t.replace(/^[\{\[]+|[\}\]]+$/g, '').trim();
+      const wm = norm.match(/^-?\d+(?:\.\d+)?::(.*?)::$/);
+      if (wm) norm = wm[1].trim();
+      norm = norm.toLowerCase().replace(/_/g, ' ');
+      if (slotIdx !== 3) {
+        if (EGG_QUAL_SET.has(norm) || /^year\s*20\d\d$/i.test(norm) || /(?:^|\b)artist\s*:/i.test(t)) continue;
+        if (slotIdx !== 4 && (EGG_HAIR_EYE_RE.test(norm) || EGG_HAIR_EYE_CN_RE.test(norm))) continue;
+      } else {
+        if (EGG_HAIR_EYE_RE.test(norm) || EGG_HAIR_EYE_CN_RE.test(norm)) continue;
+      }
+      cleanEn.push(t);
     }
-    return (out.length ? out : toks).slice(0, 24).join(', ');
+    const picked = cleanEn.length ? cleanEn : (rawEn.length ? rawEn : toks);
+    return picked.slice(0, 24).join(', ');
   }
 
   function eggSlotGroupFor(slotIdx) {
@@ -299,7 +311,7 @@
       `使用说明：${eggCfg.guidePrompt || DEFAULT_EGG_GUIDE}`,
     ];
     if (!egg.skipContent && egg.tags) {
-      const mainPrompt = eggFormatPromptForSend(egg.tags);
+      const mainPrompt = eggFormatPromptForSend(egg.tags, egg.slot);
       if (mainPrompt) lines.push(`【主题内容】${egg.title}：${mainPrompt}`);
     }
     if (egg.aspect && aspectMap[egg.aspect]) lines.push(`画幅建议：${aspectMap[egg.aspect]}`);

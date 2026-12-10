@@ -24,6 +24,20 @@
     lightboxZoom: 1,
     previewProfileKey: '',
     expandedCharIdx: -1, // 手风琴式角色精修卡：一次只展开 1 个，18 人也不乱
+    posPillsOpen: true,
+    canvasGridOpen: false,
+    eggCatL1: '',
+    eggCatL2: '',
+    eggPickerPage: 1,
+    tagBankPage: 1,
+    quickNegOpen: false,
+    quickNegChipsOpen: false,
+    styleNegOpen: false,
+    moodsOpen: false,
+    negPillsOpen: false,
+    inheritedNegOpen: false,
+    unblurredEggKeys: new Set(),
+    activeEggRuby: null,
   };
 
   function moyutaiSaveState() {
@@ -52,12 +66,17 @@
         }
       }
       if (Array.isArray(blk.charGroups)) {
+        if (!Array.isArray(blk.charGroupTargets)) {
+          blk.charGroupTargets = blk.charGroups.map((_, gi) => gi);
+        }
         if (removedIdx === null) {
-          blk.charGroups = null;
-          blk.origCharGroups = null;
-        } else if (removedIdx >= 0 && removedIdx < blk.charGroups.length) {
-          blk.charGroups = blk.charGroups.filter((_, gi) => gi !== removedIdx);
-          if (Array.isArray(blk.origCharGroups)) blk.origCharGroups = blk.origCharGroups.filter((_, gi) => gi !== removedIdx);
+          blk.charGroupTargets = blk.charGroupTargets.map(() => -2);
+        } else if (removedIdx >= 0) {
+          blk.charGroupTargets = blk.charGroupTargets.map((t) => {
+            if (t === removedIdx) return -2;
+            if (t > removedIdx) return t - 1;
+            return t;
+          });
         }
       }
     }
@@ -76,7 +95,8 @@
     const extraClass = o.variant === 'neg' ? ' neg' : o.variant === 'style' ? ' style' : o.variant === 'end' ? ' end' : '';
     const html = shown.map((tok, idx) => {
       const en = String(tok.inner || '').trim();
-      const zh = typeof tagZhLookup === 'function' ? tagZhLookup(en) : '';
+      const lookupInfo = typeof tagZhLookup === 'function' ? tagZhLookup(en) : null;
+      const zh = lookupInfo && typeof lookupInfo === 'object' ? (lookupInfo.zh || '') : String(lookupInfo || '');
       const w = Number(tok.weight);
       const wBadge = (Number.isFinite(w) && Math.abs(w - 1) > 0.01)
         ? `<span class="fg-pill-w">${Math.round(w * 100) / 100}x</span>`
@@ -85,12 +105,364 @@
         ? `<span class="fg-pill-x" ${o.removableAttr}="${idx}" title="移除此词">×</span>`
         : '';
       const labelHtml = zh
-        ? `<span class="fg-pill-zh">${moyutaiEscapeHtml(zh)}</span><span class="fg-pill-en">${moyutaiEscapeHtml(en)}</span>`
+        ? `<span class="fg-pill-zh" style="user-select:none;-webkit-user-select:none;">${moyutaiEscapeHtml(zh)}</span><span class="fg-pill-en">${moyutaiEscapeHtml(en)}</span>`
         : `<span class="fg-pill-en" style="color:var(--nai-text);font-size:11px;">${moyutaiEscapeHtml(en)}</span>`;
+      if (o.addable) {
+        const rawTok = moyutaiFormatTokenEn(tok) || en;
+        return `<button type="button" class="fg-pill${extraClass} clickable" data-single-tag="${moyutaiEscapeHtml(rawTok)}" title="点此单独加入英文词：${moyutaiEscapeHtml(rawTok)}">${wBadge}${labelHtml}<span style="font-size:10px;opacity:.6;margin-left:2px;user-select:none;">＋</span></button>`;
+      }
+      if (o.blkPickId) {
+        const rawTok = moyutaiFormatTokenEn(tok) || en;
+        return `<span class="fg-pill${extraClass}"><span class="fg-pill-pick" data-blk-picktok="${moyutaiEscapeHtml(o.blkPickId)}" data-tok-idx="${idx}" title="点此把「${moyutaiEscapeHtml(rawTok)}」单独放入正文">${wBadge}<span class="fg-pill-plus">＋</span>${labelHtml}</span>${delBtn}</span>`;
+      }
       return `<span class="fg-pill${extraClass}${o.clickable ? ' clickable' : ''}" title="${moyutaiEscapeHtml(zh ? `${zh} (${en})` : en)}">${wBadge}${labelHtml}${delBtn}</span>`;
     }).join('');
     const moreHtml = tokens.length > maxShow ? `<span class="fg-pill${extraClass}">+${tokens.length - maxShow} 条</span>` : '';
     return `<div class="fg-pills-wrap">${html}${moreHtml}</div>`;
+  }
+
+  // 三级优先级短语中文对照（条目自带精翻 > 词典/导入短语表 > 留空），每条英文最多1行中文，未来上传翻译无缝升级不重复
+  function moyutaiLookupPhraseZh(en, idx, eggObj) {
+    const cleanEn = String(en || '').trim();
+    if (!cleanEn) return '';
+    const norm = typeof tagZhNormKey === 'function' ? tagZhNormKey(cleanEn) : cleanEn.toLowerCase();
+    const zm = eggObj && (eggObj.zhMap || eggObj.zhTags);
+    if (zm) {
+      if (Array.isArray(zm) && typeof zm[idx] === 'string' && zm[idx].trim()) return zm[idx].trim();
+      if (typeof zm === 'object') {
+        const direct = zm[cleanEn] || zm[cleanEn.toLowerCase()] || zm[norm];
+        if (typeof direct === 'string' && direct.trim()) return direct.trim();
+      }
+    }
+    const lookupInfo = typeof tagZhLookup === 'function' ? tagZhLookup(cleanEn) : null;
+    const zh = lookupInfo && typeof lookupInfo === 'object' ? (lookupInfo.zh || '') : String(lookupInfo || '');
+    return zh && zh !== cleanEn ? zh : '';
+  }
+
+  function moyutaiRenderEggRubyHtml(eggObj) {
+    const rawText = String((eggObj && (eggObj.tags || eggObj.prompt)) || '').trim();
+    if (!rawText) return `<div style="font-size:11.5px;color:var(--nai-muted);padding:8px;text-align:center;">暂无可拆解词条</div>`;
+    const tokens = typeof tagZhSplitTokens === 'function'
+      ? tagZhSplitTokens(rawText)
+      : rawText.split(',').map((t) => ({ inner: t.trim(), weight: 1 })).filter((t) => t.inner);
+    if (!tokens.length) return '';
+    return `
+      <div class="fg-ruby-box">
+        ${tokens.slice(0, 120).map((tok, idx) => {
+          const en = String(tok.inner || '').trim();
+          const fullEn = moyutaiFormatTokenEn(tok) || en;
+          const zh = moyutaiLookupPhraseZh(en, idx, eggObj);
+          return `
+            <button type="button" class="fg-ruby-tok" data-single-tag="${moyutaiEscapeHtml(fullEn)}" title="点此单独加入英文词：${moyutaiEscapeHtml(fullEn)}">
+              <span class="fg-ruby-en">${moyutaiEscapeHtml(fullEn)}</span>
+              ${zh ? `<span class="fg-ruby-zh">${moyutaiEscapeHtml(zh)}</span>` : ''}
+            </button>`;
+        }).join('')}
+      </div>`;
+  }
+
+  function moyutaiRenderEggRubyModal() {
+    const e = moyutaiRuntime.activeEggRuby;
+    if (!e) return '';
+    const negText = String(e.negative || '').trim();
+    return `
+      <div class="fg-egg-ruby-mask" id="fg_m_egg_ruby_mask">
+        <div class="fg-egg-ruby-sheet">
+          <div class="fg-egg-ruby-hd">
+            <div style="min-width:0;">
+              <div style="font-size:14px;font-weight:800;color:var(--nai-text);">${moyutaiEscapeHtml(e.title || '彩蛋词条详情')}</div>
+              <div style="font-size:11px;color:var(--nai-muted);margin-top:2px;">${moyutaiEscapeHtml(e.pathName || e.packName || '')}${e.authors ? ` · ${moyutaiEscapeHtml(e.authors)}` : ''}</div>
+            </div>
+            <button type="button" class="fg-nb xs" id="fg_m_egg_ruby_close">✕ 关闭</button>
+          </div>
+          <div class="fg-egg-ruby-acts">
+            <button type="button" class="fg-nb xs gold" id="fg_m_egg_ruby_add">＋整组叠积木</button>
+            <button type="button" class="fg-nb xs" id="fg_m_egg_ruby_replace">↻整组换场景</button>
+            <button type="button" class="fg-nb xs" id="fg_m_egg_ruby_copy">📋 复制纯英文</button>
+            <span style="font-size:10.5px;color:var(--nai-muted);margin-left:auto;">点任意词块单独加词</span>
+          </div>
+          <div class="fg-egg-ruby-body">
+            <div style="font-size:11.5px;font-weight:700;color:var(--nai-text);">✨ 主场景提示词对照（中文仅展示，绝不误发）</div>
+            ${moyutaiRenderEggRubyHtml(e)}
+            ${Array.isArray(e.charSlots) && e.charSlots.some((s) => String(s || '').trim()) ? `
+              <div style="font-size:11.5px;font-weight:700;color:var(--nai-accent,#ec4899);margin-top:4px;">👥 多角色分槽词（共 ${e.charSlots.filter((s) => String(s || '').trim()).length} 个角色位 · 叠积木时自动补齐角色位）</div>
+              ${e.charSlots.map((slotTxt, si) => {
+                const st = String(slotTxt || '').trim();
+                if (!st) return '';
+                return `
+                  <div style="font-size:11px;font-weight:700;color:${MOYUTAI_CHAR_COLORS[si % MOYUTAI_CHAR_COLORS.length]};">● 角色 ${si + 1} 专属词</div>
+                  ${moyutaiRenderEggRubyHtml({ tags: st })}
+                `;
+              }).join('')}
+            ` : ''}
+            ${negText ? `
+              <div style="font-size:11.5px;font-weight:700;color:#e11d48;margin-top:4px;">🚫 自带负面词</div>
+              <div style="font-size:11.5px;font-family:ui-monospace,monospace;padding:8px;border-radius:8px;background:var(--nai-card);border:1px solid var(--nai-border);color:var(--nai-muted);word-break:break-word;">${moyutaiEscapeHtml(negText)}</div>
+            ` : ''}
+          </div>
+        </div>
+      </div>`;
+  }
+
+
+  function moyutaiGetTagSheetTarget(targetKey) {
+    const curCharIdx = Number.isInteger(moyutaiState.activeScope) && moyutaiState.chars[moyutaiState.activeScope] ? moyutaiState.activeScope : -1;
+    const curChar = curCharIdx >= 0 ? moyutaiState.chars[curCharIdx] : null;
+    if (targetKey === 'pos') {
+      return {
+        key: 'pos',
+        title: '✨ 正面主提示词译文',
+        variant: 'pos',
+        getText: () => String(moyutaiGetPositiveText() || ''),
+        setText: (v) => { moyutaiSetPositiveText(v); },
+      };
+    }
+    if (targetKey === 'neg') {
+      return {
+        key: 'neg',
+        title: '🚫 负面提示词译文',
+        variant: 'neg',
+        getText: () => String(moyutaiState.customNegative || ''),
+        setText: (v) => { moyutaiState.customNegative = v; },
+      };
+    }
+    if (targetKey === 'charPos' && curChar) {
+      return {
+        key: 'charPos',
+        title: `👤 角色 ${curCharIdx + 1}（${curChar.name || '未命名'}）正面译文`,
+        variant: 'pos',
+        getText: () => String(moyutaiGetCharDisplayPrompt(curChar) || ''),
+        setText: (v) => { curChar.rawOverride = v; },
+      };
+    }
+    if (targetKey === 'charNeg' && curChar) {
+      return {
+        key: 'charNeg',
+        title: `🚫 角色 ${curCharIdx + 1}（${curChar.name || '未命名'}）负面 UC 译文`,
+        variant: 'neg',
+        getText: () => String(curChar.uc || ''),
+        setText: (v) => { curChar.uc = v; },
+      };
+    }
+    return null;
+  }
+
+  function moyutaiRenderTagSheetModal() {
+    const key = moyutaiRuntime.activeTagSheet;
+    if (!key) return '';
+    const info = moyutaiGetTagSheetTarget(key);
+    if (!info) return '';
+    const rawText = info.getText().trim();
+    const tokens = rawText
+      ? (typeof tagZhSplitTokens === 'function'
+        ? tagZhSplitTokens(rawText)
+        : rawText.split(',').map((t) => ({ inner: t.trim(), weight: 1 })).filter((t) => t.inner))
+      : [];
+    const isNeg = info.variant === 'neg';
+    const bodyHtml = tokens.length
+      ? `<div class="fg-ruby-box">
+          ${tokens.slice(0, 300).map((tok, idx) => {
+            const en = String(tok.inner || '').trim();
+            const fullEn = moyutaiFormatTokenEn(tok) || en;
+            const lookupInfo = typeof tagZhLookup === 'function' ? tagZhLookup(en) : null;
+            const zh = lookupInfo && typeof lookupInfo === 'object' ? (lookupInfo.zh || '') : String(lookupInfo || '');
+            const w = Number(tok.weight);
+            const wBadge = (Number.isFinite(w) && Math.abs(w - 1) > 0.01)
+              ? `<span class="fg-pill-w">${Math.round(w * 100) / 100}x</span>`
+              : '';
+            return `
+              <div class="fg-sheet-tok${isNeg ? ' neg' : ''}">
+                <div class="fg-sheet-tok-main">
+                  <div class="fg-sheet-tok-top">${wBadge}<span class="fg-ruby-en">${moyutaiEscapeHtml(fullEn)}</span></div>
+                  ${zh && zh !== en ? `<span class="fg-ruby-zh">${moyutaiEscapeHtml(zh)}</span>` : ''}
+                </div>
+                <button type="button" class="fg-sheet-tok-x" data-sheet-deltok="${idx}" title="移除此词：${moyutaiEscapeHtml(fullEn)}">×</button>
+              </div>`;
+          }).join('')}
+        </div>`
+      : `<div style="font-size:12px;color:var(--nai-muted);padding:18px;text-align:center;">当前输入框为空，暂无词条可翻译</div>`;
+
+    return `
+      <div class="fg-egg-ruby-mask" id="fg_m_tag_sheet_mask">
+        <div class="fg-egg-ruby-sheet">
+          <div class="fg-egg-ruby-hd">
+            <div style="min-width:0;">
+              <div style="font-size:14px;font-weight:800;color:var(--nai-text);">${moyutaiEscapeHtml(info.title)}</div>
+              <div style="font-size:11px;color:var(--nai-muted);margin-top:2px;">共 ${tokens.length} 词 · 中文仅作参考绝不误发，点 × 可直接删除该词</div>
+            </div>
+            <button type="button" class="fg-nb xs" id="fg_m_tag_sheet_close">✕ 关闭</button>
+          </div>
+          <div class="fg-egg-ruby-acts">
+            <button type="button" class="fg-nb xs" id="fg_m_tag_sheet_copy" ${tokens.length ? '' : 'disabled'}>📋 复制纯英文</button>
+            <span style="font-size:10.5px;color:var(--nai-muted);margin-left:auto;">${rawText.length} 字符</span>
+          </div>
+          <div class="fg-egg-ruby-body">
+            ${bodyHtml}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function moyutaiPickSingleBlockTag(blkId, tokIdx) {
+    const b = moyutaiState.blocks.find((x) => x.id === blkId);
+    if (!b) return;
+    const toks = typeof tagZhSplitTokens === 'function'
+      ? tagZhSplitTokens(b.tagsText || '')
+      : String(b.tagsText || '').split(',').map((s) => ({ inner: s.trim(), weight: 1 })).filter((t) => t.inner);
+    const tok = toks[tokIdx];
+    if (!tok) return;
+    const fullEn = String(moyutaiFormatTokenEn(tok) || tok.inner || '').replace(/[\u4e00-\u9fff]+/g, '').trim().replace(/^[,，\s]+|[,，\s]+$/g, '');
+    if (!fullEn) return;
+    const normTarget = typeof tagZhNormKey === 'function' ? tagZhNormKey(fullEn) : fullEn.toLowerCase();
+    const hasDup = (txt) => String(txt || '').split(/[,，\n]/).some((p) => (typeof tagZhNormKey === 'function' ? tagZhNormKey(p) : p.trim().toLowerCase()) === normTarget);
+    const appendTag = (txt) => {
+      const clean = String(txt || '').trim().replace(/[,，]+\s*$/, '').trim();
+      return [clean, fullEn].filter(Boolean).join(', ');
+    };
+
+    if (b.targetCharIdx >= 0 && moyutaiState.chars[b.targetCharIdx]) {
+      const c = moyutaiState.chars[b.targetCharIdx];
+      const cur = moyutaiGetCharDisplayPrompt(c);
+      if (!hasDup(cur)) {
+        c.rawOverride = appendTag(cur);
+        moyutaiSaveState();
+        moyutaiRefreshInputPreviews();
+        showToast(`已单独放入角色${b.targetCharIdx + 1} · ${fullEn}`);
+      } else {
+        showToast(`角色${b.targetCharIdx + 1}已有 · ${fullEn}`);
+      }
+      return;
+    }
+    if (b.kind === 'negative') {
+      const cur = String(moyutaiState.customNegative || '');
+      if (!hasDup(cur)) {
+        moyutaiState.customNegative = appendTag(cur);
+        moyutaiSaveState();
+        moyutaiRefreshInputPreviews();
+        showToast(`已单独放入负面 · ${fullEn}`);
+      } else {
+        showToast(`负面已有 · ${fullEn}`);
+      }
+      return;
+    }
+    const cur = String(moyutaiGetPositiveText() || '');
+    if (!hasDup(cur)) {
+      moyutaiSetPositiveText(appendTag(cur));
+      const posTa = topDoc.getElementById('fg_m_pos_ta');
+      if (posTa) posTa.value = moyutaiGetPositiveText();
+      moyutaiSaveState();
+      moyutaiRefreshInputPreviews();
+      showToast(`已单独放入正文 · ${fullEn}`);
+    } else {
+      showToast(`正文已有 · ${fullEn}`);
+    }
+  }
+
+
+  function moyutaiRenderAspectSheetModal() {
+    if (!moyutaiRuntime.aspectSheetOpen) return '';
+    const active = moyutaiGetActiveAspect(moyutaiState);
+    const cw = Math.max(256, Math.min(2048, Number(moyutaiState.customW) || 832));
+    const ch = Math.max(256, Math.min(2048, Number(moyutaiState.customH) || 1216));
+    const makeFrameStyle = (w, h) => {
+      if (!w || !h) return 'width:20px;height:20px;border-style:dashed;';
+      const maxS = 24;
+      const ratio = w / h;
+      const fw = ratio >= 1 ? maxS : Math.max(10, Math.round(maxS * ratio));
+      const fh = ratio <= 1 ? maxS : Math.max(10, Math.round(maxS / ratio));
+      return `width:${fw}px;height:${fh}px;`;
+    };
+    return `
+      <div class="fg-egg-ruby-mask" id="fg_m_asp_mask">
+        <div class="fg-egg-ruby-sheet fg-asp-sheet">
+          <div class="fg-egg-ruby-hd">
+            <div style="min-width:0;">
+              <div style="font-size:14px;font-weight:800;color:var(--nai-text);">📐 生成图片分辨率</div>
+              <div style="font-size:11px;color:var(--nai-muted);margin-top:2px;">仅摸鱼台出图临时生效，出图后自动恢复智绘姬原设置</div>
+            </div>
+            <button type="button" class="fg-nb xs" id="fg_m_asp_close">✕ 关闭</button>
+          </div>
+          <div class="fg-egg-ruby-body">
+            <div class="fg-asp-grid">
+              ${MOYUTAI_ASPECTS.map((a) => `
+                <button type="button" class="fg-asp-card${a.id === 'follow' ? ' full' : ''}${active.id === a.id ? ' active' : ''}" data-pick-aspect="${a.id}">
+                  <span class="fg-asp-frame-wrap"><span class="fg-asp-frame" style="${makeFrameStyle(a.w, a.h)}"></span></span>
+                  <span style="min-width:0;display:flex;flex-direction:column;gap:2px;">
+                    <span style="font-size:12px;font-weight:800;color:var(--nai-text);">${moyutaiEscapeHtml(a.label)}</span>
+                    <span style="font-size:10.5px;color:var(--nai-muted);">${moyutaiEscapeHtml(a.desc)}</span>
+                  </span>
+                </button>
+              `).join('')}
+            </div>
+            <div class="fg-asp-custom-row">
+              <span style="font-size:11px;font-weight:700;color:var(--nai-text);white-space:nowrap;">自定义</span>
+              <input type="number" id="fg_m_asp_cw" min="256" max="2048" step="64" value="${cw}" aria-label="宽" />
+              <button type="button" class="fg-nb xs" id="fg_m_asp_swap" title="交换宽高">⇄</button>
+              <input type="number" id="fg_m_asp_ch" min="256" max="2048" step="64" value="${ch}" aria-label="高" />
+              <button type="button" class="fg-nb xs ${active.id === 'custom' ? 'active' : 'gold'}" id="fg_m_asp_apply" style="margin-left:auto;">应用</button>
+            </div>
+            <div style="font-size:10.5px;color:var(--nai-muted);">提示：自定义宽高会自动对齐 64 的倍数（256–2048）。选「跟随智绘姬」则完全沿用智绘姬当前画幅。</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function moyutaiSoftCleanBlockTags(blkId) {
+    const b = moyutaiState.blocks.find((x) => x.id === blkId);
+    if (!b || !b.tagsText) return;
+    const toks = typeof tagZhSplitTokens === 'function'
+      ? tagZhSplitTokens(b.tagsText)
+      : String(b.tagsText).split(',').map((s) => ({ inner: s.trim(), weight: 1 })).filter((t) => t.inner);
+    if (!toks.length) return;
+    const kept = [];
+    let removed = 0;
+    for (const tok of toks) {
+      const full = moyutaiFormatTokenEn(tok) || String(tok.inner || '').trim();
+      const norm = String(tok.inner || '').toLowerCase().replace(/_/g, ' ').trim();
+      const isArtistOrQual = EGG_QUAL_SET.has(norm) || /^year\s*20\d\d$/i.test(norm) || /(?:^|\b)artist\s*:/i.test(full);
+      const isApp = EGG_HAIR_EYE_RE.test(norm) || EGG_HAIR_EYE_CN_RE.test(norm);
+      if (isArtistOrQual || isApp) {
+        removed++;
+        continue;
+      }
+      kept.push(full);
+    }
+    if (removed === 0) {
+      showToast('未检测到画师 / 画质 / 发色瞳色词');
+      return;
+    }
+    if (!kept.length) {
+      showToast('全部词条均属画师/外貌类，已保留原串防止洗空');
+      return;
+    }
+    b.tagsText = kept.join(', ');
+    b.isModified = b.tagsText.trim() !== String(b.origTagsText || '').trim();
+    moyutaiSaveState();
+    renderMoyutaiTab();
+    showToast(`🧹 已剔除 ${removed} 个画师/画质/外貌词（点「↺原版」可恢复）`);
+  }
+
+  function moyutaiAppendSingleEnglishTag(rawTag) {
+    const tag = String(rawTag || '').replace(/[\u4e00-\u9fff]+/g, '').trim().replace(/^[,，\s]+|[,，\s]+$/g, '');
+    if (!tag) return;
+    const curPage = moyutaiState.studioPage;
+    if (curPage === 'neg') {
+      const cur = String(moyutaiState.customNegative || '').trim().replace(/[,，]+\s*$/, '').trim();
+      if (!cur.split(/[,，\n]/).some((p) => tagZhNormKey(p) === tagZhNormKey(tag))) {
+        moyutaiState.customNegative = [cur, tag].filter(Boolean).join(', ');
+        moyutaiSaveState();
+        moyutaiRefreshInputPreviews();
+      }
+      showToast('已单独加入负面 · ' + tag);
+      return;
+    }
+    const cur = String(moyutaiGetPositiveText() || '').trim().replace(/[,，]+\s*$/, '').trim();
+    if (!cur.split(/[,，\n]/).some((p) => tagZhNormKey(p) === tagZhNormKey(tag))) {
+      moyutaiSetPositiveText([cur, tag].filter(Boolean).join(', '));
+      moyutaiSaveState();
+      moyutaiRefreshInputPreviews();
+    }
+    showToast('已单独加入正面 · ' + tag);
   }
 
   // ==================== 云端彩蛋与词典目录加载 ====================
@@ -140,22 +512,260 @@
     };
   }
 
-  function moyutaiReceiveEggEntry(eggObj) {
+
+
+  // 单角色槽内智能去重：自动剥离重复的开头性别头词（girl/1girl/boy/1boy）及重复词条，保留首次出现顺序与权重
+  function moyutaiDedupeCharPromptLine(rawStr) {
+    const text = String(rawStr || '').replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, '').trim();
+    if (!text) return '';
+    const toks = typeof tagZhSplitTokens === 'function'
+      ? tagZhSplitTokens(text)
+      : text.split(',').map((s) => ({ inner: s.trim(), weight: 1 })).filter((t) => t.inner);
+    const seen = new Set();
+    let hasFemaleHead = false;
+    let hasMaleHead = false;
+    const out = [];
+    for (const tok of toks) {
+      const full = String(moyutaiFormatTokenEn(tok) || tok.inner || '').trim();
+      if (!full) continue;
+      const norm = String(tok.inner || '').toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!norm) continue;
+      if (norm === 'girl' || norm === '1girl') {
+        if (hasFemaleHead) continue;
+        hasFemaleHead = true;
+      } else if (norm === 'boy' || norm === '1boy') {
+        if (hasMaleHead) continue;
+        hasMaleHead = true;
+      }
+      const key = typeof tagZhNormKey === 'function' ? tagZhNormKey(norm) : norm;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(full);
+    }
+    return out.join(', ');
+  }
+
+  function moyutaiInferGroupGender(grpTxt) {
+    const s = String(grpTxt || '');
+    const hasMale = /\b(?:boy|male|1boy|man|shota)\b/i.test(s);
+    const hasFemale = /\b(?:girl|female|1girl|woman)\b/i.test(s);
+    if (hasMale && !hasFemale) return 'male';
+    if (hasFemale && !hasMale) return 'female';
+    return 'any';
+  }
+
+  function moyutaiAutoAssignCharGroupTargets(blk) {
+    if (!blk || !Array.isArray(blk.charGroups) || !blk.charGroups.length) return;
+    const used = new Set();
+    const targets = [];
+    blk.charGroups.forEach((grpTxt, gi) => {
+      if (!String(grpTxt || '').trim()) { targets.push(-2); return; }
+      const gGender = moyutaiInferGroupGender(grpTxt);
+      let picked = -1;
+      if (gGender !== 'any') {
+        picked = moyutaiState.chars.findIndex((c, ci) => !used.has(ci) && c && c.gender === gGender);
+      }
+      if (picked < 0) {
+        picked = moyutaiState.chars.findIndex((_, ci) => !used.has(ci));
+      }
+      if (picked < 0) picked = gi;
+      used.add(picked);
+      targets.push(picked);
+    });
+    blk.charGroupTargets = targets;
+  }
+
+  function moyutaiEnsureCharSlotsForGroups(charGroups) {
+    if (!Array.isArray(charGroups)) return { added: 0, needN: 0, maxC: 18 };
+    const needN = charGroups.filter((g) => String(g || '').trim()).length;
+    if (!needN) return { added: 0, needN: 0, maxC: 18 };
+    const chatu8 = moyutaiInspectChatu8();
+    const maxC = moyutaiGetMaxChars(moyutaiState, chatu8);
+    const targetN = Math.min(charGroups.length, maxC);
+    let added = 0;
+    while (moyutaiState.chars.length < targetN) {
+      const ci = moyutaiState.chars.length;
+      const grpTxt = String(charGroups[ci] || '');
+      const isMale = /\b(?:boy|male|1boy|man|shota)\b/i.test(grpTxt) && !/\b(?:girl|female|woman)\b/i.test(grpTxt);
+      const gender = isMale ? 'male' : 'female';
+      const n = ci + 1;
+      moyutaiState.chars.push({
+        idx: -1,
+        name: isMale ? `角色${n}(男)` : `角色${n}(女)`,
+        work: '自动补位',
+        gender,
+        ctag: '',
+        appearance: '',
+        body: '',
+        defaultOutfit: '',
+        stripDefaultOutfit: true,
+        enabled: true,
+        center: null,
+        uc: '',
+        rawOverride: isMale ? 'boy' : 'girl',
+        customTags: [],
+      });
+      added++;
+    }
+    return { added, needN: targetN, maxC };
+  }
+
+  function moyutaiSoftCleanBlockCharGroup(blkId, cgIdx) {
+    const b = moyutaiState.blocks.find((x) => x.id === blkId);
+    if (!b || !Array.isArray(b.charGroups) || typeof b.charGroups[cgIdx] !== 'string') return;
+    const raw = b.charGroups[cgIdx];
+    const toks = typeof tagZhSplitTokens === 'function'
+      ? tagZhSplitTokens(raw)
+      : raw.split(',').map((s) => ({ inner: s.trim(), weight: 1 })).filter((t) => t.inner);
+    if (!toks.length) return;
+    const kept = [];
+    let removed = 0;
+    for (const tok of toks) {
+      const full = moyutaiFormatTokenEn(tok) || String(tok.inner || '').trim();
+      const norm = String(tok.inner || '').toLowerCase().replace(/_/g, ' ').trim();
+      const isArtistOrQual = EGG_QUAL_SET.has(norm) || /^year\s*20\d\d$/i.test(norm) || /(?:^|\b)artist\s*:/i.test(full);
+      const isApp = EGG_HAIR_EYE_RE.test(norm) || EGG_HAIR_EYE_CN_RE.test(norm);
+      if (isArtistOrQual || isApp) { removed++; continue; }
+      kept.push(full);
+    }
+    if (removed === 0) { showToast(`角色槽 ${cgIdx + 1} 未检测到画师/画质/外貌词`); return; }
+    if (!kept.length) { showToast('全部词条均属外貌类，已保留原串防止洗空'); return; }
+    b.charGroups[cgIdx] = kept.join(', ');
+    b.isModified = true;
+    moyutaiSaveState();
+    renderMoyutaiTab();
+    showToast(`🧹 角色槽 ${cgIdx + 1} 已剔除 ${removed} 个外貌/画师词（点「↺原版」可恢复）`);
+  }
+
+  function moyutaiPickSingleBlockCharGroupTag(blkId, cgIdx, tokIdx) {
+    const b = moyutaiState.blocks.find((x) => x.id === blkId);
+    if (!b || !Array.isArray(b.charGroups) || typeof b.charGroups[cgIdx] !== 'string') return;
+    const toks = typeof tagZhSplitTokens === 'function'
+      ? tagZhSplitTokens(b.charGroups[cgIdx])
+      : b.charGroups[cgIdx].split(',').map((s) => ({ inner: s.trim(), weight: 1 })).filter((t) => t.inner);
+    const tok = toks[tokIdx];
+    if (!tok) return;
+    const fullEn = String(moyutaiFormatTokenEn(tok) || tok.inner || '').replace(/[\u4e00-\u9fff]+/g, '').trim().replace(/^[,，\s]+|[,，\s]+$/g, '');
+    if (!fullEn) return;
+    const normTarget = typeof tagZhNormKey === 'function' ? tagZhNormKey(fullEn) : fullEn.toLowerCase();
+    const hasDup = (txt) => String(txt || '').split(/[,，\n]/).some((p) => (typeof tagZhNormKey === 'function' ? tagZhNormKey(p) : p.trim().toLowerCase()) === normTarget);
+    const appendTag = (txt) => {
+      const clean = String(txt || '').trim().replace(/[,，]+\s*$/, '').trim();
+      return [clean, fullEn].filter(Boolean).join(', ');
+    };
+    const targetCi = (Array.isArray(b.charGroupTargets) && Number.isInteger(b.charGroupTargets[cgIdx])) ? b.charGroupTargets[cgIdx] : cgIdx;
+    if (targetCi >= 0 && moyutaiState.chars[targetCi]) {
+      const c = moyutaiState.chars[targetCi];
+      const cur = moyutaiGetCharDisplayPrompt(c);
+      if (!hasDup(cur)) {
+        c.rawOverride = moyutaiDedupeCharPromptLine(appendTag(cur));
+        moyutaiSaveState();
+        moyutaiRefreshInputPreviews();
+        showToast(`已单独放入角色${targetCi + 1} · ${fullEn}`);
+      } else {
+        showToast(`角色${targetCi + 1}已有 · ${fullEn}`);
+      }
+      return;
+    }
+    const cur = String(moyutaiGetPositiveText() || '');
+    if (!hasDup(cur)) {
+      moyutaiSetPositiveText(appendTag(cur));
+      const posTa = topDoc.getElementById('fg_m_pos_ta');
+      if (posTa) posTa.value = moyutaiGetPositiveText();
+      moyutaiSaveState();
+      moyutaiRefreshInputPreviews();
+      showToast(`已单独放入正文 · ${fullEn}`);
+    } else {
+      showToast(`正文已有 · ${fullEn}`);
+    }
+  }
+
+  // 轮椅级 0 经验智能分流：按彩蛋类型自动放到正确位置（构图→全局前置，服装→绑定角色并自动脱原服，场景/动作→全局+分槽）
+  function moyutaiSmartInsertEgg(eggObj, mode = 'add') {
     const spec = moyutaiParseEggToBlockSpec(eggObj);
-    if (!spec) return;
-    moyutaiState.blocks.push(moyutaiCreateBlock(spec));
+    if (!spec) return false;
+    const pathStr = String((eggObj && (eggObj.pathName || eggObj.title)) || '');
+    const isOutfitEgg = eggObj && (eggObj.slot === 1 || /服装|穿搭|衣|制服|泳装|女仆|礼服|旗袍|outfit|costume/i.test(pathStr));
+    if (isOutfitEgg && spec.kind !== 'comp') {
+      spec.kind = 'outfit';
+      const targetIdx = Number.isInteger(moyutaiState.activeScope) && moyutaiState.chars[moyutaiState.activeScope]
+        ? moyutaiState.activeScope
+        : (moyutaiState.chars.length > 0 ? 0 : -1);
+      spec.targetCharIdx = targetIdx;
+      if (targetIdx >= 0 && moyutaiState.chars[targetIdx]) {
+        moyutaiState.chars[targetIdx].stripDefaultOutfit = true;
+      }
+    }
+    const blk = moyutaiCreateBlock(spec);
+    if (mode === 'replace') {
+      moyutaiState.blocks = moyutaiState.blocks.filter((b) => b.kind !== blk.kind);
+      moyutaiState.blocks.unshift(blk);
+    } else if (blk.kind === 'comp') {
+      moyutaiState.blocks.unshift(blk);
+    } else {
+      moyutaiState.blocks.push(blk);
+    }
+    let autoFillInfo = { added: 0, needN: 0, maxC: 18 };
+    if (Array.isArray(blk.charGroups) && blk.charGroups.some((g) => String(g || '').trim())) {
+      autoFillInfo = moyutaiEnsureCharSlotsForGroups(blk.charGroups);
+      moyutaiAutoAssignCharGroupTargets(blk);
+    }
+    moyutaiSaveState();
+    renderMoyutaiTab();
+
+    let routeHint = '全局画面';
+    if (blk.kind === 'comp') routeHint = '全局构图/光影';
+    else if (blk.kind === 'outfit') {
+      const ch = blk.targetCharIdx >= 0 ? moyutaiState.chars[blk.targetCharIdx] : null;
+      routeHint = ch ? `角色「${ch.name}」(已自动脱原服)` : '全局服装';
+    } else if (autoFillInfo.needN > 0) {
+      routeHint = autoFillInfo.added > 0
+        ? `人数不足，已自动补齐 ${autoFillInfo.added} 个角色位（共 ${moyutaiState.chars.length} 位，可去「角色」页换人设）`
+        : `全局场景 + 已自动分配至 ${autoFillInfo.needN} 个角色位`;
+    }
+    if (typeof showToast === 'function') {
+      showToast(`${mode === 'replace' ? '↻ 已替换' : '🧱 已拼入'}「${spec.title}」→ ${routeHint}`);
+    }
+    return true;
+  }
+
+  async function moyutaiInsertCharTagsToPrompt(idx) {
+    const rec = Array.isArray(records) ? records[idx] : null;
+    if (!rec) return;
+    const raw = (await fetchCharContentsByIndices([idx])).get(idx) || '';
+    const parsed = moyutaiParseCharPrompt(raw, rec, true);
+    const wtag = (Array.isArray(recordWorkTag) && recordWorkTag[idx]) ? String(recordWorkTag[idx]).replace(/_/g, ' ').trim() : '';
+    const ctag = String(parsed.ctag || '').trim();
+    const toAdd = [ctag, wtag].filter(Boolean);
+    if (!toAdd.length) {
+      showToast('该角色暂无英文角色/作品标签，已改为加入角色槽');
+      await moyutaiAddCharacterByIdx(idx);
+      return;
+    }
+    const cur = moyutaiGetPositiveText();
+    const parts = cur ? cur.split(',').map((s) => s.trim()).filter(Boolean) : [];
+    const seen = new Set(parts.map((s) => s.toLowerCase()));
+    for (const tag of toAdd) {
+      if (!seen.has(tag.toLowerCase())) {
+        seen.add(tag.toLowerCase());
+        parts.push(tag);
+      }
+    }
+    moyutaiSetPositiveText(parts.join(', '));
+    moyutaiSaveState();
+    renderMoyutaiTab();
+    showToast(`🏷️ 已插入标签：${toAdd.join(', ')}`);
+  }
+
+  function moyutaiReceiveEggEntry(eggObj) {
     moyutaiState.studioPage = 'pos';
     moyutaiState.editorMode = 'blocks';
     moyutaiState.pickerTab = '';
-    moyutaiSaveState();
+    if (!moyutaiSmartInsertEgg(eggObj, 'add')) return;
     try {
       const tabBtn = topDoc.querySelector(`#${MODAL_ID} .fg-tab[data-tab="moyutai"]`);
       if (tabBtn) tabBtn.click();
-      else renderMoyutaiTab();
-    } catch {
-      renderMoyutaiTab();
-    }
-    if (typeof showToast === 'function') showToast(`✨ 已挂入彩蛋积木：${spec.title}`);
+    } catch {}
   }
 
   function moyutaiLoadDictionaries(forceRefresh) {
@@ -291,6 +901,112 @@
     return charObj;
   }
 
+  function moyutaiGetActiveAtlasCharIndices() {
+    if (typeof lastMatched === 'undefined' || !Array.isArray(lastMatched)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const m of lastMatched) {
+      const idx = m && Number.isInteger(m.idx) ? m.idx : -1;
+      if (idx >= 0 && !seen.has(idx) && Array.isArray(records) && records[idx]) {
+        seen.add(idx);
+        out.push(idx);
+      }
+    }
+    return out;
+  }
+
+  function moyutaiGetActiveAtlasOutfitIndices() {
+    if (typeof lastMatchedOutfits === 'undefined' || !Array.isArray(lastMatchedOutfits)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const m of lastMatchedOutfits) {
+      const idx = m && Number.isInteger(m.idx) ? m.idx : -1;
+      if (idx >= 0 && !seen.has(idx) && Array.isArray(outfits) && outfits[idx]) {
+        seen.add(idx);
+        out.push(idx);
+      }
+    }
+    return out;
+  }
+
+  function moyutaiGetCharWorkLabel(idx, rec) {
+    const wt = (Array.isArray(recordWorkTag) && recordWorkTag[idx]) ? recordWorkTag[idx] : '';
+    const cn = (typeof workByTag !== 'undefined' && workByTag instanceof Map && wt && workByTag.get(wt))
+      ? (workByTag.get(wt).cnLabel || '')
+      : '';
+    return cn || wt || (rec && Array.isArray(rec[2]) && rec[2][0]) || '';
+  }
+
+  function moyutaiGetOutfitWorkLabel(o) {
+    if (!o) return '';
+    return String(o[7] || o[5] || '').trim();
+  }
+
+  async function moyutaiSyncFromAtlas() {
+    const activeCharIds = moyutaiGetActiveAtlasCharIndices();
+    const activeOutfitIds = moyutaiGetActiveAtlasOutfitIndices();
+    if (!activeCharIds.length && !activeOutfitIds.length) {
+      showToast('同人图鉴当前没有绿灯角色或已穿戴服装', true);
+      return;
+    }
+    const limit = moyutaiGetMaxChars(moyutaiState, moyutaiInspectChatu8());
+    let addedChars = 0;
+    let addedOutfits = 0;
+    for (const idx of activeCharIds) {
+      if (moyutaiState.chars.length >= limit) break;
+      if (moyutaiState.chars.some((c) => c.idx === idx)) continue;
+      const rec = records[idx];
+      if (!rec) continue;
+      const raw = (await fetchCharContentsByIndices([idx])).get(idx) || '';
+      const parsed = moyutaiParseCharPrompt(raw, rec, true);
+      moyutaiState.chars.push({
+        idx,
+        name: rec[0] || `角色#${idx}`,
+        work: moyutaiGetCharWorkLabel(idx, rec),
+        gender: parsed.gender || 'female',
+        ctag: parsed.ctag || '',
+        appearance: parsed.appearance || '',
+        body: parsed.body || '',
+        defaultOutfit: parsed.defaultOutfit || '',
+        stripDefaultOutfit: true,
+        center: null,
+        uc: '',
+        rawOverride: '',
+        customTags: [],
+        _rawContent: raw,
+      });
+      addedChars++;
+    }
+    for (const oIdx of activeOutfitIds) {
+      const o = outfits[oIdx];
+      if (!o) continue;
+      const title = o[0] || '服装';
+      if (moyutaiState.blocks.some((b) => b.kind === 'outfit' && b.title === title)) continue;
+      const tags = await moyutaiLoadOutfitTags(oIdx, o);
+      if (!tags) continue;
+      moyutaiState.blocks.push(moyutaiCreateBlock({
+        kind: 'outfit',
+        title,
+        tagsText: tags,
+        origTagsText: tags,
+        targetCharIdx: moyutaiState.chars.length > 0 ? 0 : -1,
+        sourceMeta: { source: moyutaiGetOutfitWorkLabel(o) || '服装库' },
+      }));
+      addedOutfits++;
+    }
+    if (addedChars > 0) {
+      moyutaiState.activeScope = moyutaiState.chars.length - 1;
+      moyutaiState.activeDragChar = moyutaiState.activeScope;
+    }
+    moyutaiSaveState();
+    renderMoyutaiTab();
+    if (addedChars || addedOutfits) {
+      showToast(`🔗 已从同人图鉴同步 ${addedChars} 位绿灯角色、${addedOutfits} 套服装`);
+    } else {
+      showToast('同人图鉴当前的绿灯角色与服装已在摸鱼台中');
+    }
+  }
+
   async function moyutaiAddCharacterByIdx(idx) {
     const checkSlot = () => {
       const limit = moyutaiGetMaxChars(moyutaiState, moyutaiInspectChatu8());
@@ -312,7 +1028,7 @@
     moyutaiState.chars.push({
       idx,
       name: rec[0] || `角色#${idx}`,
-      work: (rec[2] && rec[2][0]) || '',
+      work: moyutaiGetCharWorkLabel(idx, rec),
       gender: parsed.gender || 'female',
       ctag: parsed.ctag || '',
       appearance: parsed.appearance || '',
@@ -337,9 +1053,9 @@
     return eggExtractCleanAtlasOutfitTags(content, outfit) || moyutaiParseOutfitPrompt(outfit);
   }
 
-  // 一键随机摸鱼：随机选 1 位角色（优先绿灯）+ 1 张彩蛋 + 1 套服装
+  // 一键随机摸鱼：随机选 1 位角色（优先绿灯）+ 1 张彩蛋 + 1 套服装（优先已穿戴）
   async function moyutaiLuckyRoll() {
-    const activeIds = typeof currentActive !== 'undefined' && currentActive instanceof Set ? Array.from(currentActive) : [];
+    const activeIds = moyutaiGetActiveAtlasCharIndices();
     const recs = Array.isArray(records) ? records : [];
     if (moyutaiState.chars.length === 0) {
       const pickIdx = activeIds.length
@@ -357,8 +1073,11 @@
       }
     }
     const outfitList = Array.isArray(outfits) ? outfits : [];
+    const activeOutfitIds = moyutaiGetActiveAtlasOutfitIndices();
     if (outfitList.length) {
-      const idx = Math.floor(Math.random() * outfitList.length);
+      const idx = activeOutfitIds.length
+        ? activeOutfitIds[Math.floor(Math.random() * activeOutfitIds.length)]
+        : Math.floor(Math.random() * outfitList.length);
       const o = outfitList[idx];
       const tags = await moyutaiLoadOutfitTags(idx, o);
       if (tags) {
@@ -369,7 +1088,7 @@
           tagsText: tags,
           origTagsText: tags,
           targetCharIdx: moyutaiState.chars.length > 0 ? 0 : -1,
-          sourceMeta: { source: o[1] || '服装库' },
+          sourceMeta: { source: moyutaiGetOutfitWorkLabel(o) || '服装库' },
         }));
       }
     }
@@ -444,7 +1163,8 @@
       moyutaiSaveState();
       renderMoyutaiTab();
       const stateSnapshot = JSON.parse(JSON.stringify(moyutaiStripRawForStorage(moyutaiState)));
-      transaction = moyutaiApplyChatu8SandboxOverrides(chatu8.conf, stateSnapshot.sandbox, effBackend);
+      const activeAspect = moyutaiGetActiveAspect(stateSnapshot);
+      transaction = moyutaiApplyChatu8SandboxOverrides(chatu8.conf, stateSnapshot.sandbox, effBackend, { aspect: activeAspect });
       onResponse = (resp) => {
         if (finished || !resp || String(resp.id) !== reqId) return;
         if (!resp.success || !resp.imageData) {
@@ -461,7 +1181,7 @@
           negative: inspector.rawUserNegative,
           backend: effBackend,
           styleName: inspector.style.presetName || '默认',
-          aspectLabel: '智绘姬画风尺寸',
+          aspectLabel: activeAspect.w ? `${activeAspect.w}×${activeAspect.h}` : '智绘姬画风尺寸',
           seedHint: (effBackend === 'novelai' ? stateSnapshot.sandbox.naiSeed : stateSnapshot.sandbox.comfySeed) || '-1',
           ts: Date.now(),
           stateSnapshot,
@@ -477,6 +1197,7 @@
       timer = setTimeout(() => fail('等待出图超过 180 秒，已恢复智绘姬原配置。'), 180000);
       const payload = { id: reqId, prompt: inspector.rawBlocksPrompt };
       if (inspector.rawUserNegative) payload.negative_prompt = inspector.rawUserNegative;
+      if (activeAspect.w && activeAspect.h) { payload.width = activeAspect.w; payload.height = activeAspect.h; }
       await eventSource.emit('generate-image-request', payload);
     } catch (err) {
       fail('发送生图请求失败 · ' + (err.message || err));
@@ -558,9 +1279,146 @@
     });
   }
 
-  // ==================== 中英文词典自动补全 ====================
-  function moyutaiBindAutocomplete(inputEl, menuEl) {
+  // ==================== 惰性 O(1) 图鉴角色倒排桶 + 角色/作品中文反查表 ====================
+  let moyutaiAtlasIdxCache = null;
+  function moyutaiEnsureAtlasSearchIndex() {
+    const recs = Array.isArray(records) ? records : [];
+    if (moyutaiAtlasIdxCache && moyutaiAtlasIdxCache.len === recs.length) return moyutaiAtlasIdxCache;
+    const tagZhMap = new Map();
+    const bucket1 = new Map();
+    const bucket2 = new Map();
+    const addBucket = (map, key, idx) => {
+      if (!key) return;
+      let arr = map.get(key);
+      if (!arr) { arr = []; map.set(key, arr); }
+      if (arr.length < 400) arr.push(idx);
+    };
+    const wMap = typeof workByTag !== 'undefined' && workByTag instanceof Map ? workByTag : null;
+    if (wMap) {
+      for (const [wt, wi] of wMap.entries()) {
+        const wzh = (wi && (wi.cnLabel || wi.name || wi.zh)) ? String(wi.cnLabel || wi.name || wi.zh) : '';
+        if (wt && wzh) tagZhMap.set(tagZhNormKey(wt), `📚 ${wzh}`);
+      }
+    }
+    for (let i = 0; i < recs.length; i++) {
+      const r = recs[i];
+      if (!r || !r[0]) continue;
+      const name = String(r[0] || '');
+      const rawCtag = (typeof r[6] === 'string' && r[6].trim())
+        ? r[6].trim()
+        : (typeof r[3] === 'string' && r[3] && typeof extractCtag === 'function' ? String(extractCtag(r[3]) || '').trim() : '');
+      const ctag = (rawCtag && !/[\u4e00-\u9fff]/.test(rawCtag)) ? rawCtag : '';
+      const wk = typeof moyutaiGetCharWorkLabel === 'function' ? moyutaiGetCharWorkLabel(i, r) : '';
+      if (ctag) {
+        const normC = tagZhNormKey(ctag);
+        if (normC && !tagZhMap.has(normC)) tagZhMap.set(normC, `👤 ${name}${wk ? `(${wk})` : ''}`);
+      }
+      const nameLow = name.toLowerCase();
+      if (nameLow.length >= 1) addBucket(bucket1, nameLow[0], i);
+      if (nameLow.length >= 2) addBucket(bucket2, nameLow.slice(0, 2), i);
+      if (ctag) {
+        const cLow = ctag.toLowerCase();
+        if (cLow.length >= 2) addBucket(bucket2, cLow.slice(0, 2), i);
+      }
+      if (Array.isArray(r[1])) {
+        for (let ai = 0; ai < Math.min(r[1].length, 5); ai++) {
+          const ap = String(r[1][ai] || '').trim().toLowerCase();
+          if (ap.length >= 1) addBucket(bucket1, ap[0], i);
+          if (ap.length >= 2) addBucket(bucket2, ap.slice(0, 2), i);
+        }
+      }
+    }
+    moyutaiAtlasIdxCache = { len: recs.length, tagZhMap, bucket1, bucket2 };
+    return moyutaiAtlasIdxCache;
+  }
+
+  function moyutaiLookupAtlasTagZh(normKey) {
+    if (!normKey) return '';
+    const idx = moyutaiEnsureAtlasSearchIndex();
+    return idx.tagZhMap.get(normKey) || '';
+  }
+
+  function moyutaiExtractRecordEnglishCtag(r) {
+    if (!r) return '';
+    const raw = (typeof r[6] === 'string' && r[6].trim())
+      ? r[6].trim()
+      : (typeof r[3] === 'string' && r[3] && typeof extractCtag === 'function' ? String(extractCtag(r[3]) || '').trim() : '');
+    if (!raw || /[\u4e00-\u9fff]/.test(raw)) return '';
+    return raw;
+  }
+
+  function moyutaiExtractRecordEnglishWtag(i, r) {
+    const raw = (r && typeof r[7] === 'string' && r[7].trim())
+      ? r[7].trim()
+      : ((Array.isArray(recordWorkTag) && recordWorkTag[i]) ? String(recordWorkTag[i]).trim() : '');
+    if (!raw || /[\u4e00-\u9fff]/.test(raw)) return '';
+    return raw;
+  }
+
+  function moyutaiSearchAtlasCharsFast(rawQuery, limit = 6) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return [];
+    const isAscii = /^[a-z0-9_\s-]+$/.test(q);
+    if (isAscii && q.length < 2) return [];
+    const recs = Array.isArray(records) ? records : [];
+    if (!recs.length) return [];
+    const cache = moyutaiEnsureAtlasSearchIndex();
+    const seen = new Set();
+    const prefixHits = [];
+    const subHits = [];
+
+    const checkIdx = (i) => {
+      if (seen.has(i)) return;
+      const r = recs[i];
+      if (!r) return;
+      const ctag = moyutaiExtractRecordEnglishCtag(r);
+      if (!ctag) return;
+      const name = String(r[0] || '');
+      const nameL = name.toLowerCase();
+      const ctagL = ctag.toLowerCase();
+      const keysArr = Array.isArray(r[1]) ? r[1] : [];
+      let aliasPrefix = false;
+      let aliasMatch = false;
+      for (let ki = 0; ki < keysArr.length; ki++) {
+        const kl = String(keysArr[ki] || '').toLowerCase();
+        if (!kl) continue;
+        if (kl.startsWith(q)) { aliasPrefix = true; aliasMatch = true; break; }
+        if (kl.includes(q)) aliasMatch = true;
+      }
+      const isPrefix = nameL.startsWith(q) || ctagL.startsWith(q) || aliasPrefix;
+      const isMatch = isPrefix || nameL.includes(q) || ctagL.includes(q) || aliasMatch;
+      if (!isMatch) return;
+      seen.add(i);
+      const wk = typeof moyutaiGetCharWorkLabel === 'function' ? moyutaiGetCharWorkLabel(i, r) : '';
+      const wtag = moyutaiExtractRecordEnglishWtag(i, r);
+      const item = { idx: i, name, wk, ctag, wtag };
+      if (isPrefix) prefixHits.push(item);
+      else subHits.push(item);
+    };
+
+    const cand2 = q.length >= 2 ? cache.bucket2.get(q.slice(0, 2)) : null;
+    if (cand2) {
+      for (let k = 0; k < cand2.length && prefixHits.length < limit; k++) checkIdx(cand2[k]);
+    }
+    if (prefixHits.length + subHits.length < limit) {
+      const cand1 = cache.bucket1.get(q[0]);
+      if (cand1) {
+        for (let k = 0; k < cand1.length && (prefixHits.length + subHits.length) < limit * 2; k++) checkIdx(cand1[k]);
+      }
+    }
+    if (prefixHits.length + subHits.length < limit && q.length >= 2) {
+      const stepCap = Math.min(recs.length, 45000);
+      for (let i = 0; i < stepCap && (prefixHits.length + subHits.length) < limit; i++) {
+        checkIdx(i);
+      }
+    }
+    return [...prefixHits, ...subHits].slice(0, limit);
+  }
+
+  // ==================== 中英文词典 + 框内角色名半字联想自动补全 ====================
+  function moyutaiBindAutocomplete(inputEl, menuEl, opts = {}) {
     if (!inputEl || !menuEl) return;
+    const allowChars = opts.allowChars !== false && !String(inputEl.id || '').includes('neg');
     let timer;
     const hide = () => {
       clearTimeout(timer);
@@ -577,23 +1435,66 @@
     };
     const update = () => {
       const { value, from, to } = getSegment();
-      const hits = moyutaiSearchAutocomplete(value.slice(from, to).trim(), 14);
-      if (!hits.length) { hide(); return; }
-      menuEl.innerHTML = hits.map((h) =>
+      const seg = value.slice(from, to).trim();
+      if (!seg) { hide(); return; }
+      const charOnly = seg.startsWith('@') || seg.startsWith('＠');
+      const cleanQ = charOnly ? seg.slice(1).trim() : seg;
+      if (!cleanQ) { hide(); return; }
+      const charHits = allowChars ? moyutaiSearchAtlasCharsFast(cleanQ, charOnly ? 10 : 5) : [];
+      const tagHits = charOnly ? [] : moyutaiSearchAutocomplete(cleanQ, 8);
+      if (!charHits.length && !tagHits.length) { hide(); return; }
+
+      const charHtml = charHits.map((c) => {
+        const onlyName = c.ctag;
+        const withWork = [c.ctag, c.wtag].filter(Boolean).join(', ');
+        return `
+          <div class="fg-ac-char-row">
+            <button type="button" class="fg-ac-char-main" data-ac-tag="${moyutaiEscapeHtml(onlyName)}" title="点主行：仅插入英文角色标签">
+              <span class="fg-ac-char-title">👤 ${moyutaiEscapeHtml(c.name)}${c.wk ? ` <span style="font-weight:500;opacity:.72;">· ${moyutaiEscapeHtml(c.wk)}</span>` : ''}</span>
+              <span class="fg-ac-char-sub">${moyutaiEscapeHtml(onlyName)}${c.wtag ? ` ｜ ${moyutaiEscapeHtml(c.wtag)}` : ''}</span>
+            </button>
+            <div class="fg-ac-char-btns">
+              ${c.wtag ? `<button type="button" class="fg-nb xs" data-ac-tag="${moyutaiEscapeHtml(withWork)}" title="插入英文角色 + 作品标签">+作品</button>` : ''}
+              <button type="button" class="fg-nb xs gold" data-ac-tag="${moyutaiEscapeHtml(withWork || onlyName)}" data-ac-full-idx="${c.idx}" title="拉取并插入完整英文外貌标签">+完整</button>
+            </div>
+          </div>`;
+      }).join('');
+
+      const tagHtml = tagHits.map((h) =>
         '<button type="button" class="fg-ac-item" data-ac-tag="' + moyutaiEscapeHtml(h.en) + '">' +
-        '<span class="fg-ac-zh">' + moyutaiEscapeHtml(h.zh || h.en) + '</span> ' +
-        '<span class="fg-ac-en">' + moyutaiEscapeHtml(h.en) + '</span></button>'
+        '<span class="fg-ac-en" style="font-weight:700;color:var(--nai-text);opacity:1;">' + moyutaiEscapeHtml(h.en) + '</span> ' +
+        '<span class="fg-ac-zh" style="font-weight:500;opacity:.75;">' + moyutaiEscapeHtml(h.zh || '') + '</span></button>'
       ).join('');
+
+      menuEl.innerHTML = charHtml + tagHtml;
       menuEl.classList.add('open');
     };
-    const select = (button) => {
+    const insertTagText = (tagStr) => {
+      const clean = String(tagStr || '').trim();
+      if (!clean) { hide(); return; }
       const { value, from, to } = getSegment();
       const space = from && value[from - 1] !== '\n' ? ' ' : '';
       const comma = to === value.length ? ', ' : '';
       inputEl.focus({ preventScroll: true });
-      inputEl.setRangeText(space + button.dataset.acTag + comma, from, to, 'end');
+      inputEl.setRangeText(space + clean + comma, from, to, 'end');
       inputEl.dispatchEvent(new topWin.Event('input', { bubbles: true }));
       hide();
+    };
+    const select = async (button) => {
+      const fullIdxRaw = button.dataset.acFullIdx;
+      if (fullIdxRaw !== undefined && fullIdxRaw !== '') {
+        const idx = Number(fullIdxRaw);
+        const r = Array.isArray(records) ? records[idx] : null;
+        if (r && typeof fetchCharContentsByIndices === 'function') {
+          try {
+            const raw = (await fetchCharContentsByIndices([idx])).get(idx) || '';
+            const parsed = moyutaiParseCharPrompt(raw, r, true);
+            const parts = [parsed.ctag || moyutaiExtractRecordEnglishCtag(r), moyutaiExtractRecordEnglishWtag(idx, r), parsed.appearance, parsed.body].filter(Boolean);
+            if (parts.length) { insertTagText(parts.join(', ')); return; }
+          } catch {}
+        }
+      }
+      insertTagText(button.dataset.acTag);
     };
     menuEl.addEventListener('pointerdown', (event) => {
       if (event.target.closest('[data-ac-tag]')) event.preventDefault();
@@ -607,11 +1508,11 @@
     });
     inputEl.addEventListener('input', (event) => {
       clearTimeout(timer);
-      if (!event.isComposing) timer = setTimeout(update, 90);
+      if (!event.isComposing) timer = setTimeout(update, 120);
     });
     inputEl.addEventListener('compositionend', () => {
       clearTimeout(timer);
-      timer = setTimeout(update, 90);
+      timer = setTimeout(update, 120);
     });
     inputEl.addEventListener('blur', (event) => {
       if (!menuEl.contains(event.relatedTarget)) hide();
@@ -631,65 +1532,113 @@
   function moyutaiRenderBlocksSection(list, titleText, addBtnId, addBtnLabel) {
     if (!list.length) {
       return `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:6px;border-top:1px dashed var(--nai-border);">
-          <span style="font-size:11px;color:var(--nai-muted);">${titleText}（暂无）</span>
-          <button type="button" class="fg-nb xs" id="${addBtnId}">${addBtnLabel}</button>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-top:4px;">
+          <span style="font-size:11.5px;color:var(--nai-text);font-weight:800;">${titleText}（点右侧直接叠积木，不跳页）</span>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <button type="button" class="fg-nb xs gold" data-open-pick="eggs">＋挑彩蛋</button>
+            <button type="button" class="fg-nb xs" data-open-pick="outfits">＋挑服装</button>
+            <button type="button" class="fg-nb xs" id="${addBtnId}">${addBtnLabel}</button>
+          </div>
         </div>
       `;
     }
+    const blurOn = moyutaiState.blurEggs !== false;
     return `
       <div style="padding-top:6px;border-top:1px dashed var(--nai-border);display:flex;flex-direction:column;gap:6px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-          <span style="font-size:11px;color:var(--nai-muted);font-weight:700;">${titleText}（${list.length} 块 · 点块改词或拆入大框）</span>
-          <button type="button" class="fg-nb xs" id="${addBtnId}">${addBtnLabel}</button>
+          <span style="font-size:11.5px;color:var(--nai-text);font-weight:800;">${titleText}（${list.length} 块 · 像乐高一样拼装）</span>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <button type="button" class="fg-nb xs gold" data-open-pick="eggs">＋挑彩蛋</button>
+            <button type="button" class="fg-nb xs" data-open-pick="outfits">＋挑服装</button>
+            <button type="button" class="fg-nb xs" id="${addBtnId}">${addBtnLabel}</button>
+          </div>
         </div>
         <div class="fg-blk-list">
           ${list.map((blk) => {
             const bi = moyutaiState.blocks.findIndex((x) => x.id === blk.id);
             const kMeta = MOYUTAI_BLOCK_KINDS[blk.kind] || MOYUTAI_BLOCK_KINDS.custom;
             const wDisp = `${Math.round(blk.weight * 100) / 100}x`;
+            const tokCount = String(blk.tagsText || '').split(',').map((s) => s.trim()).filter(Boolean).length;
+            const thumb = blk.sourceMeta && blk.sourceMeta.thumbUrl ? blk.sourceMeta.thumbUrl : '';
+            const targetChar = blk.targetCharIdx >= 0 && moyutaiState.chars[blk.targetCharIdx] ? moyutaiState.chars[blk.targetCharIdx].name : '';
             const charTargetOpts = [
               `<option value="-1" ${blk.targetCharIdx === -1 ? 'selected' : ''}>全局画面</option>`,
               ...(blk.targetCharIdx === -2 ? [`<option value="-2" selected>已移除角色（请重绑）</option>`] : []),
               ...moyutaiState.chars.map((c, ci) => `<option value="${ci}" ${blk.targetCharIdx === ci ? 'selected' : ''}>→ 角色${ci + 1} ${moyutaiEscapeHtml(c.name)}</option>`),
             ].join('');
             return `
-              <div class="fg-blk${blk.enabled === false ? ' disabled' : ''}" style="--blk-accent:${kMeta.color};">
+              <div class="fg-blk${blk.enabled === false ? ' disabled' : ''}" style="--blk-accent:${kMeta.color};padding:6px 8px;">
                 <div class="fg-blk-hd">
-                  <div class="fg-blk-title-wrap">
+                  <div class="fg-blk-title-wrap" style="min-width:0;flex:1;">
                     <button type="button" class="fg-nb xs ${blk.enabled !== false ? 'active' : ''}" data-blk-toggle="${blk.id}" title="开关此积木">${blk.enabled !== false ? '👁️' : '🚫'}</button>
-                    <span class="fg-blk-title" data-blk-edit="${blk.id}" style="cursor:pointer;" title="点击展开修改原提示词">${kMeta.icon} ${moyutaiEscapeHtml(blk.title)}</span>
+                    ${thumb ? `<img class="fg-blk-thumb${blurOn ? ' is-blurred' : ''}" src="${moyutaiEscapeHtml(thumb)}" alt="" />` : ''}
+                    <span class="fg-blk-title" data-blk-edit="${blk.id}" style="cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="点击展开调权重与词条">${kMeta.icon} ${moyutaiEscapeHtml(blk.title)}</span>
+                    <span class="fg-blk-mod-tag" style="opacity:.85;">${tokCount}词</span>
+                    ${Array.isArray(blk.charGroups) && blk.charGroups.some((g) => String(g || '').trim()) ? `<span class="fg-blk-mod-tag" style="color:var(--nai-accent,#ec4899);">👥${blk.charGroups.filter((g) => String(g || '').trim()).length}槽</span>` : ''}
+                    ${targetChar ? `<span class="fg-blk-mod-tag">→${moyutaiEscapeHtml(targetChar)}</span>` : ''}
                     ${Math.abs(blk.weight - 1) > 0.01 ? `<span class="fg-blk-mod-tag">${wDisp}</span>` : ''}
-                    ${blk.isModified ? '<span class="fg-blk-mod-tag">已魔改</span>' : ''}
                   </div>
-                  <div class="fg-blk-ops">
-                    <button type="button" class="fg-nb xs" data-blk-unpack="${blk.id}" title="把这块积木的原英文拆入上方大框自由混改">⬆拆入框</button>
-                    <button type="button" class="fg-nb xs ${blk.editingText ? 'active' : ''}" data-blk-edit="${blk.id}">${blk.editingText ? '收起' : '✏️改词'}</button>
+                  <div class="fg-blk-ops" style="flex-shrink:0;">
+                    <button type="button" class="fg-nb xs" data-blk-up="${blk.id}" ${bi <= 0 ? 'disabled' : ''} title="上移">↑</button>
+                    <button type="button" class="fg-nb xs" data-blk-dn="${blk.id}" ${bi === moyutaiState.blocks.length - 1 ? 'disabled' : ''} title="下移">↓</button>
+                    <button type="button" class="fg-nb xs ${blk.editingText ? 'active' : ''}" data-blk-edit="${blk.id}">${blk.editingText ? '收起' : '✏️'}</button>
                     <button type="button" class="fg-nb xs danger" data-blk-del="${blk.id}">×</button>
                   </div>
                 </div>
+                ${!blk.editingText && blk.tagsText ? `<div class="fg-blk-preview-line" data-blk-edit="${blk.id}" title="点击展开修改或拆入正文">${moyutaiEscapeHtml(blk.tagsText)}</div>` : ''}
                 ${blk.editingText ? `
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;padding:4px 6px;background:var(--nai-surface);border-radius:6px;border:1px solid var(--nai-border);">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;padding:5px 6px;margin-top:4px;background:var(--nai-surface);border-radius:6px;border:1px solid var(--nai-border);">
                     <div style="display:flex;align-items:center;gap:3px;">
                       <span style="font-size:10.5px;color:var(--nai-muted);">权重</span>
                       <button type="button" class="fg-nb xs" data-blk-wdown="${blk.id}">−</button>
                       <span class="fg-blk-w-pill">${wDisp}</span>
                       <button type="button" class="fg-nb xs" data-blk-wup="${blk.id}">＋</button>
                     </div>
-                    ${blk.kind !== 'negative' && moyutaiState.chars.length > 0 ? `<select class="fg-nai-sel" style="width:auto;padding:2px 6px;font-size:11px;" data-blk-target="${blk.id}">${charTargetOpts}</select>` : ''}
+                    ${moyutaiState.chars.length > 0 ? `<select class="fg-nai-sel" style="width:auto;padding:2px 6px;font-size:11px;" data-blk-target="${blk.id}">${charTargetOpts}</select>` : ''}
                     <div style="display:flex;gap:3px;">
+                      <button type="button" class="fg-nb xs" data-blk-unpack="${blk.id}" title="合并进上方正文并移除此积木（自动去重）">⬆拆入正文</button>
+                      <button type="button" class="fg-nb xs" data-blk-softclean="${blk.id}" title="一键剔除画师/画质/发色瞳色词（点「↺原版」可随时恢复）">🧹软洗</button>
                       ${blk.isModified ? `<button type="button" class="fg-nb xs" data-blk-reset="${blk.id}">↺原版</button>` : ''}
                       <button type="button" class="fg-nb xs" data-blk-save="${blk.id}">⭐存我的</button>
-                      <button type="button" class="fg-nb xs" data-blk-up="${blk.id}" ${bi <= 0 ? 'disabled' : ''}>↑</button>
-                      <button type="button" class="fg-nb xs" data-blk-dn="${blk.id}" ${bi === moyutaiState.blocks.length - 1 ? 'disabled' : ''}>↓</button>
                     </div>
                   </div>
-                  <div class="fg-ac-wrap">
+                  <div class="fg-ac-wrap" style="margin-top:4px;">
                     <textarea class="fg-nai-ta" rows="3" data-blk-ta="${blk.id}">${moyutaiEscapeHtml(blk.tagsText)}</textarea>
                     <div class="fg-ac-menu" data-blk-ac="${blk.id}"></div>
                   </div>
-                  <div data-live-pills="blk" data-blk-id="${blk.id}">${moyutaiRenderBilingualPills(blk.tagsText, { variant: blk.kind === 'negative' ? 'neg' : '', maxShow: 24 })}</div>
-                ` : moyutaiRenderBilingualPills(blk.tagsText, { variant: blk.kind === 'negative' ? 'neg' : '', removableAttr: `data-blk-deltok="${blk.id}" data-tok-idx`, maxShow: 18 })}
+                  <div style="font-size:10px;color:var(--nai-muted);margin-top:4px;">点词条「＋」单独放入正文，点「×」仅从积木移除</div>
+                  <div data-live-pills="blk" data-blk-id="${blk.id}" style="margin-top:3px;">${moyutaiRenderBilingualPills(blk.tagsText, { blkPickId: blk.id, removableAttr: `data-blk-deltok="${blk.id}" data-tok-idx`, variant: blk.kind === 'negative' ? 'neg' : '', maxShow: 48 })}</div>
+                  ${Array.isArray(blk.charGroups) && blk.charGroups.length ? `
+                    <div class="fg-blk-cg-wrap">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                        <span style="font-size:11px;font-weight:800;color:var(--nai-accent,#ec4899);">👥 分角色槽词（按顺位发给对应角色）</span>
+                        ${moyutaiState.chars.length < blk.charGroups.length ? `<button type="button" class="fg-nb xs gold" data-blk-fillchars="${blk.id}">＋补齐至 ${blk.charGroups.length} 个角色位</button>` : ''}
+                      </div>
+                      ${blk.charGroups.map((cgTxt, gi) => {
+                        const targetCi = (Array.isArray(blk.charGroupTargets) && Number.isInteger(blk.charGroupTargets[gi])) ? blk.charGroupTargets[gi] : gi;
+                        const clr = MOYUTAI_CHAR_COLORS[(targetCi >= 0 ? targetCi : gi) % MOYUTAI_CHAR_COLORS.length];
+                        const gTag = moyutaiInferGroupGender(cgTxt);
+                        const gBadge = gTag === 'male' ? '♂' : (gTag === 'female' ? '♀' : '');
+                        const slotTargetOpts = [
+                          ...moyutaiState.chars.map((c, ci) => `<option value="${ci}" ${targetCi === ci ? 'selected' : ''}>→ 角色${ci + 1} ${moyutaiEscapeHtml(c.name || '')}${c.enabled === false ? '(关)' : ''}</option>`),
+                          `<option value="-1" ${targetCi === -1 ? 'selected' : ''}>→ 全局主画面</option>`,
+                          `<option value="-2" ${targetCi === -2 ? 'selected' : ''}>🚫 暂不发送</option>`,
+                        ].join('');
+                        return `
+                          <div class="fg-blk-cg-card">
+                            <div class="fg-blk-cg-hd">
+                              <span style="color:${clr};white-space:nowrap;">● 槽${gi + 1}${gBadge}</span>
+                              <select class="fg-nai-sel" style="flex:1;min-width:0;padding:2px 6px;font-size:11px;" data-blk-cg-target="${blk.id}" data-cg-idx="${gi}" title="指定此槽词条插入到哪个角色位置">${slotTargetOpts}</select>
+                              <button type="button" class="fg-nb xs" data-blk-cg-clean="${blk.id}" data-cg-idx="${gi}" title="剔除此角色槽的画师/外貌词">🧹软洗</button>
+                            </div>
+                            <textarea class="fg-nai-ta" rows="2" style="min-height:46px;font-size:11.5px;" data-blk-cg-ta="${blk.id}" data-cg-idx="${gi}" placeholder="该角色的专属动作/表情词...">${moyutaiEscapeHtml(cgTxt || '')}</textarea>
+                            <div data-live-pills="blkCg" data-blk-id="${blk.id}" data-cg-idx="${gi}">${moyutaiRenderBilingualPills(cgTxt || '', { blkPickId: `${blk.id}::cg::${gi}`, removableAttr: `data-blk-cg-deltok="${blk.id}" data-cg-idx="${gi}" data-tok-idx`, maxShow: 36 })}</div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  ` : ''}
+                ` : ''}
               </div>
             `;
           }).join('')}
@@ -725,112 +1674,163 @@
       const curNegVal = sb.mode === 'custom' ? sb.negativePrompt : style.negativePrompt;
       const posBlocks = moyutaiState.blocks.filter((b) => b.kind !== 'negative');
 
-      const styleThreeBoxesHtml = moyutaiState.styleBoxOpen ? `
+      const styleEditorHtml = moyutaiState.styleBoxOpen ? `
         <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;padding-top:6px;border-top:1px dashed var(--nai-border);">
+          <div style="font-size:10.5px;color:var(--nai-green-tx);font-weight:600;">⚡ 修改即实时生效（仅作用于摸鱼台沙盒，绝不覆盖智绘姬原预设）</div>
           <div class="fg-cfg-field">
-            <label>前置画风串（Fixed Prompt · 可整串粘贴）</label>
-            <textarea class="fg-nai-ta" rows="3" id="fg_m_l_style_front" placeholder="像智绘姬一样整串粘贴前置画风...">${moyutaiEscapeHtml(curFrontVal)}</textarea>
+            <label>前置画风串（Fixed Prompt）</label>
+            <textarea class="fg-nai-ta" rows="3" id="fg_m_l_style_front" placeholder="直接修改或整串粘贴前置画风...">${moyutaiEscapeHtml(curFrontVal)}</textarea>
             ${moyutaiState.styleShowZh && curFrontVal ? moyutaiRenderBilingualPills(curFrontVal, { variant: 'style', maxShow: 24 }) : ''}
           </div>
           <div class="fg-cfg-field">
             <label>后置画质串（Fixed Prompt End）</label>
-            <textarea class="fg-nai-ta" rows="2" id="fg_m_l_style_end">${moyutaiEscapeHtml(curEndVal)}</textarea>
+            <textarea class="fg-nai-ta" rows="2" id="fg_m_l_style_end" placeholder="后置画质/收尾词...">${moyutaiEscapeHtml(curEndVal)}</textarea>
           </div>
           <div class="fg-cfg-field">
-            <label>画风默认负面（Negative Prompt）</label>
-            <textarea class="fg-nai-ta" rows="2" id="fg_m_l_style_neg">${moyutaiEscapeHtml(curNegVal)}</textarea>
-            ${moyutaiState.styleShowZh && curNegVal ? moyutaiRenderBilingualPills(curNegVal, { variant: 'neg', maxShow: 20 }) : ''}
+            <label>默认负面串（Style Negative）</label>
+            <textarea class="fg-nai-ta" rows="2" id="fg_m_l_style_neg" style="border-color:rgba(225,29,72,.3);" placeholder="画风自带默认负面词...">${moyutaiEscapeHtml(curNegVal)}</textarea>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;">
             <div style="display:flex;gap:4px;flex-wrap:wrap;">
-              <button type="button" class="fg-nb xs gold" id="fg_m_l_style_apply">✓ 应用沙盒画风</button>
               <button type="button" class="fg-nb xs" id="fg_m_l_style_save">⭐ 存本机画风</button>
-              ${sb.mode !== 'follow' ? `<button type="button" class="fg-nb xs" id="fg_m_l_style_follow">↺ 跟随智绘姬</button>` : ''}
+              ${sb.mode !== 'follow' ? `<button type="button" class="fg-nb xs" id="fg_m_l_style_follow">↺ 恢复跟随智绘姬</button>` : ''}
             </div>
             <label style="display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--nai-muted);cursor:pointer;">
               <input type="checkbox" id="fg_m_style_show_zh" ${moyutaiState.styleShowZh ? 'checked' : ''} /> 词典对照
             </label>
           </div>
         </div>
-      ` : '';
-
-      return `
-        <div class="fg-nai-sec">
-          <div class="fg-nai-sec-hd">
-            <span class="fg-nai-sec-title">🎨 画风预设（沿用智绘姬分辨率）</span>
-            <div style="display:flex;gap:4px;">
-              <button type="button" class="fg-nb xs ${moyutaiState.styleBoxOpen ? 'active' : ''}" id="fg_m_toggle_style_box">${moyutaiState.styleBoxOpen ? '▲ 收起三框' : '▼ 三框编辑'}</button>
-              <button type="button" class="fg-nb xs" data-goto-asset="styles">封面库</button>
-            </div>
+      ` : `
+        <div class="fg-style-preview-box">
+          <div class="fg-style-preview-row">
+            <span class="fg-style-preview-lbl">前置</span>
+            <span class="fg-style-preview-val">${moyutaiEscapeHtml(curFrontVal || '（空 · 未配置前置画风串）')}</span>
           </div>
-          <select class="fg-nai-sel" id="fg_m_style_preset_sel" style="padding:5px 8px;font-size:12px;">
-            <option value="__follow__" ${curSelVal === '__follow__' ? 'selected' : ''}>跟随智绘姬当前 (${moyutaiEscapeHtml(chatu8.activeYusheId || '默认')})</option>
-            ${yNames.map((n) => `<option value="preset:${moyutaiEscapeHtml(n)}" ${curSelVal === `preset:${n}` ? 'selected' : ''}>借用智绘姬：${moyutaiEscapeHtml(n)}</option>`).join('')}
-            <option value="__custom__" ${curSelVal === '__custom__' ? 'selected' : ''}>✏️ 摸鱼台沙盒自定义三框（0 污染）</option>
+          ${curEndVal ? `
+            <div class="fg-style-preview-row">
+              <span class="fg-style-preview-lbl">后置</span>
+              <span class="fg-style-preview-val">${moyutaiEscapeHtml(curEndVal)}</span>
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      const posText = moyutaiGetPositiveText();
+      const posTokCount = posText ? posText.split(',').map((s) => s.trim()).filter(Boolean).length : 0;
+      const activeAtlasCount = moyutaiGetActiveAtlasCharIndices().length;
+
+      const qNegCount = moyutaiState.customNegative ? moyutaiState.customNegative.split(',').map((s) => s.trim()).filter(Boolean).length : 0;
+      return `
+        <!-- 1行极简画风条（不占屏，点✏️再展开三框编辑） -->
+        <div class="fg-compact-row">
+          <span style="font-size:12px;flex-shrink:0;">🎨</span>
+          <select class="fg-nai-sel" id="fg_m_style_preset_sel" style="flex:1 1 auto;min-width:0;padding:4px 6px;font-size:12px;">
+            <option value="__follow__" ${curSelVal === '__follow__' ? 'selected' : ''}>画风: 跟随 (${moyutaiEscapeHtml(chatu8.activeYusheId || '默认')})</option>
+            ${yNames.map((n) => `<option value="preset:${moyutaiEscapeHtml(n)}" ${curSelVal === `preset:${n}` ? 'selected' : ''}>画风: ${moyutaiEscapeHtml(n)}</option>`).join('')}
+            <option value="__custom__" ${curSelVal === '__custom__' ? 'selected' : ''}>✏️ 摸鱼台自定义画风</option>
           </select>
-          ${styleThreeBoxesHtml}
+          <button type="button" class="fg-nb xs ${moyutaiState.styleBoxOpen ? 'active' : ''}" id="fg_m_toggle_style_box" style="flex-shrink:0;">${moyutaiState.styleBoxOpen ? '收起' : '✏️改串'}</button>
+          <button type="button" class="fg-nb xs" data-goto-asset="styles" style="flex-shrink:0;">封面</button>
+        </div>
+        ${moyutaiState.styleBoxOpen ? `<div class="fg-nai-sec">${styleEditorHtml}</div>` : ''}
+
+        <!-- 1行极简角色/积木入口条（横向可滑不折行） -->
+        <div class="fg-compact-row">
+          <div class="fg-compact-row-scroll">
+            <button type="button" class="fg-nb xs gold" data-open-pick="eggs">＋彩蛋</button>
+            <button type="button" class="fg-nb xs" data-open-pick="outfits">＋服装</button>
+            <button type="button" class="fg-nb xs" id="fg_m_sync_atlas_pos" title="同步同人图鉴绿灯角色">🔗同步${activeAtlasCount ? `(${activeAtlasCount})` : ''}</button>
+            ${moyutaiState.chars.map((c, ci) => `<button type="button" class="fg-nb xs ${c.enabled !== false ? 'active' : ''}" data-studio-page="chars">👤${moyutaiEscapeHtml(c.name || `角色${ci + 1}`)}</button>`).join('')}
+            <button type="button" class="fg-nb xs" id="fg_m_add_blk">＋空白块</button>
+          </div>
         </div>
 
-        <div class="fg-nai-sec" style="flex:1 1 auto;">
+        ${posBlocks.length ? `<div class="fg-nai-sec">${moyutaiRenderBlocksSection(posBlocks, '🧱 已挂积木', 'fg_m_add_blk_2', '＋空白')}</div>` : ''}
+
+        <!-- 主角：通栏撑满剩余全屏的正面提示词大框！ -->
+        <div class="fg-nai-sec fg-prompt-stage">
           <div class="fg-nai-sec-hd">
-            <span class="fg-nai-sec-title">✨ 正面提示词（全局画面 Base Prompt）</span>
-            <div style="display:flex;gap:4px;">
-              <button type="button" class="fg-nb xs gold" id="fg_m_lucky_roll">🎲 随机摸鱼</button>
-              <button type="button" class="fg-nb xs" data-open-dictionary="pos">📖 正面查词</button>
-              <button type="button" class="fg-nb xs" data-studio-page="assets">📦 加素材</button>
+            <div style="display:flex;gap:4px;align-items:center;">
+              <button type="button" class="fg-nb xs" id="fg_m_lucky_roll" title="随机摸鱼">🎲 随机</button>
+              <button type="button" class="fg-nb xs" data-open-dictionary="pos" title="打开词典">📖 查词</button>
+              <button type="button" class="fg-nb xs ${moyutaiRuntime.moodsOpen || moyutaiState.selectedMoods.length ? 'active' : ''}" id="fg_m_toggle_moods">✨ 氛围${moyutaiState.selectedMoods.length ? `(${moyutaiState.selectedMoods.length})` : ''}</button>
+              <button type="button" class="fg-nb xs danger" id="fg_m_clear_pos">✕ 清空</button>
             </div>
+            <span style="font-size:11px;color:var(--nai-muted);">${posTokCount} 词</span>
           </div>
-          <div class="fg-ac-wrap">
-            <textarea class="fg-nai-ta fg-prompt-hero" id="fg_m_pos_ta" rows="6" style="min-height:142px;" placeholder="直接打英文，或输入中文（如 微笑 / 教室 / 白丝 / 夕阳）自动弹出英文补全；不想手写也可以点右上角「🎲 随机摸鱼」或切到「📦 素材 / 👥 角色」页一键点选...">${moyutaiEscapeHtml(moyutaiGetPositiveText())}</textarea>
-            <div class="fg-ac-menu" id="fg_m_pos_ac"></div>
-          </div>
-          ${moyutaiState.editorMode === 'raw' ? `<button type="button" class="fg-nb xs" id="fg_m_exit_legacy_prompt">旧版整稿覆盖已开启 · 切回积木拼接</button>` : ''}
-          <div data-live-pills="pos">${moyutaiRenderBilingualPills(moyutaiGetPositiveText(), { maxShow: 36 })}</div>
-          <div style="display:flex;flex-direction:column;gap:4px;">
-            <span style="font-size:10.5px;color:var(--nai-muted);font-weight:700;">氛围快捷标签（点击开关）：</span>
-            <div class="fg-pills-wrap">
+          ${moyutaiRuntime.moodsOpen ? `
+            <div class="fg-pills-wrap" style="padding:2px 0;">
               ${MOYUTAI_QUICK_MOODS.map((m) => `
                 <button type="button" class="fg-nb xs ${moyutaiState.selectedMoods.includes(m.id) ? 'active' : ''}" data-mood-id="${m.id}">${moyutaiEscapeHtml(m.zh)}</button>
               `).join('')}
             </div>
+          ` : ''}
+          <div class="fg-ac-wrap fg-ac-stretch">
+            <textarea class="fg-nai-ta fg-prompt-hero" id="fg_m_pos_ta" placeholder="输入提示词描述画面，打半个角色名（如 芙宁 / @初音）或中文词自动补全；点主行只插角色名，点+作品/+完整按需补齐...">${moyutaiEscapeHtml(posText)}</textarea>
+            <div class="fg-ac-menu" id="fg_m_pos_ac"></div>
           </div>
-          ${moyutaiRenderBlocksSection(posBlocks, '🧱 已挂载正面积木', 'fg_m_add_blk', '＋空白积木')}
+          ${moyutaiState.editorMode === 'raw' ? `<button type="button" class="fg-nb xs" id="fg_m_exit_legacy_prompt">切回积木拼接模式</button>` : ''}
+          <div class="fg-prompt-foot-bar">
+            <button type="button" class="fg-nb xs ${moyutaiRuntime.activeTagSheet === 'pos' ? 'active' : ''}" data-open-tag-sheet="pos">🏷️ 译文对照 (<span data-tag-cnt="pos">${posTokCount}</span>)</button>
+            <span data-char-len="pos">${posText.length} 字符</span>
+          </div>
         </div>
       `;
     }
 
-    // ========== 页 2：🚫 负面专属页 ==========
+    // ========== 页 2：🚫 负面专属页（彻底纯文本编辑 · 0 块状堆积 · 原地改 UCP 与画风默认负面） ==========
     if (activePage === 'neg') {
-      const negBlocks = moyutaiState.blocks.filter((b) => b.kind === 'negative');
+      const curNegVal = sb.mode === 'custom' ? sb.negativePrompt : style.negativePrompt;
+      const negText = String(moyutaiState.customNegative || '');
+      const negTokCount = negText ? negText.split(',').map((s) => s.trim()).filter(Boolean).length : 0;
+      const quickNegs = [
+        ['去崩坏手脚', 'bad hands, extra fingers, missing fingers, bad anatomy'],
+        ['去文字水印', 'text, watermark, signature, username, logo'],
+        ['去Q版', 'chibi, sd'],
+        ['防多人', 'multiple girls, multiple boys, crowd'],
+        ['去NSFW', 'nsfw, nude, nipples, explicit'],
+      ];
+      const activeQuickCnt = quickNegs.filter(([, kw]) => negText.toLowerCase().includes(kw.split(',')[0].trim().toLowerCase())).length;
       return `
-        <div class="fg-nai-sec">
+        <div class="fg-nai-sec fg-prompt-stage">
           <div class="fg-nai-sec-hd">
-            <span class="fg-nai-sec-title">🛡️ 已自动继承的画风 / 引擎默认负面</span>
-            <button type="button" class="fg-nb xs" data-studio-page="config">⚙️ 调 UCP</button>
-          </div>
-          <div style="font-size:11px;color:var(--nai-muted);">
-            当前画风：<b>${moyutaiEscapeHtml(style.presetName || '默认')}</b>
-            ${style.autoNegativeText ? ` · 官网/引擎预设：<b>${moyutaiEscapeHtml(style.autoNegativeText)}</b>` : ''}
-          </div>
-          ${style.negativePrompt
-            ? moyutaiRenderBilingualPills(style.negativePrompt, { variant: 'neg', maxShow: 32 })
-            : `<div style="font-size:11px;color:var(--nai-muted);">（当前画风未设置默认负面串）</div>`}
-        </div>
-
-        <div class="fg-nai-sec" style="flex:1 1 auto;">
-          <div class="fg-nai-sec-hd">
-            <span class="fg-nai-sec-title">🚫 额外全局负面（Undesired Content）</span>
-            <div style="display:flex;gap:5px;">
-              <button type="button" class="fg-nb xs" data-open-dictionary="neg">📖 负面查词</button>
-              <button type="button" class="fg-nb xs danger" id="fg_m_clear_neg">清空</button>
+            <div style="display:flex;gap:4px;align-items:center;flex-wrap:nowrap;">
+              <button type="button" class="fg-nb xs" data-open-dictionary="neg">📖 查词</button>
+              <button type="button" class="fg-nb xs ${moyutaiRuntime.quickNegChipsOpen || activeQuickCnt ? 'active' : ''}" id="fg_m_toggle_quick_neg_chips">⚡ 常用${activeQuickCnt ? `(${activeQuickCnt})` : ''}</button>
+              <button type="button" class="fg-nb xs ${moyutaiRuntime.styleNegOpen ? 'active' : ''}" id="fg_m_toggle_style_neg">🛡️ 默认/UCP</button>
+              <button type="button" class="fg-nb xs danger" id="fg_m_clear_neg">✕ 清空</button>
             </div>
+            <span style="font-size:11px;color:var(--nai-muted);white-space:nowrap;">${negTokCount} 词</span>
           </div>
-          <div class="fg-ac-wrap">
-            <textarea class="fg-nai-ta fg-prompt-hero" id="fg_m_neg_ta" rows="6" style="min-height:150px;border-color:rgba(225,29,72,.35);" placeholder="输入不想出现在画面中的内容（如 nsfw, glasses, multiple girls, bad hands... 也支持直接打中文自动弹出英文补全）">${moyutaiEscapeHtml(moyutaiState.customNegative)}</textarea>
+          ${moyutaiRuntime.quickNegChipsOpen ? `
+            <div class="fg-pills-wrap" style="padding:2px 0;">
+              ${quickNegs.map(([lbl, kw]) => {
+                const on = negText.toLowerCase().includes(kw.split(',')[0].trim().toLowerCase());
+                return `<button type="button" class="fg-nb xs ${on ? 'active' : ''}" data-quick-neg="${moyutaiEscapeHtml(kw)}">${on ? '✓ ' : '＋ '}${lbl}</button>`;
+              }).join('')}
+            </div>
+          ` : ''}
+          ${moyutaiRuntime.styleNegOpen ? `
+            <div style="display:flex;flex-direction:column;gap:5px;padding:6px 0;border-bottom:1px dashed var(--nai-border);margin-bottom:2px;">
+              <div style="display:flex;align-items:center;gap:4px;">
+                <select class="fg-nai-sel" data-sb-field="naiUcp" style="flex:1;padding:4px 6px;font-size:11.5px;">
+                  <option value="" ${sb.naiUcp === '' ? 'selected' : ''}>UCP: 跟随智绘姬 (${moyutaiEscapeHtml(style.presetName || '默认')})</option>
+                  ${Object.entries(MOYUTAI_NAI_UCP_LABELS).map(([k, v]) => `<option value="${k}" ${sb.naiUcp === k ? 'selected' : ''}>UCP ${k}: ${v}</option>`).join('')}
+                </select>
+                ${sb.mode !== 'follow' ? `<button type="button" class="fg-nb xs" id="fg_m_l_style_follow">↺恢复</button>` : ''}
+                <button type="button" class="fg-nb xs danger" id="fg_m_clear_style_neg">清空</button>
+              </div>
+              <textarea class="fg-nai-ta" id="fg_m_l_style_neg" rows="4" style="min-height:96px;" placeholder="画风默认负面串（仅摸鱼台沙盒生效，不污染智绘姬原预设）...">${moyutaiEscapeHtml(curNegVal)}</textarea>
+            </div>
+          ` : ''}
+          <div class="fg-ac-wrap fg-ac-stretch">
+            <textarea class="fg-nai-ta fg-prompt-hero" id="fg_m_neg_ta" style="border-color:rgba(225,29,72,.22);" placeholder="输入不想出现在画面中的英文或中文词（自动联想纯英文 Tag，如 nsfw, glasses, bad hands...）">${moyutaiEscapeHtml(negText)}</textarea>
             <div class="fg-ac-menu" id="fg_m_neg_ac"></div>
           </div>
-          <div data-live-pills="neg">${moyutaiState.customNegative ? moyutaiRenderBilingualPills(moyutaiState.customNegative, { variant: 'neg', maxShow: 36 }) : ''}</div>
-          ${moyutaiRenderBlocksSection(negBlocks, '🚫 已挂载负面积木', 'fg_m_add_neg_blk', '＋添加负面块')}
+          <div class="fg-prompt-foot-bar">
+            <button type="button" class="fg-nb xs ${moyutaiRuntime.activeTagSheet === 'neg' ? 'active' : ''}" data-open-tag-sheet="neg">🏷️ 译文对照 (<span data-tag-cnt="neg">${negTokCount}</span>)</button>
+            <span data-char-len="neg">${negText.length} 字符</span>
+          </div>
         </div>
       `;
     }
@@ -861,16 +1861,17 @@
       const compactPins = moyutaiState.chars.length > 6;
 
       return `
-        <div class="fg-nai-sec">
-          <div class="fg-nai-sec-hd">
-            <span class="fg-nai-sec-title">👥 多人分角色工作台 · ${moyutaiEscapeHtml(limitLabel)}</span>
-            <div style="display:flex;gap:4px;flex-wrap:wrap;">
-              <button type="button" class="fg-nb xs gold" id="fg_m_add_blank_f">＋♀女</button>
-              <button type="button" class="fg-nb xs" id="fg_m_add_blank_m">＋♂男</button>
-              <button type="button" class="fg-nb xs ${moyutaiRuntime.charBankOpen ? 'active' : ''}" id="fg_m_toggle_char_bank">🔍 19万同人库</button>
-              ${moyutaiState.chars.length ? `<button type="button" class="fg-nb xs danger" id="fg_m_clear_chars">清空</button>` : ''}
-            </div>
+        <div class="fg-compact-row">
+          <span style="font-size:11.5px;font-weight:800;color:var(--nai-text);flex-shrink:0;">👥 ${moyutaiState.chars.length}/${maxChars}</span>
+          <div class="fg-compact-row-scroll">
+            <button type="button" class="fg-nb xs gold" id="fg_m_add_blank_f">＋♀</button>
+            <button type="button" class="fg-nb xs" id="fg_m_add_blank_m">＋♂</button>
+            <button type="button" class="fg-nb xs" id="fg_m_sync_atlas_hdr">🔗同步</button>
+            <button type="button" class="fg-nb xs ${moyutaiRuntime.charBankOpen ? 'active' : ''}" id="fg_m_toggle_char_bank">🔍搜库</button>
+            ${moyutaiState.chars.length ? `<button type="button" class="fg-nb xs danger" id="fg_m_clear_chars">清空</button>` : ''}
           </div>
+        </div>
+        <div class="fg-nai-sec" style="${(overLimit || moyutaiRuntime.charBankOpen) ? '' : 'display:none;'}">
           ${overLimit ? `
             <div style="margin-top:6px;padding:7px 9px;border-radius:7px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);color:#f59e0b;font-size:11.5px;font-weight:600;">
               ⚠️ 当前有效模型最多支持 ${maxChars} 个分角色槽，你启用了 ${charLimit.sendCharCount} 位需要发送的角色。请关闭至少 ${charLimit.sendCharCount - maxChars} 位（角色与编辑内容都会保留），或切回 NAI V5 再生成。
@@ -909,33 +1910,34 @@
             </div>
 
             ${curChar ? `
-              <div class="fg-nai-sec-hd">
-                <span class="fg-nai-sec-title" style="color:${MOYUTAI_CHAR_COLORS[curCharIdx % MOYUTAI_CHAR_COLORS.length]};">👤 角色 ${curCharIdx + 1}：${moyutaiEscapeHtml(curChar.name)}</span>
-                <div style="display:flex;gap:4px;flex-wrap:wrap;">
-                  <button type="button" class="fg-nb xs ${curChar.enabled !== false ? 'active' : ''}" id="fg_m_cur_char_on">${curChar.enabled !== false ? '👁️出场' : '🚫关闭'}</button>
-                  <button type="button" class="fg-nb xs ${curChar.stripDefaultOutfit !== false ? 'active' : ''}" id="fg_m_cur_char_strip">${curChar.stripDefaultOutfit !== false ? '已脱原服' : '留原服'}</button>
-                  <button type="button" class="fg-nb xs ${Array.isArray(curChar.center) && !moyutaiState.globalAiPosition ? 'active' : ''}" id="fg_m_cur_char_pos">${Array.isArray(curChar.center) ? `📍${curChar.center[0].toFixed(2)},${curChar.center[1].toFixed(2)}` : 'AI站位'}</button>
-                  ${curChar.rawOverride ? `<button type="button" class="fg-nb xs" id="fg_m_cur_char_reset">↺原版</button>` : ''}
-                  <button type="button" class="fg-nb xs danger" id="fg_m_cur_char_del">删</button>
-                </div>
+              <div class="fg-compact-row-scroll" style="padding:2px 0;">
+                <button type="button" class="fg-nb xs ${curChar.enabled !== false ? 'active' : ''}" id="fg_m_cur_char_on">${curChar.enabled !== false ? '👁️出场' : '🚫关闭'}</button>
+                <button type="button" class="fg-nb xs ${curChar.stripDefaultOutfit !== false ? 'active' : ''}" id="fg_m_cur_char_strip">${curChar.stripDefaultOutfit !== false ? '已脱原服' : '留原服'}</button>
+                <button type="button" class="fg-nb xs ${Array.isArray(curChar.center) && !moyutaiState.globalAiPosition ? 'active' : ''}" id="fg_m_cur_char_pos">${Array.isArray(curChar.center) ? `📍${curChar.center[0].toFixed(2)},${curChar.center[1].toFixed(2)}` : '📍AI站位'}</button>
+                ${curChar.rawOverride ? `<button type="button" class="fg-nb xs" id="fg_m_cur_char_reset">↺原版</button>` : ''}
+                <button type="button" class="fg-nb xs danger" id="fg_m_cur_char_del">删除</button>
               </div>
 
-              <div style="display:flex;flex-direction:column;gap:5px;">
-                <label style="font-size:11px;font-weight:700;color:var(--nai-pin-tx);">角色 ${curCharIdx + 1} 正面提示词（框内直写 · 打中文可补全英文）</label>
+              <div style="display:flex;flex-direction:column;gap:4px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <label style="font-size:11px;font-weight:700;color:${MOYUTAI_CHAR_COLORS[curCharIdx % MOYUTAI_CHAR_COLORS.length]};">✨ 角色 ${curCharIdx + 1} 正面</label>
+                  <button type="button" class="fg-nb xs ${moyutaiRuntime.activeTagSheet === 'charPos' ? 'active' : ''}" data-open-tag-sheet="charPos">🏷️ 译文 (<span data-tag-cnt="charPos">${curCharPosVal ? curCharPosVal.split(',').map((s) => s.trim()).filter(Boolean).length : 0}</span>)</button>
+                </div>
                 <div class="fg-ac-wrap">
-                  <textarea class="fg-nai-ta fg-prompt-hero" id="fg_m_char_pos_ta" rows="5" style="min-height:118px;" placeholder="写这位角色的外貌、动作、表情、服装等...">${moyutaiEscapeHtml(curCharPosVal)}</textarea>
+                  <textarea class="fg-nai-ta fg-prompt-hero" id="fg_m_char_pos_ta" rows="5" placeholder="直接打半个角色名（如 芙宁）或中文外貌/动作词自动补全...">${moyutaiEscapeHtml(curCharPosVal)}</textarea>
                   <div class="fg-ac-menu" id="fg_m_char_pos_ac"></div>
                 </div>
-                <div data-live-pills="charPos">${curCharPosVal ? moyutaiRenderBilingualPills(curCharPosVal, { maxShow: 30 }) : ''}</div>
               </div>
 
-              <div style="display:flex;flex-direction:column;gap:5px;padding-top:6px;border-top:1px dashed var(--nai-border);">
-                <label style="font-size:11px;font-weight:700;color:#e11d48;">角色 ${curCharIdx + 1} 独立负面 UC（仅屏蔽该角色不需要的元素）</label>
+              <div style="display:flex;flex-direction:column;gap:4px;padding-top:4px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <label style="font-size:11px;font-weight:700;color:#e11d48;">🚫 角色 ${curCharIdx + 1} 负面 UC</label>
+                  <button type="button" class="fg-nb xs ${moyutaiRuntime.activeTagSheet === 'charNeg' ? 'active' : ''}" data-open-tag-sheet="charNeg">🏷️ 译文 (<span data-tag-cnt="charNeg">${curCharNegVal ? curCharNegVal.split(',').map((s) => s.trim()).filter(Boolean).length : 0}</span>)</button>
+                </div>
                 <div class="fg-ac-wrap">
-                  <textarea class="fg-nai-ta" id="fg_m_char_neg_ta" rows="3" style="border-color:rgba(225,29,72,.3);" placeholder="例如 glasses, hat, twin tails...">${moyutaiEscapeHtml(curCharNegVal)}</textarea>
+                  <textarea class="fg-nai-ta" id="fg_m_char_neg_ta" rows="2" style="min-height:62px;border-color:rgba(225,29,72,.3);" placeholder="仅屏蔽此角色不需要的元素（如 glasses, hat...）">${moyutaiEscapeHtml(curCharNegVal)}</textarea>
                   <div class="fg-ac-menu" id="fg_m_char_neg_ac"></div>
                 </div>
-                <div data-live-pills="charNeg">${curCharNegVal ? moyutaiRenderBilingualPills(curCharNegVal, { variant: 'neg', maxShow: 20 }) : ''}</div>
               </div>
             ` : ''}
           </div>
@@ -1028,32 +2030,86 @@
     return moyutaiRenderPickerConfig(chatu8);
   }
 
-  // ==================== 画布与透视镜区（电脑右栏 65%+ / 手机最下方大图区） ====================
+  // ==================== 官网风格独立画布（NovelAI V5 Stage + 5x5 A1-E5 站位叠层 + 历史回填） ====================
   function moyutaiRenderCanvasColumn(chatu8, inspector) {
     const hist = moyutaiRuntime.history;
-    const active = hist.find((h) => h.id === moyutaiRuntime.activeHistoryId) || hist[0] || null;
+    const activeIdx = hist.length ? Math.max(0, hist.findIndex((h) => h.id === moyutaiRuntime.activeHistoryId)) : -1;
+    const active = activeIdx >= 0 ? hist[activeIdx] : (hist[0] || null);
     const effBackend = inspector.effBackend || 'novelai';
     const bLabel = (chatu8.backends && chatu8.backends[effBackend] && chatu8.backends[effBackend].label) || effBackend;
+    const pinColors = ['#ec4899', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4', '#84cc16'];
+    const gridCols = ['A', 'B', 'C', 'D', 'E'];
+    const gridCells = [];
+    for (let r = 1; r <= 5; r++) {
+      for (let c = 0; c < 5; c++) gridCells.push(`${gridCols[c]}${r}`);
+    }
+    const enabledChars = moyutaiState.chars.map((c, idx) => ({ c, idx })).filter((x) => x.c && x.c.enabled !== false);
+    const gridOverlayHtml = moyutaiRuntime.canvasGridOpen ? `
+      <div class="fg-canvas-grid-overlay" id="fg_m_canvas_grid">
+        ${gridCells.map((lbl) => `<div class="fg-canvas-grid-cell">${lbl}</div>`).join('')}
+        ${enabledChars.map(({ c, idx }, ord) => {
+          const cx = Array.isArray(c.center) ? Number(c.center[0]) : Math.min(0.85, Math.max(0.15, (ord + 1) / (enabledChars.length + 1)));
+          const cy = Array.isArray(c.center) ? Number(c.center[1]) : 0.5;
+          const col = pinColors[ord % pinColors.length];
+          return `
+            <div class="fg-canvas-pin" data-canvas-pin="${idx}" style="left:${(cx * 100).toFixed(1)}%;top:${(cy * 100).toFixed(1)}%;background:${col};" title="拖动调整 ${moyutaiEscapeHtml(c.name || `角色${ord + 1}`)} 站位">
+              ${ord + 1}
+              <span class="fg-canvas-pin-lbl">${moyutaiEscapeHtml(c.name || `角色${ord + 1}`)}</span>
+            </div>`;
+        }).join('')}
+      </div>
+    ` : '';
+
+    const topCanvasBar = `
+      <div class="fg-nai-canvas-bar">
+        <div class="fg-nai-canvas-meta">
+          ${hist.length > 1 ? `
+            <button type="button" class="fg-nb xs" id="fg_m_hist_prev" ${activeIdx <= 0 ? 'disabled' : ''}>◀</button>
+            <span style="font-weight:800;color:var(--nai-text);">${activeIdx + 1} / ${hist.length}</span>
+            <button type="button" class="fg-nb xs" id="fg_m_hist_next" ${activeIdx >= hist.length - 1 ? 'disabled' : ''}>▶</button>
+          ` : `<span style="font-weight:800;color:var(--nai-text);">🖼️ 官网风格画布</span>`}
+          <span>${moyutaiEscapeHtml(active ? `${active.styleName || '默认'} · ${active.backend || bLabel}` : `${inspector.style.presetName || '默认'} · ${bLabel}`)}</span>
+        </div>
+        <div class="fg-nai-canvas-acts">
+          <button type="button" class="fg-nb xs gold" id="fg_m_canvas_regen" ${moyutaiRuntime.generating ? 'disabled' : ''}>🔁 重绘</button>
+          <button type="button" class="fg-nb xs ${moyutaiRuntime.canvasGridOpen ? 'active' : ''}" id="fg_m_canvas_grid_toggle" title="叠加 NAI 官网 5×5 A1–E5 角色坐标网，直接在图上拖站位">📍 站位网</button>
+          ${active && active.stateSnapshot ? `<button type="button" class="fg-nb xs" id="fg_m_hist_restore" title="一键还原这张图当时的正负面、积木和角色设置">↺ 还原词</button>` : ''}
+          ${active ? `
+            <button type="button" class="fg-nb xs" id="fg_m_zoom_open">🔍 放大</button>
+            <button type="button" class="fg-nb xs ${moyutaiState.blurResult ? 'active' : ''}" id="fg_m_blur_toggle">${moyutaiState.blurResult ? '👁️ 去码' : '🙈 打码'}</button>
+            <button type="button" class="fg-nb xs" id="fg_m_set_style_cover">🎨 设封面</button>
+            <a class="fg-nb xs" href="${active.imageData}" download="moyutai_${active.ts}.png" style="text-decoration:none;">💾 保存</a>
+            <button type="button" class="fg-nb xs danger" id="fg_m_hist_del" title="删除当前这张历史图">🗑️</button>
+          ` : ''}
+        </div>
+      </div>
+      ${moyutaiRuntime.canvasGridOpen ? `
+        <div class="fg-canvas-grid-bar">
+          <span>📍 <b>NAI 官网 5×5 坐标网</b>：${enabledChars.length ? enabledChars.map(({ c }, ord) => `${ord + 1}.${moyutaiEscapeHtml(c.name || `角色${ord + 1}`)}(${Array.isArray(c.center) ? `${Number(c.center[0]).toFixed(2)},${Number(c.center[1]).toFixed(2)}` : 'AI自动'})`).join(' · ') : '当前未选角色槽，可去「👥 角色」加人后拖站位'}</span>
+          ${enabledChars.length ? `<button type="button" class="fg-nb xs" id="fg_m_canvas_grid_reset">↺ 恢复AI自动站位</button>` : ''}
+        </div>
+      ` : ''}
+    `;
 
     const stageInner = active
       ? `
-        <div class="fg-stage-float-bar">
-          <button type="button" class="fg-nb xs" id="fg_m_zoom_open">🔍 全屏放大</button>
-          <button type="button" class="fg-nb xs" id="fg_m_set_style_cover">🎨 设画风封面</button>
-          <button type="button" class="fg-nb xs ${moyutaiState.blurResult ? 'active' : ''}" id="fg_m_blur_toggle">${moyutaiState.blurResult ? '👁️ 取消模糊' : '🙈 模糊'}</button>
-          <a class="fg-nb xs" href="${active.imageData}" download="moyutai_${active.ts}.png" style="text-decoration:none;">💾 保存</a>
-        </div>
         <div class="fg-stage-img-box">
           <img id="fg_m_stage_img" class="fg-stage-img${moyutaiState.blurResult ? ' blurred' : ''}" src="${active.imageData}" alt="生成结果" title="点击全屏放大查看" />
+          ${gridOverlayHtml}
         </div>
       `
       : `
-        <div class="fg-stage-empty">
-          <div style="font-size:32px;margin-bottom:8px;color:var(--nai-gold);">✦</div>
-          <div style="font-size:14px;font-weight:800;color:var(--nai-pin-tx);margin-bottom:6px;">超大生图画布 · 沿用智绘姬分辨率</div>
-          <div style="font-size:12px;line-height:1.6;">
-            点「👥 同人角色 / ✨ 彩蛋 / 👗 服装 / 📚 中文加词」或直接写正负面 → 点 <b>Generate</b> 即在这里出大图！
+        <div class="fg-stage-empty" style="color:#cbd5e1;">
+          <div style="font-size:32px;margin-bottom:8px;color:#f59e0b;">✦</div>
+          <div style="font-size:14px;font-weight:800;color:#fff;margin-bottom:6px;">NovelAI 官网风格独立画布</div>
+          <div style="font-size:12px;line-height:1.6;max-width:340px;">
+            写好正负面后点 <b>Generate 生成</b> 即在此沉浸看图；支持 <b>5×5 A1–E5 站位网</b> 直接拖角色坐标、<b>历史胶片切换</b> 与 <b>一键还原提示词</b>。
           </div>
+          <div style="display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap;">
+            <button type="button" class="fg-nb sm gold" id="fg_m_canvas_empty_gen" ${moyutaiRuntime.generating ? 'disabled' : ''}>✦ 立即生成</button>
+            <button type="button" class="fg-nb sm" data-studio-page="pos">✏️ 回正面写词</button>
+          </div>
+          ${gridOverlayHtml}
         </div>
       `;
 
@@ -1067,11 +2123,12 @@
 
     const filmHtml = hist.length
       ? `<div class="fg-filmstrip">
-          ${hist.map((h) => `
-            <button type="button" class="fg-film-item${active && h.id === active.id ? ' active' : ''}" data-hist-id="${h.id}" title="${moyutaiEscapeHtml(`${h.backend} · ${h.styleName}`)}">
+          ${hist.map((h, hi) => `
+            <button type="button" class="fg-film-item${active && h.id === active.id ? ' active' : ''}" data-hist-id="${h.id}" title="${moyutaiEscapeHtml(`#${hi + 1} · ${h.backend} · ${h.styleName}`)}">
               <img src="${h.imageData}" alt="历史" />
             </button>
           `).join('')}
+          ${hist.length > 1 ? `<button type="button" class="fg-nb xs danger" id="fg_m_hist_clear" style="flex-shrink:0;align-self:center;margin-left:4px;">🧹 清空</button>` : ''}
         </div>`
       : '';
 
@@ -1079,7 +2136,8 @@
     const withStyle = moyutaiState.inspectorWithStyle !== false;
     const isZh = moyutaiState.inspectorLang !== 'en';
     return `
-      <div class="fg-stage-wrap">
+      ${topCanvasBar}
+      <div class="fg-stage-wrap fg-nai-stage-dark">
         ${stageInner}
         ${loadingOverlay}
       </div>
@@ -1179,13 +2237,9 @@
     else if (pt === 'inspector') bodyHtml = moyutaiRenderInspectorBody(inspector);
 
     const navTabs = [
-      ['chars', '👥同人'],
       ['eggs', '✨彩蛋'],
       ['outfits', '👗服装'],
-      ['tags', '📚加词'],
-      ['styles', '🎨画风'],
       ['myblocks', '⭐我的'],
-      ['config', '⚙️配置'],
     ];
 
     return `
@@ -1205,30 +2259,29 @@
 
   function moyutaiRenderPickerChars(chatu8) {
     const maxChars = moyutaiGetMaxChars(moyutaiState, chatu8);
-    const activeIds = typeof currentActive !== 'undefined' && currentActive instanceof Set ? Array.from(currentActive).slice(0, 16) : [];
-    const recs = Array.isArray(records) ? records : [];
+    const totalCount = Array.isArray(records) ? records.length : 0;
     return `
-      <div style="font-size:11px;color:var(--nai-muted);">已选 <b>${moyutaiState.chars.length} / ${maxChars}</b> 位角色（添加后自动脱原服方便换装，随时可切回保留原服）</div>
-      ${activeIds.length ? `
-        <div class="fg-nai-sec">
-          <div style="font-size:11.5px;font-weight:800;color:var(--nai-green-tx);">● 当前酒馆绿灯角色（点一下直接加）：</div>
-          <div style="display:flex;flex-wrap:wrap;gap:5px;">
-            ${activeIds.map((idx) => {
-              const r = recs[idx];
-              if (!r) return '';
-              const picked = moyutaiState.chars.some((c) => c.idx === idx);
-              return `<button type="button" class="fg-nb sm ${picked ? 'active' : ''}" data-add-char-idx="${idx}">${picked ? '✓ ' : '＋ '}${moyutaiEscapeHtml(r[0])}</button>`;
-            }).join('')}
-          </div>
-        </div>
-      ` : ''}
-      <input type="text" class="fg-nai-inp" id="fg_m_char_search" value="${moyutaiEscapeHtml(moyutaiRuntime.charSearchQuery)}" placeholder="搜索 190,095 全库角色（输入中文名或作品名）..." />
-      <div id="fg_m_char_search_res" style="display:flex;flex-wrap:wrap;gap:5px;"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--nai-muted);">
+        <span>🔓 全库解锁 <b>${totalCount.toLocaleString()}</b> 位角色（独立于绿灯）</span>
+        <span>已选 <b>${moyutaiState.chars.length}/${maxChars}</b></span>
+      </div>
+      <div style="display:flex;gap:5px;align-items:center;">
+        <input type="text" class="fg-nai-inp" id="fg_m_char_search" style="flex:1;" value="${moyutaiEscapeHtml(moyutaiRuntime.charSearchQuery)}" placeholder="搜角色名 / 英文Tag / 作品名（如 桃山未来 / 原神 / miku）..." />
+        ${moyutaiRuntime.charSearchQuery ? `<button type="button" class="fg-nb xs" id="fg_m_char_search_clear">✕</button>` : ''}
+      </div>
+      <div id="fg_m_char_search_status" style="font-size:11px;color:var(--nai-muted);"></div>
+      <div id="fg_m_char_search_res" style="display:flex;flex-wrap:wrap;gap:5px;max-height:240px;overflow-y:auto;"></div>
     `;
   }
 
-  function moyutaiFilterEggs() {
-    const q = moyutaiRuntime.eggSearchQuery.trim().toLowerCase();
+  function moyutaiEggPathSegs(e) {
+    const raw = String((e && e.pathName) || '').trim();
+    if (!raw) return ['未分组', ''];
+    const parts = raw.split(/\s*\/\s*/).filter(Boolean);
+    return [parts[0] || '未分组', parts[1] || ''];
+  }
+
+  function moyutaiGetEggPackItems() {
     const sf = moyutaiState.sceneSourceFilter || 'korean';
     const nf = moyutaiState.sceneNsfwMode || 'all';
     return moyutaiRuntime.eggCatalog.filter((e) => {
@@ -1240,10 +2293,77 @@
       const nsfw = e.nsfw === true || /r18|18禁/i.test(packId + ' ' + e.pathName);
       if (nf === 'safe' && nsfw) return false;
       if (nf === 'nsfw' && !nsfw) return false;
-      if (q) {
-        const hay = `${e.title || ''} ${e.pathName || ''} ${e.prompt || ''} ${e.authors || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+      return true;
+    });
+  }
+
+  function moyutaiRenderEggCategoryBars() {
+    if (!moyutaiRuntime.eggCatalog.length) return '';
+    const base = moyutaiGetEggPackItems();
+    if (!base.length) return '';
+    const l1Map = new Map();
+    for (let i = 0; i < base.length; i++) {
+      const [l1] = moyutaiEggPathSegs(base[i]);
+      l1Map.set(l1, (l1Map.get(l1) || 0) + 1);
+    }
+    if (l1Map.size <= 1) {
+      moyutaiRuntime.eggCatL1 = '';
+      moyutaiRuntime.eggCatL2 = '';
+      return '';
+    }
+    if (moyutaiRuntime.eggCatL1 && !l1Map.has(moyutaiRuntime.eggCatL1)) {
+      moyutaiRuntime.eggCatL1 = '';
+      moyutaiRuntime.eggCatL2 = '';
+    }
+    const curL1 = moyutaiRuntime.eggCatL1 || '';
+    const l1List = Array.from(l1Map.entries());
+    const l2Map = new Map();
+    if (curL1) {
+      for (let i = 0; i < base.length; i++) {
+        const [l1, l2] = moyutaiEggPathSegs(base[i]);
+        if (l1 === curL1 && l2) l2Map.set(l2, (l2Map.get(l2) || 0) + 1);
       }
+    }
+    if (moyutaiRuntime.eggCatL2 && !l2Map.has(moyutaiRuntime.eggCatL2)) {
+      moyutaiRuntime.eggCatL2 = '';
+    }
+    const curL2 = moyutaiRuntime.eggCatL2 || '';
+    const l1Html = `
+      <div class="fg-compact-row-scroll" style="padding:1px 0;">
+        <button type="button" class="fg-nb xs ${!curL1 ? 'active' : ''}" data-egg-cat-l1="">全部分类(${base.length})</button>
+        ${l1List.map(([name, cnt]) => `<button type="button" class="fg-nb xs ${curL1 === name ? 'active' : ''}" data-egg-cat-l1="${moyutaiEscapeHtml(name)}">${moyutaiEscapeHtml(name)}(${cnt})</button>`).join('')}
+      </div>
+    `;
+    const l2Html = l2Map.size >= 2 ? `
+      <div class="fg-compact-row-scroll" style="padding:0 0 2px;">
+        <button type="button" class="fg-nb xs ${!curL2 ? 'active' : ''}" data-egg-cat-l2="">全部子类</button>
+        ${Array.from(l2Map.entries()).map(([name, cnt]) => `<button type="button" class="fg-nb xs ${curL2 === name ? 'active' : ''}" data-egg-cat-l2="${moyutaiEscapeHtml(name)}">${moyutaiEscapeHtml(name)}(${cnt})</button>`).join('')}
+      </div>
+    ` : '';
+    return l1Html + l2Html;
+  }
+
+  function moyutaiFilterEggs() {
+    const q = moyutaiRuntime.eggSearchQuery.trim().toLowerCase();
+    const nf = moyutaiState.sceneNsfwMode || 'all';
+    if (q) {
+      return moyutaiRuntime.eggCatalog.filter((e) => {
+        const packId = String(e.packId || '').replace(/^codex_/, '');
+        const nsfw = e.nsfw === true || /r18|18禁/i.test(packId + ' ' + e.pathName);
+        if (nf === 'safe' && nsfw) return false;
+        if (nf === 'nsfw' && !nsfw) return false;
+        const hay = `${e.title || ''} ${e.pathName || ''} ${e.prompt || ''} ${e.authors || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    const base = moyutaiGetEggPackItems();
+    const curL1 = moyutaiRuntime.eggCatL1 || '';
+    const curL2 = moyutaiRuntime.eggCatL2 || '';
+    if (!curL1) return base;
+    return base.filter((e) => {
+      const [l1, l2] = moyutaiEggPathSegs(e);
+      if (l1 !== curL1) return false;
+      if (curL2 && l2 !== curL2) return false;
       return true;
     });
   }
@@ -1255,20 +2375,48 @@
         <button type="button" class="fg-nb gold" style="margin-top:10px;" id="fg_m_sync_empty">☁️ 一键同步 25,355 彩蛋 + 8.7万词典</button>
       </div>`;
     }
-    const items = moyutaiFilterEggs().slice(0, 48);
-    if (!items.length) return `<div style="text-align:center;padding:16px;color:var(--nai-muted);">当前筛选无匹配彩蛋</div>`;
+    const allItems = moyutaiFilterEggs();
+    if (!allItems.length) return `<div style="text-align:center;padding:16px;color:var(--nai-muted);">当前筛选无匹配彩蛋</div>`;
+    const perPage = 24;
+    const totalPages = Math.max(1, Math.ceil(allItems.length / perPage));
+    const curPg = Math.min(totalPages, Math.max(1, Number(moyutaiRuntime.eggPickerPage) || 1));
+    moyutaiRuntime.eggPickerPage = curPg;
+    const items = allItems.slice((curPg - 1) * perPage, curPg * perPage);
+    const globalBlur = moyutaiState.blurEggs !== false;
     return `
       <div class="fg-egg-wall">
-        ${items.map((e, i) => `
-          <button type="button" class="fg-egg-tile" data-pick-egg-id="${moyutaiEscapeHtml(e.id)}" data-pick-egg-pack="${moyutaiEscapeHtml(e.packId)}">
-            ${e.thumbUrl ? `<img class="fg-egg-tile-img" loading="lazy" src="${moyutaiEscapeHtml(e.thumbUrl)}" alt="${moyutaiEscapeHtml(e.title)}" />` : `<div class="fg-egg-tile-noimg">${moyutaiEscapeHtml(e.title || '无图')}</div>`}
-            <div class="fg-egg-tile-meta">
+        ${items.map((e, i) => {
+          const cardKey = `${e.packId}::${e.id}`;
+          const isBlurred = globalBlur && !moyutaiRuntime.unblurredEggKeys.has(cardKey);
+          return `
+          <div class="fg-egg-tile-wrap">
+            ${e.thumbUrl ? `
+              <div class="fg-egg-tile-media">
+                <img class="fg-egg-tile-img${isBlurred ? ' is-blurred' : ''}" loading="lazy" src="${moyutaiEscapeHtml(e.thumbUrl)}" alt="${moyutaiEscapeHtml(e.title)}" />
+                ${isBlurred ? `<div class="fg-egg-blur-veil">🙈 已打码</div>` : ''}
+                ${globalBlur ? `<button type="button" class="fg-egg-unblur-btn" data-egg-unblur="${moyutaiEscapeHtml(cardKey)}">${isBlurred ? '👁看图' : '🙈打码'}</button>` : ''}
+              </div>
+            ` : (e.prompt ? `<div class="fg-egg-tile-snip">${moyutaiEscapeHtml(String(e.prompt).slice(0, 90))}</div>` : '')}
+            <div class="fg-egg-tile-meta" style="padding:5px 6px;">
               <div class="fg-egg-tile-t">${moyutaiEscapeHtml(e.title || `彩蛋 #${i + 1}`)}</div>
-              <div class="fg-egg-tile-s">${moyutaiEscapeHtml(e.packName || e.packId)}${e.authors ? ` · ${moyutaiEscapeHtml(e.authors)}` : ''}</div>
+              <div class="fg-egg-tile-s">${moyutaiEscapeHtml(e.pathName || e.packName || e.packId)}</div>
             </div>
-          </button>
-        `).join('')}
+            <div class="fg-egg-tile-acts">
+              <button type="button" class="fg-nb xs gold" data-pick-egg-id="${moyutaiEscapeHtml(e.id)}" data-pick-egg-pack="${moyutaiEscapeHtml(e.packId)}" data-pick-egg-mode="add">＋叠积木</button>
+              <button type="button" class="fg-nb xs" data-pick-egg-id="${moyutaiEscapeHtml(e.id)}" data-pick-egg-pack="${moyutaiEscapeHtml(e.packId)}" data-pick-egg-mode="replace">↻换场景</button>
+              <button type="button" class="fg-nb xs" data-egg-ruby-id="${moyutaiEscapeHtml(e.id)}" data-egg-ruby-pack="${moyutaiEscapeHtml(e.packId)}" title="全宽查看上下行中英对照并单点加词">📖词</button>
+            </div>
+          </div>
+        `;
+        }).join('')}
       </div>
+      ${totalPages > 1 ? `
+        <div style="display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 0 4px;">
+          <button type="button" class="fg-nb xs" data-egg-page="${curPg - 1}" ${curPg <= 1 ? 'disabled' : ''}>◀ 上一页</button>
+          <span style="font-size:11px;color:var(--nai-muted);">第 <b>${curPg}</b> / ${totalPages} 页 · 共 ${allItems.length} 条</span>
+          <button type="button" class="fg-nb xs" data-egg-page="${curPg + 1}" ${curPg >= totalPages ? 'disabled' : ''}>下一页 ▶</button>
+        </div>
+      ` : ''}
       <div style="font-size:10px;color:var(--nai-muted);text-align:center;padding-top:4px;">致谢：法典图鉴 (Enter) · 戒红所 · 梦神 · 拉风de茶 · 无间的种 · 凉夏之夜</div>
     `;
   }
@@ -1277,6 +2425,9 @@
     const sf = moyutaiState.sceneSourceFilter || 'korean';
     const nf = moyutaiState.sceneNsfwMode || 'all';
     return `
+      <div style="font-size:10.5px;padding:4px 7px;border-radius:6px;background:var(--nai-pin-bg);color:var(--nai-pin-tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+        💡 自动分流：构图进全局 · 服装穿角色并脱原服 · 搜词自动跨全包
+      </div>
       <div style="display:flex;gap:4px;flex-wrap:wrap;">
         ${[['korean','韩国图包'],['suozhang','所长N5'],['mengshen','梦神R18'],['comp','构图光影'],['all','全部']].map(([k,l]) => `<button type="button" class="fg-nb xs ${sf===k?'active':''}" data-egg-src="${k}">${l}</button>`).join('')}
       </div>
@@ -1288,25 +2439,40 @@
           <option value="nsfw" ${nf==='nsfw'?'selected':''}>R18</option>
         </select>
       </div>
+      <div id="fg_m_egg_cat_box">${moyutaiRenderEggCategoryBars()}</div>
       <div id="fg_m_egg_list_box">${moyutaiRenderEggsListHtml()}</div>
     `;
   }
 
   function moyutaiRenderPickerOutfits() {
     const list = Array.isArray(outfits) ? outfits : [];
+    const activeOutfitIds = moyutaiGetActiveAtlasOutfitIndices().slice(0, 12);
     const q = moyutaiRuntime.outfitSearchQuery.trim().toLowerCase();
     const hits = [];
     for (let i = 0; i < list.length && hits.length < 40; i++) {
       const o = list[i];
       if (!o) continue;
       const name = String(o[0] || '');
-      const work = String(o[1] || '');
+      const work = moyutaiGetOutfitWorkLabel(o);
+      const keysStr = Array.isArray(o[1]) ? o[1].join(' ') : String(o[1] || '');
       const tags = moyutaiParseOutfitPrompt(o);
-      if (!q || name.toLowerCase().includes(q) || work.toLowerCase().includes(q) || tags.toLowerCase().includes(q)) {
+      if (!q || name.toLowerCase().includes(q) || work.toLowerCase().includes(q) || keysStr.toLowerCase().includes(q) || tags.toLowerCase().includes(q)) {
         hits.push({ idx: i, name, work, tags });
       }
     }
     return `
+      ${activeOutfitIds.length ? `
+        <div class="fg-nai-sec">
+          <div style="font-size:11.5px;font-weight:800;color:var(--nai-green-tx);">● 当前图鉴已穿戴服装（点一下直接穿上）：</div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px;">
+            ${activeOutfitIds.map((idx) => {
+              const o = list[idx];
+              if (!o) return '';
+              return `<button type="button" class="fg-nb sm gold" data-pick-outfit="${idx}">＋ 👗 ${moyutaiEscapeHtml(o[0] || '服装')}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      ` : ''}
       <div style="display:flex;gap:4px;flex-wrap:wrap;">
         ${['女仆','泳装','旗袍','水手服','婚纱','礼服'].map((kw) => `<button type="button" class="fg-nb xs" data-outfit-quick="${kw}">${kw}</button>`).join('')}
       </div>
@@ -1320,7 +2486,7 @@
                 <span style="font-weight:700;font-size:12px;">👗 ${moyutaiEscapeHtml(h.name)} <span style="font-size:10.5px;color:var(--nai-muted);font-weight:400;">${moyutaiEscapeHtml(h.work)}</span></span>
                 <button type="button" class="fg-nb xs gold" data-pick-outfit="${h.idx}">＋穿上</button>
               </div>
-              ${moyutaiRenderBilingualPills(h.tags, { maxShow: 10 })}
+              ${moyutaiRenderBilingualPills(h.tags, { maxShow: 14, addable: true })}
             </div>
           `).join('')}
       </div>
@@ -1329,39 +2495,72 @@
 
   function moyutaiRenderDictionaryCategories() {
     const bank = tagBankGetStatus();
-    if (!bank.ready) return '';
-    const choices = ['全部', ...bank.categories];
-    return choices.map((cat, index) =>
-      '<button type="button" class="fg-nb xs ' + (moyutaiRuntime.tagBankCategory === index - 1 && !moyutaiRuntime.tagBankQuery.trim() ? 'active' : '') +
-      '" data-tb-cat="' + (index - 1) + '">' + moyutaiEscapeHtml(cat) + '</button>'
-    ).join('');
+    if (!bank.ready || !tagBankData || !Array.isArray(tagBankData.tags)) return '';
+    const counts = new Array(bank.categories.length).fill(0);
+    for (let i = 0; i < tagBankData.tags.length; i++) {
+      const ci = tagBankData.tags[i][2];
+      if (ci >= 0 && ci < counts.length) counts[ci]++;
+    }
+    const choices = [['全部', tagBankData.tags.length], ...bank.categories.map((c, idx) => [c, counts[idx] || 0])];
+    return choices.map(([cat, cnt], index) => {
+      const isAct = moyutaiRuntime.tagBankCategory === index - 1 && !moyutaiRuntime.tagBankQuery.trim();
+      return `<button type="button" class="fg-dict-cat ${isAct ? 'active' : ''}" data-tb-cat="${index - 1}"><span>${moyutaiEscapeHtml(cat)}</span><span class="fg-dc-cnt">${cnt}</span></button>`;
+    }).join('');
   }
 
   function moyutaiRenderDictionaryResults() {
     const query = moyutaiRuntime.tagBankQuery.trim();
-    const results = query
-      ? moyutaiSearchAutocomplete(query, 64)
-      : tagBankSearch('', moyutaiRuntime.tagBankCategory, 64).map(([en, zh]) => ({ en, zh }));
-    if (!results.length) {
+    const allResults = query
+      ? moyutaiSearchAutocomplete(query, 180)
+      : (tagBankData && Array.isArray(tagBankData.tags)
+        ? tagBankData.tags
+            .filter((it) => moyutaiRuntime.tagBankCategory < 0 || it[2] === moyutaiRuntime.tagBankCategory)
+            .map(([en, zh]) => ({ en, zh }))
+        : []);
+    if (!allResults.length) {
       const ready = tagZhGetStatus().ready || tagBankGetStatus().ready;
       const message = ready ? (query ? '没有匹配的词条' : '输入中文或英文查词') : '同步或导入后即可查词';
-      return '<span style="color:var(--nai-muted);font-size:12px;">' + message + '</span>';
+      return `<div style="text-align:center;padding:24px 8px;color:var(--nai-muted);font-size:12px;">${message}</div>`;
     }
-    return results.map(({ en, zh }) =>
-      '<button type="button" class="fg-pill clickable" data-tb-add="' + moyutaiEscapeHtml(en) + '">' +
-      '<span class="fg-pill-zh">' + moyutaiEscapeHtml(zh || en) + '</span>' +
-      (zh ? '<span class="fg-pill-en">' + moyutaiEscapeHtml(en) + '</span>' : '') + '</button>'
-    ).join('');
+    const perPage = 36;
+    const totalPages = Math.max(1, Math.ceil(allResults.length / perPage));
+    const curPg = Math.min(totalPages, Math.max(1, Number(moyutaiRuntime.tagBankPage) || 1));
+    moyutaiRuntime.tagBankPage = curPg;
+    const pageItems = allResults.slice((curPg - 1) * perPage, curPg * perPage);
+    const negative = moyutaiRuntime.tagBankTarget === 'neg';
+    const curStr = negative ? String(moyutaiState.customNegative || '') : String(moyutaiGetPositiveText() || '');
+    const pickedSet = new Set(curStr.split(/[,，\n]/).map((s) => tagZhNormKey(s)).filter(Boolean));
+
+    const cardsHtml = pageItems.map(({ en, zh }) => {
+      const isSel = pickedSet.has(tagZhNormKey(en));
+      return `
+        <button type="button" class="fg-dict-card ${isSel ? 'sel' : ''}" data-tb-add="${moyutaiEscapeHtml(en)}" title="${moyutaiEscapeHtml(en)}">
+          <div class="fg-dict-card-top">
+            <span class="fg-dict-zh">${moyutaiEscapeHtml(zh || en)}</span>
+            <span class="fg-dict-mark">${isSel ? '✓' : '＋'}</span>
+          </div>
+          <div class="fg-dict-en">${moyutaiEscapeHtml(en)}</div>
+        </button>`;
+    }).join('');
+
+    const pagerHtml = totalPages > 1 ? `
+      <div class="fg-dict-pager">
+        <button type="button" class="fg-nb xs" data-tb-page="${curPg - 1}" ${curPg <= 1 ? 'disabled' : ''}>◀ 上一页</button>
+        <span style="font-size:11px;color:var(--nai-muted);">第 <b>${curPg}</b> / ${totalPages} 页 · 共 ${allResults.length} 词</span>
+        <button type="button" class="fg-nb xs" data-tb-page="${curPg + 1}" ${curPg >= totalPages ? 'disabled' : ''}>下一页 ▶</button>
+      </div>` : '';
+
+    return `<div class="fg-dict-grid">${cardsHtml}</div>${pagerHtml}`;
   }
 
   function moyutaiRenderPickerTagBank() {
     const busy = moyutaiRuntime.dictionaryBusy || moyutaiRuntime.syncingAll;
     return `
-      <div class="fg-nai-sec-hd" style="flex-wrap:wrap;">
-        <span class="fg-nai-sec-title">📖 中英词典与分类标签</span>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="fg-nb sm gold" id="fg_m_sync_dict_only" ${busy ? 'disabled' : ''}>☁️ 云端同步</button>
-          <button type="button" class="fg-nb sm" id="fg_m_import_dict_btn" ${busy ? 'disabled' : ''}>从文件导入</button>
+      <div class="fg-nai-sec-hd" style="flex-wrap:nowrap;gap:6px;">
+        <span class="fg-nai-sec-title" style="white-space:nowrap;">📖 中英词典</span>
+        <div style="display:flex;gap:4px;flex-wrap:nowrap;">
+          <button type="button" class="fg-nb xs gold" id="fg_m_sync_dict_only" ${busy ? 'disabled' : ''}>☁️ 同步</button>
+          <button type="button" class="fg-nb xs" id="fg_m_import_dict_btn" ${busy ? 'disabled' : ''}>导入</button>
           <input type="file" id="fg_m_import_dict" accept=".json,.gz,application/json,application/gzip" hidden multiple />
         </div>
       </div>
@@ -1369,15 +2568,15 @@
         ${moyutaiEscapeHtml(moyutaiRuntime.dictionaryMessage || moyutaiDictionarySummary())}
       </div>
       <div id="fg_m_dict_error" style="font-size:11px;color:var(--nai-pin-tx);" role="status">${moyutaiEscapeHtml(busy ? '' : moyutaiDictionaryErrors())}</div>
-      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-        <input type="search" class="fg-nai-inp" id="fg_m_tb_q" value="${moyutaiEscapeHtml(moyutaiRuntime.tagBankQuery)}" placeholder="搜中文或英文标签" aria-label="搜索词典" style="flex:1;min-width:140px;" />
-        <select class="fg-nai-sel" id="fg_m_tb_target" aria-label="将英文标签加入哪个框" style="width:auto;">
+      <div style="display:flex;gap:6px;align-items:center;">
+        <input type="search" class="fg-nai-inp" id="fg_m_tb_q" value="${moyutaiEscapeHtml(moyutaiRuntime.tagBankQuery)}" placeholder="搜中文或英文标签..." aria-label="搜索词典" style="flex:1;min-width:120px;" />
+        <select class="fg-nai-sel" id="fg_m_tb_target" aria-label="将英文标签加入哪个框" style="width:auto;flex-shrink:0;">
           <option value="pos" ${moyutaiRuntime.tagBankTarget === 'pos' ? 'selected' : ''}>加到正面</option>
           <option value="neg" ${moyutaiRuntime.tagBankTarget === 'neg' ? 'selected' : ''}>加到负面</option>
         </select>
       </div>
-      <div id="fg_m_tb_cats" style="display:flex;gap:4px;flex-wrap:wrap;">${moyutaiRenderDictionaryCategories()}</div>
-      <div id="fg_m_tb_list" class="fg-pills-wrap">${moyutaiRenderDictionaryResults()}</div>
+      <div id="fg_m_tb_cats" class="fg-dict-cats">${moyutaiRenderDictionaryCategories()}</div>
+      <div id="fg_m_tb_list">${moyutaiRenderDictionaryResults()}</div>
     `;
   }
 
@@ -1612,25 +2811,35 @@
   function moyutaiRefreshLivePills() {
     const pane = topDoc.getElementById('fg_pane_moyutai');
     if (!pane) return;
-    pane.querySelectorAll('[data-live-pills="pos"]').forEach((el) => {
-      el.innerHTML = moyutaiRenderBilingualPills(moyutaiGetPositiveText(), { maxShow: 36 });
-    });
-    pane.querySelectorAll('[data-live-pills="neg"]').forEach((el) => {
-      el.innerHTML = moyutaiState.customNegative ? moyutaiRenderBilingualPills(moyutaiState.customNegative, { variant: 'neg', maxShow: 36 }) : '';
-    });
+    const countToks = (t) => (t ? String(t).split(',').map((s) => s.trim()).filter(Boolean).length : 0);
+    const posTxt = String(moyutaiGetPositiveText() || '');
+    const negTxt = String(moyutaiState.customNegative || '');
     const curCharIdx = Number.isInteger(moyutaiState.activeScope) && moyutaiState.chars[moyutaiState.activeScope] ? moyutaiState.activeScope : -1;
     const curChar = curCharIdx >= 0 ? moyutaiState.chars[curCharIdx] : null;
-    pane.querySelectorAll('[data-live-pills="charPos"]').forEach((el) => {
-      const val = moyutaiGetCharDisplayPrompt(curChar);
-      el.innerHTML = val ? moyutaiRenderBilingualPills(val, { maxShow: 30 }) : '';
-    });
-    pane.querySelectorAll('[data-live-pills="charNeg"]').forEach((el) => {
-      const val = String((curChar && curChar.uc) || '').trim();
-      el.innerHTML = val ? moyutaiRenderBilingualPills(val, { variant: 'neg', maxShow: 20 }) : '';
-    });
+    const cPosTxt = String(moyutaiGetCharDisplayPrompt(curChar) || '');
+    const cNegTxt = String((curChar && curChar.uc) || '');
+
+    const setCnt = (k, n) => pane.querySelectorAll(`[data-tag-cnt="${k}"]`).forEach((el) => { el.textContent = String(n); });
+    setCnt('pos', countToks(posTxt));
+    setCnt('neg', countToks(negTxt));
+    setCnt('charPos', countToks(cPosTxt));
+    setCnt('charNeg', countToks(cNegTxt));
+    pane.querySelectorAll('[data-char-len="pos"]').forEach((el) => { el.textContent = `${posTxt.length} 字符`; });
+    pane.querySelectorAll('[data-char-len="neg"]').forEach((el) => { el.textContent = `${negTxt.length} 字符`; });
+
     pane.querySelectorAll('[data-live-pills="blk"]').forEach((el) => {
       const b = moyutaiState.blocks.find((x) => x.id === el.dataset.blkId);
-      el.innerHTML = b ? moyutaiRenderBilingualPills(b.tagsText, { variant: b.kind === 'negative' ? 'neg' : '', maxShow: 24 }) : '';
+      el.innerHTML = b
+        ? moyutaiRenderBilingualPills(b.tagsText, { blkPickId: b.id, removableAttr: `data-blk-deltok="${b.id}" data-tok-idx`, variant: b.kind === 'negative' ? 'neg' : '', maxShow: 48 })
+        : '';
+    });
+    pane.querySelectorAll('[data-live-pills="blkCg"]').forEach((el) => {
+      const b = moyutaiState.blocks.find((x) => x.id === el.dataset.blkId);
+      const gi = Number(el.dataset.cgIdx);
+      const cgTxt = (b && Array.isArray(b.charGroups) && typeof b.charGroups[gi] === 'string') ? b.charGroups[gi] : '';
+      el.innerHTML = b
+        ? moyutaiRenderBilingualPills(cgTxt, { blkPickId: `${b.id}::cg::${gi}`, removableAttr: `data-blk-cg-deltok="${b.id}" data-cg-idx="${gi}" data-tok-idx`, maxShow: 36 })
+        : '';
     });
   }
 
@@ -1679,8 +2888,9 @@
     const hasNeg = Boolean(moyutaiState.customNegative.trim() || moyutaiState.blocks.some((b) => b.kind === 'negative' && b.enabled !== false));
     const navItems = [
       ['pos', '✨ 正面'],
-      ['neg', `🚫 负面${hasNeg ? '●' : ''}`],
+      ['neg', `🚫 负面${hasNeg ? '<span style="display:inline-block;width:5px;height:5px;border-radius:99px;background:#e11d48;margin-left:2px;vertical-align:middle;"></span>' : ''}`],
       ['chars', `👥 角色${moyutaiState.chars.length ? `(${moyutaiState.chars.length})` : ''}`],
+      ['canvas', `🖼️ 画布${moyutaiRuntime.history.length ? `(${moyutaiRuntime.history.length})` : ''}`],
       ['assets', '📦 素材'],
       ['config', '⚙️ 配置'],
     ];
@@ -1693,8 +2903,9 @@
             ${moyutaiRuntime.syncingAll ? `<span class="fg-nai-badge warn" id="fg_m_sync_progress">⏳ ${moyutaiEscapeHtml(moyutaiRuntime.syncProgressText)}</span>` : ''}
           </div>
           <div class="fg-nai-topbar-r">
-            <button type="button" class="fg-nb xs gold" id="fg_m_dictionary" data-open-dictionary="current" title="${moyutaiEscapeHtml(moyutaiDictionarySummary())}">📖 词典</button>
-            <button type="button" class="fg-nb xs" id="fg_m_sync_all" ${moyutaiRuntime.syncingAll || moyutaiRuntime.dictionaryBusy ? 'disabled' : ''}>☁️ 同步彩蛋和词典</button>
+            <button type="button" class="fg-nb xs ${moyutaiState.blurEggs !== false ? 'active' : ''}" id="fg_m_toggle_blur" title="防社死模糊打码">${moyutaiState.blurEggs !== false ? '🙈打码' : '👀原图'}</button>
+            <button type="button" class="fg-nb xs" id="fg_m_dictionary" data-open-dictionary="current" title="${moyutaiEscapeHtml(moyutaiDictionarySummary())}">📖词典</button>
+            <button type="button" class="fg-nb xs" id="fg_m_sync_all" ${moyutaiRuntime.syncingAll || moyutaiRuntime.dictionaryBusy ? 'disabled' : ''}>☁️同步</button>
           </div>
         </div>
 
@@ -1712,7 +2923,8 @@
               ${moyutaiRenderMainControls(chatu8, inspector)}
             </div>
             <div class="fg-left-gen-dock">
-              <button type="button" class="fg-nai-gen-btn" id="fg_m_gen_btn" style="width:100%;" ${moyutaiRuntime.generating ? 'disabled' : ''}>
+              <button type="button" class="fg-dock-asp-btn${moyutaiGetActiveAspect(moyutaiState).id !== 'follow' ? ' is-custom' : ''}" data-open-aspect-sheet="1" title="切换本次生图分辨率">📐 ${moyutaiEscapeHtml(moyutaiGetActiveAspect(moyutaiState).shortLabel)}</button>
+              <button type="button" class="fg-nai-gen-btn" id="fg_m_gen_btn" style="flex:1;" ${moyutaiRuntime.generating ? 'disabled' : ''}>
                 ${moyutaiRuntime.generating ? '⏳ 正在生成...' : '✦ Generate 生成图片'}
               </button>
             </div>
@@ -1723,13 +2935,16 @@
           </div>
 
           ${moyutaiRenderPickerDrawer(chatu8, inspector)}
+          ${moyutaiRenderEggRubyModal()}
+          ${moyutaiRenderTagSheetModal()}
+          ${moyutaiRenderAspectSheetModal()}
         </div>
 
-        <!-- 📱 手机吸底固定条：看实发 / 切全屏画布看图 / 大拇指生成 -->
+        <!-- 📱 手机吸底固定条：极简实发 + 分辨率胶囊 + 宽大主生成键 -->
         <div class="fg-mobile-dock">
           <button type="button" class="fg-nb sm" data-open-pick="inspector">👁️ 实发</button>
-          <button type="button" class="fg-nb sm ${curPage === 'canvas' ? 'active' : ''}" id="fg_m_mob_jump_canvas">${curPage === 'canvas' ? '✏️ 返回编辑' : `🖼️ 画布${moyutaiRuntime.history.length ? `(${moyutaiRuntime.history.length})` : ''}`}</button>
-          <button type="button" class="fg-nai-gen-btn" id="fg_m_mob_gen" style="flex:1;padding:9px 14px;" ${moyutaiRuntime.generating ? 'disabled' : ''}>
+          <button type="button" class="fg-dock-asp-btn${moyutaiGetActiveAspect(moyutaiState).id !== 'follow' ? ' is-custom' : ''}" data-open-aspect-sheet="1" title="切换本次生图分辨率">📐 ${moyutaiEscapeHtml(moyutaiGetActiveAspect(moyutaiState).shortLabel)}</button>
+          <button type="button" class="fg-nai-gen-btn" id="fg_m_mob_gen" style="flex:1;padding:9px 12px;" ${moyutaiRuntime.generating ? 'disabled' : ''}>
             ${moyutaiRuntime.generating ? '⏳ 生成中...' : '✦ Generate 生成'}
           </button>
         </div>
@@ -1814,7 +3029,10 @@
           moyutaiState.studioPage = 'chars';
           moyutaiRuntime.charBankOpen = true;
           moyutaiState.pickerTab = '';
-        } else if (['eggs', 'outfits', 'tags', 'styles', 'myblocks'].includes(next)) {
+        } else if (['eggs', 'outfits', 'myblocks'].includes(next)) {
+          const inDrawer = Boolean(btn.closest('#fg_m_picker_drawer'));
+          moyutaiState.pickerTab = (!inDrawer && moyutaiState.pickerTab === next) ? '' : next;
+        } else if (['tags', 'styles'].includes(next)) {
           moyutaiState.studioPage = 'assets';
           moyutaiState.assetSubTab = next;
           moyutaiState.pickerTab = '';
@@ -1863,17 +3081,154 @@
       moyutaiSaveState();
       renderMoyutaiTab();
     });
-    pane.querySelector('#fg_m_l_style_apply')?.addEventListener('click', () => {
-      const lf = pane.querySelector('#fg_m_l_style_front');
-      const le = pane.querySelector('#fg_m_l_style_end');
-      const ln = pane.querySelector('#fg_m_l_style_neg');
-      if (lf) moyutaiState.sandbox.fixedPrompt = lf.value;
-      if (le) moyutaiState.sandbox.fixedPromptEnd = le.value;
-      if (ln) moyutaiState.sandbox.negativePrompt = ln.value;
-      moyutaiState.sandbox.mode = 'custom';
+    // 顶栏防社死打码总开关 + 折叠开关 + 快捷负面 + 正面同步图鉴
+    pane.querySelector('#fg_m_toggle_blur')?.addEventListener('click', () => {
+      moyutaiState.blurEggs = moyutaiState.blurEggs === false;
+      moyutaiRuntime.unblurredEggKeys.clear();
       moyutaiSaveState();
       renderMoyutaiTab();
-      if (typeof showToast === 'function') showToast('✓ 已启用沙盒画风三框（不影响智绘姬）');
+      showToast(moyutaiState.blurEggs ? '🙈 已开启彩蛋防社死打码' : '👀 已切换为原图显示');
+    });
+    pane.querySelector('#fg_m_sync_atlas_pos')?.addEventListener('click', () => moyutaiSyncFromAtlas());
+
+    // 正面页内联半字秒搜角色（支持「＋加角色槽」与「＋插角色&作品词」）
+    const qCharInp = pane.querySelector('#fg_m_quick_char_inp');
+    const qCharMenu = pane.querySelector('#fg_m_quick_char_menu');
+    if (qCharInp && qCharMenu) {
+      const renderQuickCharHits = () => {
+        const q = qCharInp.value.trim().toLowerCase();
+        if (!q) {
+          qCharMenu.classList.remove('open');
+          qCharMenu.innerHTML = '';
+          return;
+        }
+        const recs = Array.isArray(records) ? records : [];
+        const hits = [];
+        for (let i = 0; i < recs.length && hits.length < 15; i++) {
+          const r = recs[i];
+          if (!r) continue;
+          const nm = String(r[0] || '');
+          const wk = moyutaiGetCharWorkLabel(i, r);
+          const wtag = (Array.isArray(recordWorkTag) && recordWorkTag[i]) ? String(recordWorkTag[i]) : '';
+          const aliasHit = Array.isArray(r[1]) && r[1].some((k) => String(k || '').toLowerCase().includes(q));
+          if (nm.toLowerCase().includes(q) || wk.toLowerCase().includes(q) || wtag.toLowerCase().includes(q) || aliasHit) {
+            hits.push({ idx: i, nm, wk });
+          }
+        }
+        if (!hits.length) {
+          qCharMenu.innerHTML = `<div style="padding:8px;text-align:center;font-size:11px;color:var(--nai-muted);">未找到匹配角色</div>`;
+          qCharMenu.classList.add('open');
+          return;
+        }
+        qCharMenu.innerHTML = hits.map((h) => `
+          <div class="fg-qchar-row">
+            <div class="fg-qchar-info">
+              <div class="fg-qchar-name">${moyutaiEscapeHtml(h.nm)}</div>
+              ${h.wk ? `<div class="fg-qchar-work">${moyutaiEscapeHtml(h.wk)}</div>` : ''}
+            </div>
+            <div class="fg-qchar-btns">
+              <button type="button" class="fg-nb xs gold" data-qchar-slot="${h.idx}" title="加入分角色槽位">＋角色槽</button>
+              <button type="button" class="fg-nb xs" data-qchar-tag="${h.idx}" title="直接插入角色+作品英文标签到正文">＋插标签</button>
+            </div>
+          </div>
+        `).join('');
+        qCharMenu.classList.add('open');
+        qCharMenu.querySelectorAll('[data-qchar-slot]').forEach((b) => {
+          b.addEventListener('click', () => {
+            qCharInp.value = '';
+            qCharMenu.classList.remove('open');
+            moyutaiAddCharacterByIdx(Number(b.dataset.qcharSlot));
+          });
+        });
+        qCharMenu.querySelectorAll('[data-qchar-tag]').forEach((b) => {
+          b.addEventListener('click', () => {
+            qCharInp.value = '';
+            qCharMenu.classList.remove('open');
+            moyutaiInsertCharTagsToPrompt(Number(b.dataset.qcharTag));
+          });
+        });
+      };
+      qCharInp.addEventListener('input', renderQuickCharHits);
+      qCharInp.addEventListener('focus', () => { if (qCharInp.value.trim()) renderQuickCharHits(); });
+    }
+    pane.querySelector('#fg_m_toggle_pos_pills')?.addEventListener('click', () => {
+      moyutaiRuntime.posPillsOpen = !moyutaiRuntime.posPillsOpen;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_toggle_quick_neg')?.addEventListener('click', () => {
+      moyutaiRuntime.quickNegOpen = !moyutaiRuntime.quickNegOpen;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_toggle_style_neg')?.addEventListener('click', () => {
+      moyutaiRuntime.styleNegOpen = !moyutaiRuntime.styleNegOpen;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_toggle_moods')?.addEventListener('click', () => {
+      moyutaiRuntime.moodsOpen = !moyutaiRuntime.moodsOpen;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_toggle_quick_neg_chips')?.addEventListener('click', () => {
+      moyutaiRuntime.quickNegChipsOpen = !moyutaiRuntime.quickNegChipsOpen;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_add_blk_2')?.addEventListener('click', () => {
+      moyutaiState.blocks.push(moyutaiCreateBlock({ kind: 'custom', title: '自定义积木', tagsText: '', editingText: true }));
+      moyutaiSaveState(); renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_toggle_neg_pills')?.addEventListener('click', () => {
+      moyutaiRuntime.negPillsOpen = !moyutaiRuntime.negPillsOpen;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_toggle_inh_neg')?.addEventListener('click', () => {
+      moyutaiRuntime.inheritedNegOpen = !moyutaiRuntime.inheritedNegOpen;
+      renderMoyutaiTab();
+    });
+    pane.querySelectorAll('[data-quick-neg]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kw = btn.dataset.quickNeg || '';
+        const parts = String(moyutaiState.customNegative || '').split(',').map((s) => s.trim()).filter(Boolean);
+        const kwParts = kw.split(',').map((s) => s.trim()).filter(Boolean);
+        const kwSet = new Set(kwParts.map((s) => s.toLowerCase()));
+        const hasFirst = kwParts[0] && parts.some((p) => p.toLowerCase() === kwParts[0].toLowerCase());
+        const next = hasFirst
+          ? parts.filter((p) => !kwSet.has(p.toLowerCase()))
+          : [...parts, ...kwParts.filter((k) => !parts.some((p) => p.toLowerCase() === k.toLowerCase()))];
+        moyutaiState.customNegative = next.join(', ');
+        moyutaiSaveState();
+        renderMoyutaiTab();
+      });
+    });
+
+    // 画风串实时编辑（输入即自动写入沙盒并保存，不再丢失）
+    const bindLiveStyleInput = (sel, field) => {
+      const el = pane.querySelector(sel);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        if (moyutaiState.sandbox.mode !== 'custom') {
+          moyutaiState.sandbox.fixedPrompt = inspector.style.fixedPrompt;
+          moyutaiState.sandbox.fixedPromptEnd = inspector.style.fixedPromptEnd;
+          moyutaiState.sandbox.negativePrompt = inspector.style.negativePrompt;
+          moyutaiState.sandbox.presetId = inspector.style.presetName;
+          moyutaiState.sandbox.mode = 'custom';
+        }
+        moyutaiState.sandbox[field] = el.value;
+        moyutaiSaveState();
+        moyutaiRefreshInspectorPreview();
+      });
+    };
+    bindLiveStyleInput('#fg_m_l_style_front', 'fixedPrompt');
+    bindLiveStyleInput('#fg_m_l_style_end', 'fixedPromptEnd');
+    bindLiveStyleInput('#fg_m_l_style_neg', 'negativePrompt');
+    pane.querySelector('#fg_m_clear_style_neg')?.addEventListener('click', () => {
+      if (moyutaiState.sandbox.mode !== 'custom') {
+        moyutaiState.sandbox.fixedPrompt = inspector.style.fixedPrompt;
+        moyutaiState.sandbox.fixedPromptEnd = inspector.style.fixedPromptEnd;
+        moyutaiState.sandbox.presetId = inspector.style.presetName;
+        moyutaiState.sandbox.mode = 'custom';
+      }
+      moyutaiState.sandbox.negativePrompt = '';
+      moyutaiSaveState();
+      renderMoyutaiTab();
     });
     pane.querySelector('#fg_m_l_style_follow')?.addEventListener('click', () => {
       moyutaiState.sandbox.mode = 'follow';
@@ -1939,7 +3294,15 @@
       moyutaiRuntime.charBankOpen = true;
       renderMoyutaiTab();
     });
+    pane.querySelector('#fg_m_clear_pos')?.addEventListener('click', () => {
+      moyutaiSetPositiveText('');
+      moyutaiSaveState(); renderMoyutaiTab();
+    });
     pane.querySelector('#fg_m_clear_neg')?.addEventListener('click', () => {
+      moyutaiState.customNegative = '';
+      moyutaiSaveState(); renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_clear_pos_quick_neg')?.addEventListener('click', () => {
       moyutaiState.customNegative = '';
       moyutaiSaveState(); renderMoyutaiTab();
     });
@@ -1994,6 +3357,7 @@
     };
     bindPrompt('#fg_m_pos_ta', '#fg_m_pos_ac', moyutaiSetPositiveText);
     bindPrompt('#fg_m_neg_ta', '#fg_m_neg_ac', (value) => { moyutaiState.customNegative = value; });
+    bindPrompt('#fg_m_pos_quick_neg', '#fg_m_pos_quick_neg_ac', (value) => { moyutaiState.customNegative = value; });
     if (curC) {
       bindPrompt('#fg_m_char_pos_ta', '#fg_m_char_pos_ac', (value) => { curC.rawOverride = value; });
       bindPrompt('#fg_m_char_neg_ta', '#fg_m_char_neg_ac', (value) => { curC.uc = value; });
@@ -2092,17 +3456,93 @@
       });
       moyutaiBindAutocomplete(ta, pane.querySelector('[data-blk-ac="' + id + '"]'));
     });
-    pane.querySelectorAll('[data-blk-deltok]').forEach((x) => {
-      x.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const b = findBlk(x.dataset.blkDeltok);
-        const ti = Number(x.dataset.tokIdx);
-        if (!b) return;
-        const toks = typeof tagZhSplitTokens === 'function' ? tagZhSplitTokens(b.tagsText) : b.tagsText.split(',').map((s) => ({ inner: s.trim(), weight: 1 }));
-        toks.splice(ti, 1);
-        b.tagsText = toks.map(moyutaiFormatTokenEn).filter(Boolean).join(', ');
-        b.isModified = b.tagsText.trim() !== b.origTagsText.trim();
-        moyutaiSaveState(); renderMoyutaiTab();
+    pane.querySelectorAll('[data-live-pills="blk"]').forEach((wrap) => {
+      wrap.addEventListener('click', (e) => {
+        const delBtn = e.target && e.target.closest ? e.target.closest('[data-blk-deltok]') : null;
+        if (delBtn) {
+          e.stopPropagation();
+          const b = findBlk(delBtn.dataset.blkDeltok);
+          const ti = Number(delBtn.dataset.tokIdx);
+          if (!b) return;
+          const toks = typeof tagZhSplitTokens === 'function' ? tagZhSplitTokens(b.tagsText) : b.tagsText.split(',').map((s) => ({ inner: s.trim(), weight: 1 }));
+          toks.splice(ti, 1);
+          b.tagsText = toks.map(moyutaiFormatTokenEn).filter(Boolean).join(', ');
+          b.isModified = b.tagsText.trim() !== b.origTagsText.trim();
+          moyutaiSaveState(); renderMoyutaiTab();
+          return;
+        }
+        const pickBtn = e.target && e.target.closest ? e.target.closest('[data-blk-picktok]') : null;
+        if (pickBtn) {
+          e.stopPropagation();
+          moyutaiPickSingleBlockTag(pickBtn.dataset.blkPicktok, Number(pickBtn.dataset.tokIdx));
+        }
+      });
+    });
+    pane.querySelectorAll('[data-blk-fillchars]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = findBlk(btn.dataset.blkFillchars);
+        if (!b || !Array.isArray(b.charGroups)) return;
+        const res = moyutaiEnsureCharSlotsForGroups(b.charGroups);
+        moyutaiSaveState();
+        renderMoyutaiTab();
+        if (res.added > 0) showToast(`👥 已自动补齐 ${res.added} 个角色位（共 ${moyutaiState.chars.length} 位）`);
+      });
+    });
+    pane.querySelectorAll('[data-blk-cg-target]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const b = findBlk(sel.dataset.blkCgTarget);
+        const gi = Number(sel.dataset.cgIdx);
+        if (!b || !Array.isArray(b.charGroups)) return;
+        if (!Array.isArray(b.charGroupTargets)) {
+          b.charGroupTargets = b.charGroups.map((_, idx) => idx);
+        }
+        b.charGroupTargets[gi] = Number(sel.value);
+        moyutaiSaveState();
+        renderMoyutaiTab();
+      });
+    });
+    pane.querySelectorAll('[data-blk-cg-clean]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        moyutaiSoftCleanBlockCharGroup(btn.dataset.blkCgClean, Number(btn.dataset.cgIdx));
+      });
+    });
+    pane.querySelectorAll('[data-blk-cg-ta]').forEach((ta) => {
+      const id = ta.dataset.blkCgTa;
+      const gi = Number(ta.dataset.cgIdx);
+      ta.addEventListener('input', () => {
+        const b = findBlk(id);
+        if (!b || !Array.isArray(b.charGroups)) return;
+        b.charGroups[gi] = ta.value;
+        b.isModified = true;
+        moyutaiSaveState();
+        moyutaiRefreshInputPreviews();
+      });
+    });
+    pane.querySelectorAll('[data-live-pills="blkCg"]').forEach((wrap) => {
+      wrap.addEventListener('click', (e) => {
+        const delBtn = e.target && e.target.closest ? e.target.closest('[data-blk-cg-deltok]') : null;
+        if (delBtn) {
+          e.stopPropagation();
+          const b = findBlk(delBtn.dataset.blkCgDeltok);
+          const gi = Number(delBtn.dataset.cgIdx);
+          const ti = Number(delBtn.dataset.tokIdx);
+          if (!b || !Array.isArray(b.charGroups)) return;
+          const raw = String(b.charGroups[gi] || '');
+          const toks = typeof tagZhSplitTokens === 'function' ? tagZhSplitTokens(raw) : raw.split(',').map((s) => ({ inner: s.trim(), weight: 1 }));
+          toks.splice(ti, 1);
+          b.charGroups[gi] = toks.map(moyutaiFormatTokenEn).filter(Boolean).join(', ');
+          b.isModified = true;
+          moyutaiSaveState();
+          renderMoyutaiTab();
+          return;
+        }
+        const pickBtn = e.target && e.target.closest ? e.target.closest('[data-blk-picktok]') : null;
+        if (pickBtn) {
+          e.stopPropagation();
+          const rawId = String(pickBtn.dataset.blkPicktok || '');
+          const m = rawId.match(/^(.*)::cg::(\d+)$/);
+          if (m) moyutaiPickSingleBlockCharGroupTag(m[1], Number(m[2]), Number(pickBtn.dataset.tokIdx));
+        }
       });
     });
 
@@ -2237,6 +3677,89 @@
     pane.querySelectorAll('[data-hist-id]').forEach((btn) => {
       btn.addEventListener('click', () => { moyutaiRuntime.activeHistoryId = btn.dataset.histId; renderMoyutaiTab(); });
     });
+    pane.querySelector('#fg_m_canvas_regen')?.addEventListener('click', moyutaiTriggerGenerate);
+    pane.querySelector('#fg_m_canvas_empty_gen')?.addEventListener('click', moyutaiTriggerGenerate);
+    pane.querySelector('#fg_m_canvas_grid_toggle')?.addEventListener('click', () => {
+      moyutaiRuntime.canvasGridOpen = !moyutaiRuntime.canvasGridOpen;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_canvas_grid_reset')?.addEventListener('click', () => {
+      moyutaiState.chars.forEach((c) => { if (c) c.center = null; });
+      moyutaiState.globalAiPosition = true;
+      moyutaiSaveState();
+      if (typeof showToast === 'function') showToast('↺ 已恢复为 AI 自动站位');
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_hist_prev')?.addEventListener('click', () => {
+      const h = moyutaiRuntime.history;
+      const idx = h.findIndex((x) => x.id === moyutaiRuntime.activeHistoryId);
+      if (idx > 0) { moyutaiRuntime.activeHistoryId = h[idx - 1].id; renderMoyutaiTab(); }
+    });
+    pane.querySelector('#fg_m_hist_next')?.addEventListener('click', () => {
+      const h = moyutaiRuntime.history;
+      const idx = h.findIndex((x) => x.id === moyutaiRuntime.activeHistoryId);
+      if (idx >= 0 && idx < h.length - 1) { moyutaiRuntime.activeHistoryId = h[idx + 1].id; renderMoyutaiTab(); }
+    });
+    pane.querySelector('#fg_m_hist_del')?.addEventListener('click', () => {
+      const h = moyutaiRuntime.history;
+      const idx = h.findIndex((x) => x.id === moyutaiRuntime.activeHistoryId);
+      if (idx >= 0) {
+        h.splice(idx, 1);
+        moyutaiRuntime.activeHistoryId = h[Math.min(idx, h.length - 1)]?.id || '';
+        renderMoyutaiTab();
+      }
+    });
+    pane.querySelector('#fg_m_hist_clear')?.addEventListener('click', () => {
+      moyutaiRuntime.history = [];
+      moyutaiRuntime.activeHistoryId = '';
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_hist_restore')?.addEventListener('click', () => {
+      const active = moyutaiRuntime.history.find((h) => h.id === moyutaiRuntime.activeHistoryId) || moyutaiRuntime.history[0];
+      if (!active || !active.stateSnapshot) return;
+      try {
+        const snap = JSON.parse(JSON.stringify(active.stateSnapshot));
+        Object.assign(moyutaiState, snap, { studioPage: 'pos', pickerTab: '' });
+        moyutaiSaveState();
+        if (typeof showToast === 'function') showToast('↺ 已还原该图的正负面、积木与角色设置');
+        renderMoyutaiTab();
+      } catch {}
+    });
+    const cGrid = pane.querySelector('#fg_m_canvas_grid');
+    if (cGrid) {
+      let dragPinIdx = -1;
+      const movePin = (e) => {
+        if (dragPinIdx < 0 || !moyutaiState.chars[dragPinIdx]) return;
+        const rect = cGrid.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const nx = Math.min(0.95, Math.max(0.05, (e.clientX - rect.left) / rect.width));
+        const ny = Math.min(0.95, Math.max(0.05, (e.clientY - rect.top) / rect.height));
+        moyutaiState.chars[dragPinIdx].center = [Math.round(nx * 100) / 100, Math.round(ny * 100) / 100];
+        moyutaiState.globalAiPosition = false;
+        const pinEl = cGrid.querySelector(`[data-canvas-pin="${dragPinIdx}"]`);
+        if (pinEl) {
+          pinEl.style.left = `${(nx * 100).toFixed(1)}%`;
+          pinEl.style.top = `${(ny * 100).toFixed(1)}%`;
+        }
+      };
+      cGrid.querySelectorAll('[data-canvas-pin]').forEach((pin) => {
+        pin.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dragPinIdx = Number(pin.dataset.canvasPin);
+          try { cGrid.setPointerCapture(e.pointerId); } catch {}
+        });
+      });
+      cGrid.addEventListener('pointermove', movePin);
+      const finishPinDrag = () => {
+        if (dragPinIdx < 0) return;
+        dragPinIdx = -1;
+        moyutaiSaveState();
+        renderMoyutaiTab();
+      };
+      cGrid.addEventListener('pointerup', finishPinDrag);
+      cGrid.addEventListener('pointercancel', finishPinDrag);
+    }
     pane.querySelector('#fg_m_insp_toggle')?.addEventListener('click', () => { moyutaiState.inspectorOpen = !moyutaiState.inspectorOpen; moyutaiSaveState(); renderMoyutaiTab(); });
     pane.querySelector('#fg_m_insp_with_style')?.addEventListener('click', () => { moyutaiState.inspectorWithStyle = true; moyutaiState.inspectorOpen = true; moyutaiSaveState(); renderMoyutaiTab(); });
     pane.querySelector('#fg_m_insp_raw_only')?.addEventListener('click', () => { moyutaiState.inspectorWithStyle = false; moyutaiState.inspectorOpen = true; moyutaiSaveState(); renderMoyutaiTab(); });
@@ -2249,58 +3772,325 @@
       try { await topWin.navigator.clipboard.writeText(txt || ''); if (typeof showToast === 'function') showToast('📋 已复制纯英文提示词'); } catch {}
     });
 
-    // 抽屉内：搜同人角色
+    // 抽屉内：搜同人角色 & 一键同步同人图鉴
+    pane.querySelector('#fg_m_sync_atlas_hdr')?.addEventListener('click', () => moyutaiSyncFromAtlas());
+    pane.querySelector('#fg_m_sync_atlas_all')?.addEventListener('click', () => moyutaiSyncFromAtlas());
     pane.querySelectorAll('[data-add-char-idx]').forEach((btn) => {
       btn.addEventListener('click', () => moyutaiAddCharacterByIdx(Number(btn.dataset.addCharIdx)));
     });
     const charSearchInp = pane.querySelector('#fg_m_char_search');
     const charSearchRes = pane.querySelector('#fg_m_char_search_res');
-    const updateCharSearchDom = () => {
+    const charSearchStatus = pane.querySelector('#fg_m_char_search_status');
+    let charSearchSeq = 0;
+    let charSearchTimer = null;
+    const renderCharSearchHits = (indices, qLabel) => {
       if (!charSearchRes) return;
-      const q = moyutaiRuntime.charSearchQuery.trim().toLowerCase();
-      if (!q) { charSearchRes.innerHTML = ''; return; }
       const recs = Array.isArray(records) ? records : [];
-      const hits = [];
-      for (let i = 0; i < recs.length && hits.length < 24; i++) {
-        const r = recs[i];
-        if (!r) continue;
-        const nm = String(r[0] || '');
-        const wk = (r[2] && r[2][0]) || '';
-        if (nm.toLowerCase().includes(q) || wk.toLowerCase().includes(q)) hits.push({ idx: i, nm, wk });
+      const unique = [];
+      const seen = new Set();
+      for (let k = 0; k < indices.length && unique.length < 36; k++) {
+        const idx = indices[k];
+        if (seen.has(idx) || !recs[idx]) continue;
+        seen.add(idx);
+        unique.push(idx);
       }
-      charSearchRes.innerHTML = hits.map((h) => `<button type="button" class="fg-nb sm" data-srch-char="${h.idx}">＋ ${moyutaiEscapeHtml(h.nm)} <span style="opacity:.65;">(${moyutaiEscapeHtml(h.wk)})</span></button>`).join('');
+      if (charSearchStatus) {
+        charSearchStatus.textContent = unique.length
+          ? `全库找到 ${unique.length}${indices.length > 36 ? '+' : ''} 位匹配角色（点一下直接加入槽位）`
+          : `全库未找到「${qLabel}」，可尝试输入半个中文名、英文Tag或作品名`;
+      }
+      charSearchRes.innerHTML = unique.map((idx) => {
+        const r = recs[idx];
+        const nm = String(r[0] || '');
+        const wk = moyutaiGetCharWorkLabel(idx, r);
+        const ctag = moyutaiExtractRecordEnglishCtag(r);
+        const picked = moyutaiState.chars.some((c) => c.idx === idx);
+        return `<button type="button" class="fg-nb sm ${picked ? 'active' : ''}" data-srch-char="${idx}" title="${moyutaiEscapeHtml(ctag || nm)}">${picked ? '✓ ' : '＋ '}${moyutaiEscapeHtml(nm)}${wk ? ` <span style="opacity:.68;">(${moyutaiEscapeHtml(wk)})</span>` : ''}</button>`;
+      }).join('');
       charSearchRes.querySelectorAll('[data-srch-char]').forEach((b) => {
         b.addEventListener('click', () => { moyutaiAddCharacterByIdx(Number(b.dataset.srchChar)); });
       });
     };
+    const updateCharSearchDom = async () => {
+      if (!charSearchRes) return;
+      const rawQ = String(moyutaiRuntime.charSearchQuery || '').trim();
+      const q = rawQ.toLowerCase();
+      if (!q) {
+        charSearchRes.innerHTML = '';
+        if (charSearchStatus) charSearchStatus.textContent = '';
+        return;
+      }
+      const seq = ++charSearchSeq;
+      if (charSearchStatus) charSearchStatus.textContent = '⏳ 后台检索全库中...';
+      const collected = [];
+      const seen = new Set();
+      const pushIdx = (idx) => {
+        if (seen.has(idx)) return;
+        seen.add(idx);
+        collected.push(idx);
+      };
+      if (typeof searchCharsInWorkerAsync === 'function') {
+        try {
+          const wRes = await searchCharsInWorkerAsync(q, 36);
+          if (seq !== charSearchSeq) return;
+          if (Array.isArray(wRes)) {
+            for (let i = 0; i < wRes.length; i++) pushIdx(wRes[i]);
+          }
+        } catch {}
+      }
+      if (seq !== charSearchSeq) return;
+      if (collected.length < 36 && typeof workCatalog !== 'undefined' && Array.isArray(workCatalog)) {
+        for (let wi = 0; wi < workCatalog.length && collected.length < 36; wi++) {
+          const w = workCatalog[wi];
+          if (w && w.searchStr && w.searchStr.includes(q) && Array.isArray(w.indices)) {
+            for (let j = 0; j < w.indices.length && collected.length < 36; j++) pushIdx(w.indices[j]);
+          }
+        }
+      }
+      if (collected.length < 24) {
+        const fastHits = moyutaiSearchAtlasCharsFast(q, 36);
+        for (let fi = 0; fi < fastHits.length && collected.length < 36; fi++) pushIdx(fastHits[fi].idx);
+      }
+      if (seq !== charSearchSeq) return;
+      renderCharSearchHits(collected, rawQ);
+    };
+    const scheduleCharSearch = (delayMs = 150) => {
+      clearTimeout(charSearchTimer);
+      charSearchTimer = setTimeout(() => { updateCharSearchDom(); }, delayMs);
+    };
+    pane.querySelector('#fg_m_char_search_clear')?.addEventListener('click', () => {
+      moyutaiRuntime.charSearchQuery = '';
+      renderMoyutaiTab();
+    });
     if (charSearchInp) {
-      charSearchInp.addEventListener('input', () => { moyutaiRuntime.charSearchQuery = charSearchInp.value; updateCharSearchDom(); });
-      if (moyutaiRuntime.charSearchQuery) updateCharSearchDom();
+      let composing = false;
+      charSearchInp.addEventListener('compositionstart', () => { composing = true; });
+      charSearchInp.addEventListener('compositionend', () => {
+        composing = false;
+        moyutaiRuntime.charSearchQuery = charSearchInp.value;
+        scheduleCharSearch(60);
+      });
+      charSearchInp.addEventListener('input', () => {
+        moyutaiRuntime.charSearchQuery = charSearchInp.value;
+        if (!composing) scheduleCharSearch(160);
+      });
+      if (moyutaiRuntime.charSearchQuery) scheduleCharSearch(20);
     }
 
     // 抽屉内：彩蛋图墙
     pane.querySelectorAll('[data-egg-src]').forEach((btn) => {
-      btn.addEventListener('click', () => { moyutaiState.sceneSourceFilter = btn.dataset.eggSrc; moyutaiSaveState(); renderMoyutaiTab(); });
+      btn.addEventListener('click', () => { moyutaiState.sceneSourceFilter = btn.dataset.eggSrc; moyutaiRuntime.eggCatL1 = ''; moyutaiRuntime.eggCatL2 = ''; moyutaiRuntime.eggPickerPage = 1; moyutaiSaveState(); renderMoyutaiTab(); });
     });
-    pane.querySelector('#fg_m_egg_nsfw')?.addEventListener('change', (e) => { moyutaiState.sceneNsfwMode = e.target.value; moyutaiSaveState(); renderMoyutaiTab(); });
-    const bindEggTiles = (scope) => {
-      scope.querySelectorAll('[data-pick-egg-id]').forEach((tile) => {
-        tile.addEventListener('click', () => {
-          const found = moyutaiRuntime.eggCatalog.find((e) => String(e.id) === tile.dataset.pickEggId && e.packId === tile.dataset.pickEggPack);
-          const spec = moyutaiParseEggToBlockSpec(found);
-          if (!spec) return;
-          moyutaiState.blocks.push(moyutaiCreateBlock(spec));
-          moyutaiSaveState(); renderMoyutaiTab();
-          if (typeof showToast === 'function') showToast(`✨ 已挂入彩蛋：${spec.title}`);
+    pane.querySelector('#fg_m_egg_nsfw')?.addEventListener('change', (e) => { moyutaiState.sceneNsfwMode = e.target.value; moyutaiRuntime.eggCatL1 = ''; moyutaiRuntime.eggCatL2 = ''; moyutaiRuntime.eggPickerPage = 1; moyutaiSaveState(); renderMoyutaiTab(); });
+    const bindEggCats = () => {
+      const catBox = pane.querySelector('#fg_m_egg_cat_box');
+      if (!catBox) return;
+      catBox.querySelectorAll('[data-egg-cat-l1]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          moyutaiRuntime.eggCatL1 = btn.dataset.eggCatL1 || '';
+          moyutaiRuntime.eggCatL2 = '';
+          moyutaiRuntime.eggPickerPage = 1;
+          catBox.innerHTML = moyutaiRenderEggCategoryBars();
+          bindEggCats();
+          const box = pane.querySelector('#fg_m_egg_list_box');
+          if (box) { box.innerHTML = moyutaiRenderEggsListHtml(); bindEggTiles(box); }
+          const bodyEl = pane.querySelector('#fg_m_picker_body');
+          if (bodyEl) bodyEl.scrollTop = 0;
+        });
+      });
+      catBox.querySelectorAll('[data-egg-cat-l2]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          moyutaiRuntime.eggCatL2 = btn.dataset.eggCatL2 || '';
+          moyutaiRuntime.eggPickerPage = 1;
+          catBox.innerHTML = moyutaiRenderEggCategoryBars();
+          bindEggCats();
+          const box = pane.querySelector('#fg_m_egg_list_box');
+          if (box) { box.innerHTML = moyutaiRenderEggsListHtml(); bindEggTiles(box); }
+          const bodyEl = pane.querySelector('#fg_m_picker_body');
+          if (bodyEl) bodyEl.scrollTop = 0;
         });
       });
     };
+    const bindEggTiles = (scope) => {
+      scope.querySelectorAll('[data-egg-unblur]').forEach((btn) => {
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const k = btn.dataset.eggUnblur;
+          if (!k) return;
+          if (moyutaiRuntime.unblurredEggKeys.has(k)) moyutaiRuntime.unblurredEggKeys.delete(k);
+          else moyutaiRuntime.unblurredEggKeys.add(k);
+          const box = pane.querySelector('#fg_m_egg_list_box');
+          if (box) {
+            box.innerHTML = moyutaiRenderEggsListHtml();
+            bindEggTiles(box);
+          }
+        });
+      });
+      scope.querySelectorAll('[data-pick-egg-id]').forEach((tile) => {
+        tile.addEventListener('click', () => {
+          const found = moyutaiRuntime.eggCatalog.find((e) => String(e.id) === tile.dataset.pickEggId && e.packId === tile.dataset.pickEggPack);
+          if (!found) return;
+          moyutaiSmartInsertEgg(found, tile.dataset.pickEggMode === 'replace' ? 'replace' : 'add');
+        });
+      });
+      scope.querySelectorAll('[data-single-tag]').forEach((sBtn) => {
+        sBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          moyutaiAppendSingleEnglishTag(sBtn.dataset.singleTag);
+        });
+      });
+      scope.querySelectorAll('[data-egg-ruby-id]').forEach((rBtn) => {
+        rBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const found = moyutaiRuntime.eggCatalog.find((e) => String(e.id) === rBtn.dataset.eggRubyId && e.packId === rBtn.dataset.eggRubyPack);
+          if (!found) return;
+          moyutaiRuntime.activeEggRuby = found;
+          renderMoyutaiTab();
+        });
+      });
+      scope.querySelectorAll('[data-egg-page]').forEach((pgBtn) => {
+        pgBtn.addEventListener('click', () => {
+          const nextPg = Number(pgBtn.dataset.eggPage);
+          if (!Number.isFinite(nextPg) || nextPg < 1) return;
+          moyutaiRuntime.eggPickerPage = nextPg;
+          const box = pane.querySelector('#fg_m_egg_list_box');
+          if (box) {
+            box.innerHTML = moyutaiRenderEggsListHtml();
+            bindEggTiles(box);
+          }
+          const bodyEl = pane.querySelector('#fg_m_picker_body');
+          if (bodyEl) bodyEl.scrollTop = 0;
+        });
+      });
+    };
+    pane.querySelectorAll('[data-blk-softclean]').forEach((btn) => {
+      btn.addEventListener('click', () => { moyutaiSoftCleanBlockTags(btn.dataset.blkSoftclean); });
+    });
+    pane.querySelectorAll('[data-open-aspect-sheet]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        moyutaiRuntime.aspectSheetOpen = true;
+        renderMoyutaiTab();
+      });
+    });
+    pane.querySelector('#fg_m_asp_close')?.addEventListener('click', () => {
+      moyutaiRuntime.aspectSheetOpen = false;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_asp_mask')?.addEventListener('click', (ev) => {
+      if (ev.target && ev.target.id === 'fg_m_asp_mask') {
+        moyutaiRuntime.aspectSheetOpen = false;
+        renderMoyutaiTab();
+      }
+    });
+    pane.querySelectorAll('[data-pick-aspect]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        moyutaiState.aspectId = btn.dataset.pickAspect || 'follow';
+        moyutaiRuntime.aspectSheetOpen = false;
+        moyutaiSaveState();
+        renderMoyutaiTab();
+        const a = moyutaiGetActiveAspect(moyutaiState);
+        showToast(`📐 画幅已切换：${a.label}`);
+      });
+    });
+    pane.querySelector('#fg_m_asp_swap')?.addEventListener('click', () => {
+      const wEl = pane.querySelector('#fg_m_asp_cw');
+      const hEl = pane.querySelector('#fg_m_asp_ch');
+      if (wEl && hEl) {
+        const tmp = wEl.value;
+        wEl.value = hEl.value;
+        hEl.value = tmp;
+      }
+    });
+    pane.querySelector('#fg_m_asp_apply')?.addEventListener('click', () => {
+      const wEl = pane.querySelector('#fg_m_asp_cw');
+      const hEl = pane.querySelector('#fg_m_asp_ch');
+      const cw = Math.max(256, Math.min(2048, Math.round((Number(wEl && wEl.value) || 832) / 64) * 64));
+      const ch = Math.max(256, Math.min(2048, Math.round((Number(hEl && hEl.value) || 1216) / 64) * 64));
+      moyutaiState.aspectId = 'custom';
+      moyutaiState.customW = cw;
+      moyutaiState.customH = ch;
+      moyutaiRuntime.aspectSheetOpen = false;
+      moyutaiSaveState();
+      renderMoyutaiTab();
+      showToast(`📐 已应用自定义尺寸：${cw}×${ch}`);
+    });
+    pane.querySelectorAll('[data-open-tag-sheet]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        moyutaiRuntime.activeTagSheet = btn.dataset.openTagSheet || null;
+        renderMoyutaiTab();
+      });
+    });
+    pane.querySelector('#fg_m_tag_sheet_close')?.addEventListener('click', () => {
+      moyutaiRuntime.activeTagSheet = null;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_tag_sheet_mask')?.addEventListener('click', (ev) => {
+      if (ev.target && ev.target.id === 'fg_m_tag_sheet_mask') {
+        moyutaiRuntime.activeTagSheet = null;
+        renderMoyutaiTab();
+      }
+    });
+    pane.querySelector('#fg_m_tag_sheet_copy')?.addEventListener('click', async () => {
+      const info = moyutaiGetTagSheetTarget(moyutaiRuntime.activeTagSheet);
+      const txt = info ? info.getText().trim() : '';
+      if (!txt) return;
+      try { await topWin.navigator.clipboard.writeText(txt); showToast('📋 已复制纯英文提示词'); } catch {}
+    });
+    pane.querySelectorAll('[data-sheet-deltok]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const info = moyutaiGetTagSheetTarget(moyutaiRuntime.activeTagSheet);
+        if (!info) return;
+        const ti = Number(btn.dataset.sheetDeltok);
+        const raw = info.getText();
+        const toks = typeof tagZhSplitTokens === 'function'
+          ? tagZhSplitTokens(raw)
+          : raw.split(',').map((s) => ({ inner: s.trim(), weight: 1 })).filter((t) => t.inner);
+        if (ti < 0 || ti >= toks.length) return;
+        const removed = moyutaiFormatTokenEn(toks[ti]) || toks[ti].inner || '';
+        toks.splice(ti, 1);
+        info.setText(toks.map(moyutaiFormatTokenEn).filter(Boolean).join(', '));
+        moyutaiSaveState();
+        renderMoyutaiTab();
+        if (removed) showToast('已移除词条 · ' + removed);
+      });
+    });
+    pane.querySelector('#fg_m_egg_ruby_close')?.addEventListener('click', () => {
+      moyutaiRuntime.activeEggRuby = null;
+      renderMoyutaiTab();
+    });
+    pane.querySelector('#fg_m_egg_ruby_mask')?.addEventListener('click', (ev) => {
+      if (ev.target && ev.target.id === 'fg_m_egg_ruby_mask') {
+        moyutaiRuntime.activeEggRuby = null;
+        renderMoyutaiTab();
+      }
+    });
+    pane.querySelector('#fg_m_egg_ruby_add')?.addEventListener('click', () => {
+      if (moyutaiRuntime.activeEggRuby) moyutaiSmartInsertEgg(moyutaiRuntime.activeEggRuby, 'add');
+    });
+    pane.querySelector('#fg_m_egg_ruby_replace')?.addEventListener('click', () => {
+      if (moyutaiRuntime.activeEggRuby) moyutaiSmartInsertEgg(moyutaiRuntime.activeEggRuby, 'replace');
+    });
+    pane.querySelector('#fg_m_egg_ruby_copy')?.addEventListener('click', async () => {
+      const e = moyutaiRuntime.activeEggRuby;
+      const txt = String((e && (e.tags || e.prompt)) || '').trim();
+      if (!txt) return;
+      try { await topWin.navigator.clipboard.writeText(txt); showToast('📋 已复制纯英文词条'); } catch {}
+    });
+    pane.querySelectorAll('[data-single-tag]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        moyutaiAppendSingleEnglishTag(btn.dataset.singleTag);
+      });
+    });
     const eggListBox = pane.querySelector('#fg_m_egg_list_box');
     if (eggListBox) bindEggTiles(eggListBox);
+    bindEggCats();
     const eggQ = pane.querySelector('#fg_m_egg_q');
     if (eggQ && eggListBox) {
       eggQ.addEventListener('input', () => {
         moyutaiRuntime.eggSearchQuery = eggQ.value;
+        moyutaiRuntime.eggPickerPage = 1;
         eggListBox.innerHTML = moyutaiRenderEggsListHtml();
         bindEggTiles(eggListBox);
       });
@@ -2325,15 +4115,15 @@
           }
           moyutaiState.blocks.push(moyutaiCreateBlock({
             kind: 'outfit', title: o[0] || '服装', tagsText: tags, origTagsText: tags,
-            targetCharIdx: moyutaiState.chars.length > 0 ? 0 : -1, sourceMeta: { source: o[1] || '服装库' },
+            targetCharIdx: moyutaiState.chars.length > 0 ? 0 : -1, sourceMeta: { source: moyutaiGetOutfitWorkLabel(o) || '服装库' },
           }));
           moyutaiSaveState(); renderMoyutaiTab();
           if (typeof showToast === 'function') showToast(`👗 已穿上服装：${o[0]}`);
         });
       });
     };
+    bindOutfitBtns(pane);
     const outfitList = pane.querySelector('#fg_m_outfit_list');
-    if (outfitList) bindOutfitBtns(outfitList);
     const outfitQ = pane.querySelector('#fg_m_outfit_q');
     if (outfitQ && outfitList) {
       outfitQ.addEventListener('input', () => {
@@ -2344,9 +4134,12 @@
         for (let i = 0; i < list.length && hits.length < 40; i++) {
           const o = list[i];
           if (!o) continue;
+          const name = String(o[0] || '');
+          const work = moyutaiGetOutfitWorkLabel(o);
+          const keysStr = Array.isArray(o[1]) ? o[1].join(' ') : String(o[1] || '');
           const tags = moyutaiParseOutfitPrompt(o);
-          if (!q || String(o[0] || '').toLowerCase().includes(q) || String(o[1] || '').toLowerCase().includes(q) || tags.toLowerCase().includes(q)) {
-            hits.push({ idx: i, name: String(o[0] || ''), work: String(o[1] || ''), tags });
+          if (!q || name.toLowerCase().includes(q) || work.toLowerCase().includes(q) || keysStr.toLowerCase().includes(q) || tags.toLowerCase().includes(q)) {
+            hits.push({ idx: i, name, work, tags });
           }
         }
         outfitList.innerHTML = hits.map((h) => `
@@ -2375,17 +4168,31 @@
       if (!button) return;
       moyutaiRuntime.tagBankCategory = Number(button.dataset.tbCat);
       moyutaiRuntime.tagBankQuery = '';
+      moyutaiRuntime.tagBankPage = 1;
       if (tbQ) tbQ.value = '';
       refreshTagResults();
     });
     tbQ?.addEventListener('input', () => {
       moyutaiRuntime.tagBankQuery = tbQ.value;
+      moyutaiRuntime.tagBankPage = 1;
       refreshTagResults();
     });
     pane.querySelector('#fg_m_tb_target')?.addEventListener('change', (event) => {
       moyutaiRuntime.tagBankTarget = event.target.value === 'neg' ? 'neg' : 'pos';
+      refreshTagResults();
     });
     tbList?.addEventListener('click', (event) => {
+      const pgBtn = event.target.closest('[data-tb-page]');
+      if (pgBtn) {
+        const nextPg = Number(pgBtn.dataset.tbPage);
+        if (Number.isFinite(nextPg) && nextPg >= 1) {
+          moyutaiRuntime.tagBankPage = nextPg;
+          refreshTagResults();
+          const sc = pane.querySelector('.fg-left-scroll');
+          if (sc) sc.scrollTop = 0;
+        }
+        return;
+      }
       const button = event.target.closest('[data-tb-add]');
       if (!button) return;
       const tag = button.dataset.tbAdd;
@@ -2397,6 +4204,9 @@
         else moyutaiSetPositiveText(combined);
         moyutaiSaveState();
         moyutaiRefreshInspectorPreview();
+        button.classList.add('sel');
+        const mk = button.querySelector('.fg-dict-mark');
+        if (mk) mk.textContent = '✓';
       }
       showToast('已加入' + (negative ? '负面' : '正面') + '提示词 · ' + tag);
     });

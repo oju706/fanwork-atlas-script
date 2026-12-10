@@ -172,6 +172,12 @@
         isAi = true;
       }
     }
+    if (!zh && tagBankLookupMap && norm && tagBankLookupMap.has(norm)) {
+      zh = tagBankLookupMap.get(norm);
+    }
+    if (!zh && norm && typeof moyutaiLookupAtlasTagZh === 'function') {
+      zh = moyutaiLookupAtlasTagZh(norm);
+    }
     return {
       raw,
       inner,
@@ -253,7 +259,23 @@
   const TAG_BANK_KEY = 'danbooru_tags_curated_v1';
   const DEFAULT_TAG_BANK_URL = 'https://raw.githubusercontent.com/oju706/egg-sharded-v2-/main/dict/danbooru_tags_curated.json.gz';
   let tagBankData = null; // { categories: string[], tags: Array<[en, zh, catIdx, postCount]> }
+  let tagBankLookupMap = null;
   let tagBankLoadingPromise = null;
+
+  function tagBankRebuildLookupMap(bank) {
+    if (!bank || !Array.isArray(bank.tags)) {
+      tagBankLookupMap = null;
+      return;
+    }
+    const map = new Map();
+    for (let i = 0; i < bank.tags.length; i++) {
+      const it = bank.tags[i];
+      if (!Array.isArray(it) || !it[0] || !it[1]) continue;
+      const k = tagZhNormKey(it[0]);
+      if (k && !map.has(k)) map.set(k, String(it[1]).trim());
+    }
+    tagBankLookupMap = map;
+  }
   let tagBankLastError = '';
   const tagBankListeners = new Set();
 
@@ -300,6 +322,7 @@
       await tagBankLoadingPromise;
       const saved = await tagZhIdbPut(TAG_BANK_KEY, bank);
       tagBankData = bank;
+      tagBankRebuildLookupMap(tagBankData);
       tagBankLastError = '';
       tagBankNotifyReady();
       return { label: '分类标签库', count: tagBankGetStatus().count, saved };
@@ -317,6 +340,7 @@
           const cached = await tagZhIdbGet(TAG_BANK_KEY);
           if (cached && Array.isArray(cached.categories) && Array.isArray(cached.tags) && cached.tags.length) {
             tagBankData = cached;
+            tagBankRebuildLookupMap(tagBankData);
             tagBankNotifyReady();
             return tagBankData;
           }
@@ -326,6 +350,7 @@
           : DEFAULT_TAG_BANK_URL;
         const { res } = await eggFetchWithFallback(bankUrl);
         tagBankData = tagBankParseData(await tagZhReadJson(await res.arrayBuffer()));
+        tagBankRebuildLookupMap(tagBankData);
         await tagZhIdbPut(TAG_BANK_KEY, tagBankData);
         tagBankNotifyReady();
         return tagBankData;

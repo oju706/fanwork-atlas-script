@@ -21,13 +21,26 @@
     { id: 'blush', zh: '微醺脸红', en: 'blush' },
   ];
 
-  // 分辨率默认跟随智绘姬设定（不强制覆盖），仅在需要时临时切换
+  // 分辨率默认跟随智绘姬设定（不强制覆盖），仅在需要时临时切换并在出图后 100% 原子恢复
   const MOYUTAI_ASPECTS = [
-    { id: 'follow', label: '跟随智绘姬分辨率', desc: '沿用智绘姬当前尺寸', w: null, h: null },
-    { id: 'portrait', label: '竖图 832×1216', desc: '832×1216', w: 832, h: 1216 },
-    { id: 'landscape', label: '横图 1216×832', desc: '1216×832', w: 1216, h: 832 },
-    { id: 'square', label: '方图 1024×1024', desc: '1024×1024', w: 1024, h: 1024 },
+    { id: 'follow', label: '跟随智绘姬', shortLabel: '跟随', desc: '沿用智绘姬当前尺寸', w: null, h: null },
+    { id: 'portrait', label: '竖图 832×1216', shortLabel: '832×1216', desc: '经典立绘 2:3', w: 832, h: 1216 },
+    { id: 'landscape', label: '横图 1216×832', shortLabel: '1216×832', desc: '宽屏场景 3:2', w: 1216, h: 832 },
+    { id: 'square', label: '方图 1024×1024', shortLabel: '1024²', desc: '头像/正方 1:1', w: 1024, h: 1024 },
+    { id: 'tall', label: '壁纸 768×1344', shortLabel: '768×1344', desc: '手机竖屏 9:16', w: 768, h: 1344 },
+    { id: 'portrait_lg', label: '大竖 1024×1536', shortLabel: '1024×1536', desc: '高清立绘 2:3', w: 1024, h: 1536 },
+    { id: 'landscape_lg', label: '大横 1536×1024', shortLabel: '1536×1024', desc: '高清壁纸 3:2', w: 1536, h: 1024 },
   ];
+
+  function moyutaiGetActiveAspect(state) {
+    const st = state || moyutaiState || {};
+    if (st.aspectId === 'custom') {
+      const cw = Math.max(256, Math.min(2048, Math.round((Number(st.customW) || 832) / 64) * 64));
+      const ch = Math.max(256, Math.min(2048, Math.round((Number(st.customH) || 1216) / 64) * 64));
+      return { id: 'custom', label: `自定义 ${cw}×${ch}`, shortLabel: `${cw}×${ch}`, desc: '自定义 64 倍数尺寸', w: cw, h: ch };
+    }
+    return MOYUTAI_ASPECTS.find((a) => a.id === st.aspectId) || MOYUTAI_ASPECTS[0];
+  }
 
   const MOYUTAI_BLOCK_KINDS = {
     scene: { label: '彩蛋场景', icon: '✨', color: '#818cf8' },
@@ -110,6 +123,7 @@
       sourceMeta: o.sourceMeta && typeof o.sourceMeta === 'object' ? { ...o.sourceMeta } : null,
       charGroups: Array.isArray(o.charGroups) ? o.charGroups.map((g) => String(g || '').trim()) : null,
       origCharGroups: Array.isArray(o.origCharGroups) ? o.origCharGroups.map((g) => String(g || '').trim()) : null,
+      charGroupTargets: Array.isArray(o.charGroupTargets) ? o.charGroupTargets.map((n) => Number.isInteger(Number(n)) ? Number(n) : -1) : null,
     };
   }
 
@@ -200,6 +214,8 @@
       // 生成与视图设置
       useNaiDivideRoles: 'auto', // 'auto' | 'on' | 'off' | 'comfy_sd'
       aspectId: 'follow',
+      customW: 832,
+      customH: 1216,
       blurResult: false,
       sceneSourceFilter: 'korean',
       sceneNsfwMode: 'all',
@@ -210,6 +226,7 @@
       // 画风区（智绘姬同款三框整串模式，不走积木块）
       styleBoxOpen: false,
       styleShowZh: false,
+      blurEggs: true,
       // 统一按需滑出抽屉：'' | 'chars' | 'eggs' | 'outfits' | 'tags' | 'styles' | 'myblocks' | 'config' | 'inspector'
       pickerTab: '',
       configSubBackend: '', // 配置中心当前查看的子引擎标签（空=跟随当前）
@@ -237,7 +254,8 @@
       customTags: Array.isArray(c.customTags) ? c.customTags.filter((t) => t && t.inner) : [],
     }));
     m.globalAiPosition = Boolean(m.globalAiPosition);
-    m.showCharOverview = Boolean(m.showCharOverview);
+    m.showCharOverview = m.migratedV520Clean ? Boolean(m.showCharOverview) : false;
+    if (!m.migratedV520Clean) { m.v5CanvasOpen = false; m.migratedV520Clean = true; }
     if (!['pos', 'neg', 'chars', 'assets', 'config', 'canvas'].includes(m.studioPage)) m.studioPage = 'pos';
     if (!['eggs', 'outfits', 'tags', 'styles', 'myblocks'].includes(m.assetSubTab)) m.assetSubTab = 'eggs';
     if (m.activeScope !== 'global' && (!Number.isInteger(m.activeScope) || m.activeScope < 0 || m.activeScope >= m.chars.length)) {
@@ -331,19 +349,53 @@
     if (idx < 0) return false;
     const blk = state.blocks[idx];
     const weighted = moyutaiWrapBlockWeight(blk.tagsText || '', blk.weight, false);
-    if (blk.kind === 'negative') {
-      const cur = String(state.customNegative || '').trim();
-      state.customNegative = [cur, weighted].filter(Boolean).join(', ');
-    } else {
-      const extraParts = [weighted];
-      if (Array.isArray(blk.charGroups)) {
-        for (const g of blk.charGroups) {
-          if (g && g.trim()) extraParts.push(moyutaiWrapBlockWeight(g.trim(), blk.weight, false));
-        }
+    const dedupeJoin = (a, b) => {
+      const parts = [a, b].filter(Boolean).join(', ').split(',').map((s) => s.trim()).filter(Boolean);
+      const seen = new Set();
+      const out = [];
+      for (const p of parts) {
+        const k = p.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(p);
       }
-      const addStr = extraParts.filter(Boolean).join(', ');
-      const cur = String(state.customExtraPrompt || '').trim();
-      state.customExtraPrompt = [cur, addStr].filter(Boolean).join(', ');
+      return out.join(', ');
+    };
+    if (blk.kind === 'negative') {
+      state.customNegative = dedupeJoin(String(state.customNegative || '').trim(), weighted);
+    } else {
+      if (weighted) {
+        state.customExtraPrompt = dedupeJoin(String(state.customExtraPrompt || '').trim(), weighted);
+      }
+      if (Array.isArray(blk.charGroups) && blk.charGroups.some((g) => g && g.trim())) {
+        if (!Array.isArray(state.chars)) state.chars = [];
+        blk.charGroups.forEach((g, gi) => {
+          const gClean = String(g || '').trim();
+          if (!gClean) return;
+          const tIdx = (Array.isArray(blk.charGroupTargets) && Number.isInteger(blk.charGroupTargets[gi])) ? blk.charGroupTargets[gi] : gi;
+          if (tIdx === -2) return;
+          if (tIdx === -1) {
+            state.customExtraPrompt = dedupeJoin(String(state.customExtraPrompt || '').trim(), moyutaiWrapBlockWeight(gClean, blk.weight, false));
+            return;
+          }
+          while (state.chars.length <= tIdx) {
+            const n = state.chars.length + 1;
+            const isMale = /\b(?:boy|male|1boy|man|shota)\b/i.test(gClean) && !/\b(?:girl|female|woman)\b/i.test(gClean);
+            const gender = isMale ? 'male' : 'female';
+            state.chars.push({
+              idx: -1, name: isMale ? `角色${n}(男)` : `角色${n}(女)`, work: '自定义角色',
+              gender, ctag: '', appearance: '', body: '', defaultOutfit: '',
+              stripDefaultOutfit: true, enabled: true, center: null, uc: '',
+              rawOverride: isMale ? 'boy' : 'girl', customTags: [],
+            });
+          }
+          const c = state.chars[tIdx];
+          const curC = (c.rawOverride && c.rawOverride.trim())
+            ? c.rawOverride.trim()
+            : [c.ctag, c.appearance, c.body, (c.stripDefaultOutfit === false ? c.defaultOutfit : '')].filter(Boolean).join(', ');
+          c.rawOverride = moyutaiDedupeCharPromptLine(dedupeJoin(curC, moyutaiWrapBlockWeight(gClean, blk.weight, false)));
+        });
+      }
     }
     state.blocks.splice(idx, 1);
     return true;
@@ -553,8 +605,21 @@
   function moyutaiParseOutfitPrompt(outfitRec) {
     if (!outfitRec) return '';
     if (typeof outfitRec === 'string') return outfitRec.trim();
-    const tags = outfitRec[3] || outfitRec.tags || outfitRec.p || '';
-    return String(tags).trim();
+    const raw = outfitRec[3] || outfitRec.tags || outfitRec.p || '';
+    const source = String(raw).trim()
+      ? String(raw).trim()
+      : [outfitRec[8], outfitRec[9]].filter((x) => typeof x === 'string' && x.trim()).join(', ');
+    const seen = new Set();
+    const deduped = [];
+    for (const part of source.split(/[,，\n]+/)) {
+      const clean = part.trim();
+      if (!clean) continue;
+      const key = typeof tagZhNormKey === 'function' ? tagZhNormKey(clean) : clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      deduped.push(clean);
+    }
+    return deduped.join(', ');
   }
 
   // ==================== 标签格式化与 ComfyUI/SD 语法转换 ====================
@@ -727,9 +792,9 @@
       if (k === '__fg_moyutai_tmp__') continue;
       if (!v || typeof v !== 'object') continue;
       yusheMap[k] = {
-        fixedPrompt: String(v.fixedPrompt || ''),
-        fixedPrompt_end: String(v.fixedPrompt_end || ''),
-        negativePrompt: String(v.negativePrompt || ''),
+        fixedPrompt: String(v.fixedPrompt || v.fixedPrompt_front || v.positivePrompt || ''),
+        fixedPrompt_end: String(v.fixedPrompt_end || v.fixedPromptEnd || ''),
+        negativePrompt: String(v.negativePrompt || v.uc || ''),
       };
     }
     const yusheNames = Object.keys(yusheMap);
@@ -1076,6 +1141,28 @@
       if (sandbox.rhUcp !== null && sandbox.rhUcp !== undefined) setField('UCP_runninghub', String(sandbox.rhUcp));
     }
 
+
+    // 5. 临时画幅分辨率覆写（仅用户主动选择了具体尺寸时生效，出图后 100% 原子恢复）
+    const aspectSpec = extraOpts && extraOpts.aspect ? extraOpts.aspect : null;
+    if (aspectSpec && Number(aspectSpec.w) > 0 && Number(aspectSpec.h) > 0) {
+      const wStr = String(aspectSpec.w);
+      const hStr = String(aspectSpec.h);
+      const setDim = (wk, hk) => {
+        if (Object.prototype.hasOwnProperty.call(conf, wk)) setField(wk, typeof conf[wk] === 'number' ? Number(aspectSpec.w) : wStr);
+        if (Object.prototype.hasOwnProperty.call(conf, hk)) setField(hk, typeof conf[hk] === 'number' ? Number(aspectSpec.h) : hStr);
+      };
+      setDim('width', 'height');
+      setDim('novelai_width', 'novelai_height');
+      setDim('nai3Width', 'nai3Height');
+      setDim('comfyui_width', 'comfyui_height');
+      setDim('sd_cwidth', 'sd_cheight');
+      setDim('sd_width', 'sd_height');
+      setDim('runninghub_width', 'runninghub_height');
+      if (Object.prototype.hasOwnProperty.call(conf, 'aiAutonomousResolution')) {
+        setBoolLike('aiAutonomousResolution', 'false');
+      }
+    }
+
     let restored = false;
     const restore = () => {
       if (restored) return;
@@ -1126,12 +1213,13 @@
       fixedPromptEnd = yMap[sb.presetId].fixedPrompt_end;
       negativePrompt = yMap[sb.presetId].negativePrompt;
     } else if (chatu8Info && chatu8Info.available) {
-      const y = yMap[defaultYusheId] || { fixedPrompt: '', fixedPrompt_end: '', negativePrompt: '' };
+      const rawConf = chatu8Info.conf || {};
+      const y = yMap[defaultYusheId] || yMap[chatu8Info.activeYusheId] || null;
       sourceLabel = `跟随智绘姬「${defaultYusheId}」`;
       presetName = defaultYusheId;
-      fixedPrompt = y.fixedPrompt;
-      fixedPromptEnd = y.fixedPrompt_end;
-      negativePrompt = y.negativePrompt;
+      fixedPrompt = (y && y.fixedPrompt) || String(rawConf.fixedPrompt || rawConf.fixedPrompt_front || '');
+      fixedPromptEnd = (y && y.fixedPrompt_end) || String(rawConf.fixedPrompt_end || rawConf.fixedPromptEnd || '');
+      negativePrompt = (y && y.negativePrompt) || String(rawConf.negativePrompt || '');
     }
 
     // 计算生效的 AQT / UCP 附加词说明
@@ -1296,12 +1384,17 @@
             const gClean = String(grpTxt || '').trim();
             if (!gClean) return;
             const weighted = moyutaiWrapBlockWeight(gClean, blk.weight, false);
-            if (gi >= 0 && gi < allChars.length) {
-              const mapped = enabledIndexBySlot.get(gi);
+            const targetCi = (Array.isArray(blk.charGroupTargets) && Number.isInteger(blk.charGroupTargets[gi])) ? blk.charGroupTargets[gi] : gi;
+            if (targetCi === -2) return; // 用户手动关闭此分槽
+            if (targetCi === -1) {
+              mainParts.push(weighted);
+              return;
+            }
+            if (targetCi >= 0 && targetCi < allChars.length) {
+              const mapped = enabledIndexBySlot.get(targetCi);
               if (mapped !== undefined) charExtraFromBlocks[mapped].push(weighted);
-              // 关闭槽专属分组跳过，重新开启后恢复
             } else {
-              orphanCharTags.push(weighted); // 真正多余的场景分组 -> 主场景兜底
+              orphanCharTags.push(weighted);
             }
           });
         }
@@ -1365,7 +1458,7 @@
         if (gTokens.length) parts.push(gTokens.join(', '));
       }
 
-      const lineBody = parts.join(', ').replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, '');
+      const lineBody = moyutaiDedupeCharPromptLine(parts.join(', '));
       const center = (!st.globalAiPosition && Array.isArray(c.center) && c.center.length === 2) ? c.center : null;
       const uc = String(c.uc || '').trim();
       if (lineBody) {

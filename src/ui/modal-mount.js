@@ -98,6 +98,7 @@
               <div style="display:flex;flex-wrap:wrap;gap:5px;">
                 <button id="fg_active_batch_btn" class="fg-btn sm sec" type="button" style="display:none;">批量管理</button>
                 <button id="fg_batch_undo_btn" class="fg-btn sm sec" type="button" style="display:none;">↩ 撤销</button>
+                <button id="fg_active_to_moyutai" class="fg-btn sm" type="button" style="background:linear-gradient(135deg,#ec4899,#db2777);color:#fff;border:none;">🐟 带去摸鱼台</button>
                 <button id="fg_clear_pins" class="fg-btn sm sec" type="button">清空手动</button>
                 <button id="fg_clear_blocks" class="fg-btn sm sec" type="button" style="display:none;">恢复屏蔽</button>
               </div>
@@ -1790,6 +1791,13 @@
     });
     modal.querySelector('#fg_toast_toggle').addEventListener('change', (e) => {
       cfg.showToast = e.target.checked; saveCfg();
+    });
+    modal.querySelector('#fg_active_to_moyutai')?.addEventListener('click', async () => {
+      if (typeof moyutaiSyncFromAtlas === 'function') {
+        await moyutaiSyncFromAtlas();
+      }
+      const tabBtn = topDoc.querySelector(`#${MODAL_ID} .fg-tab[data-tab="moyutai"]`);
+      if (tabBtn) tabBtn.click();
     });
     modal.querySelector('#fg_clear_pins').addEventListener('click', () => {
       cfg.pinnedIds = []; cfg.pinnedOutfitIds = []; saveCfg(); runSync(true, '清空手动');
