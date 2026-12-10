@@ -279,7 +279,7 @@
             <span>${eggCloudUpdateInfo.isNewPack ? '检测到云端常规彩蛋库' : '发现云端新版'}：<b>${escapeHtml(eggCloudUpdateInfo.version)}</b>（${eggCloudUpdateInfo.count} 条）</span>
             <button type="button" class="fg-egg-subtle-btn is-picked" id="fg_egg_cloud_quick_pull" style="flex:0 0 auto;">一键同步</button>
           </div>` : ''}
-        <details class="fg-egg-ctrl-fold" ${((typeof topWin !== 'undefined' && topWin.innerWidth) || (typeof window !== 'undefined' && window.innerWidth) || 0) >= 900 ? 'open' : ''}>
+        <details class="fg-egg-ctrl-fold" ${((typeof topWin !== 'undefined' && topWin && topWin.innerWidth) || (typeof window !== 'undefined' && window.innerWidth) || 0) >= 900 ? 'open' : ''}>
           <summary class="fg-egg-ctrl-sum">
             <span>开关与概率（主题 ${typeof eggCfg.contentChance === 'number' ? eggCfg.contentChance : 100}% · 服装 ${Number(eggCfg.outfitChance) || 0}% · 人设 ${Number(eggCfg.personaChance) || 0}%）</span>
             <span class="fg-egg-fold-hint">设置 ▾</span>
@@ -913,15 +913,22 @@
     pane.querySelector('#fg_egg_prev_page')?.addEventListener('click', () => { if (eggViewPage > 1) { eggViewPage--; eggExpandedCardId = ''; renderEggTab(); } });
     pane.querySelector('#fg_egg_next_page')?.addEventListener('click', () => { if (eggViewPage < totalPages) { eggViewPage++; eggExpandedCardId = ''; renderEggTab(); } });
 
-    // 单图独立点击打码/解开（防社死）
+    // 单图独立点击：已打码点任意位置先解锁；已解锁时点右上角按钮重打码，点图片本体直开顶层无遮挡高清大图
     pane.querySelectorAll('.fg-egg-vmedia').forEach((wrap) => {
       const btn = wrap.querySelector('.fg-egg-blur-btn');
-      const toggle = (ev) => {
+      const img = wrap.querySelector('img');
+      wrap.addEventListener('click', (ev) => {
         ev.preventDefault(); ev.stopPropagation();
-        const isB = wrap.classList.toggle('is-blurred');
-        if (btn) btn.textContent = isB ? '🔒 点击看图' : '🙈 打码';
-      };
-      wrap.addEventListener('click', toggle);
+        const clickedBlurBtn = Boolean(btn && (ev.target === btn || btn.contains(ev.target)));
+        if (wrap.classList.contains('is-blurred') || clickedBlurBtn) {
+          const isB = wrap.classList.toggle('is-blurred');
+          if (btn) btn.textContent = isB ? '🔒 点击看图' : '🙈 打码';
+          return;
+        }
+        if (img && img.src && typeof moyutaiOpenLightbox === 'function') {
+          moyutaiOpenLightbox(img.src, img.alt || '彩蛋例图');
+        }
+      });
     });
 
     // 展开/收起单张卡片词条抽屉

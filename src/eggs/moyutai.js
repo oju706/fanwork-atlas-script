@@ -1220,10 +1220,34 @@
   }
 
   // ==================== 全站最高层级无遮挡缩放灯箱（画布成图 / 彩蛋例图 / 封面通用） ====================
+  function moyutaiIsSafeLightboxUrl(u) {
+    const s = String(u || '').trim();
+    return /^(?:https?:\/\/|data:image\/|blob:)/i.test(s);
+  }
+  function moyutaiInferImgExt(u) {
+    const s = String(u || '').toLowerCase();
+    if (s.startsWith('data:image/png') || /\.png(?:[?#]|$)/.test(s)) return 'png';
+    if (s.startsWith('data:image/jpeg') || /\.jpe?g(?:[?#]|$)/.test(s)) return 'jpg';
+    if (s.startsWith('data:image/gif') || /\.gif(?:[?#]|$)/.test(s)) return 'gif';
+    return 'webp';
+  }
+  function moyutaiOnLightboxKeydown(e) {
+    if (e && e.key === 'Escape' && moyutaiRuntime.lightboxOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      moyutaiCloseLightbox();
+    }
+  }
   function moyutaiOpenLightbox(customUrl, customTitle) {
+    if (typeof ensureMoyutaiStyles === 'function') ensureMoyutaiStyles();
     const isCustom = typeof customUrl === 'string' && customUrl.trim().length > 0;
     if (isCustom) {
-      moyutaiRuntime.lightboxCustomUrl = customUrl.trim();
+      const cleaned = customUrl.trim();
+      if (!moyutaiIsSafeLightboxUrl(cleaned)) {
+        if (typeof showToast === 'function') showToast('图片地址协议不受支持', true);
+        return;
+      }
+      moyutaiRuntime.lightboxCustomUrl = cleaned;
       moyutaiRuntime.lightboxCustomTitle = typeof customTitle === 'string' ? customTitle : '图片预览';
     } else {
       const active = moyutaiRuntime.history.find((h) => h.id === moyutaiRuntime.activeHistoryId) || moyutaiRuntime.history[0];
@@ -1233,6 +1257,7 @@
     }
     moyutaiRuntime.lightboxOpen = true;
     moyutaiRuntime.lightboxZoom = 1;
+    try { topWin.removeEventListener('keydown', moyutaiOnLightboxKeydown, true); topWin.addEventListener('keydown', moyutaiOnLightboxKeydown, true); } catch {}
     moyutaiRenderLightbox();
   }
 
@@ -1240,6 +1265,7 @@
     moyutaiRuntime.lightboxOpen = false;
     moyutaiRuntime.lightboxCustomUrl = '';
     moyutaiRuntime.lightboxCustomTitle = '';
+    try { topWin.removeEventListener('keydown', moyutaiOnLightboxKeydown, true); } catch {}
     const lb = topDoc.getElementById('fg_moyutai_lightbox');
     if (lb) lb.remove();
   }
@@ -1247,12 +1273,13 @@
   function moyutaiRenderLightbox() {
     let lb = topDoc.getElementById('fg_moyutai_lightbox');
     if (!moyutaiRuntime.lightboxOpen) { if (lb) lb.remove(); return; }
+    if (typeof ensureMoyutaiStyles === 'function') ensureMoyutaiStyles();
     const isCustom = Boolean(moyutaiRuntime.lightboxCustomUrl);
     const hist = moyutaiRuntime.history;
     const curIdx = isCustom ? -1 : Math.max(0, hist.findIndex((h) => h.id === moyutaiRuntime.activeHistoryId));
     const active = isCustom ? null : hist[curIdx];
     const imgSrc = isCustom ? moyutaiRuntime.lightboxCustomUrl : (active && active.imageData);
-    if (!imgSrc) { moyutaiCloseLightbox(); return; }
+    if (!imgSrc || !moyutaiIsSafeLightboxUrl(imgSrc)) { moyutaiCloseLightbox(); return; }
     if (!lb) {
       lb = topDoc.createElement('div');
       lb.id = 'fg_moyutai_lightbox';
@@ -1260,6 +1287,7 @@
       topDoc.body.appendChild(lb);
     }
     const zoomPct = Math.round(moyutaiRuntime.lightboxZoom * 100);
+    const dlExt = moyutaiInferImgExt(imgSrc);
     lb.innerHTML = `
       <div class="fg-lightbox-stage" id="fg_lb_stage">
         <img class="fg-lightbox-img" id="fg_lb_img" src="${moyutaiEscapeHtml(imgSrc)}" style="transform:scale(${moyutaiRuntime.lightboxZoom});" alt="预览大图" />
@@ -1276,7 +1304,7 @@
         <button class="fg-nb" type="button" id="fg_lb_zreset">${zoomPct}%</button>
         <button class="fg-nb" type="button" id="fg_lb_zin">＋</button>
         ${!isCustom ? `<button class="fg-nb" type="button" id="fg_lb_cover">🎨 设为画风封面</button>` : ''}
-        <a class="fg-nb gold" href="${moyutaiEscapeHtml(imgSrc)}" download="${isCustom ? 'egg_preview.webp' : `moyutai_${active.ts}.png`}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">💾 保存</a>
+        <a class="fg-nb gold" href="${moyutaiEscapeHtml(imgSrc)}" download="${isCustom ? `egg_preview.${dlExt}` : `moyutai_${active.ts}.${dlExt}`}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">💾 保存</a>
         <button class="fg-nb danger" type="button" id="fg_lb_close">✕ 关闭</button>
       </div>
     `;
