@@ -74,6 +74,7 @@
       cleanTavernText,
       cleanDisplayCharName,
       buildCloudCandidateUrls,
+      detectChatu8ForceValue,
       applySelectionContainer,
       resolveRelativeUrl,
       buildIndex,

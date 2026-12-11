@@ -125,8 +125,10 @@
           const wbSel = wbc.worldBookSelections;
           const entSel = wbc.worldEntrySelections && wbc.worldEntrySelections[RELAY_BOOK_NAME];
           const hasBook = Array.isArray(wbSel) ? wbSel.includes(RELAY_BOOK_NAME) : Boolean(wbSel && wbSel[RELAY_BOOK_NAME]);
-          const hasExpectedActive = (merged.length > 0 && cfg.sendChars !== false) || mergedOutfits.length > 0;
-          if ((cfg.autoSelectBook && !hasBook) || !entSel || typeof entSel !== 'object' || (hasExpectedActive && Object.keys(entSel).length === 0)) chatu8SelectionStale = true;
+          const hasExpectedActive = (merged.length > 0 && cfg.sendChars !== false) || mergedOutfits.length > 0 || Boolean(typeof eggCfg !== 'undefined' && eggCfg.enabled);
+          const expectedForceVal = detectChatu8ForceValue(wbc, chFound.conf);
+          const hasLegacyForceInV3 = expectedForceVal === 'always' && entSel && typeof entSel === 'object' && Object.values(entSel).includes('force');
+          if ((cfg.autoSelectBook && !hasBook) || !entSel || typeof entSel !== 'object' || (hasExpectedActive && Object.keys(entSel).length === 0) || hasLegacyForceInV3) chatu8SelectionStale = true;
         }
       } catch {}
 

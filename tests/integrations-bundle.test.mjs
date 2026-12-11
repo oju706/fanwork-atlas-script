@@ -155,6 +155,62 @@ test('integrations/chatu8: 智绘姬白名单双表同步 + st-chatu8-dna 主世
   assert.equal(stCtx.extensionSettings['st-chatu8-dna'].sendSel, undefined);
 });
 
+test('integrations/chatu8: 兼容智绘姬 v3.2.5+ 常开协议 (always) 与旧版 <= v3.2.4 (force)', () => {
+  // 场景 A：st-chatu8 v3.2.5+（worldEntryStateVersion = 3），且 knowledgeBaseConfig 尚未写入版本号时应联动识别为 'always'
+  const stCtxV325 = {
+    extensionSettings: {
+      'st-chatu8': {
+        worldBookConfig: {
+          worldEntryStateVersion: 3,
+          savedSelections: {},
+          worldBookSelections: {},
+          savedEntrySelections: {},
+          worldEntrySelections: {},
+        },
+        knowledgeBaseConfig: {
+          enabled: true,
+          savedSelections: {},
+          worldBookSelections: {},
+          savedEntrySelections: {},
+          worldEntrySelections: {},
+        },
+      },
+    },
+    saveSettingsDebounced: () => {},
+  };
+
+  const atlas = loadModuleFresh(path.join(ROOT, 'src', 'fanwork-atlas.js'), stCtxV325);
+  const relayName = atlas.RELAY_BOOK_NAME;
+  const entries = [
+    { uid: 0, name: '【状态】动态绿灯中转', enabled: false, strategy: { type: 'selective', keys: [] } },
+    { uid: 1, name: '[手动] 阿米娅', enabled: true, strategy: { type: 'constant', keys: ['阿米娅'] } },
+    { uid: 2, name: '[服饰·手动] 泳装', enabled: true, strategy: { type: 'constant', keys: ['泳装'] } },
+    { uid: 3, name: '艾莉亚', enabled: true, strategy: { type: 'selective', keys: ['艾莉亚'] } },
+    { uid: 4, name: '[彩蛋] 色情内衣弯腰脱', enabled: true, strategy: { type: 'constant', keys: ['__同人图鉴_生图彩蛋__'] } },
+  ];
+
+  atlas.syncChatu8Whitelist(entries);
+  const wbc = stCtxV325.extensionSettings['st-chatu8'].worldBookConfig;
+  const kbc = stCtxV325.extensionSettings['st-chatu8'].knowledgeBaseConfig;
+  const expectedMap = { '0': false, '1': 'always', '2': 'always', '3': true, '4': 'always' };
+  assert.deepEqual(wbc.savedEntrySelections[relayName], expectedMap);
+  assert.deepEqual(wbc.worldEntrySelections[relayName], expectedMap);
+  assert.deepEqual(kbc.savedEntrySelections[relayName], expectedMap);
+  assert.deepEqual(kbc.worldEntrySelections[relayName], expectedMap);
+
+  // 场景 B：已存在其他世界书使用 'always' / 'always_bypass' 值，即使缺少 worldEntryStateVersion 也自动识别为 'always'
+  const partialContainer = {
+    worldEntrySelections: { '其他世界书': { '10': 'always_bypass' } },
+  };
+  assert.equal(atlas.detectChatu8ForceValue(partialContainer), 'always');
+
+  // 场景 C：旧版 st-chatu8 <= v3.2.4（无 worldEntryStateVersion 且无新状态值）保持 'force'
+  const legacyContainer = {
+    worldEntrySelections: { '其他世界书': { '10': 'force' } },
+  };
+  assert.equal(atlas.detectChatu8ForceValue(legacyContainer), 'force');
+});
+
 test('integrations/baibai & public-api: 柏宝绘只读入口显隐与扩展总线 API 运作正常', () => {
   const atlas = loadModuleFresh(path.join(ROOT, 'src', 'fanwork-atlas.js'));
 

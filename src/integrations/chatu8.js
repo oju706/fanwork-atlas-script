@@ -24,7 +24,45 @@
     return null;
   }
 
-  function applySelectionContainer(container, bookName, activeUids, autoSelectBook, disabledUids = [0], forceUids = []) {
+  function detectChatu8ForceValue(container, parentConf = null) {
+    // st-chatu8 v3.2.5+ 引入 WORLD_ENTRY_STATE_VERSION = 3，将原 'force' 拆分为 'always' / 'bypass' / 'always_bypass'；
+    // 旧版 <= v3.2.4 仍使用 'force'。仅在确认 v3.2.5+ 协议时写入 'always'，旧版保持 'force' 向下兼容。
+    const containers = [];
+    if (container && typeof container === 'object') containers.push(container);
+    if (parentConf && typeof parentConf === 'object') {
+      if (parentConf.worldBookConfig && typeof parentConf.worldBookConfig === 'object' && !containers.includes(parentConf.worldBookConfig)) {
+        containers.push(parentConf.worldBookConfig);
+      }
+      if (parentConf.knowledgeBaseConfig && typeof parentConf.knowledgeBaseConfig === 'object' && !containers.includes(parentConf.knowledgeBaseConfig)) {
+        containers.push(parentConf.knowledgeBaseConfig);
+      }
+    }
+    for (const c of containers) {
+      if (Number(c.worldEntryStateVersion) >= 2) return 'always';
+    }
+    for (const c of containers) {
+      for (const mapKey of ['worldEntrySelections', 'savedEntrySelections']) {
+        const maps = c[mapKey];
+        if (!maps || typeof maps !== 'object') continue;
+        for (const dict of Object.values(maps)) {
+          if (!dict || typeof dict !== 'object') continue;
+          for (const val of Object.values(dict)) {
+            if (val === 'always' || val === 'bypass' || val === 'always_bypass') return 'always';
+          }
+        }
+      }
+    }
+    try {
+      if (topDoc && typeof topDoc.querySelector === 'function') {
+        if (topDoc.querySelector('#ch-send-data-always-all, #ch-send-data-bypass-all, .st-chatu8-batch-grid')) {
+          return 'always';
+        }
+      }
+    } catch {}
+    return 'force';
+  }
+
+  function applySelectionContainer(container, bookName, activeUids, autoSelectBook, disabledUids = [0], forceUids = [], forceValue = null) {
     if (!container || typeof container !== 'object') return false;
     if (autoSelectBook) {
       // 1) 同时写 savedSelections（st-chatu8 真正主数据源）与 worldBookSelections（生效表）
@@ -39,10 +77,11 @@
         }
       }
     }
+    const resolvedForceVal = (typeof forceValue === 'string' && forceValue) ? forceValue : detectChatu8ForceValue(container);
     const forceSet = new Set((forceUids || []).map((x) => String(x)));
     const nextMap = {};
     for (const du of disabledUids) nextMap[String(du)] = false;
-    for (const uid of activeUids) nextMap[String(uid)] = forceSet.has(String(uid)) ? 'force' : true;
+    for (const uid of activeUids) nextMap[String(uid)] = forceSet.has(String(uid)) ? resolvedForceVal : true;
 
     // 2) 同时写 savedEntrySelections（主数据源，防止 recalculateEffectiveWorldBooks 把我们的勾选覆盖掉）与 worldEntrySelections（生图实时读取表）
     for (const entKey of ['savedEntrySelections', 'worldEntrySelections']) {
@@ -228,10 +267,12 @@
     if (found) {
       const targets = [];
       if (found.conf.worldBookConfig) {
-        applySelectionContainer(found.conf.worldBookConfig, RELAY_BOOK_NAME, activeUids, cfg.autoSelectBook, disabledUids, forceUids);
+        const wbForceVal = detectChatu8ForceValue(found.conf.worldBookConfig, found.conf);
+        applySelectionContainer(found.conf.worldBookConfig, RELAY_BOOK_NAME, activeUids, cfg.autoSelectBook, disabledUids, forceUids, wbForceVal);
         targets.push('世界书');
       }
       if (cfg.syncKnowledgeBase && found.conf.knowledgeBaseConfig) {
+        const kbForceVal = detectChatu8ForceValue(found.conf.knowledgeBaseConfig, found.conf);
         applySelectionContainer(
           found.conf.knowledgeBaseConfig,
           RELAY_BOOK_NAME,
@@ -239,6 +280,7 @@
           cfg.autoSelectBook && Boolean(found.conf.knowledgeBaseConfig.enabled),
           disabledUids,
           forceUids,
+          kbForceVal,
         );
         targets.push('知识库');
       }
