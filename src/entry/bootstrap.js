@@ -2,6 +2,7 @@
   function cleanupUI() {
     isDestroyed = true;
     try { if (typeof stopEggImageObserver === 'function') stopEggImageObserver(); } catch {}
+    try { if (typeof stopChatu8BilingualObserver === 'function') stopChatu8BilingualObserver(); } catch {}
     try { if (typeof cleanupMoyutai === 'function') cleanupMoyutai(); } catch {}
     try { if (typeof closeEggDB === 'function') closeEggDB(); } catch {}
     if (legacyMigrateTimer) { clearTimeout(legacyMigrateTimer); legacyMigrateTimer = null; }
@@ -44,6 +45,7 @@
     mountUI();
     bindEvents();
     if (eggCfg.enabled) startEggImageObserver();
+    try { if (typeof startChatu8BilingualObserver === 'function') startChatu8BilingualObserver(); } catch {}
     try {
       const __idbT0 = performance.now();
       const [saved, bakExists] = await Promise.all([loadPackFromDB(), hasBackupInDB().catch(() => false)]);
@@ -146,6 +148,11 @@
       moyutaiConvertPromptForComfyOrSd,
       moyutaiApplyChatu8SandboxOverrides,
       moyutaiSearchAutocomplete,
+      chatu8ParseHybridPrompt,
+      chatu8ExtractProseKeywords,
+      chatu8DeleteSpanFromPrompt,
+      startChatu8BilingualObserver,
+      stopChatu8BilingualObserver,
       AtlasBus,
       AtlasCardActions,
       AtlasTabs,
