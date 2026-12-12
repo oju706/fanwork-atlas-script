@@ -410,6 +410,133 @@
     return true;
   }
 
+  // ==================== v5.9.0 积木同作用域真实排位、克隆、批量开关与选区收块 ====================
+  function moyutaiIsBlockInScope(blk, scope, curCharIdx = -1) {
+    if (!blk || blk.kind === 'negative') return false;
+    if (scope === 'char') {
+      return Number.isInteger(curCharIdx) && curCharIdx >= 0 && blk.targetCharIdx === curCharIdx;
+    }
+    const t = Number.isInteger(blk.targetCharIdx) ? blk.targetCharIdx : -1;
+    const hasCg = Array.isArray(blk.charGroups) && blk.charGroups.some((g) => String(g || '').trim());
+    return t === -1 || hasCg;
+  }
+
+  function moyutaiGetScopeBlockIndices(blocks, scope = 'pos', curCharIdx = -1) {
+    if (!Array.isArray(blocks)) return [];
+    const out = [];
+    for (let i = 0; i < blocks.length; i++) {
+      if (moyutaiIsBlockInScope(blocks[i], scope, curCharIdx)) out.push(i);
+    }
+    return out;
+  }
+
+  function moyutaiMoveBlockInScope(blocks, blockId, mode, scope = 'auto', curCharIdx = -1, targetBlockId = '') {
+    if (!Array.isArray(blocks) || !blockId) return false;
+    const srcIdx = blocks.findIndex((b) => b && b.id === blockId);
+    if (srcIdx < 0) return false;
+    const srcBlk = blocks[srcIdx];
+    let effScope = scope;
+    let effChar = curCharIdx;
+    if (effScope === 'auto') {
+      if (Number.isInteger(srcBlk.targetCharIdx) && srcBlk.targetCharIdx >= 0) {
+        effScope = 'char';
+        effChar = srcBlk.targetCharIdx;
+      } else {
+        effScope = 'pos';
+        effChar = -1;
+      }
+    }
+    const slotIndices = moyutaiGetScopeBlockIndices(blocks, effScope, effChar);
+    const pos = slotIndices.indexOf(srcIdx);
+    if (pos < 0 || slotIndices.length < 2) return false;
+
+    const orderedItems = slotIndices.map((idx) => blocks[idx]);
+    let nextPos = pos;
+    if (mode === 'up') nextPos = Math.max(0, pos - 1);
+    else if (mode === 'down') nextPos = Math.min(orderedItems.length - 1, pos + 1);
+    else if (mode === 'top') nextPos = 0;
+    else if (mode === 'bottom') nextPos = orderedItems.length - 1;
+    else if (mode === 'before' || mode === 'after') {
+      const tPos = orderedItems.findIndex((b) => b && b.id === targetBlockId);
+      if (tPos < 0 || tPos === pos) return false;
+      const [moved] = orderedItems.splice(pos, 1);
+      const insertAt = orderedItems.findIndex((b) => b && b.id === targetBlockId);
+      orderedItems.splice(mode === 'after' ? insertAt + 1 : insertAt, 0, moved);
+      for (let i = 0; i < slotIndices.length; i++) {
+        blocks[slotIndices[i]] = orderedItems[i];
+      }
+      return true;
+    }
+    if (nextPos === pos) return false;
+    const [moved] = orderedItems.splice(pos, 1);
+    orderedItems.splice(nextPos, 0, moved);
+    // 仅在当前作用域原本占用的全局槽位中回填，绝对不打乱其他作用域积木的相对顺序
+    for (let i = 0; i < slotIndices.length; i++) {
+      blocks[slotIndices[i]] = orderedItems[i];
+    }
+    return true;
+  }
+
+  function moyutaiCloneBlock(blocks, blockId, targetCharIdx = null) {
+    if (!Array.isArray(blocks) || !blockId) return null;
+    const idx = blocks.findIndex((b) => b && b.id === blockId);
+    if (idx < 0) return null;
+    const src = blocks[idx];
+    const cloned = moyutaiCreateBlock({
+      ...src,
+      id: `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      title: `${String(src.title || '积木').replace(/\s*副本\d*$/, '')} 副本`.slice(0, 60),
+      targetCharIdx: Number.isInteger(targetCharIdx) ? targetCharIdx : src.targetCharIdx,
+      charGroups: Array.isArray(src.charGroups) ? [...src.charGroups] : null,
+      origCharGroups: Array.isArray(src.origCharGroups) ? [...src.origCharGroups] : null,
+      charGroupTargets: Array.isArray(src.charGroupTargets) ? [...src.charGroupTargets] : null,
+      sourceMeta: src.sourceMeta ? { ...src.sourceMeta } : {},
+      editingText: false,
+    });
+    blocks.splice(idx + 1, 0, cloned);
+    return cloned;
+  }
+
+  function moyutaiToggleScopeBlocks(blocks, scope = 'pos', curCharIdx = -1) {
+    const indices = moyutaiGetScopeBlockIndices(blocks, scope, curCharIdx);
+    if (!indices.length) return { changed: false, enabled: true };
+    const anyEnabled = indices.some((i) => blocks[i] && blocks[i].enabled !== false);
+    const nextEnabled = !anyEnabled;
+    for (const i of indices) {
+      if (blocks[i]) blocks[i].enabled = nextEnabled;
+    }
+    return { changed: true, enabled: nextEnabled };
+  }
+
+  function moyutaiPackTextToBlock(state, { scope = 'pos', curCharIdx = -1, selStart = null, selEnd = null, title = '' } = {}) {
+    if (!state || !Array.isArray(state.blocks)) return { ok: false, block: null };
+    const isChar = scope === 'char' && Number.isInteger(curCharIdx) && curCharIdx >= 0 && Array.isArray(state.chars) && state.chars[curCharIdx];
+    const srcText = isChar
+      ? String(state.chars[curCharIdx].rawOverride || '')
+      : String(state.editorMode === 'raw' ? (state.manualPromptOverride || '') : (state.customExtraPrompt || ''));
+    const ext = promptEditExtractSelection(srcText, selStart, selEnd);
+    if (!ext.ok || !ext.extracted) return { ok: false, block: null };
+
+    if (isChar) {
+      state.chars[curCharIdx].rawOverride = ext.nextSource;
+    } else if (state.editorMode === 'raw') {
+      state.manualPromptOverride = ext.nextSource;
+    } else {
+      state.customExtraPrompt = ext.nextSource;
+    }
+    const autoTitle = String(title || '').trim()
+      || (isChar ? `角色${curCharIdx + 1}片段` : '正文片段');
+    const nb = moyutaiCreateBlock({
+      kind: 'custom',
+      title: autoTitle.slice(0, 60),
+      tagsText: ext.extracted,
+      origTagsText: ext.extracted,
+      targetCharIdx: isChar ? curCharIdx : -1,
+    });
+    state.blocks.push(nb);
+    return { ok: true, block: nb, nextSource: ext.nextSource };
+  }
+
   // 删除角色 K 的纯函数闭环：不销毁其积木，自动转入待归属(-2)并前移后续角色索引，彻底防止串台与丢数据
   function moyutaiRemoveCharAt(state, idx) {
     if (!state || !Array.isArray(state.chars) || !Number.isInteger(idx) || idx < 0 || idx >= state.chars.length) {

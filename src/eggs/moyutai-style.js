@@ -1,12 +1,12 @@
   // ==================== 🎨 摸鱼台最终双端排版样式：1:1 NAI V5 排版逻辑 + 100% 同人图鉴粉色美化 (eggs/moyutai-style.js) ====================
   function ensureMoyutaiStyles() {
-    if (topDoc.getElementById('fg-moyutai-styles-v581')) return;
-    for (const oldId of ['fg-moyutai-styles', 'fg-moyutai-styles-v2', 'fg-moyutai-styles-v3', 'fg-moyutai-styles-v4', 'fg-moyutai-styles-v46', 'fg-moyutai-styles-v47', 'fg-moyutai-styles-v48', 'fg-moyutai-styles-v49', 'fg-moyutai-styles-v50', 'fg-moyutai-styles-v501', 'fg-moyutai-styles-v503', 'fg-moyutai-styles-v510', 'fg-moyutai-styles-v520', 'fg-moyutai-styles-v530', 'fg-moyutai-styles-v531', 'fg-moyutai-styles-v532', 'fg-moyutai-styles-v533', 'fg-moyutai-styles-v534', 'fg-moyutai-styles-v535', 'fg-moyutai-styles-v536', 'fg-moyutai-styles-v537', 'fg-moyutai-styles-v538', 'fg-moyutai-styles-v539', 'fg-moyutai-styles-v5310', 'fg-moyutai-styles-v5311', 'fg-moyutai-styles-v540', 'fg-moyutai-styles-v542', 'fg-moyutai-styles-v550', 'fg-moyutai-styles-v551', 'fg-moyutai-styles-v560']) {
+    if (topDoc.getElementById('fg-moyutai-styles-v590')) return;
+    for (const oldId of ['fg-moyutai-styles', 'fg-moyutai-styles-v2', 'fg-moyutai-styles-v3', 'fg-moyutai-styles-v4', 'fg-moyutai-styles-v46', 'fg-moyutai-styles-v47', 'fg-moyutai-styles-v48', 'fg-moyutai-styles-v49', 'fg-moyutai-styles-v50', 'fg-moyutai-styles-v501', 'fg-moyutai-styles-v503', 'fg-moyutai-styles-v510', 'fg-moyutai-styles-v520', 'fg-moyutai-styles-v530', 'fg-moyutai-styles-v531', 'fg-moyutai-styles-v532', 'fg-moyutai-styles-v533', 'fg-moyutai-styles-v534', 'fg-moyutai-styles-v535', 'fg-moyutai-styles-v536', 'fg-moyutai-styles-v537', 'fg-moyutai-styles-v538', 'fg-moyutai-styles-v539', 'fg-moyutai-styles-v5310', 'fg-moyutai-styles-v5311', 'fg-moyutai-styles-v540', 'fg-moyutai-styles-v542', 'fg-moyutai-styles-v550', 'fg-moyutai-styles-v551', 'fg-moyutai-styles-v560', 'fg-moyutai-styles-v581']) {
       const oldEl = topDoc.getElementById(oldId);
       if (oldEl) oldEl.remove();
     }
     const st = topDoc.createElement('style');
-    st.id = 'fg-moyutai-styles-v581';
+    st.id = 'fg-moyutai-styles-v590';
     st.textContent = `
 /* ===== 切入摸鱼台时扩宽窗口（仅调排版尺寸，100% 保留同人图鉴原版粉色/浅色/深色皮肤） ===== */
 #${MODAL_ID}.fg-mode-moyutai {
@@ -82,6 +82,37 @@
 .fg-nai .is-behind-overlay { pointer-events: none !important; user-select: none; }
 .fg-nai .fg-nai-gen-btn.is-guarded { opacity: 0.62; transition: opacity .15s ease; }
 .fg-nai .fg-nai-gen-btn.is-confirming { box-shadow: 0 0 0 2px var(--nai-border-hi), 0 4px 14px rgba(225,29,72,.35); }
+.fg-blk-v2-hd-acts { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.fg-blk-pill-v2.is-sort-sel {
+  border-color: var(--nai-border-hi) !important;
+  box-shadow: 0 0 0 2px rgba(236,72,153,.28) !important;
+  background: var(--nai-pin-bg) !important;
+}
+.fg-blk-sort-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--nai-border-hi);
+  background: var(--nai-pin-bg);
+  font-size: 11px;
+  color: var(--nai-text);
+}
+.fg-blk-sort-info { line-height: 1.4; color: var(--nai-pin-tx); }
+.fg-blk-sort-btns { display: flex; gap: 5px; flex-wrap: wrap; }
+.fg-blk-sort-btns .fg-nb { min-height: 32px; padding-inline: 10px; }
+.fg-blk-ins-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--nai-border);
+  background: var(--nai-card);
+}
+.fg-blk-ins-res { display: flex; flex-wrap: wrap; gap: 4px; max-height: 86px; overflow-y: auto; }
 
 /* ===== 极简轻盈顶栏（引擎 + 画风二合一，砍掉多余横条） ===== */
 .fg-nai-topbar {

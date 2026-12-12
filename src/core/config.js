@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '5.8.2';
+  const SCRIPT_VERSION = '5.9.0';
   const RELAY_BOOK_NAME = '【同人图鉴_动态绿灯】';
   const DB_NAME = 'ST_Fanwork_Greenlight_DB';
   const DB_VERSION = 2;
@@ -65,7 +65,8 @@
     pinnedOutfitIds: [],    // 手动穿上的专属服装稳定 ID（otag::name）
     diyOverrides: {},       // DIY 覆盖修改：{ [cid]: { name, keys, sec, content } }（云端更新永不丢失）
     diyCustomChars: [],     // DIY 自建角色：[{ cid, name, workCn, wtag, keys, sec, content }]
-    moyutaiConfirmBeforeGen: false, // 摸鱼台生成前二次轻触确认（默认关闭，平时单击直出）
+    moyutaiConfirmBeforeGen: true, // 摸鱼台生成前二次轻触确认（默认开启防误触，配置页可关闭）
+    moyutaiConfirmGenUserSet: false,
   };
 
 
@@ -102,7 +103,8 @@
           : [],
         diyOverrides: (parsed.diyOverrides && typeof parsed.diyOverrides === 'object' && !Array.isArray(parsed.diyOverrides)) ? parsed.diyOverrides : {},
         diyCustomChars: Array.isArray(parsed.diyCustomChars) ? parsed.diyCustomChars.filter((x) => x && typeof x.name === 'string' && x.name.trim()) : [],
-        moyutaiConfirmBeforeGen: parsed.moyutaiConfirmBeforeGen === true,
+        moyutaiConfirmGenUserSet: parsed.moyutaiConfirmGenUserSet === true,
+        moyutaiConfirmBeforeGen: parsed.moyutaiConfirmGenUserSet === true ? parsed.moyutaiConfirmBeforeGen === true : true,
         scopeWorks: Array.isArray(parsed.scopeWorks) ? parsed.scopeWorks.filter(Boolean) : [],
         scopeSingleTrigger: parsed.scopeSingleTrigger !== false,
         scopeMode: parsed.scopeMode === 'home_plus_all' ? 'home_plus_all' : 'only',

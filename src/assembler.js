@@ -39,6 +39,7 @@ const MODULE_MANIFEST = [
   'core/scope-aliases.js',
   'core/taxonomy.js',
   'core/text-cleaner.js',
+  'core/prompt-edit.js',
   'core/indexer.js',
   'core/pack-merge.js',
   'core/scanner.js',

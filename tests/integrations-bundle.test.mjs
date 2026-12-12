@@ -270,8 +270,9 @@ test('assembler & dist 产物等价验收: 模块完整性校验 + dist 单文�
 
   // 1. 校验全部子模块、双端交互、皮肤样式与独立 Worker
   const check = validateAllModules();
-  assert.equal(check.moduleCount, 33);
-  assert.equal(MODULE_MANIFEST.length, 33);
+  assert.equal(check.moduleCount, 34);
+  assert.equal(MODULE_MANIFEST.length, 34);
+  assert.ok(MODULE_MANIFEST.includes('core/prompt-edit.js'));
   assert.ok(MODULE_MANIFEST.includes('ui/updates.js'));
   assert.ok(MODULE_MANIFEST.includes('ui/interface.js'));
   assert.ok(check.workerBytes > 10000);

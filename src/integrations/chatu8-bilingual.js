@@ -467,11 +467,25 @@
         if (lk.isAtlas) stats.atlasTags++;
       }
 
+      const firstDialogue = nodes.find((n) => n.type === 'dialogue');
+      let safeEnd = effEnd;
+      if (firstDialogue && Number.isInteger(firstDialogue.rawStart) && firstDialogue.rawStart >= effStart) {
+        safeEnd = firstDialogue.rawStart;
+        while (safeEnd > effStart && /[\s,，]/.test(text[safeEnd - 1])) safeEnd--;
+      }
+      const protectedRanges = nodes
+        .filter((n) => n.type === 'var' || n.type === 'dialogue' || n.type === 'prose')
+        .map((n) => ({ type: n.type, start: n.rawStart, end: n.rawEnd }));
+
       sections.push({
         id: sec.id,
         kind: sec.kind,
         charNum: sec.charNum,
         label: sec.label,
+        bodyStart: effStart,
+        bodyEnd: effEnd,
+        safeEnd,
+        protectedRanges,
         centers,
         resolution,
         nodes,
@@ -1038,8 +1052,155 @@
         height: 14px;
         margin: 0;
       }
+      /* v5.9.0 零长度任意位置插词与撤销工具栏 */
+      .fg-c8bi-ins-toggle {
+        padding: 4px 9px;
+        border-radius: 999px;
+        border: 1px solid rgba(244, 114, 182, 0.45);
+        background: rgba(244, 114, 182, 0.1);
+        color: var(--bi-accent-tx);
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .fg-c8bi-ins-toggle.active {
+        background: linear-gradient(135deg, #f472b6, #ec4899);
+        color: #fff;
+        border-color: transparent;
+      }
+      .fg-c8bi-undo-btn {
+        padding: 4px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--bi-bd);
+        background: var(--bi-card);
+        color: var(--bi-text);
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .fg-c8bi-pill.is-anchor {
+        border-color: #ec4899 !important;
+        box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.28) !important;
+        background: var(--bi-accent-bg) !important;
+      }
+      .fg-c8bi-ins-bar {
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--bi-bd);
+        background: var(--bi-soft);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      .fg-c8bi-ins-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 11px;
+        color: var(--bi-text);
+      }
+      .fg-c8bi-ins-sides {
+        display: inline-flex;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .fg-c8bi-ins-side {
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--bi-bd);
+        background: var(--bi-card);
+        color: var(--bi-muted);
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .fg-c8bi-ins-side.active {
+        background: var(--bi-accent-bg);
+        border-color: rgba(236, 72, 153, 0.55);
+        color: var(--bi-accent-tx);
+      }
+      .fg-c8bi-ins-inp-row {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .fg-c8bi-ins-inp {
+        flex: 1;
+        min-width: 0;
+        padding: 6px 9px;
+        border-radius: 9px;
+        border: 1px solid var(--bi-bd);
+        background: var(--bi-card);
+        color: var(--bi-text);
+        font-size: 12.5px;
+        outline: none;
+      }
+      .fg-c8bi-ins-inp:focus { border-color: #ec4899; }
+      .fg-c8bi-ins-res {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        max-height: 152px;
+        overflow-y: auto;
+      }
+      .fg-c8bi-ins-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 5px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--bi-bd);
+        background: var(--bi-card);
+        color: var(--bi-text);
+        font-size: 11.5px;
+        cursor: pointer;
+        text-align: left;
+      }
+      .fg-c8bi-ins-item:hover {
+        border-color: rgba(236, 72, 153, 0.55);
+        background: var(--bi-accent-bg);
+      }
     `;
     topDoc.head.appendChild(st);
+  }
+
+  function chatu8BiSearchInsertCandidates(query, limit = 10) {
+    const q = String(query || '').trim();
+    if (!q) return [];
+    const seen = new Set();
+    const out = [];
+    const pushItem = (en, zh, badge = '') => {
+      const cleanEn = String(en || '').trim();
+      if (!cleanEn) return;
+      const k = cleanEn.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push({ en: cleanEn, zh: String(zh || '').trim(), badge });
+    };
+    if (typeof moyutaiSearchAtlasCharsFast === 'function') {
+      const chars = moyutaiSearchAtlasCharsFast(q, 3) || [];
+      for (const c of chars) {
+        if (c && c.ctag) pushItem(c.ctag, `${c.name || ''}${c.wk ? ` · ${c.wk}` : ''}`, '角色');
+      }
+    }
+    if (typeof moyutaiSearchAutocomplete === 'function') {
+      const hits = moyutaiSearchAutocomplete(q, limit) || [];
+      for (const h of hits) {
+        if (h && h.en) pushItem(h.en, h.zh || '', '词典');
+      }
+    }
+    if (out.length < limit && typeof tagBankSearch === 'function') {
+      const bHits = tagBankSearch(q, -1, limit - out.length) || [];
+      for (const it of bHits) {
+        if (Array.isArray(it) && it[0]) pushItem(it[0], it[1] || '', '精选');
+      }
+    }
+    return out.slice(0, limit);
   }
 
   function attachChatu8BilingualSession(backdrop) {
@@ -1059,8 +1220,13 @@
       listFilter: 'all', // 'all' | 'miss' | 'weighted' | 'atlas'
       listQuery: '',
       expandedSections: new Set(),
-      lastRawSig: '',
+      lastRawText: null,
       lastAst: null,
+      insertMode: false,
+      insertQuery: '',
+      insertSide: 'after', // 'before' | 'after' | 'sec_start' | 'sec_end'
+      insertAnchor: null, // { secId, secLabel, rawStart, rawEnd, expectedRaw, labelZh }
+      undoStack: [], // [{ before, after, label }] max 20
       loadingDict: false,
       debounceTimer: null,
       hostEl: null,
@@ -1144,12 +1310,19 @@
       if (!panel) return;
 
       const raw = String(input.value || '');
-      const sig = `${raw.length}:${raw.slice(0, 64)}:${raw.slice(-64)}`;
-      if (forceReparse || !session.lastAst || session.lastRawSig !== sig) {
-        session.lastRawSig = sig;
+      if (forceReparse || !session.lastAst || session.lastRawText !== raw) {
+        session.lastRawText = raw;
         session.lastAst = chatu8ParseHybridPrompt(raw);
       }
       const ast = session.lastAst;
+      // 校验当前插入锚点是否仍与最新原文严格一致，若外部已修改则自动回退到首段段尾避免错位
+      if (session.insertAnchor && session.insertAnchor.rawStart !== undefined && session.insertAnchor.rawEnd !== undefined) {
+        const a = session.insertAnchor;
+        if (raw.slice(a.rawStart, a.rawEnd) !== a.expectedRaw) {
+          session.insertAnchor = null;
+        }
+      }
+      const activeSec = (session.insertAnchor && ast.sections.find((s) => s.id === session.insertAnchor.secId)) || ast.sections[0] || null;
       const autoOn = chatu8BiLoadAutoOpen();
       const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s ?? '')) : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
       const dStat = typeof tagZhGetStatus === 'function' ? tagZhGetStatus() : { ready: false, count: 0 };
@@ -1192,9 +1365,15 @@
                 ? `<span class="fg-c8bi-w${wVal < 1 ? ' is-down' : ''}">${Math.round(wVal * 100) / 100}x</span>`
                 : '';
               const codexDot = node.isCodex ? '<span class="fg-c8bi-codex-dot" title="法典精译"></span>' : '';
-              const cls = `${node.isAtlas ? ' is-atlas' : ''}${!node.zh ? ' is-miss' : ''}`;
+              const isAnchor = Boolean(
+                session.insertMode
+                && session.insertAnchor
+                && session.insertAnchor.rawStart === node.rawStart
+                && session.insertAnchor.rawEnd === node.rawEnd,
+              );
+              const cls = `${node.isAtlas ? ' is-atlas' : ''}${!node.zh ? ' is-miss' : ''}${isAnchor ? ' is-anchor' : ''}`;
               pillBuf.push(`
-                <button type="button" class="fg-c8bi-pill${cls}" data-bi-loc-s="${node.rawStart}" data-bi-loc-e="${node.rawEnd}" title="点击在原提示词框中定位：${esc(node.raw)}">
+                <button type="button" class="fg-c8bi-pill${cls}" data-bi-sec-id="${esc(sec.id)}" data-bi-raw="${esc(node.raw)}" data-bi-zh="${esc(node.zh || node.inner)}" data-bi-loc-s="${node.rawStart}" data-bi-loc-e="${node.rawEnd}" title="${session.insertMode ? `点击选为插词锚点：${esc(node.raw)}` : `点击在原提示词框中定位：${esc(node.raw)}`}">
                   <span class="fg-c8bi-pill-zh">${esc(node.zh || node.inner)}${wHtml}${codexDot}</span>
                   ${node.zh ? `<span class="fg-c8bi-pill-en">${esc(node.inner)}</span>` : ''}
                 </button>
@@ -1267,6 +1446,7 @@
                   <span class="fg-c8bi-pill-en">${esc(node.inner)} · <span style="opacity:.7;">${esc(sec.label)}</span></span>
                 </div>
                 <div class="fg-c8bi-row-ops">
+                  <button type="button" class="fg-c8bi-op-btn" data-bi-pick-anchor="1" data-bi-sec-id="${esc(sec.id)}" data-bi-raw="${esc(node.raw)}" data-bi-zh="${esc(node.zh || node.inner)}" data-bi-loc-s="${node.rawStart}" data-bi-loc-e="${node.rawEnd}" title="在此词前/后插入新词">＋</button>
                   <button type="button" class="fg-c8bi-op-btn" data-bi-loc-s="${node.rawStart}" data-bi-loc-e="${node.rawEnd}" title="在原框定位选中">📍</button>
                   <button type="button" class="fg-c8bi-op-btn del" data-bi-del-s="${node.rawStart}" data-bi-del-e="${node.rawEnd}" data-bi-del-raw="${esc(node.raw)}" title="精准从原提示词移除此词">×</button>
                 </div>
@@ -1284,6 +1464,35 @@
         </div>
       ` : '';
 
+      const insCands = session.insertMode ? chatu8BiSearchInsertCandidates(session.insertQuery, 10) : [];
+      const curSide = session.insertSide || 'after';
+      const anchorDesc = (() => {
+        if (!activeSec) return '整段末尾';
+        if (curSide === 'sec_start') return `${activeSec.label} · 段首`;
+        if (curSide === 'sec_end' || !session.insertAnchor) return `${activeSec.label} · 段尾（自动避开坐标与台词）`;
+        const shortWord = String(session.insertAnchor.labelZh || session.insertAnchor.expectedRaw || '').slice(0, 14);
+        return `${activeSec.label} · 「${shortWord}」${curSide === 'before' ? '之前' : '之后'}`;
+      })();
+      const insertBarHtml = session.insertMode ? `
+        <div class="fg-c8bi-ins-bar">
+          <div class="fg-c8bi-ins-head">
+            <span>📌 插入到 <b>${esc(anchorDesc)}</b></span>
+            <div class="fg-c8bi-ins-sides">
+              ${[['before', '词前'], ['after', '词后'], ['sec_start', '段首'], ['sec_end', '段尾']].map(([k, l]) => `<button type="button" class="fg-c8bi-ins-side${curSide === k ? ' active' : ''}" data-bi-ins-side="${k}">${l}</button>`).join('')}
+            </div>
+          </div>
+          <div class="fg-c8bi-ins-inp-row">
+            <input type="search" class="fg-c8bi-ins-inp" id="fg_c8bi_ins_q" value="${esc(session.insertQuery)}" placeholder="搜中文/英文标签（点下方词块可换插入位置）..." />
+            <button type="button" class="fg-c8bi-ins-toggle active" data-bi-ins-commit="1" title="直接插入当前输入的英文词">插入</button>
+          </div>
+          ${session.insertQuery.trim()
+            ? (insCands.length
+              ? `<div class="fg-c8bi-ins-res">${insCands.map((c) => `<button type="button" class="fg-c8bi-ins-item" data-bi-ins-tag="${esc(c.en)}"><span><b>${esc(c.zh || c.en)}</b> <span style="opacity:.7;">${esc(c.en)}</span></span><span style="color:var(--bi-accent-tx);font-weight:800;">＋ ${esc(c.badge)}</span></button>`).join('')}</div>`
+              : `<div style="font-size:11px;color:var(--bi-muted);">未命中离线词典；若为纯英文标签可直接点右侧「插入」或按 Enter</div>`)
+            : `<div style="font-size:11px;color:var(--bi-muted);">💡 先点下方任意词块选锚点，再搜中文选英文词（零长度插入，绝不碰其他原文）</div>`}
+        </div>
+      ` : '';
+
       const statSummary = `${ast.stats.translatedTags}/${ast.stats.totalTags} 词已译${ast.stats.proseCount ? ` · ${ast.stats.proseCount} 长句` : ''}${dStat.ready || bStat.ready ? '' : ' · 词典未下载'}`;
 
       panel.innerHTML = `
@@ -1291,12 +1500,15 @@
         <div class="fg-c8bi-hd">
           <span class="fg-c8bi-hd-title">🏷️ 双语对照</span>
           <div class="fg-c8bi-seg">
-            <button type="button" class="fg-c8bi-seg-btn${session.viewMode === 'read' ? ' active' : ''}" data-bi-mode="read">对照阅读</button>
-            <button type="button" class="fg-c8bi-seg-btn${session.viewMode === 'list' ? ' active' : ''}" data-bi-mode="list">精修删词</button>
+            <button type="button" class="fg-c8bi-seg-btn${session.viewMode === 'read' ? ' active' : ''}" data-bi-mode="read">阅读</button>
+            <button type="button" class="fg-c8bi-seg-btn${session.viewMode === 'list' ? ' active' : ''}" data-bi-mode="list">列表</button>
           </div>
+          <button type="button" class="fg-c8bi-ins-toggle${session.insertMode ? ' active' : ''}" data-bi-toggle-ins="1" title="在任意词前/后或段首/段尾安全插入英文标签">＋插词</button>
+          ${session.undoStack.length ? `<button type="button" class="fg-c8bi-undo-btn" data-bi-undo="1" title="撤销最近一次插词或删词（共 ${session.undoStack.length} 步）">↶ 撤销</button>` : ''}
           <button type="button" class="fg-c8bi-close" data-bi-close="1" title="关闭双语对照">✕</button>
         </div>
         ${session.viewMode === 'read' && navHtml ? `<div class="fg-c8bi-nav">${navHtml}</div>` : ''}
+        ${insertBarHtml}
         ${filterBarHtml}
         <div class="fg-c8bi-body" id="fg_c8bi_body">${bodyHtml}</div>
         <div class="fg-c8bi-ft">
@@ -1306,6 +1518,28 @@
       `;
 
       // 局部聚焦回填搜索框
+      if (session.insertMode) {
+        const insInp = panel.querySelector('#fg_c8bi_ins_q');
+        if (insInp) {
+          insInp.addEventListener('input', () => {
+            session.insertQuery = insInp.value;
+            renderPanelContent(false);
+            const nextInp = panel.querySelector('#fg_c8bi_ins_q');
+            if (nextInp) {
+              nextInp.focus();
+              try { nextInp.setSelectionRange(nextInp.value.length, nextInp.value.length); } catch {}
+            }
+          });
+          insInp.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter' && !ev.isComposing) {
+              ev.preventDefault();
+              const firstItem = panel.querySelector('[data-bi-ins-tag]');
+              const tok = firstItem ? firstItem.dataset.biInsTag : insInp.value;
+              if (typeof session.performSafeInsert === 'function') session.performSafeInsert(tok);
+            }
+          });
+        }
+      }
       if (session.viewMode === 'list') {
         const qInp = panel.querySelector('#fg_c8bi_q');
         if (qInp) {
@@ -1355,12 +1589,137 @@
       }
       session.hostEl = host;
 
+      const pushUndo = (before, after, label) => {
+        if (before === after) return;
+        session.undoStack.push({ before, after, label });
+        if (session.undoStack.length > 20) session.undoStack.shift();
+      };
+
+      const performSafeInsert = (rawToken) => {
+        const current = String(input.value || '');
+        const ast = chatu8ParseHybridPrompt(current);
+        const sec = (session.insertAnchor && ast.sections.find((s) => s.id === session.insertAnchor.secId)) || ast.sections[0] || null;
+        const side = session.insertSide || 'after';
+        let res;
+        if ((side === 'before' || side === 'after') && session.insertAnchor) {
+          res = promptEditInsertAtSpan(
+            current,
+            { ...session.insertAnchor, side },
+            rawToken,
+            sec ? sec.protectedRanges : [],
+          );
+        } else {
+          const bounds = sec
+            ? { bodyStart: sec.bodyStart, bodyEnd: sec.bodyEnd, safeEnd: sec.safeEnd }
+            : { bodyStart: 0, bodyEnd: current.length, safeEnd: current.length };
+          res = promptEditInsertAtSectionEdge(
+            current,
+            bounds,
+            rawToken,
+            side === 'sec_start' ? 'start' : 'end',
+            sec ? sec.protectedRanges : [],
+          );
+        }
+        if (!res || !res.ok) {
+          if (typeof showToast === 'function') showToast((res && res.reason) || '无法在当前位置插入', true);
+          renderPanelContent(true);
+          return;
+        }
+        try {
+          if (typeof input.setRangeText === 'function') {
+            input.setRangeText(res.insertion, res.offset, res.offset, 'end');
+          } else {
+            input.value = res.nextText;
+          }
+        } catch {
+          input.value = res.nextText;
+        }
+        const afterVal = String(input.value || '');
+        pushUndo(current, afterVal, `插入 ${res.insertedRaw}`);
+        input.dispatchEvent(new topWin.Event('input', { bubbles: true }));
+        // 锚点自动跟随新插入的词，方便连续插词
+        const nextLk = chatu8BiLookup(res.insertedRaw);
+        session.insertAnchor = {
+          secId: sec ? sec.id : 'main',
+          rawStart: res.insertedStart,
+          rawEnd: res.insertedEnd,
+          expectedRaw: res.insertedRaw,
+          labelZh: (nextLk && nextLk.zh) || res.insertedRaw,
+        };
+        if (session.insertSide === 'sec_start' || session.insertSide === 'sec_end') {
+          session.insertSide = 'after';
+        }
+        session.insertQuery = '';
+        renderPanelContent(true);
+        const nextInp = panel.querySelector('#fg_c8bi_ins_q');
+        if (nextInp) nextInp.focus();
+        if (typeof showToast === 'function') showToast(`✅ 已插入 · ${res.insertedRaw}`);
+      };
+      session.performSafeInsert = performSafeInsert;
+
       // 事件委托：单监听器统一处理面板内所有交互
       panel.addEventListener('click', (e) => {
         const target = e.target;
         if (!target || !target.closest) return;
         if (target.closest('[data-bi-close]')) {
           closePanel();
+          return;
+        }
+        if (target.closest('[data-bi-toggle-ins]')) {
+          session.insertMode = !session.insertMode;
+          if (session.insertMode && session.viewMode !== 'read') session.viewMode = 'read';
+          renderPanelContent(false);
+          if (session.insertMode) {
+            const insInp = panel.querySelector('#fg_c8bi_ins_q');
+            if (insInp) insInp.focus();
+          }
+          return;
+        }
+        if (target.closest('[data-bi-undo]')) {
+          const last = session.undoStack[session.undoStack.length - 1];
+          if (!last) return;
+          if (String(input.value || '') !== last.after) {
+            if (typeof showToast === 'function') showToast('原提示词已被手动修改，为避免覆盖已停止撤销', true);
+            return;
+          }
+          session.undoStack.pop();
+          input.value = last.before;
+          session.insertAnchor = null;
+          input.dispatchEvent(new topWin.Event('input', { bubbles: true }));
+          renderPanelContent(true);
+          if (typeof showToast === 'function') showToast(`↶ 已撤销：${last.label}`);
+          return;
+        }
+        const sideBtn = target.closest('[data-bi-ins-side]');
+        if (sideBtn) {
+          session.insertSide = sideBtn.dataset.biInsSide || 'after';
+          renderPanelContent(false);
+          return;
+        }
+        const insTagBtn = target.closest('[data-bi-ins-tag]');
+        if (insTagBtn) {
+          performSafeInsert(insTagBtn.dataset.biInsTag || '');
+          return;
+        }
+        if (target.closest('[data-bi-ins-commit]')) {
+          performSafeInsert(session.insertQuery);
+          return;
+        }
+        const pickAnchorBtn = target.closest('[data-bi-pick-anchor]');
+        if (pickAnchorBtn) {
+          session.insertMode = true;
+          session.viewMode = 'read';
+          session.insertSide = 'after';
+          session.insertAnchor = {
+            secId: pickAnchorBtn.dataset.biSecId || 'main',
+            rawStart: Number(pickAnchorBtn.dataset.biLocS),
+            rawEnd: Number(pickAnchorBtn.dataset.biLocE),
+            expectedRaw: pickAnchorBtn.dataset.biRaw || '',
+            labelZh: pickAnchorBtn.dataset.biZh || '',
+          };
+          renderPanelContent(false);
+          const insInp = panel.querySelector('#fg_c8bi_ins_q');
+          if (insInp) insInp.focus();
           return;
         }
         const modeBtn = target.closest('[data-bi-mode]');
@@ -1391,12 +1750,15 @@
         }
         const delBtn = target.closest('[data-bi-del-s]');
         if (delBtn) {
+          const beforeVal = String(input.value || '');
           const s = Number(delBtn.dataset.biDelS);
           const en = Number(delBtn.dataset.biDelE);
           const rawExpect = delBtn.dataset.biDelRaw || '';
-          const res = chatu8DeleteSpanFromPrompt(input.value, s, en, rawExpect);
+          const res = chatu8DeleteSpanFromPrompt(beforeVal, s, en, rawExpect);
           if (res.ok) {
+            pushUndo(beforeVal, res.text, `移除 ${rawExpect}`);
             input.value = res.text;
+            session.insertAnchor = null;
             input.dispatchEvent(new topWin.Event('input', { bubbles: true }));
             renderPanelContent(true);
             if (typeof showToast === 'function') showToast(`已精准移除 · ${rawExpect}`);
@@ -1409,6 +1771,22 @@
         if (locEl) {
           const s = Number(locEl.dataset.biLocS);
           const en = Number(locEl.dataset.biLocE);
+          if (session.insertMode && locEl.dataset.biRaw) {
+            session.insertAnchor = {
+              secId: locEl.dataset.biSecId || 'main',
+              rawStart: s,
+              rawEnd: en,
+              expectedRaw: locEl.dataset.biRaw || '',
+              labelZh: locEl.dataset.biZh || '',
+            };
+            if (session.insertSide === 'sec_start' || session.insertSide === 'sec_end') {
+              session.insertSide = 'after';
+            }
+            renderPanelContent(false);
+            const insInp = panel.querySelector('#fg_c8bi_ins_q');
+            if (insInp) insInp.focus();
+            return;
+          }
           if (!isPc) closePanel();
           locateSpanInTextarea(s, en);
         }
@@ -1445,6 +1823,10 @@
     const closePanel = () => {
       if (!session.isOpen) return;
       session.isOpen = false;
+      session.insertMode = false;
+      session.insertQuery = '';
+      session.insertAnchor = null;
+      session.undoStack = [];
       removePanelDom();
     };
 
