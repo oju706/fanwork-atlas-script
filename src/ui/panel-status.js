@@ -22,7 +22,7 @@
       const dTxt = `${zStat.ready ? `${zStat.count.toLocaleString()} 全词` : '未下全词'} · ${bStat.ready ? `${bStat.count.toLocaleString()} 分类词` : '未下分类词'}${bStat.hasSrcCode ? ' · 含法典/D站标记' : ' · 旧版缓存'}`;
       setRow('#fg_crc_dict_stat', '#fg_crc_dict_badge', dTxt, bStat.hasSrcCode ? '已就绪' : '可升级', bStat.hasSrcCode ? 'ok' : 'up');
     } else {
-      setRow('#fg_crc_dict_stat', '#fg_crc_dict_badge', '尚未下载（12.3万词 + 16大类精选词）', '未下载', 'warn');
+      setRow('#fg_crc_dict_stat', '#fg_crc_dict_badge', '词典尚未加载，可检查本机缓存', '待检查', '');
     }
     if (typeof eggIdbGetAllManifests === 'function') {
       eggIdbGetAllManifests().then((map) => {
@@ -45,6 +45,9 @@
       const idleCls = (records.length === 0 || cnt === 0) ? ' idle' : '';
       const darkCls = cfg.theme === 'dark' ? ' dark' : '';
       floatBtn.className = `mode-${cfg.floatMode}${idleCls}${darkCls}`;
+      const floatSkin = getSkinObj(cfg.skin).id;
+      floatBtn.setAttribute('data-skin', floatSkin);
+      floatBtn.classList.toggle('skin-subtle', floatSkin !== 'prichan-live');
       floatBtn.style.top = `${cfg.floatTopPct}%`;
       if (cfg.floatMode === 'pill') {
         floatBtn.textContent = records.length === 0 ? '⚪ 导入图鉴' : (cnt > 0 ? `🟢 图鉴 ${cnt}` : '⚪ 图鉴 0');
@@ -61,7 +64,7 @@
     const modalOpen = Boolean(forceFull || !bdCheck || bdCheck.classList.contains('open'));
     if (!modalOpen && modal.getAttribute('data-fg-inited') === '1') return;
     modal.setAttribute('data-fg-inited', '1');
-    modal.classList.toggle('dark', cfg.theme === 'dark');
+    updateAtlasAppearance(modal);
 
     const rbBtn = modal.querySelector('#fg_rollback_btn');
     if (rbBtn) rbBtn.style.display = hasBackup ? 'inline-block' : 'none';
@@ -103,27 +106,11 @@
         }
       } else {
         scopeBar.classList.remove('fg-scope-active');
-        scopeBar.textContent = `全库扫描（${records.length.toLocaleString()} 人 / ${workCatalog.length.toLocaleString()} 部作品${outfits.length > 0 ? ` · 服装区 ${outfits.length} 件 / 已穿 ${lastMatchedOutfits.length} 件` : ''}）`;
+        scopeBar.textContent = `全库扫描 · ${workCatalog.length.toLocaleString()} 部作品`;
       }
     }
 
-    const diagMeta = modal.querySelector('#fg_diag_meta');
-    if (diagMeta) {
-      const diagFloorLabel = formatFloorLabel(lastDiag.floorIds);
-      diagMeta.textContent = lastDiag.time
-        ? `${lastDiag.trigger} · ${lastDiag.time} · ${lastDiag.costMs}ms · ${diagFloorLabel}（共${lastDiag.msgCount}条，${lastDiag.rawLen}→${lastDiag.cleanLen}字）${lastDiag.skippedGreeting && lastDiag.msgCount === 0 ? ' [已跳过开场白]' : ''}${lastDiag.skippedNoChange ? ' [无变化]' : ''}`
-        : '尚未扫描';
-    }
-    const diagWb = modal.querySelector('#fg_diag_wb');
-    if (diagWb) diagWb.textContent = `世界书：${lastDiag.worldbookStatus}`;
-    const diagChatu8 = modal.querySelector('#fg_diag_chatu8');
-    if (diagChatu8) diagChatu8.textContent = `智绘姬：${lastDiag.chatu8Status}`;
-    const diagPrev = modal.querySelector('#fg_diag_preview');
-    if (diagPrev) {
-      diagPrev.textContent = lastDiag.preview
-        ? `【完整扫描文本（共 ${lastDiag.cleanLen} 字，可滑动查看）】\n${lastDiag.preview}`
-        : '等待扫描（收到 AI 回复或点右上角「立即扫描」后这里会显示完整清洗正文）';
-    }
+    renderAtlasDiagnostics(modal);
 
     renderBaiBaiPanel(modal);
 
@@ -136,25 +123,15 @@
     setVal('#fg_font_scale', cfg.fontScale || 'auto');
     const effScale = (cfg.fontScale === 'auto' || !cfg.fontScale) ? 1 : Number(cfg.fontScale);
     modal.style.setProperty('--fg-fs', String(effScale));
-    const skinNow = getSkinObj(cfg.skin).id;
-    modal.setAttribute('data-skin', skinNow);
-    const floatElNow = topDoc.getElementById(FLOAT_ID);
-    if (floatElNow) floatElNow.classList.toggle('skin-subtle', skinNow !== 'prichan-live');
-    const pwrBtnNow = modal.querySelector('#fg_power_quick');
-    if (pwrBtnNow) {
-      pwrBtnNow.textContent = cfg.enabled ? '● 运行中' : '○ 已暂停';
-      pwrBtnNow.classList.toggle('paused', !cfg.enabled);
-    }
-    const bTitleEl = modal.querySelector('#fg_brand_title');
-    if (bTitleEl) bTitleEl.textContent = '同人图鉴';
-    const bSubEl = modal.querySelector('#fg_brand_sub');
-    if (bSubEl) bSubEl.textContent = `ON AIR · ATLAS ${SCRIPT_VERSION}`;
     const kTot = modal.querySelector('#fg_kpi_total');
     if (kTot) kTot.textContent = records.length.toLocaleString();
     const kAct = modal.querySelector('#fg_kpi_active');
     if (kAct) kAct.textContent = String(lastMatched.length);
     const kOut = modal.querySelector('#fg_kpi_outfits');
-    if (kOut) kOut.textContent = `${lastMatchedOutfits.length} / ${outfits.length}`;
+    if (kOut) {
+      kOut.textContent = outfits.length.toLocaleString();
+      modal.querySelector('#fg_kpi_btn_outfits .fg-kpi-label').textContent = '服装库 · 已穿 ' + lastMatchedOutfits.length;
+    }
     setVal('#fg_role', cfg.scanRole);
     setVal('#fg_depth', cfg.scanDepth);
     setVal('#fg_max', cfg.maxEntries);
@@ -170,7 +147,9 @@
     setChk('#fg_toast_toggle', cfg.showToast);
 
     const activeTitle = modal.querySelector('#fg_active_title');
-    if (activeTitle) activeTitle.textContent = cfg.sendChars === false ? `角色发送已关闭（不影响服装${lastMatchedOutfits.length > 0 ? ` ${lastMatchedOutfits.length} 件` : ''}与彩蛋正常发送）` : `当前绿灯中转角色（${lastMatched.length} 人${lastMatchedOutfits.length > 0 ? ` + 服装 ${lastMatchedOutfits.length} 件` : ''}）`;
+    if (activeTitle) activeTitle.innerHTML = cfg.sendChars === false
+      ? '角色发送已关闭<small>服装和彩蛋仍可发送</small>'
+      : `当前绿灯 <span>${lastMatched.length}</span>`;
     if (activeTab === 'outfits') renderOutfitTab();
 
     // 清理过期多选状态，防止后台同步后残留无效 ID
@@ -182,6 +161,10 @@
     for (const c of Array.from(blockedSelIds)) { if (!validBlockedCids.has(c)) blockedSelIds.delete(c); }
     if (cfg.blockedIds.length === 0) { blockedBatchMode = false; blockedSelIds.clear(); }
 
+    const manual = cfg.pinnedIds.length + cfg.pinnedOutfitIds.length;
+    modal.querySelector('#fg_clear_pins').hidden = !manual;
+    modal.querySelector('#fg_manual_count').textContent = manual ? `手动加入 ${cfg.pinnedIds.length} 人 · ${cfg.pinnedOutfitIds.length} 套服装` : '';
+    modal.querySelector('.fg-cast-foot').hidden = !manual && !lastBatchUndo;
     // 撤销按钮与绿灯区批量工具栏
     const undoBtn = modal.querySelector('#fg_batch_undo_btn');
     if (undoBtn) {
@@ -206,7 +189,7 @@
         if (selAllBtn) selAllBtn.textContent = (selCount > 0 && selCount === lastMatched.length) ? '取消全选' : `全选 (${lastMatched.length})`;
         if (blkSelBtn) {
           blkSelBtn.disabled = selCount === 0;
-          blkSelBtn.textContent = `屏蔽所选 (${selCount})`;
+          blkSelBtn.textContent = `屏蔽或移出 (${selCount})`;
         }
         if (keepSelBtn) {
           keepSelBtn.disabled = selCount === 0 || dropCount === 0;
@@ -218,35 +201,41 @@
     const chips = modal.querySelector('#fg_active_chips');
     const activeDetail = modal.querySelector('#fg_active_detail');
     if (chips) {
+      if (activeDetail && chips.contains(activeDetail)) chips.after(activeDetail);
       chips.innerHTML = '';
-      if (activeDetail && (lastMatched.length === 0 || activeBatchMode)) {
+      if (activeDetail && (activeBatchMode || !lastMatched.some(m => String(m.idx) === activeDetail.getAttribute('data-idx')))) {
         activeDetail.style.display = 'none';
         activeDetail.innerHTML = '';
         activeDetail.removeAttribute('data-idx');
       }
       if (lastMatched.length === 0) {
-        chips.innerHTML = '<span class="fg-muted">当前未命中角色（中转书保持零误触空状态）</span>';
+        chips.innerHTML = '<span class="fg-muted fg-cast-empty"></span>';
+        chips.firstChild.textContent = !records.length ? '图鉴为空，请先在设置里同步或导入角色库。' : cfg.enabled ? '本次没有命中。可以从作品页手动加入角色。' : '已暂停自动扫描，仍可手动加入角色。';
       } else {
         for (const item of lastMatched) {
           const targetCid = item.cid || recordIds[item.idx];
-          const chip = topDoc.createElement('span');
+          const chip = topDoc.createElement('div');
           const isSel = activeBatchMode && targetCid && activeSelIds.has(targetCid);
-          chip.className = (item.pinned ? 'fg-chip pin' : 'fg-chip') + (activeBatchMode ? ' selectable' : '') + (isSel ? ' sel' : '');
-          chip.style.cursor = 'pointer';
+          chip.className = 'fg-cast-row' + (item.pinned ? ' pin' : '') + (isSel ? ' sel' : '');
+          const viewer = topDoc.createElement('button');
+          viewer.type = 'button';
+          viewer.className = 'fg-cast-view';
+          renderAtlasCastButton(viewer, item, isSel);
+          chip.appendChild(viewer);
+          const expanded = () => activeDetail && activeDetail.style.display !== 'none' && activeDetail.getAttribute('data-idx') === String(item.idx);
           if (activeBatchMode) {
-            chip.title = '点击勾选 / 取消勾选';
-            chip.textContent = `${isSel ? '☑ ' : '☐ '}${item.pinned ? '★ ' : ''}${cleanDisplayCharName(item.name)} (${item.matchedKeys[0] || ''})`;
-            chip.addEventListener('click', () => {
+            viewer.addEventListener('click', () => {
               if (!targetCid) return;
               if (activeSelIds.has(targetCid)) activeSelIds.delete(targetCid);
               else activeSelIds.add(targetCid);
               updatePanelUI();
             });
           } else {
-            chip.title = `点击查看完整触发条件与写入内容（本次命中：${item.matchedKeys.join(', ')}）`;
-            chip.textContent = `${item.pinned ? '★ ' : '✦ '}${cleanDisplayCharName(item.name)} (${item.matchedKeys[0] || ''})`;
-            chip.addEventListener('click', () => {
+            viewer.setAttribute('aria-expanded', String(!!expanded()));
+            viewer.title = '查看触发条件和写入内容';
+            viewer.addEventListener('click', () => {
               if (!activeDetail) return;
+              for (const b of chips.querySelectorAll('[aria-expanded="true"]')) b.setAttribute('aria-expanded','false');
               const curKey = activeDetail.getAttribute('data-idx');
               if (activeDetail.style.display !== 'none' && curKey === String(item.idx)) {
                 activeDetail.style.display = 'none';
@@ -255,16 +244,26 @@
               }
               const tInfo = describeCharTriggerInfo(item.idx);
               if (!tInfo) return;
+              chip.after(activeDetail);
+              viewer.setAttribute('aria-expanded', 'true');
               activeDetail.setAttribute('data-idx', String(item.idx));
               activeDetail.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong>${escapeHtml(cleanDisplayCharName(tInfo.name))} · 触发条件详情</strong><button type="button" class="fg-btn sm sec" id="fg_close_active_detail">收起</button></div>${buildTriggerDetailHTML(tInfo, item.matchedKeys)}`;
               activeDetail.style.display = 'block';
               const clsBtn = activeDetail.querySelector('#fg_close_active_detail');
-              if (clsBtn) clsBtn.addEventListener('click', () => { activeDetail.style.display = 'none'; activeDetail.removeAttribute('data-idx'); });
+              if (clsBtn) clsBtn.addEventListener('click', () => {
+                activeDetail.style.display = 'none';
+                activeDetail.removeAttribute('data-idx');
+                const trigger = chips.querySelector('[aria-expanded="true"]');
+                trigger?.setAttribute('aria-expanded', 'false');
+                trigger?.focus({preventScroll:true});
+              });
             });
             const rm = topDoc.createElement('button');
             rm.type = 'button';
-            rm.textContent = '×';
-            rm.title = item.pinned ? '移出手动中转' : '关掉此误触发（省 Token）';
+            rm.className = 'fg-cast-remove';
+            rm.textContent = item.pinned ? '移出' : '屏蔽';
+            rm.title = item.pinned ? '移出手动中转，仍可自动命中' : '屏蔽此角色，可在屏蔽名单中恢复';
+            rm.setAttribute('aria-label', rm.textContent + cleanDisplayCharName(item.name));
             rm.addEventListener('click', (ev) => {
               ev.stopPropagation();
               if (item.pinned) {
@@ -282,6 +281,7 @@
             chip.appendChild(rm);
           }
           chips.appendChild(chip);
+          if (expanded()) chip.after(activeDetail);
         }
       }
     }
@@ -291,7 +291,6 @@
     const blkSearchRow = modal.querySelector('#fg_blocked_search_row');
     const blkSearchInput = modal.querySelector('#fg_blocked_search');
     const blkChips = modal.querySelector('#fg_blocked_chips');
-    const clearBlkBtn = modal.querySelector('#fg_clear_blocks');
     const clearBlkCard = modal.querySelector('#fg_clear_blocks_card');
     const blkBatchBtn = modal.querySelector('#fg_blk_batch_btn');
     const blkBatchBar = modal.querySelector('#fg_blk_batch_bar');
@@ -308,9 +307,8 @@
     const floorHitCount = floorHitMap.size;
 
     if (blkTitle) {
-      blkTitle.textContent = `🚫 屏蔽名单（${cfg.blockedIds.length} 人${floorHitCount > 0 ? ` · 本楼命中 ${floorHitCount} 人` : ''}）`;
+      blkTitle.innerHTML = atlasIcon('stop') + `屏蔽名单 <span>${cfg.blockedIds.length}</span>${floorHitCount ? ' · 本楼命中 ' + floorHitCount + ' 人' : ''}`;
     }
-    if (clearBlkBtn) clearBlkBtn.style.display = hasBlocks ? 'inline-block' : 'none';
     if (clearBlkCard) clearBlkCard.style.display = hasBlocks ? 'inline-block' : 'none';
     if (blkBatchBtn) {
       blkBatchBtn.style.display = (cfg.blockedIds.length >= 2 || blockedBatchMode) ? 'inline-block' : 'none';
@@ -326,11 +324,10 @@
     const visibleBlockedIds = [];
     if (blkChips) {
       if (!hasBlocks) {
-        blkChips.innerHTML = '<span class="fg-muted">暂无屏蔽角色（在上方命中胶囊点 × 或使用「批量管理」可屏蔽误触发，随时可在这里精准恢复）</span>';
+        blkChips.innerHTML = '<span class="fg-muted">暂无屏蔽角色</span>';
       } else {
         const bq = (blkSearchInput && blkSearchInput.value ? blkSearchInput.value : '').trim().toLowerCase();
         blkChips.innerHTML = '';
-        // 本楼命中的已屏蔽角色自动排在最前面
         const orderedBlocked = [...cfg.blockedIds].sort((a, b) => {
           const ha = floorHitMap.has(a) ? 0 : 1;
           const hb = floorHitMap.has(b) ? 0 : 1;
@@ -350,7 +347,8 @@
           visibleBlockedIds.push(bid);
           const isFloorHit = floorHitMap.has(bid);
           const isSel = blockedBatchMode && blockedSelIds.has(bid);
-          const bChip = topDoc.createElement('span');
+          const bChip = topDoc.createElement('button');
+          bChip.type = 'button';
           bChip.className = 'fg-chip blk' + (isFloorHit ? ' floor-hit' : '') + (blockedBatchMode ? ' selectable' : '') + (isSel ? ' sel' : '');
           bChip.style.cursor = 'pointer';
           if (blockedBatchMode) {

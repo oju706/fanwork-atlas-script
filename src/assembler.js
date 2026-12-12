@@ -27,6 +27,10 @@ const BUNDLE_FOOTER = '})();\n';
 
 const WORKER_REL_PATH = 'worker/scan-worker.js';
 const STYLES_REL_PATH = 'ui/styles.css';
+const UI_STYLES = [STYLES_REL_PATH, 'ui/interface.css', 'ui/appearance.css'];
+// 同一提交在 Windows 与 Linux 下必须生成相同的发布摘要。
+const readSource = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+const readUiStyles = (dir) => UI_STYLES.map(file => readSource(path.join(dir, file))).join('\n');
 
 const MODULE_MANIFEST = [
   // 1. 核心配置、共享状态、作用域简称、分类法、文本清洗、索引与扫描引擎
@@ -49,6 +53,8 @@ const MODULE_MANIFEST = [
 
   // 4. 现代双主题皮肤、样式注入（内联 ui/styles.css）、悬浮球、主弹窗与抽屉列表
   'ui/theme.js',
+  'ui/updates.js',
+  'ui/interface.js',
   'ui/float-ball.js',
   'ui/modal-mount.js',
   'ui/works-chars-drawer.js',
@@ -80,8 +86,7 @@ function validateAllModules(srcDir = SRC_ROOT) {
   const workerCode = fs.readFileSync(workerPath, 'utf8');
   new vm.Script(workerCode, { filename: WORKER_REL_PATH });
 
-  const stylesPath = path.join(srcDir, STYLES_REL_PATH);
-  const stylesCss = fs.readFileSync(stylesPath, 'utf8');
+  const stylesCss = readUiStyles(srcDir);
   for (const token of ['__FLOAT_ID__', '__TOAST_ID__', '__BACKDROP_ID__', '__MODAL_ID__']) {
     if (!stylesCss.includes(token)) {
       throw new Error(`样式表 ${STYLES_REL_PATH} 缺少挂载节点占位符: ${token}`);
@@ -102,12 +107,12 @@ function validateAllModules(srcDir = SRC_ROOT) {
 }
 
 function assembleAtlasSource(srcDir = SRC_ROOT) {
-  const workerCode = fs.readFileSync(path.join(srcDir, WORKER_REL_PATH), 'utf8');
-  const stylesCss = fs.readFileSync(path.join(srcDir, STYLES_REL_PATH), 'utf8');
+  const workerCode = readSource(path.join(srcDir, WORKER_REL_PATH));
+  const stylesCss = readUiStyles(srcDir);
 
   const chunks = [BUNDLE_HEADER];
   for (const rel of MODULE_MANIFEST) {
-    let part = fs.readFileSync(path.join(srcDir, rel), 'utf8');
+    let part = readSource(path.join(srcDir, rel));
     if (part.includes('__INJECTED_SCAN_WORKER_SRC__')) {
       // 使用函数回调避免 worker 源码中的 $& 等正则替换符被 String.prototype.replace 误解析
       part = part.replace('__INJECTED_SCAN_WORKER_SRC__', () => JSON.stringify(workerCode));

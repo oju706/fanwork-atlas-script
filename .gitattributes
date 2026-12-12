@@ -1,0 +1,2 @@
+# Preserve the bytes of the release asset, including on Windows checkouts.
+update/atlas.json binary

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -96,6 +97,15 @@ const payload = {
 const jsonOutName = `同人图鉴_v${scriptVersion}_绿灯动态联动_酒馆助手一键导入.json`;
 const jsonOutPath = path.join(distDir, jsonOutName);
 fs.writeFileSync(jsonOutPath, JSON.stringify(payload, null, 2), 'utf8');
+
+// 浏览器不能稳定地跨域读取 Release 附件。版本标签下的副本必须与附件逐字节一致。
+if (process.argv.includes('--update')) {
+  if (/<\/script[\s/>]/i.test(content)) throw new Error('产物包含会截断酒馆助手脚本的结束标签');
+  const updateDir = path.join(ROOT, 'update');
+  fs.mkdirSync(updateDir, { recursive: true });
+  fs.copyFileSync(jsonOutPath, path.join(updateDir, 'atlas.json'));
+  console.log('update/atlas.json SHA-256', createHash('sha256').update(fs.readFileSync(jsonOutPath)).digest('hex'));
+}
 
 console.log(`✅ 模块化构建完成 v${scriptVersion}（共装配 ${checkStats.moduleCount} 个子模块 + 独立 Worker + 独立 CSS）`);
 console.log(`   JS  : ${jsOutPath} (${(Buffer.byteLength(content, 'utf8') / 1024).toFixed(1)} KB)`);

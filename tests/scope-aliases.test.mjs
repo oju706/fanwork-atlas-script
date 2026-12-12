@@ -411,7 +411,9 @@ test('6. 真实 v5.35.0 云端更新包契约校验与 scopeAliases 实测', (t)
   assert.ok(metaGz, 'ZIP 缺少 shards/meta.json.gz');
   const actualSha = crypto.createHash('sha256').update(metaGz).digest('hex');
   assert.equal(actualSha, manifest.meta.sha256);
-  assert.ok(actualSha.startsWith('d5f137347b2b62d3'));
+  // 保留原始离线包指纹，同时识别数据仓库 302785e799fa47e11c053ab50205c0d7332ccb3a 的同版本发布分片。
+  const publishedMeta = 'ba313c30757af1a91c6411c6837d05c99dfce98f0fbbaaa09e458eaaf12a7dd7';
+  assert.ok(actualSha === publishedMeta || actualSha.startsWith('d5f137347b2b62d3'));
 
   const meta = JSON.parse(zlib.gunzipSync(metaGz).toString('utf8'));
   assert.equal(meta.scopeAliasesMeta.works, 73);

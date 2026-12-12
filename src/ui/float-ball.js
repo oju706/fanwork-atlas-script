@@ -90,11 +90,13 @@
       else if (activeTab === 'outfits' && typeof renderOutfitTab === 'function') { renderOutfitTab(); }
       else if (activeTab === 'eggs' && typeof renderEggTab === 'function') { renderEggTab(); }
       bd.classList.add('open');
+      checkScriptRelease();
       setTimeout(syncViewportBox, 60);
     }
   }
 
   function closeModal() {
+    topDoc.getElementById('fg_nav_sheet')?.close?.();
     if (searchHaystackBuilt) { searchHaystack = []; searchHaystackBuilt = false; }
     outfitHaystack = [];
     charFoldCacheKey = ''; charFoldCacheGroups = null;

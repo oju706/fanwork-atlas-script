@@ -268,15 +268,20 @@ test('assembler & dist 产物等价验收: 模块完整性校验 + dist 单文�
   const { validateAllModules, assembleAtlasSource, MODULE_MANIFEST } = require(path.join(ROOT, 'src', 'assembler.js'));
   const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'script-meta.json'), 'utf8'));
 
-  // 1. 校验全部 31 个子模块 + 独立 Worker + 独立 CSS
+  // 1. 校验全部子模块、双端交互、皮肤样式与独立 Worker
   const check = validateAllModules();
-  assert.equal(check.moduleCount, 31);
-  assert.equal(MODULE_MANIFEST.length, 31);
+  assert.equal(check.moduleCount, 33);
+  assert.equal(MODULE_MANIFEST.length, 33);
+  assert.ok(MODULE_MANIFEST.includes('ui/updates.js'));
+  assert.ok(MODULE_MANIFEST.includes('ui/interface.js'));
   assert.ok(check.workerBytes > 10000);
   assert.ok(check.stylesBytes > 50000);
 
   // 2. 校验 dist 单文件 JS 与酒馆助手 JSON 内嵌 content 100% 字节级一致
   const expectedSource = assembleAtlasSource();
+  assert.ok(expectedSource.includes('palette-05'));
+  assert.ok(expectedSource.includes('fg_release_install'));
+  assert.ok(expectedSource.includes('.fg-cast-row'));
   const distJsPath = path.join(ROOT, 'dist', `同人图鉴_v${meta.version}_绿灯动态联动.js`);
   const distJsonPath = path.join(ROOT, 'dist', `同人图鉴_v${meta.version}_绿灯动态联动_酒馆助手一键导入.json`);
   assert.ok(fs.existsSync(distJsPath), 'dist 单文件 JS 不存在');

@@ -1,6 +1,8 @@
   // ==================== 实例生命周期、Node 测试导出与浏览器启动入口 (entry/bootstrap.js) ====================
   function cleanupUI() {
     isDestroyed = true;
+    cancelScriptCheck();
+    try { removeAtlasWindowListeners(); } catch {}
     try { if (typeof stopEggImageObserver === 'function') stopEggImageObserver(); } catch {}
     try { if (typeof stopChatu8BilingualObserver === 'function') stopChatu8BilingualObserver(); } catch {}
     try { if (typeof cleanupMoyutai === 'function') cleanupMoyutai(); } catch {}

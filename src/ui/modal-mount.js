@@ -1,14 +1,19 @@
   // ==================== 主面板挂载、服装页签、批量工具栏与 DIY 编辑器 (ui/modal-mount.js) ====================
   let switchToSettingsCloudCenter = null;
+  let atlasShortcut = null;
 
-  function mountUI() {
+  function removeAtlasWindowListeners() {
+    if (atlasShortcut) topDoc.removeEventListener('keydown', atlasShortcut);
+    atlasShortcut = null;
     if (vpResizeHandler) {
-      try {
-        topWin.removeEventListener('resize', vpResizeHandler);
-        if (topWin.visualViewport) topWin.visualViewport.removeEventListener('resize', vpResizeHandler);
-      } catch {}
+      topWin.removeEventListener('resize', vpResizeHandler);
+      topWin.visualViewport?.removeEventListener('resize', vpResizeHandler);
       vpResizeHandler = null;
     }
+  }
+
+  function mountUI() {
+    removeAtlasWindowListeners();
     purgeStaleDOM();
     injectStyles();
     mountExtensionsMenuItem();
@@ -47,22 +52,21 @@
     modal.addEventListener('wheel', (e) => { e.stopPropagation(); }, { passive: true });
     modal.innerHTML = `
       <div class="fg-hd">
-        ${UI_ICONS.sparkleBg}
         <div class="fg-hd-top">
+          <button type="button" id="fg_studio_back" class="fg-ui-button">${atlasIcon('back')}返回</button>
           <div class="fg-brand-wrap">
-            <div class="fg-brand-mark">${UI_ICONS.star}</div>
-            <div class="fg-title-stack">
-              <span id="fg_brand_title" class="fg-title">同人图鉴</span>
-              <span class="fg-subtitle"><span class="fg-onair-dot"></span><span id="fg_brand_sub">ON AIR · ATLAS ${SCRIPT_VERSION}</span></span>
-            </div>
+            <span class="fg-sign" aria-hidden="true"></span>
+            <span id="fg_brand_title" class="fg-title">同人图鉴</span>
           </div>
           <div class="fg-hd-actions">
+            <button type="button" id="fg_mobile_search" class="fg-ui-button" aria-label="搜索角色">${atlasIcon('search')}</button>
+            <button type="button" id="fg_daynight" class="fg-ui-button" aria-label="切换明暗主题">${atlasIcon('moon')}${atlasIcon('sun')}</button>
             <button id="fg_power_quick" class="fg-skin-toggle" type="button" title="一键暂停或恢复自动绿灯扫描">● 运行中</button>
-            <button id="fg_quick_scan" class="fg-btn sm green" type="button">扫描</button>
+            <button id="fg_quick_scan" class="fg-ui-button fg-main-cta" type="button">${atlasIcon('scan')}扫描</button>
             <button id="fg_close_btn" class="fg-close" type="button" aria-label="关闭">×</button>
           </div>
         </div>
-        <div class="fg-tabs">
+        <div class="fg-tabs" role="navigation" aria-label="图鉴导航">
           <button class="fg-tab active" data-tab="status" type="button">${UI_ICONS.status}<span>状态</span></button>
           <button class="fg-tab" data-tab="works" type="button">${UI_ICONS.works}<span>作品</span></button>
           <button class="fg-tab" data-tab="outfits" type="button">${UI_ICONS.outfits}<span>服装</span></button>
@@ -71,7 +75,7 @@
           <button class="fg-tab" data-tab="settings" type="button">${UI_ICONS.settings}<span>设置</span></button>
           <button class="fg-tab" data-tab="guide" type="button"><svg class="fg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>说明</span></button>
           <button class="fg-tab" data-tab="baibai" id="fg_tab_baibai" type="button" style="display:none;"><svg class="fg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span>柏宝绘</span></button>
-          <button id="fg_cmd_jump" class="fg-cmd-jump" type="button" title="快速全局搜角色 (Ctrl+K)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="fg-cmd-txt">直搜角色</span><kbd class="fg-kbd">Ctrl K</kbd></button>
+          <button id="fg_cmd_jump" class="fg-cmd-jump" type="button" title="快速全局搜角色 (Ctrl+K)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="fg-cmd-txt">搜索角色</span><kbd class="fg-kbd">Ctrl K</kbd></button>
         </div>
       </div>
 
@@ -80,15 +84,15 @@
         <div class="fg-pane active" data-pane="status">
           <div class="fg-kpi-grid">
             <button id="fg_kpi_btn_works" class="fg-kpi" type="button" title="点击直达作品与角色库">
-              <span class="fg-kpi-label">01 / 角色库 ›</span>
+              <span class="fg-stamp">${atlasIcon('book')}</span><span class="fg-stub">${atlasIcon('arrow')}</span><span class="fg-kpi-label">角色库</span>
               <span id="fg_kpi_total" class="fg-kpi-val">0</span>
             </button>
-            <button id="fg_kpi_btn_scan" class="fg-kpi" type="button" title="点击立即扫描刷新绿灯角色">
-              <span class="fg-kpi-label">02 / 绿灯中 ↻</span>
+            <button id="fg_kpi_btn_scan" class="fg-kpi" type="button" title="查看当前绿灯角色">
+              <span class="fg-stamp">${atlasIcon('pulse')}</span><span class="fg-stub">${atlasIcon('arrow')}</span><span class="fg-kpi-label">绿灯中</span>
               <span id="fg_kpi_active" class="fg-kpi-val">0</span>
             </button>
             <button id="fg_kpi_btn_outfits" class="fg-kpi" type="button" title="点击直达独立服装区换装">
-              <span class="fg-kpi-label">03 / 服装区 ›</span>
+              <span class="fg-stamp">${atlasIcon('shirt')}</span><span class="fg-stub">${atlasIcon('arrow')}</span><span class="fg-kpi-label">穿戴 / 服装</span>
               <span id="fg_kpi_outfits" class="fg-kpi-val">0 / 0</span>
             </button>
           </div>
@@ -97,12 +101,9 @@
               <div class="fg-card">
             <div class="fg-row" style="flex-wrap:wrap;gap:6px;">
               <strong id="fg_active_title">当前绿灯中转角色（0 人）</strong>
-              <div style="display:flex;flex-wrap:wrap;gap:5px;">
+              <div class="fg-cast-actions">
                 <button id="fg_active_batch_btn" class="fg-btn sm sec" type="button" style="display:none;">批量管理</button>
-                <button id="fg_batch_undo_btn" class="fg-btn sm sec" type="button" style="display:none;">↩ 撤销</button>
-                <button id="fg_active_to_moyutai" class="fg-btn sm" type="button" style="background:linear-gradient(135deg,#ec4899,#db2777);color:#fff;border:none;">🐟 带去摸鱼台</button>
-                <button id="fg_clear_pins" class="fg-btn sm sec" type="button">清空手动</button>
-                <button id="fg_clear_blocks" class="fg-btn sm sec" type="button" style="display:none;">恢复屏蔽</button>
+                <button id="fg_active_to_moyutai" class="fg-ui-button fg-main-cta" type="button">${atlasIcon('wand')}带入摸鱼台</button>
               </div>
             </div>
             <div id="fg_scope_bar" class="fg-muted" style="margin-bottom:4px;"></div>
@@ -114,6 +115,11 @@
             </div>
             <div id="fg_active_chips" class="fg-chips"></div>
             <div id="fg_active_detail" class="fg-kw-drawer" style="display:none;"></div>
+            <div class="fg-cast-foot">
+              <span id="fg_manual_count"></span>
+              <button id="fg_batch_undo_btn" class="fg-ui-button" type="button" style="display:none;">${atlasIcon('undo')}撤销</button>
+              <button id="fg_clear_pins" class="fg-ui-button" type="button">清空手动</button>
+            </div>
           </div>
 
           <div class="fg-card">
@@ -135,7 +141,7 @@
               <button id="fg_blk_batch_done" class="fg-btn sm sec" type="button">完成</button>
             </div>
             <div id="fg_blocked_chips" class="fg-chips">
-              <span class="fg-muted">暂无屏蔽角色（在上方命中胶囊点 × 可临时屏蔽误触发，随时可在这里恢复）</span>
+              <span class="fg-muted">暂无屏蔽角色</span>
             </div>
           </div>
 
@@ -143,16 +149,20 @@
             <div class="fg-status-col-right">
               <div class="fg-card">
             <div class="fg-row">
-              <strong>扫描诊断</strong>
+              <strong class="fg-diag-title">${atlasIcon('pulse')}扫描诊断</strong>
+              <span id="fg_diag_time"></span>
+            </div>
+            <div class="fg-diag-line">
               <span id="fg_diag_meta" class="fg-muted">尚未扫描</span>
             </div>
             <div id="fg_diag_wb" class="fg-muted">世界书：尚未写入</div>
             <div id="fg_diag_chatu8" class="fg-muted">智绘姬：尚未同步</div>
-            <div id="fg_diag_preview" class="fg-preview">等待扫描（收到 AI 回复或点右上角「立即扫描」后这里会显示完整清洗正文）</div>
+            <div class="fg-diag-label">扫描正文</div>
+            <div id="fg_diag_preview" class="fg-preview">等待扫描</div>
           </div>
 
           <details class="fg-card">
-            <summary>粘贴文本自检（验证花式格式清洗与命中）</summary>
+            <summary>粘贴文本自检</summary>
             <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
               <textarea id="fg_test_input" class="fg-textarea" placeholder="粘贴任意带 <think> / HTML / **加粗** 的回复测试..."></textarea>
               <div class="fg-row">
@@ -388,14 +398,32 @@
         <div class="fg-pane" data-pane="eggs" id="fg_pane_eggs"></div>
         <div class="fg-pane" data-pane="moyutai" id="fg_pane_moyutai"></div>
           <div class="fg-pane" data-pane="settings">
+          <section class="fg-card fg-release" id="fg_release_card" aria-label="脚本更新">
+            <div class="fg-release-row">
+              <strong>脚本更新 · v${SCRIPT_VERSION}</strong>
+              <button id="fg_release_check" type="button" class="fg-btn sm sec">检查新版</button>
+            </div>
+            <label class="fg-release-row"><input id="fg_release_auto" type="checkbox" />打开图鉴时自动检查，每 24 小时一次</label>
+            <div id="fg_release_status" class="fg-muted" role="status"></div>
+            <div id="fg_release_offer" hidden>
+              <strong id="fg_release_title"></strong>
+              <div id="fg_release_notes"></div>
+              <div class="fg-muted">来自 GitHub · oju706/fanwork-atlas-script。确认后保存本机备份并重载脚本，保留现有设置。</div>
+              <div class="fg-release-row">
+                <button id="fg_release_install" type="button" class="fg-btn">确认更新</button>
+                <button id="fg_release_skip" type="button" class="fg-btn sm sec">跳过此版</button>
+              </div>
+            </div>
+            <button id="fg_release_revert" type="button" class="fg-btn sm sec" hidden>回退</button>
+          </section>
           <div class="fg-card fg-crc-card" id="fg_cloud_center_card">
             <div class="fg-row" style="margin-bottom:6px;">
-              <strong style="font-size:13.5px;">☁️ 云端资源中心（3 大库一站式同步）</strong>
-              <button id="fg_crc_check_btn" class="fg-btn sm sec" type="button">🔍 检查更新</button>
+              <strong style="font-size:13.5px;">云端资源中心</strong>
+              <button id="fg_crc_check_btn" class="fg-btn sm sec" type="button">检查资源</button>
             </div>
             <div class="fg-crc-list">
               <label class="fg-crc-row">
-                <input id="fg_crc_chk_atlas" type="checkbox" checked />
+                <input id="fg_crc_chk_atlas" type="checkbox" />
                 <div class="fg-crc-info">
                   <div class="fg-crc-name">📚 主图鉴资料库</div>
                   <div id="fg_crc_atlas_stat" class="fg-crc-stat">检测本地缓存中...</div>
@@ -403,15 +431,15 @@
                 <span id="fg_crc_atlas_badge" class="fg-crc-badge">待检测</span>
               </label>
               <label class="fg-crc-row">
-                <input id="fg_crc_chk_eggs" type="checkbox" checked />
+                <input id="fg_crc_chk_eggs" type="checkbox" />
                 <div class="fg-crc-info">
-                  <div class="fg-crc-name">🎁 彩蛋与法典库</div>
+                  <div class="fg-crc-name">🎁 彩蛋与法典库（全部包）</div>
                   <div id="fg_crc_eggs_stat" class="fg-crc-stat">检测本地缓存中...</div>
                 </div>
                 <span id="fg_crc_eggs_badge" class="fg-crc-badge">待检测</span>
               </label>
               <label class="fg-crc-row">
-                <input id="fg_crc_chk_dict" type="checkbox" checked />
+                <input id="fg_crc_chk_dict" type="checkbox" />
                 <div class="fg-crc-info">
                   <div class="fg-crc-name">📖 中英双语词典（含法典/D站分类）</div>
                   <div id="fg_crc_dict_stat" class="fg-crc-stat">检测本地缓存中...</div>
@@ -420,9 +448,9 @@
               </label>
             </div>
             <div class="fg-crc-actions">
-              <button id="fg_crc_sync_btn" class="fg-btn green" type="button" style="flex:1;">⚡ 一键同步勾选资源 (3)</button>
+              <button id="fg_crc_sync_btn" class="fg-btn green" type="button" style="flex:1;" disabled>请先勾选资源</button>
             </div>
-            <div id="fg_crc_msg" class="fg-muted" style="margin-top:6px;">支持 GitHub Raw / jsDelivr 自动加速回退与分片差分秒更，按需勾选即可。</div>
+            <div id="fg_crc_msg" class="fg-muted" style="margin-top:6px;">仅同步勾选的资源。检查资源时只核对图鉴、彩蛋版本和本机词典状态。</div>
             <details class="fg-crc-adv">
               <summary>⚙️ 自定义主图鉴云端地址（高级）</summary>
               <div class="fg-toolbar" style="margin:6px 0 4px;">
@@ -467,13 +495,14 @@
                   <option value="hidden">完全隐藏（用魔棒菜单/脚本按钮）</option>
                 </select>
               </label>
-              <label>界面主题
-                <select id="fg_skin_sel" class="fg-select" title="切换界面皮肤（支持持续扩展）">${SKIN_REGISTRY.map((s) => `<option value="${s.id}">${s.label}</option>`).join('')}</select>
-                <select id="fg_theme_sel" class="fg-select">
-                  <option value="light">极简浅色</option>
-                  <option value="dark">深色夜间</option>
+              <div class="fg-palette-setting">界面配色
+                <select id="fg_skin_sel" hidden style="display:none" aria-label="界面配色">${SKIN_REGISTRY.map((s,i) => `<option value="${s.id}">${i+1}</option>`).join('')}</select>
+                <div class="fg-swatches" role="group" aria-label="选择界面配色">${SKIN_REGISTRY.map((s,i) => `<button type="button" data-swatch="${s.id}" aria-label="${['浅粉与玫红','淡紫与深紫','粉色与天蓝','暖白与炭黑','灰白与莓红'][i]}" aria-pressed="false"><span></span></button>`).join('')}</div>
+                <select id="fg_theme_sel" class="fg-select" aria-label="明暗模式">
+                  <option value="light">浅色</option>
+                  <option value="dark">深色</option>
                 </select>
-              </label>
+              </div>
               <label>字体大小
                 <select id="fg_font_scale" class="fg-select">
                   <option value="auto">按屏幕自动适配（推荐）</option>
@@ -692,6 +721,8 @@
 
     backdrop.appendChild(modal);
     root.appendChild(backdrop);
+    const atlasNav = setupAtlasNavigation(modal);
+    setupScriptUpdates(modal);
     vpResizeHandler = () => { if (backdrop.classList.contains('open')) syncViewportBox(); };
     const jumpGlobalSearch = () => {
       const wtab = modal.querySelector('.fg-tab[data-tab="works"]');
@@ -705,13 +736,14 @@
     };
     const cmdBtn = modal.querySelector('#fg_cmd_jump');
     if (cmdBtn) cmdBtn.addEventListener('click', jumpGlobalSearch);
-    topDoc.addEventListener('keydown', (e) => {
+    atlasShortcut = (e) => {
       if (!backdrop.classList.contains('open')) return;
       if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
         e.preventDefault();
         jumpGlobalSearch();
       }
-    });
+    };
+    topDoc.addEventListener('keydown', atlasShortcut);
     try {
       topWin.addEventListener('resize', vpResizeHandler);
       if (topWin.visualViewport) topWin.visualViewport.addEventListener('resize', vpResizeHandler);
@@ -723,6 +755,7 @@
       tabBtn.addEventListener('click', () => {
         const nextTab = tabBtn.getAttribute('data-tab') || 'status';
         if (activeTab && activeTab !== 'guide' && nextTab === 'guide') lastNonGuideTab = activeTab;
+        atlasNav.switchPage(activeTab, nextTab);
         activeTab = nextTab;
         modal.classList.toggle('fg-mode-moyutai', activeTab === 'moyutai');
         modal.querySelectorAll('.fg-tab').forEach((b) => b.classList.toggle('active', b === tabBtn));
@@ -784,27 +817,9 @@
       }, 40);
     };
 
-    function applySkinVisuals() {
-      const skinId = getSkinObj(cfg.skin).id;
-      modal.setAttribute('data-skin', skinId);
-      const isLive = skinId === 'prichan-live';
-      const bTitle = modal.querySelector('#fg_brand_title');
-      if (bTitle) bTitle.textContent = '同人图鉴';
-      const bSub = modal.querySelector('#fg_brand_sub');
-      if (bSub) bSub.textContent = `ON AIR · ATLAS ${SCRIPT_VERSION}`;
-      const floatEl = topDoc.getElementById(FLOAT_ID);
-      if (floatEl) floatEl.classList.toggle('skin-subtle', !isLive);
-      const pwrBtn = modal.querySelector('#fg_power_quick');
-      if (pwrBtn) {
-        pwrBtn.textContent = cfg.enabled ? '● 运行中' : '○ 已暂停';
-        pwrBtn.classList.toggle('paused', !cfg.enabled);
-      }
-    }
-
     modal.querySelector('#fg_power_quick')?.addEventListener('click', () => {
       cfg.enabled = !cfg.enabled;
       saveCfg();
-      applySkinVisuals();
       updatePanelUI();
       if (cfg.enabled) {
         showToast('🟢 已恢复自动绿灯扫描');
@@ -814,7 +829,7 @@
       }
     });
     modal.querySelector('#fg_kpi_btn_works')?.addEventListener('click', () => switchToTab('works'));
-    modal.querySelector('#fg_kpi_btn_scan')?.addEventListener('click', () => runSync(true, '仪表条快捷扫描'));
+    modal.querySelector('#fg_kpi_btn_scan')?.addEventListener('click', () => { const el = modal.querySelector('#fg_active_title'); el.closest('.fg-card').scrollIntoView({block:'start'}); modal.querySelector('.fg-cast-view')?.focus({preventScroll:true}); });
     modal.querySelector('#fg_kpi_btn_outfits')?.addEventListener('click', () => switchToTab('outfits'));
 
     function syncWorksViewMode() {
@@ -855,10 +870,8 @@
     modal.querySelector('#fg_skin_sel')?.addEventListener('change', (e) => {
       cfg.skin = e.target.value || SKIN_REGISTRY[0].id;
       saveCfg();
-      applySkinVisuals();
       updatePanelUI();
     });
-    applySkinVisuals();
 
 
     // 统一「☁️ 云端资源中心」一键勾选同步 & 轻量检查更新
@@ -868,7 +881,7 @@
       if (!btn || btn.dataset.busy === '1') return;
       const cnt = crcChks.filter((sel) => Boolean(modal.querySelector(sel)?.checked)).length;
       btn.disabled = cnt === 0;
-      btn.textContent = cnt > 0 ? `⚡ 一键同步勾选资源 (${cnt})` : '请至少勾选 1 项资源';
+      btn.textContent = cnt > 0 ? `同步所选资源（${cnt}）` : '请先勾选资源';
     };
     crcChks.forEach((sel) => modal.querySelector(sel)?.addEventListener('change', updateCrcSyncBtnText));
     updateCrcSyncBtnText();
@@ -877,7 +890,7 @@
       const btn = modal.querySelector('#fg_crc_check_btn');
       const msgEl = modal.querySelector('#fg_crc_msg');
       if (btn) { btn.disabled = true; btn.textContent = '⏳ 检查中...'; }
-      if (msgEl) msgEl.textContent = '正在向云端核对主图鉴、彩蛋与词典版本...';
+      if (msgEl) msgEl.textContent = '正在核对图鉴、彩蛋版本和本机词典状态…';
       const setB = (id, text, cls) => {
         const el = modal.querySelector(id);
         if (!el) return;
@@ -888,10 +901,10 @@
       const notes = [];
       try {
         try {
-          const url = (cfg.manifestUrl || '').trim() || DEFAULT_MANIFEST_URL;
-          const res = await fetchWithFallback(url);
-          const mf = await res.json();
+          const url = (modal.querySelector('#fg_cloud_url')?.value ?? cfg.manifestUrl ?? '').trim() || DEFAULT_MANIFEST_URL;
+          const { decoded: mf } = await fetchAndDecodeJsonCandidates(url);
           const remoteVer = String(mf && mf.version || '');
+          if (!remoteVer) throw new Error('缺少版本');
           const localVer = String((packMeta && packMeta.version) || '');
           if (records.length === 0) {
             setB('#fg_crc_atlas_badge', '未下载', 'warn');
@@ -903,11 +916,13 @@
             setB('#fg_crc_atlas_badge', '已最新', 'ok');
           }
         } catch {
-          notes.push('主图鉴检查超时');
+          setB('#fg_crc_atlas_badge', '检查失败', 'warn');
+          notes.push('主图鉴检查失败');
         }
         try {
           if (typeof eggFetchCloudIndex === 'function' && typeof eggIdbGetAllManifests === 'function') {
             const [remotePacks, localMap] = await Promise.all([eggFetchCloudIndex(), eggIdbGetAllManifests()]);
+            if (!remotePacks.length) throw new Error('未取得彩蛋索引');
             const needUp = remotePacks.filter((p) => {
               const loc = localMap.get(p.packId);
               return !loc || (p.version && loc.version !== p.version);
@@ -923,22 +938,27 @@
             }
           }
         } catch {
-          notes.push('彩蛋库检查超时');
+          setB('#fg_crc_eggs_badge', '检查失败', 'warn');
+          notes.push('彩蛋库检查失败');
         }
-        const bStat = typeof tagBankGetStatus === 'function' ? tagBankGetStatus() : { ready: false, hasSrcCode: false };
-        const zStat = typeof tagZhGetStatus === 'function' ? tagZhGetStatus() : { ready: false };
-        if (!bStat.ready && !zStat.ready) {
+        const [bank, dict] = await Promise.all([
+          tagBankData || tagZhIdbGet(TAG_BANK_KEY), tagZhDict || tagZhIdbGet(TAG_ZH_DICT_KEY),
+        ]);
+        if (!bank?.tags?.length && !dict?.d) {
           setB('#fg_crc_dict_badge', '未下载', 'warn');
           notes.push('词典未下载');
-        } else if (!bStat.hasSrcCode) {
+        } else if (!bank?.tags?.length || !dict?.d) {
+          setB('#fg_crc_dict_badge', '部分可用', 'warn');
+          notes.push('词典未完整下载');
+        } else if (!tagBankHasSrcCode(bank)) {
           setB('#fg_crc_dict_badge', '可升级', 'up');
           notes.push('词典可升级至新版（含法典/D站标记）');
         } else {
-          setB('#fg_crc_dict_badge', '已最新', 'ok');
+          setB('#fg_crc_dict_badge', '本地可用', 'ok');
         }
-        if (msgEl) msgEl.textContent = notes.length ? `检查完成：${notes.join('；')}` : '✅ 三大云端资源均已是最新！';
+        if (msgEl) msgEl.textContent = notes.length ? `检查完成 · ${notes.join(' · ')}` : '图鉴与彩蛋版本一致，词典本地可用。';
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '🔍 检查更新'; }
+        if (btn) { btn.disabled = false; btn.textContent = '检查资源'; }
       }
     });
 
@@ -963,7 +983,7 @@
           step++;
           setMsg(`[${step}/${tasks.length}] 📚 正在同步主图鉴资料库...`);
           try {
-            const url = (modal.querySelector('#fg_cloud_url')?.value || cfg.manifestUrl || '').trim();
+            const url = (modal.querySelector('#fg_cloud_url')?.value ?? cfg.manifestUrl ?? '').trim() || DEFAULT_MANIFEST_URL;
             cfg.manifestUrl = url;
             saveCfg();
             await downloadCloudPack(url, (t) => setMsg(`[${step}/${tasks.length}] 📚 ${t}`));
@@ -1000,6 +1020,7 @@
               typeof tagZhEnsureLoaded === 'function' ? tagZhEnsureLoaded(true) : Promise.resolve(),
               typeof tagBankEnsureLoaded === 'function' ? tagBankEnsureLoaded(true) : Promise.resolve(),
             ]);
+            if (tagZhGetStatus().error || tagBankGetStatus().error) throw new Error('部分词库同步失败，请稍后重试');
             if (typeof moyutaiRefreshDictionaryUi === 'function') moyutaiRefreshDictionaryUi();
             const bCnt = typeof tagBankGetStatus === 'function' ? tagBankGetStatus().count : 0;
             done.push(`中英词典(${bCnt.toLocaleString()}精选词)`);
@@ -1033,7 +1054,7 @@
       const urlEl = modal.querySelector('#fg_cloud_url');
       const msgEl = modal.querySelector('#fg_cloud_msg');
       const btn = modal.querySelector('#fg_cloud_dl');
-      const url = (urlEl && urlEl.value ? urlEl.value : '').trim();
+      const url = (urlEl && urlEl.value ? urlEl.value : '').trim() || DEFAULT_MANIFEST_URL;
       cfg.manifestUrl = url;
       saveCfg();
       if (btn) btn.disabled = true;
@@ -2044,11 +2065,8 @@
       if (tabBtn) tabBtn.click();
     });
     modal.querySelector('#fg_clear_pins').addEventListener('click', () => {
+      if (!topWin.confirm(`清空手动加入的 ${cfg.pinnedIds.length} 位角色和 ${cfg.pinnedOutfitIds.length} 件服装？自动命中不受影响。`)) return;
       cfg.pinnedIds = []; cfg.pinnedOutfitIds = []; saveCfg(); runSync(true, '清空手动');
-    });
-    modal.querySelector('#fg_clear_blocks').addEventListener('click', () => {
-      if (cfg.blockedIds.length > 0) snapshotBatchUndo(`恢复全部屏蔽(${cfg.blockedIds.length}人)`);
-      cfg.blockedIds = []; blockedBatchMode = false; blockedSelIds.clear(); saveCfg(); runSync(true, '恢复全部屏蔽');
     });
 
     modal.querySelector('#fg_baibai_refresh')?.addEventListener('click', () => {

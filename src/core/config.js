@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '5.7.1';
+  const SCRIPT_VERSION = '5.8.0';
   const RELAY_BOOK_NAME = '【同人图鉴_动态绿灯】';
   const DB_NAME = 'ST_Fanwork_Greenlight_DB';
   const DB_VERSION = 2;
@@ -43,7 +43,8 @@
     floatTopPct: 74,        // 悬浮球纵向位置百分比 (12~88)
     theme: 'light',         // 'light' 浅色 | 'dark' 深色
     fontScale: 'auto',      // 字体缩放：'auto'(按屏幕比例) | 0.9 | 1 | 1.12 | 1.25
-    skin: 'sakura-mist', // 'sakura-mist' 樱雾奶油粉 | 'lavender-mist' 柔雾薰衣草灰 | 'prichan-live' 桃金晴空 | 'prichan-subtle' 暖雾炭黑
+    skin: 'palette-05',
+    autoCheckScript: true,
     showToast: true,
     cleanText: true,
     useChatu8Regex: true,  // 优先走智绘姬正则清洗思维链/状态栏
@@ -90,6 +91,7 @@
         maxEntries: (parsed.maxEntries !== null && parsed.maxEntries !== undefined && String(parsed.maxEntries).trim() !== '' && Number.isFinite(Number(parsed.maxEntries)) && Number(parsed.maxEntries) >= 0) ? Math.floor(Number(parsed.maxEntries)) : DEFAULT_CFG.maxEntries,
         maxOutfits: clampInt(parsed.maxOutfits, 1, 15, DEFAULT_CFG.maxOutfits),
         skin: (typeof parsed.skin === 'string' && parsed.skin) ? parsed.skin : DEFAULT_CFG.skin,
+        autoCheckScript: parsed.autoCheckScript !== false,
         skipGreeting: parsed.skipGreeting !== false,
         enableOutfits: parsed.enableOutfits !== false,
         outfitAutoTrigger: parsed.outfitAutoTrigger === true,

@@ -157,6 +157,7 @@
     { id: 'lavender-mist',  label: '柔雾薰衣草', fullName: '柔雾薰衣草灰（淡紫雾灰底 × 月光紫面 × 薰衣草紫）' },
     { id: 'prichan-live',   label: '桃金晴空',   fullName: '桃金晴空（柔樱底 × 桃红 × 柠檬金 × 晴空青）' },
     { id: 'prichan-subtle', label: '暖雾炭黑',   fullName: '暖雾炭黑（燕麦暖雾底 × 哑光炭黑）' },
+    { id: 'palette-05', label: '', fullName: '' },
   ];
 
   const UI_ICONS = {
@@ -184,4 +185,3 @@
       .replace(/__MODAL_ID__/g, MODAL_ID);
     topDoc.head.appendChild(style);
   }
-
