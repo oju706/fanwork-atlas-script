@@ -89,6 +89,7 @@
       if (activeTab === 'works') { renderWorkChips(); renderCharList(); }
       else if (activeTab === 'outfits' && typeof renderOutfitTab === 'function') { renderOutfitTab(); }
       else if (activeTab === 'eggs' && typeof renderEggTab === 'function') { renderEggTab(); }
+      else if (activeTab === 'moyutai' && typeof moyutaiArmGenerateGuard === 'function') { moyutaiArmGenerateGuard(600); }
       bd.classList.add('open');
       checkScriptRelease();
       setTimeout(syncViewportBox, 60);

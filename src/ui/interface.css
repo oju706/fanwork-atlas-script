@@ -1,6 +1,8 @@
 /* 双端共用。布局只按窗口大小、输入方式和当前面板变化。 */
 #__MODAL_ID__, #__MODAL_ID__ *, #__FLOAT_ID__, #__TOAST_ID__ { text-shadow:none!important; }
 #__MODAL_ID__ {
+  --fg-safe-top: max(env(safe-area-inset-top, 0px), var(--tt-inset-top, 0px));
+  --fg-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tt-inset-bottom, 0px));
   --fg-accent: var(--fg-brand);
   --fg-accent-soft: var(--fg-pin-bg);
   --fg-hit: #08745b;
@@ -160,11 +162,11 @@
 @media (max-width:899px) {
   #__MODAL_ID__ {--fg-action:44px}
   #__MODAL_ID__ .fg-hd, #__MODAL_ID__.fg-mode-moyutai .fg-hd {display:contents!important}
-  #__MODAL_ID__ .fg-hd .fg-hd-top {padding:7px 11px;gap:4px; flex:none; background:var(--fg-hd-bg); border-bottom:1px solid var(--fg-border); margin:0!important}
+  #__MODAL_ID__ .fg-hd .fg-hd-top {padding:max(7px,var(--fg-safe-top,0px)) 11px 7px;gap:4px; flex:none; background:var(--fg-hd-bg); border-bottom:1px solid var(--fg-border); margin:0!important}
   #__MODAL_ID__ .fg-hd-actions {gap:4px}
   #__MODAL_ID__ .fg-hd .fg-tabs {
     display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));order:2;flex:none;
-    border-top:1px solid var(--fg-border);border-radius:0;gap:2px;padding:5px 6px max(6px,env(safe-area-inset-bottom,0px));
+    border-top:1px solid var(--fg-border);border-radius:0;gap:2px;padding:5px 6px max(6px,var(--fg-safe-bottom,0px));
     overflow:visible!important;background:var(--fg-card)!important;
   }
   #__MODAL_ID__ .fg-hd .fg-tabs :is([data-tab="eggs"],[data-tab="settings"],[data-tab="guide"],[data-tab="baibai"],#fg_cmd_jump),
@@ -204,7 +206,7 @@
     min-width:0!important; min-height:44px; padding:5px 1px!important; gap:2px!important;justify-content:center;
   }
   #__MODAL_ID__ .fg-nai .fg-snav-cnt {font-size:10px; min-width:0!important; padding:1px 3px!important}
-  #__MODAL_ID__ .fg-nai .fg-mobile-dock {padding:6px 7px max(8px,env(safe-area-inset-bottom,0px))}
+  #__MODAL_ID__ .fg-nai .fg-mobile-dock {padding:6px 7px max(10px,var(--fg-safe-bottom,0px))}
   #__MODAL_ID__.fg-mode-moyutai .fg-nai {min-width:0}
   #__MODAL_ID__ .fg-nai :is(textarea,input[type="text"]), #__MODAL_ID__ .fg-wb-searchbar .fg-input,
   #__MODAL_ID__ #fg_char_search {font-size:16px!important}

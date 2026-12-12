@@ -754,10 +754,14 @@
     modal.querySelectorAll('.fg-tab').forEach((tabBtn) => {
       tabBtn.addEventListener('click', () => {
         const nextTab = tabBtn.getAttribute('data-tab') || 'status';
+        const prevTab = activeTab;
         if (activeTab && activeTab !== 'guide' && nextTab === 'guide') lastNonGuideTab = activeTab;
         atlasNav.switchPage(activeTab, nextTab);
         activeTab = nextTab;
         modal.classList.toggle('fg-mode-moyutai', activeTab === 'moyutai');
+        if (prevTab !== 'moyutai' && activeTab === 'moyutai' && typeof moyutaiArmGenerateGuard === 'function') {
+          moyutaiArmGenerateGuard(600);
+        }
         modal.querySelectorAll('.fg-tab').forEach((b) => b.classList.toggle('active', b === tabBtn));
         modal.querySelectorAll('.fg-pane').forEach((p) => p.classList.toggle('active', p.getAttribute('data-pane') === activeTab));
         if (activeTab === 'works') {
@@ -941,22 +945,35 @@
           setB('#fg_crc_eggs_badge', '检查失败', 'warn');
           notes.push('彩蛋库检查失败');
         }
-        const [bank, dict] = await Promise.all([
-          tagBankData || tagZhIdbGet(TAG_BANK_KEY), tagZhDict || tagZhIdbGet(TAG_ZH_DICT_KEY),
+        const [bank, dict, savedSyncMeta] = await Promise.all([
+          tagBankData || tagZhIdbGet(TAG_BANK_KEY),
+          tagZhDict || tagZhIdbGet(TAG_ZH_DICT_KEY),
+          tagZhSyncMeta || tagZhIdbGet(TAG_ZH_SYNC_META_KEY),
         ]);
-        if (!bank?.tags?.length && !dict?.d) {
-          setB('#fg_crc_dict_badge', '未下载', 'warn');
-          notes.push('词典未下载');
-        } else if (!bank?.tags?.length || !dict?.d) {
-          setB('#fg_crc_dict_badge', '部分可用', 'warn');
-          notes.push('词典未完整下载');
-        } else if (!tagBankHasSrcCode(bank)) {
-          setB('#fg_crc_dict_badge', '可升级', 'up');
-          notes.push('词典可升级至新版（含法典/D站标记）');
-        } else {
-          setB('#fg_crc_dict_badge', '本地可用', 'ok');
+        if (savedSyncMeta) tagZhSyncMeta = savedSyncMeta;
+        let remoteDictMeta = null;
+        let remoteDictErr = '';
+        try {
+          if (typeof tagZhFetchRemoteMeta === 'function') {
+            remoteDictMeta = await tagZhFetchRemoteMeta();
+          }
+        } catch (e) {
+          remoteDictErr = e && e.message ? e.message : String(e);
         }
-        if (msgEl) msgEl.textContent = notes.length ? `检查完成 · ${notes.join(' · ')}` : '图鉴与彩蛋版本一致，词典本地可用。';
+        const dictCheck = typeof tagZhEvaluateDictStatus === 'function'
+          ? tagZhEvaluateDictStatus({
+            localDict: dict,
+            localBank: bank,
+            syncMeta: savedSyncMeta,
+            remoteMeta: remoteDictMeta,
+            remoteError: remoteDictErr,
+            sourceKey: typeof tagZhGetCloudBaseKey === 'function' ? tagZhGetCloudBaseKey() : '',
+          })
+          : { status: 'local_only', label: '本地可用', badgeCls: 'ok', note: '词典本地可用' };
+        tagZhLastRemoteCheck = { ...dictCheck, checkedAt: Date.now() };
+        setB('#fg_crc_dict_badge', dictCheck.label, dictCheck.badgeCls);
+        if (dictCheck.note) notes.push(dictCheck.note);
+        if (msgEl) msgEl.textContent = notes.length ? `检查完成 · ${notes.join(' · ')}` : '主图鉴、彩蛋与词典均为最新版本。';
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = '检查资源'; }
       }
@@ -977,6 +994,7 @@
       const done = [];
       const failed = [];
       let step = 0;
+      const syncedBadges = {};
       const setMsg = (t) => { if (msgEl) msgEl.textContent = t; };
       try {
         if (wantAtlas) {
@@ -988,6 +1006,7 @@
             saveCfg();
             await downloadCloudPack(url, (t) => setMsg(`[${step}/${tasks.length}] 📚 ${t}`));
             done.push(`主图鉴(${records.length.toLocaleString()}人/${outfits.length.toLocaleString()}服)`);
+            syncedBadges['#fg_crc_atlas_badge'] = ['已最新', 'ok'];
           } catch (err) {
             failed.push(`主图鉴：${err && err.message ? err.message : err}`);
           }
@@ -1008,6 +1027,7 @@
             }
             if (typeof moyutaiLoadEggCatalog === 'function') await moyutaiLoadEggCatalog(true);
             done.push(pulled > 0 ? `彩蛋库(更新${pulled}包)` : '彩蛋库(已最新)');
+            syncedBadges['#fg_crc_eggs_badge'] = ['已最新', 'ok'];
           } catch (err) {
             failed.push(`彩蛋库：${err && err.message ? err.message : err}`);
           }
@@ -1016,14 +1036,22 @@
           step++;
           setMsg(`[${step}/${tasks.length}] 📖 正在同步中英词典与分类词库...`);
           try {
-            await Promise.all([
-              typeof tagZhEnsureLoaded === 'function' ? tagZhEnsureLoaded(true) : Promise.resolve(),
-              typeof tagBankEnsureLoaded === 'function' ? tagBankEnsureLoaded(true) : Promise.resolve(),
-            ]);
-            if (tagZhGetStatus().error || tagBankGetStatus().error) throw new Error('部分词库同步失败，请稍后重试');
+            const res = typeof tagZhSyncCloudBundle === 'function'
+              ? await tagZhSyncCloudBundle()
+              : null;
+            if (!res) {
+              await Promise.all([
+                typeof tagZhEnsureLoaded === 'function' ? tagZhEnsureLoaded(true) : Promise.resolve(),
+                typeof tagBankEnsureLoaded === 'function' ? tagBankEnsureLoaded(true) : Promise.resolve(),
+              ]);
+              if (tagZhGetStatus().error || tagBankGetStatus().error) throw new Error('部分词库同步失败，请稍后重试');
+            }
             if (typeof moyutaiRefreshDictionaryUi === 'function') moyutaiRefreshDictionaryUi();
-            const bCnt = typeof tagBankGetStatus === 'function' ? tagBankGetStatus().count : 0;
+            const bCnt = res ? res.bankCount : (typeof tagBankGetStatus === 'function' ? tagBankGetStatus().count : 0);
             done.push(`中英词典(${bCnt.toLocaleString()}精选词)`);
+            const lbl = res && res.checkResult ? res.checkResult.label : '已最新';
+            const cls = res && res.checkResult ? res.checkResult.badgeCls : 'ok';
+            syncedBadges['#fg_crc_dict_badge'] = [lbl, cls];
           } catch (err) {
             failed.push(`中英词典：${err && err.message ? err.message : err}`);
           }
@@ -1036,12 +1064,16 @@
         showToast(summary || '同步完成', failed.length > 0);
       } finally {
         if (btn) { btn.dataset.busy = '0'; }
-        ['#fg_crc_atlas_badge', '#fg_crc_eggs_badge', '#fg_crc_dict_badge'].forEach((id) => {
-          const el = modal.querySelector(id);
-          if (el) delete el.dataset.checkedRemote;
-        });
         updateCrcSyncBtnText();
         updatePanelUI(true);
+        for (const [id, pair] of Object.entries(syncedBadges || {})) {
+          const el = modal.querySelector(id);
+          if (el && pair) {
+            el.textContent = pair[0];
+            el.className = `fg-crc-badge ${pair[1]}`;
+            el.dataset.checkedRemote = '1';
+          }
+        }
       }
     });
 

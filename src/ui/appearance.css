@@ -114,9 +114,9 @@
   #__MODAL_ID__ {--fg-small:max(13px,calc(13.5px * var(--fg-fs,1)));--fg-title-size:calc(16px * var(--fg-fs,1))}
   #__BACKDROP_ID__.open {padding:0!important}
   #__MODAL_ID__:not(.fg-mode-moyutai), #__MODAL_ID__.fg-mode-moyutai {border:none!important;max-width:100%!important;width:100%!important;height:var(--fg-vh,100dvh)!important;max-height:100%!important;margin:0!important;border-radius:0!important}
-  #__MODAL_ID__ .fg-hd .fg-hd-top {padding:6px 12px;gap:2px}
-  #__MODAL_ID__ .fg-brand-wrap {gap:6px}
-  #__MODAL_ID__ .fg-title {font-size:18px;letter-spacing:0}
+  #__MODAL_ID__ .fg-hd .fg-hd-top {padding:max(6px,var(--fg-safe-top,0px)) 12px 6px;gap:2px}
+  #__MODAL_ID__ .fg-brand-wrap {gap:6px;flex:0 0 auto}
+  #__MODAL_ID__ .fg-title {font-size:18px;letter-spacing:0;white-space:nowrap;overflow:visible;text-overflow:clip}
   #__MODAL_ID__ .fg-sign {width:25px;height:25px}
   #__MODAL_ID__ .fg-hd-top .fg-hd-actions {gap:2px}
   #__MODAL_ID__ #fg_mobile_search {display:inline-flex;width:44px;padding-inline:0}
@@ -144,14 +144,18 @@
   #__MODAL_ID__ .fg-cast-foot {gap:4px}
   #__MODAL_ID__ .fg-cast-foot .fg-ui-button {padding-inline:7px}
 }
+@media(max-width:440px) {
+  #__MODAL_ID__ .fg-hd .fg-hd-top {padding:max(6px,var(--fg-safe-top,0px)) 6px 6px 10px}
+  #__MODAL_ID__ .fg-hd-top .fg-hd-actions {gap:1px}
+  #__MODAL_ID__ .fg-hd-top #fg_power_quick {font-size:0;gap:0;padding:0;width:36px}
+  #__MODAL_ID__ .fg-hd-top #fg_power_quick:before {width:9px;height:9px;box-shadow:0 0 0 5px var(--fg-green-bg)}
+  #__MODAL_ID__ .fg-hd-top #fg_power_quick.paused:before {box-shadow:0 0 0 5px var(--fg-card-soft)}
+}
 @media(max-width:385px) {
   #__MODAL_ID__ .fg-body {padding:10px!important}
   #__MODAL_ID__ .fg-status-workbench .fg-card {padding:11px}
-  #__MODAL_ID__ .fg-hd .fg-hd-top {padding:5px 5px 5px 10px}
+  #__MODAL_ID__ .fg-hd .fg-hd-top {padding:max(5px,var(--fg-safe-top,0px)) 5px 5px 10px}
   #__MODAL_ID__ .fg-hd-top .fg-hd-actions {gap:0}
-  #__MODAL_ID__ .fg-hd-top #fg_power_quick {font-size:0;gap:0;padding:0;width:44px}
-  #__MODAL_ID__ .fg-hd-top #fg_power_quick:before {width:9px;height:9px;box-shadow:0 0 0 5px var(--fg-green-bg)}
-  #__MODAL_ID__ .fg-hd-top #fg_power_quick.paused:before {box-shadow:0 0 0 5px var(--fg-card-soft)}
   #__MODAL_ID__ .fg-cast-actions #fg_active_batch_btn, #__MODAL_ID__ .fg-cast-actions #fg_active_to_moyutai {padding-inline:7px!important}
 }
 @media(max-width:340px) {

@@ -18,9 +18,14 @@
     }
     const zStat = typeof tagZhGetStatus === 'function' ? tagZhGetStatus() : { ready: false, count: 0 };
     const bStat = typeof tagBankGetStatus === 'function' ? tagBankGetStatus() : { ready: false, count: 0, hasSrcCode: false };
+    const cachedCheck = (typeof tagZhLastRemoteCheck !== 'undefined' && tagZhLastRemoteCheck && tagZhLastRemoteCheck.label)
+      ? tagZhLastRemoteCheck
+      : null;
     if (bStat.ready || zStat.ready) {
       const dTxt = `${zStat.ready ? `${zStat.count.toLocaleString()} 全词` : '未下全词'} · ${bStat.ready ? `${bStat.count.toLocaleString()} 分类词` : '未下分类词'}${bStat.hasSrcCode ? ' · 含法典/D站标记' : ' · 旧版缓存'}`;
-      setRow('#fg_crc_dict_stat', '#fg_crc_dict_badge', dTxt, bStat.hasSrcCode ? '已就绪' : '可升级', bStat.hasSrcCode ? 'ok' : 'up');
+      const badgeTxt = cachedCheck ? cachedCheck.label : (bStat.hasSrcCode ? '本地可用' : '可升级');
+      const badgeCls = cachedCheck ? cachedCheck.badgeCls : (bStat.hasSrcCode ? 'ok' : 'up');
+      setRow('#fg_crc_dict_stat', '#fg_crc_dict_badge', dTxt, badgeTxt, badgeCls);
     } else {
       setRow('#fg_crc_dict_stat', '#fg_crc_dict_badge', '词典尚未加载，可检查本机缓存', '待检查', '');
     }

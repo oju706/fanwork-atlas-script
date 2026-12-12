@@ -3,12 +3,131 @@
   const TAG_ZH_DB_VER = 1;
   const TAG_ZH_STORE = 'kv';
   const TAG_ZH_DICT_KEY = 'tag_zh_dict_v1';
+  const TAG_ZH_SYNC_META_KEY = 'tag_zh_sync_meta_v1';
   const DEFAULT_TAG_ZH_URL = 'https://raw.githubusercontent.com/oju706/egg-sharded-v2-/main/dict/tag_zh_dict.json.gz';
+  const DEFAULT_TAG_ZH_META_URL = 'https://raw.githubusercontent.com/oju706/egg-sharded-v2-/main/dict/tag_zh_meta.json';
 
   let tagZhDict = null; // { d: {...}, a: {...}, updatedAt: number }
+  let tagZhSyncMeta = null; // { schema: 1, source: 'cloud'|'manual', sourceKey, publishedAt, codexRelease, dict, bank, fingerprint, syncedAt }
+  let tagZhLastRemoteCheck = null; // { status, label, badgeCls, note, checkedAt }
   let tagZhLoadingPromise = null;
   let tagZhLastError = '';
   const tagZhListeners = new Set();
+
+  function tagZhGetCloudBaseKey() {
+    const raw = (typeof eggCfg !== 'undefined' && eggCfg && typeof eggCfg.cloudIndexUrl === 'string' && eggCfg.cloudIndexUrl.trim())
+      ? eggCfg.cloudIndexUrl.trim()
+      : 'https://raw.githubusercontent.com/oju706/egg-sharded-v2-/main/index.json';
+    return raw.replace(/\?.*$/, '').replace(/\/index\.json$/i, '').replace(/\/+$/, '').toLowerCase();
+  }
+
+  function tagZhResolveCloudUrl(relPath, fallbackUrl) {
+    if (typeof eggCfg !== 'undefined' && eggCfg && typeof eggCfg.cloudIndexUrl === 'string' && /\/index\.json/i.test(eggCfg.cloudIndexUrl)) {
+      return eggCfg.cloudIndexUrl.replace(/\/index\.json(?:\?.*)?$/i, `/${relPath.replace(/^\/+/, '')}`);
+    }
+    return fallbackUrl;
+  }
+
+  function tagZhBuildSyncFingerprint(meta) {
+    if (!meta || typeof meta !== 'object') return '';
+    const updatedAt = String(meta.updatedAt || meta.publishedAt || '').trim();
+    const codexRelease = String(meta.codexRelease || '').trim();
+    const dictCount = Number(meta.totalTranslated ?? meta.dict?.count) || 0;
+    const dictBytes = Number(meta.gzipBytes ?? meta.dict?.gzipBytes) || 0;
+    const bankObj = meta.curatedTagBank || meta.bank || {};
+    const bankSchema = Number(bankObj.schema) || 0;
+    const bankCount = Number(bankObj.count) || 0;
+    const bankBytes = Number(bankObj.gzipBytes) || 0;
+    if (!updatedAt && !codexRelease && !dictCount && !bankCount) return '';
+    return [updatedAt, codexRelease, dictCount, dictBytes, bankSchema, bankCount, bankBytes].join('|');
+  }
+
+  function tagZhNormalizeRemoteMeta(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error('远端词典元数据格式异常');
+    }
+    const bankObj = (raw.curatedTagBank && typeof raw.curatedTagBank === 'object') ? raw.curatedTagBank : {};
+    const normalized = {
+      schema: Number(raw.schema) || 1,
+      updatedAt: String(raw.updatedAt || '').trim(),
+      codexRelease: String(raw.codexRelease || '').trim(),
+      totalTranslated: Number(raw.totalTranslated) || 0,
+      gzipBytes: Number(raw.gzipBytes) || 0,
+      curatedTagBank: {
+        schema: Number(bankObj.schema) || 0,
+        count: Number(bankObj.count) || 0,
+        gzipBytes: Number(bankObj.gzipBytes) || 0,
+      },
+    };
+    normalized.fingerprint = tagZhBuildSyncFingerprint(normalized);
+    if (!normalized.fingerprint) throw new Error('远端词典元数据缺少版本字段');
+    return normalized;
+  }
+
+  async function tagZhFetchRemoteMeta() {
+    const metaUrl = tagZhResolveCloudUrl('dict/tag_zh_meta.json', DEFAULT_TAG_ZH_META_URL);
+    const { res } = await eggFetchWithFallback(metaUrl);
+    const parsed = JSON.parse(new TextDecoder('utf-8').decode(new Uint8Array(await res.arrayBuffer())));
+    return tagZhNormalizeRemoteMeta(parsed);
+  }
+
+  function tagZhEvaluateDictStatus({
+    localDict = null,
+    localBank = null,
+    syncMeta = null,
+    remoteMeta = null,
+    remoteError = '',
+    sourceKey = '',
+  } = {}) {
+    const hasDict = Boolean(localDict && localDict.d && typeof localDict.d === 'object' && Object.keys(localDict.d).length > 0);
+    const hasBank = Boolean(localBank && Array.isArray(localBank.tags) && localBank.tags.length > 0);
+    if (!hasDict && !hasBank) {
+      return { status: 'unloaded', label: '未下载', badgeCls: 'warn', note: '词典未下载' };
+    }
+    if (!hasDict || !hasBank) {
+      return { status: 'partial', label: '部分可用', badgeCls: 'warn', note: '词典未完整下载' };
+    }
+    if (!tagBankHasSrcCode(localBank)) {
+      return { status: 'upgradeable', label: '可升级', badgeCls: 'up', note: '词典可升级至新版（含法典/D站标记）' };
+    }
+    if (syncMeta && syncMeta.source === 'manual') {
+      return { status: 'manual', label: '本地导入', badgeCls: 'ok', note: '词典为本地导入，保留当前版本' };
+    }
+    if (remoteError || !remoteMeta || !remoteMeta.fingerprint) {
+      return { status: 'local_only', label: '本地可用', badgeCls: 'ok', note: remoteError ? '词典远端检查失败（本地可用）' : '词典本地可用' };
+    }
+
+    const curSource = String(sourceKey || tagZhGetCloudBaseKey()).toLowerCase();
+    const trustedCloud = Boolean(
+      syncMeta
+      && syncMeta.source === 'cloud'
+      && syncMeta.fingerprint
+      && (!syncMeta.sourceKey || String(syncMeta.sourceKey).toLowerCase() === curSource),
+    );
+
+    if (!trustedCloud) {
+      const localDictCount = Object.keys(localDict.d || {}).length + Object.keys(localDict.a || {}).length;
+      const localBankCount = localBank.tags.length;
+      const localBankSchema = Number(localBank.schema) || 0;
+      const remoteBank = remoteMeta.curatedTagBank || {};
+      const clearlyOlder = (remoteBank.schema > 0 && localBankSchema > 0 && remoteBank.schema > localBankSchema)
+        || (remoteMeta.totalTranslated > 0 && localDictCount !== remoteMeta.totalTranslated)
+        || (remoteBank.count > 0 && localBankCount !== remoteBank.count);
+      if (clearlyOlder) {
+        return { status: 'outdated', label: '有更新', badgeCls: 'up', note: `词典有新版 (${remoteMeta.updatedAt || '最新'})` };
+      }
+      return { status: 'unverified_local', label: '本地可用', badgeCls: 'ok', note: '本地词典可用，同步一次后即可准确检测新版' };
+    }
+
+    const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+    if (isoRe.test(remoteMeta.updatedAt) && isoRe.test(String(syncMeta.publishedAt || '')) && remoteMeta.updatedAt < syncMeta.publishedAt) {
+      return { status: 'local_newer', label: '本地较新', badgeCls: 'ok', note: `本机词典 (${syncMeta.publishedAt}) 新于当前镜像` };
+    }
+    if (syncMeta.fingerprint === remoteMeta.fingerprint) {
+      return { status: 'latest', label: '已最新', badgeCls: 'ok', note: '' };
+    }
+    return { status: 'outdated', label: '有更新', badgeCls: 'up', note: `词典有新版 (${remoteMeta.updatedAt || '最新'})` };
+  }
 
   function tagZhOnReady(cb) {
     if (typeof cb !== 'function') return () => {};
@@ -47,16 +166,19 @@
     } catch { return null; }
   }
 
-  async function tagZhIdbPut(key, payload) {
+  async function tagZhIdbPutMany(entries) {
     let db;
     try {
       db = await tagZhOpenDb();
       await new Promise((resolve, reject) => {
         const tx = db.transaction(TAG_ZH_STORE, 'readwrite');
-        tx.objectStore(TAG_ZH_STORE).put(payload, key);
+        const store = tx.objectStore(TAG_ZH_STORE);
+        for (const [k, v] of entries) {
+          store.put(v, k);
+        }
         tx.oncomplete = resolve;
-        tx.onabort = () => reject(tx.error);
-        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error('TagZh IDB tx aborted'));
+        tx.onerror = () => reject(tx.error || new Error('TagZh IDB tx error'));
       });
       return true;
     } catch {
@@ -64,6 +186,10 @@
     } finally {
       if (db) db.close();
     }
+  }
+
+  async function tagZhIdbPut(key, payload) {
+    return tagZhIdbPutMany([[key, payload]]);
   }
 
   async function tagZhReadJson(buffer) {
@@ -320,8 +446,11 @@
     if (Object.prototype.hasOwnProperty.call(parsed || {}, 'd')) {
       const dict = tagZhParseDictionary(parsed);
       await tagZhLoadingPromise;
-      const saved = await tagZhIdbPut(TAG_ZH_DICT_KEY, dict);
+      const manualMeta = { schema: 1, source: 'manual', syncedAt: Date.now() };
+      const saved = await tagZhIdbPutMany([[TAG_ZH_DICT_KEY, dict], [TAG_ZH_SYNC_META_KEY, manualMeta]]);
       tagZhDict = dict;
+      tagZhSyncMeta = manualMeta;
+      tagZhLastRemoteCheck = { status: 'manual', label: '本地导入', badgeCls: 'ok', note: '词典为本地导入，保留当前版本', checkedAt: Date.now() };
       tagZhLastError = '';
       tagZhNotifyReady();
       return { label: '中英词典', count: tagZhGetStatus().count, saved };
@@ -329,8 +458,11 @@
     if (Array.isArray(parsed?.tags)) {
       const bank = tagBankParseData(parsed);
       await tagBankLoadingPromise;
-      const saved = await tagZhIdbPut(TAG_BANK_KEY, bank);
+      const manualMeta = { schema: 1, source: 'manual', syncedAt: Date.now() };
+      const saved = await tagZhIdbPutMany([[TAG_BANK_KEY, bank], [TAG_ZH_SYNC_META_KEY, manualMeta]]);
       tagBankData = bank;
+      tagZhSyncMeta = manualMeta;
+      tagZhLastRemoteCheck = { status: 'manual', label: '本地导入', badgeCls: 'ok', note: '词典为本地导入，保留当前版本', checkedAt: Date.now() };
       tagBankRebuildLookupMap(tagBankData);
       tagBankLastError = '';
       tagBankNotifyReady();
@@ -397,6 +529,103 @@
       hasSrcCode: tagBankHasSrcCode(tagBankData),
       categories: tagBankData && Array.isArray(tagBankData.categories) ? tagBankData.categories : ['动作/姿势', '表情/眼神', '服装/穿搭', '场景/背景', '镜头/光影', '色色/互动', '道具/饰品', '氛围/特效'],
       error: tagBankLastError,
+    };
+  }
+
+  async function tagZhSyncCloudBundle({ fetchRemoteMeta = tagZhFetchRemoteMeta, putMany = tagZhIdbPutMany } = {}) {
+    tagZhLastError = '';
+    tagBankLastError = '';
+    const sourceKey = tagZhGetCloudBaseKey();
+    let remoteMeta = null;
+    try {
+      remoteMeta = await fetchRemoteMeta();
+    } catch {
+      remoteMeta = null;
+    }
+
+    const dictUrl = tagZhResolveCloudUrl('dict/tag_zh_dict.json.gz', DEFAULT_TAG_ZH_URL);
+    const bankUrl = tagZhResolveCloudUrl('dict/danbooru_tags_curated.json.gz', DEFAULT_TAG_BANK_URL);
+
+    let nextDict;
+    let nextBank;
+    let dictGzipBytes = 0;
+    let bankGzipBytes = 0;
+    try {
+      const [dictRes, bankRes] = await Promise.all([
+        eggFetchWithFallback(dictUrl),
+        eggFetchWithFallback(bankUrl),
+      ]);
+      const [dictBuf, bankBuf] = await Promise.all([
+        dictRes.res.arrayBuffer(),
+        bankRes.res.arrayBuffer(),
+      ]);
+      dictGzipBytes = dictBuf.byteLength;
+      bankGzipBytes = bankBuf.byteLength;
+      const [dictJson, bankJson] = await Promise.all([
+        tagZhReadJson(dictBuf),
+        tagZhReadJson(bankBuf),
+      ]);
+      nextDict = tagZhParseDictionary(dictJson);
+      nextBank = tagBankParseData(bankJson);
+    } catch (e) {
+      const msg = e && e.message ? e.message : String(e);
+      tagZhLastError = msg;
+      tagBankLastError = msg;
+      throw new Error(`词典同步失败：${msg}`);
+    }
+
+    const dictCount = Object.keys(nextDict.d || {}).length + Object.keys(nextDict.a || {}).length;
+    const bankCount = nextBank.tags.length;
+    const bankSchema = Number(nextBank.schema) || 0;
+    let nextSyncMeta = null;
+    if (remoteMeta && remoteMeta.fingerprint) {
+      nextSyncMeta = {
+        schema: 1,
+        source: 'cloud',
+        sourceKey,
+        publishedAt: remoteMeta.updatedAt || '',
+        codexRelease: remoteMeta.codexRelease || '',
+        dict: { count: dictCount, gzipBytes: remoteMeta.gzipBytes || dictGzipBytes },
+        bank: { schema: bankSchema, count: bankCount, gzipBytes: (remoteMeta.curatedTagBank && remoteMeta.curatedTagBank.gzipBytes) || bankGzipBytes },
+        fingerprint: remoteMeta.fingerprint,
+        syncedAt: Date.now(),
+      };
+    }
+
+    const writes = [
+      [TAG_ZH_DICT_KEY, nextDict],
+      [TAG_BANK_KEY, nextBank],
+    ];
+    if (nextSyncMeta) writes.push([TAG_ZH_SYNC_META_KEY, nextSyncMeta]);
+
+    const saved = await putMany(writes);
+    if (!saved) {
+      const errMsg = '浏览器本地存储写入失败，已保留原词典缓存';
+      tagZhLastError = errMsg;
+      tagBankLastError = errMsg;
+      throw new Error(errMsg);
+    }
+
+    tagZhDict = nextDict;
+    tagBankData = nextBank;
+    if (nextSyncMeta) tagZhSyncMeta = nextSyncMeta;
+    tagBankRebuildLookupMap(tagBankData);
+    tagZhLastRemoteCheck = tagZhEvaluateDictStatus({
+      localDict: tagZhDict,
+      localBank: tagBankData,
+      syncMeta: tagZhSyncMeta,
+      remoteMeta,
+      remoteError: remoteMeta ? '' : '元数据暂不可用',
+      sourceKey,
+    });
+    tagZhLastRemoteCheck.checkedAt = Date.now();
+    tagZhNotifyReady();
+    tagBankNotifyReady();
+    return {
+      dictCount,
+      bankCount,
+      syncMeta: nextSyncMeta,
+      checkResult: tagZhLastRemoteCheck,
     };
   }
 

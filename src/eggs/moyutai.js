@@ -53,7 +53,153 @@
     clearConfirmOpen: false,
     dictSrcFilter: 'all',
     emptyGuideDismissed: false,
+    genGuardUntil: 0,
+    genGuardTimer: null,
+    genLastPointerDownAt: 0,
+    genLastPointerType: '',
+    genConfirmUntil: 0,
+    genConfirmTimer: null,
+    lastHadOverlay: false,
   };
+
+  function moyutaiHasBlockingOverlay(state = moyutaiState, rt = moyutaiRuntime) {
+    return Boolean(
+      (state && state.pickerTab)
+      || (rt && (
+        rt.editingBlockId
+        || rt.activeEggRuby
+        || rt.activeTagSheet
+        || rt.aspectSheetOpen
+        || rt.promptGuideOpen
+        || rt.lightboxOpen
+      ))
+    );
+  }
+
+  function moyutaiHasAnyPromptContent(state = moyutaiState) {
+    if (!state || typeof state !== 'object') return false;
+    if (String(state.manualPromptOverride || '').trim()) return true;
+    if (String(state.customExtraPrompt || '').trim()) return true;
+    if (Array.isArray(state.selectedMoods) && state.selectedMoods.length > 0) return true;
+    if (Array.isArray(state.customTags) && state.customTags.some((t) => t && t.enabled !== false && String(t.inner || '').trim())) return true;
+    if (Array.isArray(state.chars) && state.chars.some((c) => c && c.enabled !== false)) return true;
+    if (Array.isArray(state.blocks) && state.blocks.some((b) => {
+      if (!b || b.enabled === false || b.kind === 'negative') return false;
+      if (String(b.tagsText || '').trim()) return true;
+      return Array.isArray(b.charGroups) && b.charGroups.some((g) => String(g || '').trim());
+    })) return true;
+    return false;
+  }
+
+  function moyutaiCanGenerate({
+    inMoyutai = true,
+    modalVisible = true,
+    hasBlockingOverlay = false,
+    generating = false,
+    now = Date.now(),
+    guardUntil = 0,
+    pointerType = '',
+    pointerDownAt = 0,
+    hasPromptContent = true,
+  } = {}) {
+    if (!inMoyutai || !modalVisible) return { ok: false, reason: 'not_visible', message: '' };
+    if (hasBlockingOverlay) return { ok: false, reason: 'overlay_open', message: '' };
+    if (generating) return { ok: false, reason: 'generating', message: '' };
+    if (guardUntil > 0 && now < guardUntil) return { ok: false, reason: 'guard_cooldown', message: '' };
+    if (pointerType === 'touch' && guardUntil > 0 && pointerDownAt > 0 && pointerDownAt < guardUntil) {
+      return { ok: false, reason: 'stale_touch_gesture', message: '' };
+    }
+    if (!hasPromptContent) {
+      return { ok: false, reason: 'empty_prompt', message: '请先填写正面提示词或启用角色/积木' };
+    }
+    return { ok: true, reason: '', message: '' };
+  }
+
+  function moyutaiSyncGenButtonsVisual() {
+    const pane = topDoc.getElementById('fg_pane_moyutai');
+    if (!pane) return;
+    const now = Date.now();
+    const guarded = now < (moyutaiRuntime.genGuardUntil || 0);
+    const confirming = !moyutaiRuntime.generating && now < (moyutaiRuntime.genConfirmUntil || 0);
+    const btns = pane.querySelectorAll('#fg_m_gen_btn, #fg_m_mob_gen');
+    btns.forEach((btn) => {
+      btn.classList.toggle('is-guarded', guarded);
+      btn.classList.toggle('is-confirming', confirming);
+      if (!moyutaiRuntime.generating) {
+        if (confirming) {
+          btn.textContent = btn.id === 'fg_m_mob_gen' ? '✦ 再点确认生成' : '✦ 再次点击确认生成';
+        } else {
+          btn.textContent = btn.id === 'fg_m_mob_gen' ? '✦ Generate 生成' : '✦ Generate 生成图片';
+        }
+      }
+    });
+  }
+
+  function moyutaiResetGenConfirm() {
+    if (moyutaiRuntime.genConfirmTimer) {
+      clearTimeout(moyutaiRuntime.genConfirmTimer);
+      moyutaiRuntime.genConfirmTimer = null;
+    }
+    if (moyutaiRuntime.genConfirmUntil) {
+      moyutaiRuntime.genConfirmUntil = 0;
+      moyutaiSyncGenButtonsVisual();
+    }
+  }
+
+  function moyutaiArmGenerateGuard(ms = 600) {
+    const dur = Math.max(0, Number(ms) || 0);
+    if (!dur) return;
+    const targetUntil = Date.now() + dur;
+    if (targetUntil > (moyutaiRuntime.genGuardUntil || 0)) {
+      moyutaiRuntime.genGuardUntil = targetUntil;
+    }
+    moyutaiResetGenConfirm();
+    moyutaiSyncGenButtonsVisual();
+    if (moyutaiRuntime.genGuardTimer) clearTimeout(moyutaiRuntime.genGuardTimer);
+    moyutaiRuntime.genGuardTimer = setTimeout(() => {
+      moyutaiRuntime.genGuardTimer = null;
+      moyutaiSyncGenButtonsVisual();
+    }, Math.max(16, (moyutaiRuntime.genGuardUntil || 0) - Date.now() + 20));
+  }
+
+  function moyutaiHandleGenerateClick(ev) {
+    const bd = topDoc.getElementById(BACKDROP_ID);
+    const pane = topDoc.getElementById('fg_pane_moyutai');
+    const now = Date.now();
+    const isKeyboard = Boolean(ev && ev.detail === 0);
+    const check = moyutaiCanGenerate({
+      inMoyutai: Boolean(typeof activeTab === 'undefined' || activeTab === 'moyutai') && Boolean(!pane || pane.classList.contains('active')),
+      modalVisible: Boolean(!bd || bd.classList.contains('open')),
+      hasBlockingOverlay: moyutaiHasBlockingOverlay(),
+      generating: Boolean(moyutaiRuntime.generating),
+      now,
+      guardUntil: isKeyboard ? 0 : (moyutaiRuntime.genGuardUntil || 0),
+      pointerType: isKeyboard ? '' : (moyutaiRuntime.genLastPointerType || ''),
+      pointerDownAt: isKeyboard ? 0 : (moyutaiRuntime.genLastPointerDownAt || 0),
+      hasPromptContent: moyutaiHasAnyPromptContent(moyutaiState),
+    });
+    if (!check.ok) {
+      if (check.reason === 'empty_prompt' && check.message && typeof showToast === 'function') {
+        showToast(check.message, true);
+      }
+      return;
+    }
+    if (cfg && cfg.moyutaiConfirmBeforeGen) {
+      if (now >= (moyutaiRuntime.genConfirmUntil || 0)) {
+        moyutaiRuntime.genConfirmUntil = now + 3000;
+        moyutaiSyncGenButtonsVisual();
+        if (moyutaiRuntime.genConfirmTimer) clearTimeout(moyutaiRuntime.genConfirmTimer);
+        moyutaiRuntime.genConfirmTimer = setTimeout(() => {
+          moyutaiRuntime.genConfirmTimer = null;
+          moyutaiRuntime.genConfirmUntil = 0;
+          moyutaiSyncGenButtonsVisual();
+        }, 3020);
+        return;
+      }
+      moyutaiResetGenConfirm();
+    }
+    void moyutaiTriggerGenerate();
+  }
 
   function moyutaiSaveState() {
     try {
@@ -841,6 +987,9 @@
   }
 
   function moyutaiLoadDictionaries(forceRefresh) {
+    if (forceRefresh && typeof tagZhSyncCloudBundle === 'function') {
+      return tagZhSyncCloudBundle().catch(() => null);
+    }
     return Promise.all([tagZhEnsureLoaded(forceRefresh), tagBankEnsureLoaded(forceRefresh)]);
   }
 
@@ -1336,6 +1485,8 @@
   }
 
   function cleanupMoyutai() {
+    if (moyutaiRuntime.genGuardTimer) { clearTimeout(moyutaiRuntime.genGuardTimer); moyutaiRuntime.genGuardTimer = null; }
+    if (moyutaiRuntime.genConfirmTimer) { clearTimeout(moyutaiRuntime.genConfirmTimer); moyutaiRuntime.genConfirmTimer = null; }
     if (typeof moyutaiRuntime.pendingCancelRestore === 'function') {
       try { moyutaiRuntime.pendingCancelRestore(); } catch {}
     }
@@ -3453,6 +3604,9 @@
         <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--nai-muted);cursor:pointer;">
           <input type="checkbox" id="fg_m_sb_notrig" ${sb.disablePromptTriggers?'checked':''} /> 临时屏蔽智绘姬自动触发词
         </label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--nai-muted);cursor:pointer;">
+          <input type="checkbox" id="fg_m_confirm_gen" ${cfg && cfg.moyutaiConfirmBeforeGen?'checked':''} /> 生成前二次轻触确认（默认关闭，开启后点两次防误触）
+        </label>
       </div>
       <div class="fg-nai-sec">
         <div class="fg-nai-sec-hd">
@@ -3597,6 +3751,17 @@
       ['config', '配置'],
     ];
 
+    const hasBlockingOverlay = moyutaiHasBlockingOverlay();
+    if (moyutaiRuntime.lastHadOverlay && !hasBlockingOverlay) {
+      moyutaiArmGenerateGuard(320);
+    }
+    moyutaiRuntime.lastHadOverlay = hasBlockingOverlay;
+    const isGuardedNow = Date.now() < (moyutaiRuntime.genGuardUntil || 0);
+    const isConfirmingNow = !moyutaiRuntime.generating && Date.now() < (moyutaiRuntime.genConfirmUntil || 0);
+    const genGuardCls = `${isGuardedNow ? ' is-guarded' : ''}${isConfirmingNow ? ' is-confirming' : ''}`;
+    const behindAttr = hasBlockingOverlay ? ' inert' : '';
+    const behindCls = hasBlockingOverlay ? ' is-behind-overlay' : '';
+
     pane.innerHTML = `
       <div class="fg-nai" data-studio-page="${moyutaiEscapeHtml(curPage)}">
         <div class="fg-nai-topbar">
@@ -3637,15 +3802,15 @@
         </div>
 
         ${moyutaiRuntime.genError ? `<div role="alert" style="flex-shrink:0;padding:6px 10px;background:rgba(225,29,72,.12);color:var(--nai-text);font-size:12px;">${moyutaiEscapeHtml(moyutaiRuntime.genError)}</div>` : ''}
-        <div class="fg-nai-shell" id="fg_m_shell">
+        <div class="fg-nai-shell${behindCls}" id="fg_m_shell"${behindAttr}>
           <div class="fg-nai-col-left" id="fg_m_col_left">
             <div class="fg-left-scroll">
               ${moyutaiRenderMainControls(chatu8, inspector)}
             </div>
             <div class="fg-left-gen-dock">
               <button type="button" class="fg-dock-asp-btn${moyutaiGetActiveAspect(moyutaiState).id !== 'follow' ? ' is-custom' : ''}" data-open-aspect-sheet="1" title="切换本次生图分辨率">📐 ${moyutaiEscapeHtml(moyutaiGetActiveAspect(moyutaiState).shortLabel)}</button>
-              <button type="button" class="fg-nai-gen-btn" id="fg_m_gen_btn" style="flex:1;" ${moyutaiRuntime.generating ? 'disabled' : ''}>
-                ${moyutaiRuntime.generating ? '⏳ 正在生成...' : '✦ Generate 生成图片'}
+              <button type="button" class="fg-nai-gen-btn${genGuardCls}" id="fg_m_gen_btn" style="flex:1;" ${moyutaiRuntime.generating ? 'disabled' : ''}>
+                ${moyutaiRuntime.generating ? '⏳ 正在生成...' : (isConfirmingNow ? '✦ 再次点击确认生成' : '✦ Generate 生成图片')}
               </button>
             </div>
           </div>
@@ -3653,22 +3818,25 @@
           <div class="fg-nai-col-center" id="fg_m_col_center">
             ${moyutaiRenderCanvasColumn(chatu8, inspector)}
           </div>
+        </div>
 
+        <!-- 📱 手机吸底固定条：极简实发 + 分辨率胶囊 + 宽大主生成键 -->
+        <div class="fg-mobile-dock${behindCls}"${behindAttr}>
+          <button type="button" class="fg-nb sm" data-open-pick="inspector">👁️ 实发</button>
+          <button type="button" class="fg-dock-asp-btn${moyutaiGetActiveAspect(moyutaiState).id !== 'follow' ? ' is-custom' : ''}" data-open-aspect-sheet="1" title="切换本次生图分辨率">📐 ${moyutaiEscapeHtml(moyutaiGetActiveAspect(moyutaiState).shortLabel)}</button>
+          <button type="button" class="fg-nai-gen-btn${genGuardCls}" id="fg_m_mob_gen" style="flex:1;padding:9px 12px;" ${moyutaiRuntime.generating ? 'disabled' : ''}>
+            ${moyutaiRuntime.generating ? '⏳ 生成中...' : (isConfirmingNow ? '✦ 再点确认生成' : '✦ Generate 生成')}
+          </button>
+        </div>
+
+        <!-- 🛡️ 全域浮层宿主：与 .fg-mobile-dock 同级挂于 .fg-nai 下，确保遮罩彻底盖住底栏 -->
+        <div class="fg-moyu-overlay-host${hasBlockingOverlay ? ' has-overlay' : ''}" id="fg_m_overlay_host">
           ${moyutaiRenderPickerDrawer(chatu8, inspector)}
           ${moyutaiRenderBlockSheet()}
           ${moyutaiRenderEggRubyModal()}
           ${moyutaiRenderTagSheetModal()}
           ${moyutaiRenderAspectSheetModal()}
           ${moyutaiRenderPromptGuideModal()}
-        </div>
-
-        <!-- 📱 手机吸底固定条：极简实发 + 分辨率胶囊 + 宽大主生成键 -->
-        <div class="fg-mobile-dock">
-          <button type="button" class="fg-nb sm" data-open-pick="inspector">👁️ 实发</button>
-          <button type="button" class="fg-dock-asp-btn${moyutaiGetActiveAspect(moyutaiState).id !== 'follow' ? ' is-custom' : ''}" data-open-aspect-sheet="1" title="切换本次生图分辨率">📐 ${moyutaiEscapeHtml(moyutaiGetActiveAspect(moyutaiState).shortLabel)}</button>
-          <button type="button" class="fg-nai-gen-btn" id="fg_m_mob_gen" style="flex:1;padding:9px 12px;" ${moyutaiRuntime.generating ? 'disabled' : ''}>
-            ${moyutaiRuntime.generating ? '⏳ 生成中...' : '✦ Generate 生成'}
-          </button>
         </div>
       </div>
     `;
@@ -3735,8 +3903,25 @@
       moyutaiRuntime.luckyConfirmOpen = false;
       renderMoyutaiTab();
     });
-    pane.querySelector('#fg_m_gen_btn')?.addEventListener('click', moyutaiTriggerGenerate);
-    pane.querySelector('#fg_m_mob_gen')?.addEventListener('click', moyutaiTriggerGenerate);
+    const bindGenBtn = (sel) => {
+      const btn = pane.querySelector(sel);
+      if (!btn) return;
+      btn.addEventListener('pointerdown', (ev) => {
+        moyutaiRuntime.genLastPointerDownAt = Date.now();
+        moyutaiRuntime.genLastPointerType = (ev && ev.pointerType) || '';
+      });
+      btn.addEventListener('click', moyutaiHandleGenerateClick);
+    };
+    bindGenBtn('#fg_m_gen_btn');
+    bindGenBtn('#fg_m_mob_gen');
+    pane.querySelector('#fg_m_confirm_gen')?.addEventListener('change', (ev) => {
+      cfg.moyutaiConfirmBeforeGen = Boolean(ev.target && ev.target.checked);
+      saveCfg();
+      moyutaiResetGenConfirm();
+      if (typeof showToast === 'function') {
+        showToast(cfg.moyutaiConfirmBeforeGen ? '已开启生成前二次轻触确认' : '已恢复单击直接生成');
+      }
+    });
     pane.querySelector('#fg_m_mob_jump_canvas')?.addEventListener('click', () => {
       moyutaiState.studioPage = moyutaiState.studioPage === 'canvas' ? 'pos' : 'canvas';
       moyutaiSaveState();
@@ -4689,8 +4874,8 @@
     pane.querySelectorAll('[data-hist-id]').forEach((btn) => {
       btn.addEventListener('click', () => { moyutaiRuntime.activeHistoryId = btn.dataset.histId; renderMoyutaiTab(); });
     });
-    pane.querySelector('#fg_m_canvas_regen')?.addEventListener('click', moyutaiTriggerGenerate);
-    pane.querySelector('#fg_m_canvas_empty_gen')?.addEventListener('click', moyutaiTriggerGenerate);
+    bindGenBtn('#fg_m_canvas_regen');
+    bindGenBtn('#fg_m_canvas_empty_gen');
     pane.querySelector('#fg_m_canvas_grid_toggle')?.addEventListener('click', () => {
       moyutaiRuntime.canvasGridOpen = !moyutaiRuntime.canvasGridOpen;
       renderMoyutaiTab();
