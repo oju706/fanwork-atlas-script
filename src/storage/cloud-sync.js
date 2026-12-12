@@ -120,12 +120,15 @@
     throw lastErr || new Error('所有下载线路均失败，请检查网络或云端链接');
   }
 
-  async function fetchAndDecodeJsonCandidates(url, onProgress, onStatus, directOnly = false) {
-    const candidates = directOnly ? [String(url || '').trim()].filter(Boolean) : buildCloudCandidateUrls(url);
+  async function fetchAndDecodeJsonCandidates(url, onProgress, onStatus, directOnly = false, preferFresh = false) {
+    const candidates = directOnly ? [String(url || '').trim()].filter(Boolean) : buildCloudCandidateUrls(url, preferFresh);
     let lastErr = null;
     for (let i = 0; i < candidates.length; i++) {
       try {
-        const res = await fetchWithFallback(candidates[i], onProgress, true);
+        const cand = candidates[i];
+        const isRaw = /^https?:\/\/raw\.githubusercontent\.com\//i.test(cand);
+        const target = (preferFresh && isRaw) ? `${cand}${cand.includes('?') ? '&' : '?'}_t=${Date.now()}` : cand;
+        const res = await fetchWithFallback(target, onProgress, true);
         const decoded = await decodeJsonBytes(res.bytes, onStatus);
         return { decoded, usedUrl: res.usedUrl };
       } catch (err) {
@@ -133,6 +136,44 @@
       }
     }
     throw lastErr || new Error('所有下载线路均返回无效数据');
+  }
+
+  function parseAtlasVersionTuple(verStr) {
+    const s = String(verStr || '').trim();
+    if (!s) return null;
+    const mSem = s.match(/v(\d+)\.(\d+)\.(\d+)/i);
+    const mDate = s.match(/(\d{4})[.\-/](\d{2})[.\-/](\d{2})/);
+    if (!mSem && !mDate) return null;
+    return {
+      sem: mSem ? [Number(mSem[1]), Number(mSem[2]), Number(mSem[3])] : null,
+      date: mDate ? `${mDate[1]}-${mDate[2]}-${mDate[3]}` : '',
+    };
+  }
+
+  function compareAtlasVersion(remoteVer, localVer) {
+    const r = String(remoteVer || '').trim();
+    const l = String(localVer || '').trim();
+    if (!r) return 0;
+    if (!l) return 1;
+    if (r === l) return 0;
+    const pr = parseAtlasVersionTuple(r);
+    const pl = parseAtlasVersionTuple(l);
+    if (pr && pl) {
+      if (pr.sem && pl.sem) {
+        for (let i = 0; i < 3; i++) {
+          if (pr.sem[i] !== pl.sem[i]) return pr.sem[i] > pl.sem[i] ? 1 : -1;
+        }
+      }
+      if (pr.date && pl.date && pr.date !== pl.date) {
+        return pr.date > pl.date ? 1 : -1;
+      }
+      return 0;
+    }
+    return 1;
+  }
+
+  async function fetchFreshCloudManifest(url) {
+    return fetchAndDecodeJsonCandidates(url, undefined, undefined, false, true);
   }
 
   async function decodeJsonBytes(bytes, onStatus) {

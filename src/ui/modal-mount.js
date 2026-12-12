@@ -906,14 +906,19 @@
       try {
         try {
           const url = (modal.querySelector('#fg_cloud_url')?.value ?? cfg.manifestUrl ?? '').trim() || DEFAULT_MANIFEST_URL;
-          const { decoded: mf } = await fetchAndDecodeJsonCandidates(url);
+          const { decoded: mf } = typeof fetchFreshCloudManifest === 'function'
+            ? await fetchFreshCloudManifest(url)
+            : await fetchAndDecodeJsonCandidates(url, undefined, undefined, false, true);
           const remoteVer = String(mf && mf.version || '');
           if (!remoteVer) throw new Error('缺少版本');
           const localVer = String((packMeta && packMeta.version) || '');
+          const verCmp = typeof compareAtlasVersion === 'function'
+            ? compareAtlasVersion(remoteVer, localVer)
+            : (remoteVer !== localVer ? 1 : 0);
           if (records.length === 0) {
             setB('#fg_crc_atlas_badge', '未下载', 'warn');
             notes.push(`主图鉴可下载 (${remoteVer || '最新'})`);
-          } else if (remoteVer && remoteVer !== localVer) {
+          } else if (verCmp > 0) {
             setB('#fg_crc_atlas_badge', '有更新', 'up');
             notes.push(`主图鉴有新版 ${remoteVer}`);
           } else {

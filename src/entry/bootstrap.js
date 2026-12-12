@@ -76,6 +76,8 @@
       cleanTavernText,
       cleanDisplayCharName,
       buildCloudCandidateUrls,
+      compareAtlasVersion,
+      fetchFreshCloudManifest,
       detectChatu8ForceValue,
       applySelectionContainer,
       resolveRelativeUrl,

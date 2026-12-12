@@ -257,3 +257,16 @@ test('v5.8.1 结构与样式静态门禁: 浮层宿主位于 .fg-mobile-dock 之
   assert.ok(appearanceCss.includes('@media(max-width:440px)'),
     'appearance.css 必须在 440px 断点优先收起运行中文字，保住「同人图鉴」四字完整不截断');
 });
+
+test('v5.8.2 compareAtlasVersion: 准确识别主图鉴新版/同版，绝不将落后 CDN 缓存旧版误报为有更新', () => {
+  const atlas = loadAtlasFresh();
+  assert.equal(atlas.compareAtlasVersion('2026.12.12-v5.40.0', '2026.12.10-v5.37.0'), 1);
+  assert.equal(atlas.compareAtlasVersion('2026.12.12-v5.40.0', '2026.12.12-v5.40.0'), 0);
+  // 典型场景：本机已是 v5.40.0，但 jsDelivr 缓存仍停留在 v5.37.0 -> 必须返回 -1（绝不误报有更新！）
+  assert.equal(atlas.compareAtlasVersion('2026.12.10-v5.37.0', '2026.12.12-v5.40.0'), -1);
+  assert.equal(atlas.compareAtlasVersion('2026.12.12-v5.40.0', ''), 1);
+
+  const modalSrc = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'modal-mount.js'), 'utf8');
+  assert.ok(modalSrc.includes('fetchFreshCloudManifest') && modalSrc.includes('compareAtlasVersion'),
+    '主图鉴资源检查必须优先走新鲜源并通过 compareAtlasVersion 做有序比较');
+});
