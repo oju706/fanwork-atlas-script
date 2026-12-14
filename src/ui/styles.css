@@ -54,6 +54,7 @@
   border-color: #374151;
 }
 #__FLOAT_ID__.mode-hidden { display: none !important; }
+#__FLOAT_ID__.fg-hidden-by-modal { display: none !important; }
 
 #__TOAST_ID__ {
   position: fixed;
@@ -623,10 +624,32 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   padding-bottom: 10px;
   margin-bottom: 10px;
   border-bottom: 1px solid var(--fg-border);
+}
+#__MODAL_ID__ .fg-breadcrumb .fg-bc-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+#__MODAL_ID__ .fg-breadcrumb .fg-bc-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+#__MODAL_ID__ .fg-char-trait-row {
+  flex-wrap: wrap;
+}
+#__MODAL_ID__ .fg-char-trait-row > .fg-select {
+  flex: 1 1 88px;
+  min-width: 0;
 }
 #__MODAL_ID__ .fg-outfit-send-preview {
   margin-top: 8px;
@@ -810,8 +833,8 @@
 }
 #__MODAL_ID__ .fg-muted { font-size: calc(11.5px * var(--fg-fs, 1)); }
 #__MODAL_ID__ .fg-work-title, #__MODAL_ID__ .fg-work-card strong { font-size: calc(13px * var(--fg-fs, 1)); }
-#__MODAL_ID__ .fg-kw-line { margin-top: 4px; font-size: calc(11.5px * var(--fg-fs, 1)); color: var(--fg-muted); line-height: 1.45; word-break: break-word; }
-#__MODAL_ID__ .fg-char-card { display: flex; flex-direction: column; gap: 6px; width: 100%; box-sizing: border-box; }
+#__MODAL_ID__ .fg-kw-line { margin-top: 4px; width: 100%; text-align: left; font-size: calc(11.5px * var(--fg-fs, 1)); color: var(--fg-muted); line-height: 1.45; word-break: break-word; }
+#__MODAL_ID__ .fg-char-card { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; box-sizing: border-box; }
 #__MODAL_ID__ .fg-char-head { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; }
 #__MODAL_ID__ .fg-char-name { font-size: calc(13.5px * var(--fg-fs, 1)); font-weight: 700; color: var(--fg-text); white-space: nowrap; flex-shrink: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
 #__MODAL_ID__ .fg-tax-bar {
@@ -1046,28 +1069,24 @@
 #__MODAL_ID__ .fg-wc-yr { background: transparent !important; border: none !important; padding: 0 !important; font-size: 11px !important; max-width: none !important; opacity: 0.78; }
 #__MODAL_ID__ .fg-wc-series-meta { color: var(--fg-accent) !important; font-weight: 600; opacity: 0.92 !important; }
 #__MODAL_ID__ .fg-wc-cnt { font-size: 11.5px !important; font-weight: 500; font-variant-numeric: tabular-nums; }
-@media (max-width: 640px) {
-  #__MODAL_ID__ {
-    max-width: 100% !important;
-    height: calc(var(--fg-vh, 800px) - max(16px, env(safe-area-inset-top, 0px)) - max(12px, env(safe-area-inset-bottom, 0px))) !important;
-    margin-top: env(safe-area-inset-top, 0px);
-    border-radius: 16px !important;
-  }
-  #__MODAL_ID__ .fg-hd { padding: max(12px, env(safe-area-inset-top, 0px)) 12px 0 !important; gap: 8px !important; }
-  #__MODAL_ID__ .fg-body { padding-bottom: max(20px, calc(14px + env(safe-area-inset-bottom, 0px))) !important; }
+@media (max-width: 899px) {
   #__MODAL_ID__ .fg-cmd-jump { display: none !important; }
+  #__MODAL_ID__ .fg-work-grid {
+    max-height: none !important;
+    overflow-y: visible !important;
+  }
+  #__MODAL_ID__ .fg-list {
+    max-height: none !important;
+    overflow-y: visible !important;
+  }
+}
+@media (max-width: 640px) {
   #__MODAL_ID__ .fg-hd-actions { gap: 4px; }
   #__MODAL_ID__ .fg-title { font-size: 15px; }
   #__MODAL_ID__ .fg-subtitle { font-size: 9px; letter-spacing: 0.05em; }
   #__MODAL_ID__ .fg-skin-toggle { padding: 4px 8px; font-size: 10.5px; }
   #__MODAL_ID__ .fg-work-grid {
-    max-height: none !important;
-    overflow-y: visible !important;
     gap: 10px !important;
-  }
-  #__MODAL_ID__ .fg-list {
-    max-height: none !important;
-    overflow-y: visible !important;
   }
 }
 #__MODAL_ID__ .fg-work-card {
@@ -1771,10 +1790,6 @@
 }
 
 @media (max-width: 640px) {
-  #__MODAL_ID__ {
-    margin-top: max(32px, env(safe-area-inset-top, 0px)) !important;
-    height: calc(var(--fg-vh, 800px) - max(42px, env(safe-area-inset-top, 0px)) - max(14px, env(safe-area-inset-bottom, 0px))) !important;
-  }
   #__MODAL_ID__ .fg-work-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 8px !important;
@@ -2152,12 +2167,9 @@
 }
 
 /* ================================================================
-   手机端（≤ 640px）：全宽单列零截断 + 底部弹出抽屉（Bottom Sheet）
+   手机与小平板端（≤ 899px）：侧栏统一转为底部弹出抽屉（Bottom Sheet），消除 641–899px 断点分裂
    ================================================================ */
-@media (max-width: 640px) {
-  #__MODAL_ID__ .fg-body {
-    padding: 10px 10px max(20px, calc(14px + env(safe-area-inset-bottom, 0px))) !important;
-  }
+@media (max-width: 899px) {
   #__MODAL_ID__ .fg-workbench,
   #__MODAL_ID__ .fg-outfits-wb {
     display: block;
@@ -2173,7 +2185,7 @@
     position: fixed;
     inset: 0;
     background: rgba(20, 12, 24, 0.42);
-    z-index: 9998;
+    z-index: 2147483010;
     backdrop-filter: blur(2px);
   }
   #__MODAL_ID__ .fg-wb-side {
@@ -2186,10 +2198,11 @@
     right: 0;
     bottom: 0;
     top: auto !important;
-    max-height: 76vh !important;
-    z-index: 9999;
+    max-height: min(76vh, calc(var(--fg-vh, 100dvh) - max(24px, var(--fg-safe-top, 0px)))) !important;
+    z-index: 2147483011;
     border-radius: 18px 18px 0 0 !important;
-    padding: 14px 14px max(20px, env(safe-area-inset-bottom, 0px)) !important;
+    padding: 14px max(14px, var(--fg-safe-right, 0px)) max(20px, var(--fg-safe-bottom, 0px)) max(14px, var(--fg-safe-left, 0px)) !important;
+    box-sizing: border-box !important;
     box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.22);
     background: var(--fg-card) !important;
   }
@@ -2206,6 +2219,11 @@
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 6px !important;
+  }
+}
+@media (max-width: 640px) {
+  #__MODAL_ID__ .fg-body {
+    padding: 10px max(10px, var(--fg-safe-right, 0px)) max(20px, calc(14px + var(--fg-safe-bottom, 0px))) max(10px, var(--fg-safe-left, 0px)) !important;
   }
   /* 手机端作品列表：全宽单列双语行（可用宽 ~280px，超长轻小说名完整显示！） */
   #__MODAL_ID__ .fg-work-grid {
@@ -2312,7 +2330,7 @@
   border-color: var(--fg-pin-bd) !important;
   color: var(--fg-pin-tx) !important;
 }
-@media (max-width: 640px) {
+@media (max-width: 899px) {
   #__MODAL_ID__ .fg-eggs-wb {
     display: block !important;
   }
@@ -2353,13 +2371,15 @@
   padding: 10px 12px !important;
   margin: 0 !important;
   box-shadow: none !important;
+  align-items: stretch !important;
 }
 #__MODAL_ID__ #fg_works_char_card .fg-char-foot {
   justify-content: flex-start !important;
   width: 100%;
   gap: 6px !important;
 }
-#__MODAL_ID__ #fg_works_char_card .fg-char-foot [data-act="pin"] {
+#__MODAL_ID__ #fg_works_char_card .fg-char-foot [data-act="pin"],
+#__MODAL_ID__ #fg_works_char_card .fg-char-foot [data-act="unblock"] {
   margin-left: auto !important;
 }
 #__MODAL_ID__ #fg_works_char_card .fg-faction-bar,
@@ -2404,7 +2424,7 @@
 }
 @media (max-width: 640px) {
   #__MODAL_ID__ .fg-body {
-    padding: 8px 8px max(18px, calc(12px + env(safe-area-inset-bottom, 0px))) !important;
+    padding: 8px max(8px, var(--fg-safe-right, 0px)) max(18px, calc(12px + var(--fg-safe-bottom, 0px))) max(8px, var(--fg-safe-left, 0px)) !important;
   }
   #__MODAL_ID__ #fg_pane_eggs .fg-egg-text-grid {
     gap: 7px !important;
@@ -2556,7 +2576,7 @@
   background: color-mix(in srgb, var(--fg-accent, #ec4899) 16%, var(--fg-card, #fff));
   color: var(--fg-accent, #db2777);
 }
-@media (max-width: 640px) {
+@media (max-width: 899px) {
   #__MODAL_ID__ #fg_scope_bar.fg-scope-active {
     padding: 7px 9px;
     gap: 6px;
@@ -2569,8 +2589,6 @@
     padding: 4px 11px;
     font-size: 12px;
   }
-}
-@media (max-width: 640px) {
   #__MODAL_ID__ #fg_work_header {
     display: none !important;
   }
@@ -2727,7 +2745,7 @@
 #__MODAL_ID__ .fg-wb-side .fg-side-filters select.fg-select:focus {
   border-color: var(--fg-brand) !important;
 }
-@media (max-width: 767px) {
+@media (max-width: 899px) {
   #__MODAL_ID__ .fg-pc-only-lbl { display: none !important; }
   #__MODAL_ID__ .fg-wb-side .fg-sub-scroll {
     display: grid !important;
@@ -2948,7 +2966,7 @@
   margin-left: 3px;
   font-weight: 600;
 }
-@media (max-width: 767px) {
+@media (max-width: 899px) {
   #__MODAL_ID__ .fg-vs-backdrop {
     align-items: flex-end;
     padding: 0;
@@ -2956,12 +2974,13 @@
   #__MODAL_ID__ .fg-vs-panel {
     width: 100%;
     max-width: 100%;
-    max-height: 82vh;
+    max-height: min(82vh, calc(var(--fg-vh, 100dvh) - max(24px, var(--fg-safe-top, 0px))));
     border-radius: 20px 20px 0 0;
     border-left: none;
     border-right: none;
     border-bottom: none;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-bottom: max(8px, var(--fg-safe-bottom, 0px));
+    box-sizing: border-box;
   }
   #__MODAL_ID__ .fg-vs-handle {
     display: block;
@@ -2973,13 +2992,13 @@
     flex-shrink: 0;
   }
   #__MODAL_ID__ .fg-vs-head {
-    padding: 8px 14px 10px;
+    padding: 8px max(14px, var(--fg-safe-right, 0px)) 10px max(14px, var(--fg-safe-left, 0px));
   }
   #__MODAL_ID__ .fg-vs-search-bar {
-    padding: 8px 14px 4px;
+    padding: 8px max(14px, var(--fg-safe-right, 0px)) 4px max(14px, var(--fg-safe-left, 0px));
   }
   #__MODAL_ID__ .fg-vs-body {
-    padding: 10px 14px 16px;
+    padding: 10px max(14px, var(--fg-safe-right, 0px)) 16px max(14px, var(--fg-safe-left, 0px));
   }
 }
 
@@ -3032,9 +3051,13 @@
 #__MODAL_ID__ .fg-crc-stat {
   font-size: 11px;
   color: var(--fg-muted);
+  line-height: 1.4;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 #__MODAL_ID__ .fg-crc-badge {
   font-size: 10.5px;

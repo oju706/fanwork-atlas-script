@@ -70,11 +70,12 @@
     if (!bd || !md) return;
     const vv = topWin.visualViewport;
     const vh = Math.max(320, Math.floor((vv && vv.height) ? vv.height : (topWin.innerHeight || 700)));
+    const vw = Math.floor((vv && vv.width) ? vv.width : (topWin.innerWidth || 900));
     const offsetTop = (vv && typeof vv.offsetTop === 'number') ? Math.max(0, Math.floor(vv.offsetTop)) : 0;
-    bd.style.top = `${offsetTop}px`;
-    bd.style.height = `${vh}px`;
+    bd.style.setProperty('top', `${offsetTop}px`, 'important');
+    bd.style.setProperty('height', `${vh}px`, 'important');
     md.style.setProperty('--fg-vh', `${vh}px`);
-    md.style.maxHeight = `${Math.max(280, vh - 44)}px`;
+    md.style.maxHeight = vw <= 899 ? '' : `${Math.max(280, vh - 44)}px`;
   }
 
   let vpResizeHandler = null;
@@ -91,6 +92,8 @@
       else if (activeTab === 'eggs' && typeof renderEggTab === 'function') { renderEggTab(); }
       else if (activeTab === 'moyutai' && typeof moyutaiArmGenerateGuard === 'function') { moyutaiArmGenerateGuard(600); }
       bd.classList.add('open');
+      const fb = topDoc.getElementById(FLOAT_ID);
+      if (fb) fb.classList.add('fg-hidden-by-modal');
       checkScriptRelease();
       setTimeout(syncViewportBox, 60);
     }
@@ -112,6 +115,8 @@
     }
     const bd = topDoc.getElementById(BACKDROP_ID);
     if (bd) bd.classList.remove('open');
+    const fb = topDoc.getElementById(FLOAT_ID);
+    if (fb) fb.classList.remove('fg-hidden-by-modal');
     // 面板关闭后主动回收长列表 DOM 节点，防止应用久开后内存与排版节点累积
     const modal = topDoc.getElementById(MODAL_ID);
     if (modal) {

@@ -321,16 +321,29 @@
 
     if (wObj) {
       titleEl.textContent = `${wObj.cnLabel}（${wObj.count} 人）`;
-      scopeBtn.style.display = 'inline-block';
+      titleEl.title = `${wObj.cnLabel}（${wObj.count} 人）`;
+      scopeBtn.style.display = 'inline-flex';
       const scoped = cfg.scopeWorks.includes(wObj.wtag);
       scopeBtn.textContent = scoped
-        ? `✓ 已在仅扫列表（共${cfg.scopeWorks.length}部·点此移出）`
-        : (cfg.scopeWorks.length > 0 ? `＋ 加入仅扫列表（已选${cfg.scopeWorks.length}部）` : '＋ 加入仅扫列表（可多选）');
+        ? `✓ 已在仅扫(${cfg.scopeWorks.length})`
+        : (cfg.scopeWorks.length > 0 ? `＋ 加入仅扫(${cfg.scopeWorks.length})` : '＋ 加入仅扫');
+      scopeBtn.title = scoped
+        ? `当前作品已在仅扫列表（共 ${cfg.scopeWorks.length} 部），点此移出`
+        : (cfg.scopeWorks.length > 0 ? `加入仅扫列表（当前已选 ${cfg.scopeWorks.length} 部，可多选）` : '加入仅扫列表（可多选作品，开启后免作品名直触）');
       scopeBtn.className = scoped ? 'fg-btn sm green' : 'fg-btn sm sec';
     } else {
-      titleEl.textContent = '全部作品角色（搜名字点「手动中转」）';
+      titleEl.textContent = '全部作品角色';
+      titleEl.title = '全部作品角色（搜名字点「手动中转」）';
       scopeBtn.style.display = 'none';
     }
+    const bcRight = modal.querySelector('.fg-breadcrumb .fg-bc-right');
+    const syncBcRightVis = () => {
+      if (!bcRight) return;
+      const fb = modal.querySelector('#fg_fold_skins_btn');
+      const hasAny = (scopeBtn && scopeBtn.style.display !== 'none') || (fb && fb.style.display !== 'none');
+      bcRight.style.display = hasAny ? '' : 'none';
+    };
+    syncBcRightVis();
 
     if (records.length === 0) {
       const emptyPager = modal.querySelector('#fg_char_pager');
@@ -479,10 +492,11 @@
     }
     const canFold = Boolean(wObj || allFound.length <= 3000);
     if (foldBtn) {
-      foldBtn.style.display = canFold ? 'inline-block' : 'none';
+      foldBtn.style.display = canFold ? 'inline-flex' : 'none';
       foldBtn.textContent = foldSkinsMode ? '已折叠皮肤' : '折叠皮肤';
       foldBtn.className = foldSkinsMode ? 'fg-btn sm green' : 'fg-btn sm sec';
     }
+    syncBcRightVis();
     const useFold = Boolean(canFold && foldSkinsMode);
     let displayGroups = null;
     if (useFold) {

@@ -49,7 +49,9 @@
       const cnt = lastMatched.length;
       const idleCls = (records.length === 0 || cnt === 0) ? ' idle' : '';
       const darkCls = cfg.theme === 'dark' ? ' dark' : '';
-      floatBtn.className = `mode-${cfg.floatMode}${idleCls}${darkCls}`;
+      const bdNow = topDoc.getElementById(BACKDROP_ID);
+      const hideModalCls = (bdNow && bdNow.classList.contains('open')) ? ' fg-hidden-by-modal' : '';
+      floatBtn.className = `mode-${cfg.floatMode}${idleCls}${darkCls}${hideModalCls}`;
       const floatSkin = getSkinObj(cfg.skin).id;
       floatBtn.setAttribute('data-skin', floatSkin);
       floatBtn.classList.toggle('skin-subtle', floatSkin !== 'prichan-live');

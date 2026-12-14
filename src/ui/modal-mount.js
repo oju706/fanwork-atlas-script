@@ -7,7 +7,9 @@
     atlasShortcut = null;
     if (vpResizeHandler) {
       topWin.removeEventListener('resize', vpResizeHandler);
+      topWin.removeEventListener('orientationchange', vpResizeHandler);
       topWin.visualViewport?.removeEventListener('resize', vpResizeHandler);
+      topWin.visualViewport?.removeEventListener('scroll', vpResizeHandler);
       vpResizeHandler = null;
     }
   }
@@ -259,17 +261,17 @@
 
           <div id="fg_works_char_card" class="fg-card" style="display:none;">
             <div class="fg-breadcrumb">
-              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <div class="fg-bc-left">
                 <button id="fg_back_to_works" class="fg-btn sm sec" type="button">← 返回作品</button>
                 <strong id="fg_char_scope_title" style="font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">全部作品角色</strong>
               </div>
-              <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;"><button id="fg_fold_skins_btn" class="fg-btn sm sec" type="button" style="display:none;" title="折叠或展开同角色多套皮肤/形态">折叠皮肤</button><button id="fg_toggle_scope_btn" class="fg-btn sm sec" type="button" style="display:none;">仅扫此作品</button></div>
+              <div class="fg-bc-right"><button id="fg_fold_skins_btn" class="fg-btn sm sec" type="button" style="display:none;" title="折叠或展开同角色多套皮肤/形态">折叠皮肤</button><button id="fg_toggle_scope_btn" class="fg-btn sm sec" type="button" style="display:none;">仅扫此作品</button></div>
             </div>
             <div class="fg-toolbar" style="margin-bottom:6px;">
               <input id="fg_char_search" class="fg-input" type="text" placeholder="搜角色名或别名（如：企业、胡德）..." />
               <button id="fg_char_search_btn" class="fg-btn sm" type="button">搜索</button>
             </div>
-            <div class="fg-toolbar" style="margin-bottom:8px;gap:6px;">
+            <div class="fg-toolbar fg-char-trait-row" style="margin-bottom:8px;gap:6px;">
               <select id="fg_char_gender" class="fg-select" style="flex:1;min-width:0;">
                 <option value="all">性别: 全部</option>
                 <option value="1">女</option>
@@ -319,8 +321,8 @@
                 <option value="20">≥20贴</option>
                 <option value="5">≥5贴</option>
               </select>
-              <input id="fg_char_min_posts" class="fg-input" type="number" min="0" step="1" placeholder="精确最低贴数" style="width:108px;flex:0 0 108px;" title="输入精确的 Danbooru 最低贴图数进行筛选" />
-              <span id="fg_posts_updated_pill" class="fg-muted" style="font-size:11px;white-space:nowrap;"></span>
+              <input id="fg_char_min_posts" class="fg-input" type="number" min="0" step="1" placeholder="精确最低贴数" style="flex:1 1 108px;min-width:96px;max-width:160px;" title="输入精确的 Danbooru 最低贴图数进行筛选" />
+              <span id="fg_posts_updated_pill" class="fg-muted" style="font-size:11px;white-space:normal;overflow-wrap:anywhere;line-height:1.4;"></span>
             </div>
             <div id="fg_taxonomy_bar" class="fg-tax-bar"></div>
             <div id="fg_char_list" class="fg-list"></div>
@@ -682,8 +684,8 @@
           </details>
         </div>
       </div>
-      <div id="fg_diy_overlay" style="display:none;position:fixed;inset:0;z-index:2147483647;background:rgba(10,12,20,0.62);align-items:center;justify-content:center;padding:12px;box-sizing:border-box;">
-        <div style="width:100%;max-width:460px;max-height:86vh;overflow-y:auto;background:var(--fg-card);color:var(--fg-text);border:1px solid var(--fg-border);border-radius:14px;padding:14px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;">
+      <div id="fg_diy_overlay" style="display:none;position:fixed;inset:0;z-index:2147483647;background:rgba(10,12,20,0.62);align-items:center;justify-content:center;padding:max(12px,var(--fg-safe-top,0px)) max(12px,var(--fg-safe-right,0px)) max(12px,var(--fg-safe-bottom,0px)) max(12px,var(--fg-safe-left,0px));box-sizing:border-box;">
+        <div style="width:100%;max-width:460px;max-height:min(86vh,calc(var(--fg-vh,100dvh) - 24px));overflow-y:auto;background:var(--fg-card);color:var(--fg-text);border:1px solid var(--fg-border);border-radius:14px;padding:14px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <strong id="fg_diy_title" style="font-size:14px;">✏️ DIY 编辑角色词条</strong>
             <button id="fg_diy_close" class="fg-btn sm sec" type="button">✕ 关闭</button>
@@ -746,7 +748,11 @@
     topDoc.addEventListener('keydown', atlasShortcut);
     try {
       topWin.addEventListener('resize', vpResizeHandler);
-      if (topWin.visualViewport) topWin.visualViewport.addEventListener('resize', vpResizeHandler);
+      topWin.addEventListener('orientationchange', vpResizeHandler);
+      if (topWin.visualViewport) {
+        topWin.visualViewport.addEventListener('resize', vpResizeHandler);
+        topWin.visualViewport.addEventListener('scroll', vpResizeHandler);
+      }
     } catch {}
 
     // 绑定 Tab 切换
@@ -840,7 +846,7 @@
       const dirCard = modal.querySelector('#fg_works_dir_card');
       const charCard = modal.querySelector('#fg_works_char_card');
       const showChars = worksViewMode === 'chars' || Boolean(selectedWorkTag);
-      if (dirCard) dirCard.style.display = showChars ? 'none' : 'block';
+      if (dirCard) dirCard.style.display = showChars ? 'none' : '';
       if (charCard) charCard.style.display = showChars ? 'block' : 'none';
     }
     const resetCharTraitControls = () => {

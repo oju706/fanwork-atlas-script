@@ -1651,7 +1651,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 8px 10px max(12px, calc(8px + var(--fg-safe-bottom, max(env(safe-area-inset-bottom, 0px), var(--tt-inset-bottom, 0px)))));
+    padding: 8px max(10px, var(--fg-safe-right, 0px)) max(12px, calc(8px + var(--fg-safe-bottom, max(env(safe-area-inset-bottom, 0px), var(--tt-inset-bottom, 0px), var(--tt-ime-bottom, 0px))))) max(10px, var(--fg-safe-left, 0px));
     background: var(--nai-surface);
     border-top: 1px solid var(--nai-border);
     flex-shrink: 0;
@@ -1665,6 +1665,10 @@
     border-left: none;
     border-top: 2px solid var(--nai-gold);
     border-radius: 16px 16px 0 0;
+    padding-left: var(--fg-safe-left, 0px);
+    padding-right: var(--fg-safe-right, 0px);
+    padding-bottom: var(--fg-safe-bottom, 0px);
+    box-sizing: border-box;
   }
 }
 .fg-egg-tile-snip {
