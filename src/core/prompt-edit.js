@@ -1,5 +1,5 @@
   // ==================== 安全提示词零长度插词与选区收块纯函数引擎 (core/prompt-edit.js) ====================
-  const PROMPT_EDIT_SECTION_HEAD_RE = /(?:^|[\n;])\s*(?:Scene\s+Composition|Character\s+\d+\s*(?:Prompt|UC)|Negative\s+Prompt|Global\s+Negative)\s*:/i;
+  const PROMPT_EDIT_SECTION_HEAD_RE = /(?:^|[\n;])\s*(?:Scene\s+Composition|Character\s+\d+\s*(?:Prompt|UC)|Negative\s+Prompt|Global\s+Negative(?:\s+Prompt)?)\s*:/i;
   const PROMPT_EDIT_CJK_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
 
   function promptEditHasUnbalancedDelimiters(text) {
@@ -96,8 +96,8 @@
         insertedStart = offset + lead.length;
       } else {
         const lead = ', ';
-        const needTrailSpace = right.length > 0 && !/^[\s|,;，；.\n]/.test(right);
-        const trail = needTrailSpace ? ' ' : '';
+        const needTrailSpace = right.length > 0 && !/^[\s|,;，；.\n:\]}]/.test(right);
+        const trail = needTrailSpace ? ' ' : (/^\|\s*centers\b/i.test(right) ? ' ' : '');
         insertion = `${lead}${tok}${trail}`;
         insertedStart = offset + lead.length;
       }
@@ -135,7 +135,9 @@
       }
       const left = text.slice(0, offset);
       const lead = (left.length > 0 && /:$/.test(left)) ? ' ' : '';
-      const trail = trimmedSlice ? ', ' : '';
+      const right = text.slice(offset);
+      const needTrailComma = Boolean(trimmedSlice) || /^(?:Text\s*:|speech\s+bubble)/i.test(right.trimStart());
+      const trail = needTrailComma ? ', ' : (/^\|\s*centers\b/i.test(right) ? ' ' : '');
       const insertion = `${lead}${tok}${trail}`;
       const insertedStart = offset + lead.length;
       const nextText = text.slice(0, offset) + insertion + text.slice(offset);
@@ -165,7 +167,8 @@
       : (endsWithSep ? ' ' : ', ');
     const right = text.slice(offset);
     const needTrailComma = right.length > 0 && /^(?:Text\s*:|speech\s+bubble)/i.test(right.trimStart());
-    const trail = needTrailComma ? ', ' : '';
+    const needTrailSpace = !needTrailComma && right.length > 0 && !/^[\s,;，；.\n]/.test(right);
+    const trail = needTrailComma ? ', ' : (needTrailSpace ? ' ' : '');
     const insertion = `${lead}${tok}${trail}`;
     const insertedStart = offset + lead.length;
     const nextText = text.slice(0, offset) + insertion + text.slice(offset);
@@ -181,20 +184,26 @@
     };
   }
 
-  // 安全剥离选区文本用于「收进积木」，自动整理切口处多余逗号，不改写其余正文
+  // 安全剥离选区文本用于「收进积木」，自动整理切口处多余逗号并返回原位 anchorOffset
   function promptEditExtractSelection(source, selStart, selEnd) {
     const text = String(source ?? '');
-    if (!text.trim()) return { ok: false, extracted: '', nextSource: text };
+    if (!text.trim()) return { ok: false, extracted: '', nextSource: text, anchorOffset: 0, atHead: true, atTail: true };
     const hasRange = Number.isInteger(selStart) && Number.isInteger(selEnd) && selStart >= 0 && selEnd > selStart && selEnd <= text.length;
     if (!hasRange) {
       const whole = text.trim();
-      return whole ? { ok: true, extracted: whole, nextSource: '' } : { ok: false, extracted: '', nextSource: text };
+      return whole
+        ? { ok: true, extracted: whole, nextSource: '', anchorOffset: 0, cutStart: 0, cutEnd: text.length, atHead: true, atTail: true }
+        : { ok: false, extracted: '', nextSource: text, anchorOffset: 0, atHead: true, atTail: true };
     }
-    const rawSeg = text.slice(selStart, selEnd);
-    const extracted = rawSeg.replace(/^[,\s，]+|[,\s，]+$/g, '').trim();
-    if (!extracted) return { ok: false, extracted: '', nextSource: text };
-    let cutS = selStart;
-    let cutE = selEnd;
+    let innerS = selStart;
+    let innerE = selEnd;
+    while (innerS < innerE && /[\s,，]/.test(text[innerS])) innerS++;
+    while (innerE > innerS && /[\s,，]/.test(text[innerE - 1])) innerE--;
+    const extracted = text.slice(innerS, innerE).trim();
+    if (!extracted) return { ok: false, extracted: '', nextSource: text, anchorOffset: 0, atHead: false, atTail: false };
+
+    let cutS = innerS;
+    let cutE = innerE;
     const right = text.slice(cutE);
     const left = text.slice(0, cutS);
     const rc = right.match(/^[ \t]*[,，][ \t]*/);
@@ -203,9 +212,21 @@
       const lc = left.match(/[ \t]*[,，][ \t]*$/);
       if (lc) cutS -= lc[0].length;
     }
-    const nextSource = (text.slice(0, cutS) + text.slice(cutE))
-      .replace(/^[ \t]*[,，][ \t]*/g, '')
-      .replace(/[ \t]*[,，][ \t]*$/g, '')
-      .trim();
-    return { ok: true, extracted, nextSource };
+    const joined = text.slice(0, cutS) + text.slice(cutE);
+    const leadMatch = joined.match(/^(?:[ \t]*[,，][ \t]*|\s)+/);
+    const leadStrip = leadMatch ? leadMatch[0].length : 0;
+    const nextSource = joined
+      .slice(leadStrip)
+      .replace(/(?:[ \t]*[,，][ \t]*|\s)+$/g, '');
+    const anchorOffset = Math.max(0, Math.min(nextSource.length, cutS - leadStrip));
+    return {
+      ok: true,
+      extracted,
+      nextSource,
+      anchorOffset,
+      cutStart: cutS,
+      cutEnd: cutE,
+      atHead: anchorOffset === 0,
+      atTail: anchorOffset >= nextSource.length,
+    };
   }

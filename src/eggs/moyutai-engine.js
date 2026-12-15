@@ -103,6 +103,25 @@
     return `${prefix || 'blk'}_${Date.now().toString(36)}_${(moyutaiBlockSeq++).toString(36)}`;
   }
 
+  function moyutaiNormalizeInlineAnchor(rawAnchor) {
+    if (!rawAnchor || rawAnchor === 'tail') return { mode: 'tail' };
+    if (rawAnchor === 'head') return { mode: 'head' };
+    if (typeof rawAnchor === 'object') {
+      if (rawAnchor.mode === 'head') return { mode: 'head' };
+      if (rawAnchor.mode === 'tail') return { mode: 'tail' };
+      if (rawAnchor.mode === 'inline' || rawAnchor.mode === 'at' || Number.isFinite(Number(rawAnchor.offset))) {
+        const off = Math.max(0, Math.floor(Number(rawAnchor.offset) || 0));
+        return {
+          mode: 'inline',
+          offset: off,
+          leftCtx: typeof rawAnchor.leftCtx === 'string' ? rawAnchor.leftCtx.slice(-64) : '',
+          rightCtx: typeof rawAnchor.rightCtx === 'string' ? rawAnchor.rightCtx.slice(0, 64) : '',
+        };
+      }
+    }
+    return { mode: 'tail' };
+  }
+
   function moyutaiCreateBlock(opts) {
     const o = opts && typeof opts === 'object' ? opts : {};
     const tagsText = String(o.tagsText || '').trim();
@@ -119,7 +138,8 @@
       origTagsText,
       isModified: Boolean(o.isModified) || (tagsText !== origTagsText),
       editingText: Boolean(o.editingText),
-      targetCharIdx: Number.isInteger(o.targetCharIdx) ? o.targetCharIdx : -1, // -1 = 全局画面, 0..2 = 指定角色
+      targetCharIdx: Number.isInteger(o.targetCharIdx) ? o.targetCharIdx : -1, // -1 = 全局画面, 0..17 = 指定角色
+      inlineAnchor: moyutaiNormalizeInlineAnchor(o.inlineAnchor),
       sourceMeta: o.sourceMeta && typeof o.sourceMeta === 'object' ? { ...o.sourceMeta } : null,
       charGroups: Array.isArray(o.charGroups) ? o.charGroups.map((g) => String(g || '').trim()) : null,
       origCharGroups: Array.isArray(o.origCharGroups) ? o.origCharGroups.map((g) => String(g || '').trim()) : null,
@@ -230,9 +250,39 @@
       // 统一按需滑出抽屉：'' | 'chars' | 'eggs' | 'outfits' | 'tags' | 'styles' | 'myblocks' | 'config' | 'inspector'
       pickerTab: '',
       configSubBackend: '', // 配置中心当前查看的子引擎标签（空=跟随当前）
+      // 轻量 A/B 试衣快照槽（旧存档无此字段时零破坏默认空槽）
+      abSlots: { A: null, B: null },
+      activeAbSlot: '',
       // 智绘姬全配置沙盒
       sandbox: moyutaiDefaultSandbox(),
       showSandbox: false,
+    };
+  }
+
+  function moyutaiNormalizeAbSlotSnapshot(rawSnap, slotKey = 'A') {
+    if (!rawSnap || typeof rawSnap !== 'object' || !Array.isArray(rawSnap.blocks)) return null;
+    const blocks = rawSnap.blocks
+      .filter((b) => b && typeof b === 'object')
+      .map((b) => moyutaiCreateBlock(b));
+    return {
+      slot: slotKey === 'B' ? 'B' : 'A',
+      label: String(rawSnap.label || `方案${slotKey === 'B' ? 'B' : 'A'}`).slice(0, 32),
+      savedAt: Number(rawSnap.savedAt) || Date.now(),
+      blockCount: blocks.filter((b) => b.kind !== 'negative').length,
+      enabledBlockCount: blocks.filter((b) => b.kind !== 'negative' && b.enabled !== false).length,
+      blocks,
+      customExtraPrompt: typeof rawSnap.customExtraPrompt === 'string' ? rawSnap.customExtraPrompt : '',
+      manualPromptOverride: typeof rawSnap.manualPromptOverride === 'string' ? rawSnap.manualPromptOverride : '',
+      selectedMoods: Array.isArray(rawSnap.selectedMoods) ? rawSnap.selectedMoods.map(String) : [],
+      charPromptStates: Array.isArray(rawSnap.charPromptStates)
+        ? rawSnap.charPromptStates.filter((c) => c && typeof c === 'object').map((c) => ({
+            ctag: typeof c.ctag === 'string' ? c.ctag : '',
+            name: typeof c.name === 'string' ? c.name : '',
+            rawOverride: typeof c.rawOverride === 'string' ? c.rawOverride : '',
+            stripDefaultOutfit: c.stripDefaultOutfit !== false,
+            enabled: c.enabled !== false,
+          }))
+        : [],
     };
   }
 
@@ -339,10 +389,602 @@
     } else {
       m.sceneCard = null;
     }
+    const rawAb = m.abSlots && typeof m.abSlots === 'object' && !Array.isArray(m.abSlots) ? m.abSlots : {};
+    m.abSlots = {
+      A: moyutaiNormalizeAbSlotSnapshot(rawAb.A, 'A'),
+      B: moyutaiNormalizeAbSlotSnapshot(rawAb.B, 'B'),
+    };
+    if (!['', 'A', 'B'].includes(m.activeAbSlot)) m.activeAbSlot = '';
+    if (m.activeAbSlot && !m.abSlots[m.activeAbSlot]) m.activeAbSlot = '';
     return m;
   }
 
-  // 把某块积木的英文提示词一键展开拆入正面/负面主框，并移除该积木防止重复
+  // ==================== 积木 3.0：零占位符正文任意内联引擎（三重锚点自愈 + 选区原位保序 + 混排流 + A/B 试衣快照槽） ====================
+  function moyutaiGetSafeInlineBoundaries(rawText) {
+    const text = String(rawText ?? '');
+    if (!text.length) {
+      return { safeLimit: 0, boundaries: [0], commaBoundaries: [], hasCommas: false };
+    }
+    let safeLimit = text.length;
+    const cm = text.match(/\|\s*centers\s*:\s*\[[^\]]*\]/i);
+    if (cm && Number.isInteger(cm.index)) {
+      safeLimit = Math.min(safeLimit, cm.index);
+    }
+    for (let i = 0; i <= safeLimit - 5; i++) {
+      if (
+        text[i] === 'T'
+        && text.slice(i, i + 5) === 'Text:'
+        && (i === 0 || /[\s,;a-zA-Z]/.test(text[i - 1] || ''))
+      ) {
+        safeLimit = Math.min(safeLimit, i);
+        break;
+      }
+    }
+    while (safeLimit > 0 && /[\s,，;]/.test(text[safeLimit - 1])) safeLimit--;
+
+    const commaBoundaries = [];
+    const spaceBoundaries = [];
+    let braceDepth = 0;
+    let bracketDepth = 0;
+    let parenDepth = 0;
+    let inWeight = false;
+    let tokStart = 0;
+
+    for (let i = 0; i < safeLimit; i++) {
+      const ch = text[i];
+      if (ch === '\\' && i + 1 < safeLimit) { i++; continue; }
+      if (ch === '$') {
+        const closeDollar = text.indexOf('$', i + 1);
+        if (closeDollar > i && closeDollar < safeLimit && !text.slice(i, closeDollar).includes('\n')) {
+          i = closeDollar;
+          continue;
+        }
+      }
+      if (ch === '<' && /^<[a-zA-Z0-9_]+:[^>]+>/.test(text.slice(i, safeLimit))) {
+        const closeAngle = text.indexOf('>', i + 1);
+        if (closeAngle > i && closeAngle < safeLimit) {
+          i = closeAngle;
+          continue;
+        }
+      }
+      if (!inWeight && braceDepth === 0 && bracketDepth === 0 && parenDepth === 0) {
+        let probe = tokStart;
+        while (probe < i && /\s/.test(text[probe])) probe++;
+        if (i === probe) {
+          const wm = text.slice(i, safeLimit).match(/^-?\d+(?:\.\d+)?::/);
+          if (wm) {
+            inWeight = true;
+            i += wm[0].length - 1;
+            continue;
+          }
+        }
+      }
+      if (inWeight && ch === ':' && text[i + 1] === ':') {
+        inWeight = false;
+        i++;
+        continue;
+      }
+      if (ch === '{') { braceDepth++; continue; }
+      if (ch === '}' && braceDepth > 0) { braceDepth--; continue; }
+      if (ch === '[') { bracketDepth++; continue; }
+      if (ch === ']' && bracketDepth > 0) { bracketDepth--; continue; }
+      if (ch === '(') { parenDepth++; continue; }
+      if (ch === ')' && parenDepth > 0) { parenDepth--; continue; }
+
+      if (!inWeight && braceDepth === 0 && bracketDepth === 0 && parenDepth === 0) {
+        if (ch === ',' || ch === '，' || ch === '\n' || ch === ';') {
+          const bPos = i + 1;
+          if (bPos > 0 && bPos < safeLimit) commaBoundaries.push(bPos);
+          tokStart = i + 1;
+        } else if (/\s/.test(ch)) {
+          let wsEnd = i + 1;
+          while (wsEnd < safeLimit && /\s/.test(text[wsEnd])) wsEnd++;
+          if (i > 0 && wsEnd < safeLimit) spaceBoundaries.push(wsEnd);
+          i = wsEnd - 1;
+        }
+      }
+    }
+
+    const set = new Set([0, safeLimit]);
+    const hasCommas = commaBoundaries.length > 0;
+    for (const b of (hasCommas ? commaBoundaries : spaceBoundaries)) {
+      if (b >= 0 && b <= safeLimit) set.add(b);
+    }
+    const boundaries = Array.from(set).sort((a, b) => a - b);
+    return { safeLimit, boundaries, commaBoundaries, hasCommas };
+  }
+
+  function moyutaiSnapAnchorOffsetToSafeBoundary(rawText, rawOffset) {
+    const text = String(rawText ?? '');
+    if (!text.length) return 0;
+    const { safeLimit, boundaries } = moyutaiGetSafeInlineBoundaries(text);
+    const clamped = Math.max(0, Math.min(text.length, Math.floor(Number(rawOffset) || 0)));
+    if (clamped >= safeLimit) return safeLimit;
+    let best = boundaries[0] ?? 0;
+    let bestDist = Math.abs(best - clamped);
+    for (let i = 1; i < boundaries.length; i++) {
+      const b = boundaries[i];
+      const dist = Math.abs(b - clamped);
+      if (dist < bestDist || (dist === bestDist && b >= clamped)) {
+        best = b;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  function moyutaiSplitTopInlineSegments(rawText) {
+    const text = String(rawText ?? '');
+    const { safeLimit, boundaries } = moyutaiGetSafeInlineBoundaries(text);
+    const segs = [];
+    for (let i = 0; i < boundaries.length - 1; i++) {
+      const s = boundaries[i];
+      const e = boundaries[i + 1];
+      const raw = text.slice(s, e);
+      const clean = raw.replace(/^[\s,，;]+|[\s,，;]+$/g, '').trim();
+      if (clean) {
+        segs.push({
+          text: clean,
+          norm: clean.replace(/\s+/g, ' ').toLowerCase(),
+          startOffset: s,
+          endOffset: e,
+        });
+      }
+    }
+    return { safeLimit, boundaries, segs };
+  }
+
+  function moyutaiBuildInlineAnchor(rawText, rawOffset, mode = 'inline') {
+    if (mode === 'head') return { mode: 'head' };
+    if (mode === 'tail') return { mode: 'tail' };
+    const text = String(rawText ?? '');
+    if (!text.trim()) return { mode: 'tail' };
+    const { safeLimit } = moyutaiGetSafeInlineBoundaries(text);
+    const offset = moyutaiSnapAnchorOffsetToSafeBoundary(text, rawOffset);
+    const leftSegs = moyutaiSplitTopInlineSegments(text.slice(0, offset)).segs;
+    const rightSegs = moyutaiSplitTopInlineSegments(text.slice(offset, safeLimit)).segs;
+    const leftCtx = leftSegs.slice(-2).map((s) => s.text).join(', ').slice(-64);
+    const rightCtx = rightSegs.slice(0, 2).map((s) => s.text).join(', ').slice(0, 64);
+    return {
+      mode: 'inline',
+      offset,
+      leftCtx,
+      rightCtx,
+    };
+  }
+
+  function moyutaiResolveInlineAnchor(rawText, rawAnchor) {
+    const a = moyutaiNormalizeInlineAnchor(rawAnchor);
+    const text = String(rawText ?? '');
+    const { safeLimit, boundaries } = moyutaiGetSafeInlineBoundaries(text);
+    if (a.mode === 'tail') return { mode: 'tail', offset: safeLimit, reanchored: false, fallback: false };
+    if (a.mode === 'head') return { mode: 'head', offset: 0, reanchored: false, fallback: false };
+    if (!text.trim()) {
+      const hadCtx = Boolean((a.leftCtx && a.leftCtx.trim()) || (a.rightCtx && a.rightCtx.trim()));
+      return { mode: 'tail', offset: 0, reanchored: false, fallback: hadCtx };
+    }
+
+    const normPhrase = (s) => String(s || '').replace(/^[\s,，;]+|[\s,，;]+$/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const wantL = normPhrase(a.leftCtx);
+    const wantR = normPhrase(a.rightCtx);
+    const snapped = moyutaiSnapAnchorOffsetToSafeBoundary(text, a.offset);
+    if (!wantL && !wantR) {
+      return { mode: 'inline', offset: snapped, reanchored: snapped !== a.offset, fallback: false };
+    }
+
+    const wantLSegs = moyutaiSplitTopInlineSegments(a.leftCtx).segs;
+    const wantRSegs = moyutaiSplitTopInlineSegments(a.rightCtx).segs;
+    const wantLastL = wantLSegs.length ? wantLSegs[wantLSegs.length - 1].norm : '';
+    const wantFirstR = wantRSegs.length ? wantRSegs[0].norm : '';
+
+    let bestB = null;
+    let bestScore = -1;
+    let bestDist = Infinity;
+
+    for (const b of boundaries) {
+      const sliceL = text.slice(0, b);
+      const sliceR = text.slice(b, safeLimit);
+      const curL = normPhrase(sliceL);
+      const curR = normPhrase(sliceR);
+      const curLSegs = moyutaiSplitTopInlineSegments(sliceL).segs;
+      const curRSegs = moyutaiSplitTopInlineSegments(sliceR).segs;
+      const curLastL = curLSegs.length ? curLSegs[curLSegs.length - 1].norm : '';
+      const curFirstR = curRSegs.length ? curRSegs[0].norm : '';
+
+      let score = 0;
+      let matchedRealCtx = false;
+      if (wantL) {
+        if (curL && curL.endsWith(wantL)) { score += 5; matchedRealCtx = true; }
+        else if (wantLastL && curLastL === wantLastL) { score += 3; matchedRealCtx = true; }
+      } else if (b === 0) {
+        score += 1;
+      }
+      if (wantR) {
+        if (curR && curR.startsWith(wantR)) { score += 5; matchedRealCtx = true; }
+        else if (wantFirstR && curFirstR === wantFirstR) { score += 3; matchedRealCtx = true; }
+      } else if (b === safeLimit) {
+        score += 1;
+      }
+      if (!matchedRealCtx) continue;
+      const dist = Math.abs(b - snapped);
+      if (score > bestScore || (score === bestScore && dist < bestDist)) {
+        bestScore = score;
+        bestB = b;
+        bestDist = dist;
+      }
+    }
+
+    if (bestB !== null && bestScore >= 3) {
+      return { mode: 'inline', offset: bestB, reanchored: bestB !== a.offset, fallback: false };
+    }
+    return { mode: 'tail', offset: safeLimit, reanchored: false, fallback: true };
+  }
+
+  function moyutaiGetInlineScopedBlocks(blocks, scope = 'pos', curCharIdx = -1) {
+    if (!Array.isArray(blocks)) return [];
+    return blocks.filter((b) => {
+      if (!b || b.kind === 'negative') return false;
+      const t = Number.isInteger(b.targetCharIdx) ? b.targetCharIdx : -1;
+      return scope === 'char' ? (curCharIdx >= 0 && t === curCharIdx) : (t === -1);
+    });
+  }
+
+  function moyutaiSyncInlineAnchorsToText(state, prevText, nextText, scope = 'pos', curCharIdx = -1) {
+    const prev = String(prevText ?? '');
+    const next = String(nextText ?? '');
+    const stats = { updated: 0, reanchored: 0, fallbacks: 0 };
+    if (!state || !Array.isArray(state.blocks) || prev === next) return stats;
+
+    const scopedBlocks = moyutaiGetInlineScopedBlocks(state.blocks, scope, curCharIdx);
+    if (!scopedBlocks.length) return stats;
+
+    if (!next.trim()) {
+      for (const blk of scopedBlocks) {
+        const a = moyutaiNormalizeInlineAnchor(blk.inlineAnchor);
+        if (a.mode === 'inline') {
+          blk.inlineAnchor = { mode: 'tail' };
+          stats.fallbacks++;
+        }
+      }
+      return stats;
+    }
+
+    let pLen = 0;
+    const minLen = Math.min(prev.length, next.length);
+    while (pLen < minLen && prev[pLen] === next[pLen]) pLen++;
+    let prevEnd = prev.length;
+    let nextEnd = next.length;
+    while (prevEnd > pLen && nextEnd > pLen && prev[prevEnd - 1] === next[nextEnd - 1]) {
+      prevEnd--;
+      nextEnd--;
+    }
+    const sLen = prev.length - prevEnd;
+    const editStart = pLen;
+    const editEnd = prevEnd;
+    const delta = next.length - prev.length;
+
+    for (const blk of scopedBlocks) {
+      const a = moyutaiNormalizeInlineAnchor(blk.inlineAnchor);
+      if (a.mode !== 'inline') continue;
+
+      if (prev.length > 0 && a.offset < editStart) {
+        blk.inlineAnchor = moyutaiBuildInlineAnchor(next, a.offset, 'inline');
+        stats.updated++;
+      } else if (prev.length > 0 && a.offset > editEnd) {
+        blk.inlineAnchor = moyutaiBuildInlineAnchor(next, a.offset + delta, 'inline');
+        stats.updated++;
+      } else {
+        // 编辑区间跨越或覆盖原锚点（含外部粘贴微调与整段重写）：优先通过 leftCtx / rightCtx 上下文重锚定
+        const resolved = moyutaiResolveInlineAnchor(next, a);
+        if (resolved.mode === 'inline') {
+          blk.inlineAnchor = moyutaiBuildInlineAnchor(next, resolved.offset, 'inline');
+          stats.reanchored++;
+        } else if (prev.length > 0 && (pLen >= 3 || sLen >= 3)) {
+          // 局部删除锚点紧邻词但前后主体仍在：原地吸附到切口最近安全词边界
+          blk.inlineAnchor = moyutaiBuildInlineAnchor(next, editStart, 'inline');
+          stats.updated++;
+        } else {
+          // 整段重写彻底失配：零报错优雅退让至段尾 ('tail')
+          blk.inlineAnchor = { mode: 'tail' };
+          stats.fallbacks++;
+        }
+      }
+    }
+    return stats;
+  }
+
+  function moyutaiGetScopeTargetPromptText(state, scope = 'pos', curCharIdx = -1) {
+    if (!state) return '';
+    if (scope === 'char' && Number.isInteger(curCharIdx) && curCharIdx >= 0 && Array.isArray(state.chars) && state.chars[curCharIdx]) {
+      const c = state.chars[curCharIdx];
+      if (c.rawOverride && c.rawOverride.trim()) return c.rawOverride;
+      return [c.ctag, c.appearance, c.body, (c.stripDefaultOutfit === false ? c.defaultOutfit : '')].filter(Boolean).join(', ');
+    }
+    return String(state.editorMode === 'raw' ? (state.manualPromptOverride || '') : (state.customExtraPrompt || ''));
+  }
+
+  function moyutaiSetBlockInlineAnchor(state, blockId, target) {
+    if (!state || !Array.isArray(state.blocks)) return { ok: false };
+    const blk = state.blocks.find((b) => b && b.id === blockId);
+    if (!blk || blk.kind === 'negative') return { ok: false };
+    const isChar = Number.isInteger(blk.targetCharIdx) && blk.targetCharIdx >= 0;
+    const text = moyutaiGetScopeTargetPromptText(state, isChar ? 'char' : 'pos', isChar ? blk.targetCharIdx : -1);
+    if (target === 'head' || (target && target.mode === 'head')) {
+      blk.inlineAnchor = { mode: 'head' };
+    } else if (!target || target === 'tail' || (target && target.mode === 'tail')) {
+      blk.inlineAnchor = { mode: 'tail' };
+    } else if (typeof target === 'number') {
+      blk.inlineAnchor = moyutaiBuildInlineAnchor(text, target, 'inline');
+    } else if (typeof target === 'object') {
+      blk.inlineAnchor = moyutaiBuildInlineAnchor(text, Number(target.offset) || 0, 'inline');
+    }
+    return { ok: true, anchor: blk.inlineAnchor };
+  }
+
+  function moyutaiStepBlockInlineAnchor(state, blockId, dir = 'left') {
+    if (!state || !Array.isArray(state.blocks)) return { ok: false };
+    const blk = state.blocks.find((b) => b && b.id === blockId);
+    if (!blk || blk.kind === 'negative') return { ok: false };
+    if (dir === 'head' || dir === 'tail') return moyutaiSetBlockInlineAnchor(state, blockId, dir);
+    const isChar = Number.isInteger(blk.targetCharIdx) && blk.targetCharIdx >= 0;
+    const text = moyutaiGetScopeTargetPromptText(state, isChar ? 'char' : 'pos', isChar ? blk.targetCharIdx : -1);
+    const { boundaries } = moyutaiGetSafeInlineBoundaries(text);
+    if (boundaries.length <= 1) {
+      blk.inlineAnchor = dir === 'left' ? { mode: 'head' } : { mode: 'tail' };
+      return { ok: true, anchor: blk.inlineAnchor };
+    }
+    const cur = moyutaiResolveInlineAnchor(text, blk.inlineAnchor);
+    let idx = boundaries.indexOf(cur.offset);
+    if (idx < 0) {
+      idx = cur.mode === 'head' ? 0 : boundaries.length - 1;
+    }
+    if (dir === 'left') {
+      if (cur.mode === 'tail') {
+        const nextIdx = Math.max(0, boundaries.length - 2);
+        blk.inlineAnchor = nextIdx === 0 ? { mode: 'head' } : moyutaiBuildInlineAnchor(text, boundaries[nextIdx], 'inline');
+      } else if (idx <= 1) {
+        blk.inlineAnchor = { mode: 'head' };
+      } else {
+        blk.inlineAnchor = moyutaiBuildInlineAnchor(text, boundaries[idx - 1], 'inline');
+      }
+    } else {
+      if (cur.mode === 'head') {
+        const nextIdx = Math.min(boundaries.length - 1, 1);
+        blk.inlineAnchor = nextIdx >= boundaries.length - 1 ? { mode: 'tail' } : moyutaiBuildInlineAnchor(text, boundaries[nextIdx], 'inline');
+      } else if (idx >= boundaries.length - 2) {
+        blk.inlineAnchor = { mode: 'tail' };
+      } else {
+        blk.inlineAnchor = moyutaiBuildInlineAnchor(text, boundaries[idx + 1], 'inline');
+      }
+    }
+    return { ok: true, anchor: blk.inlineAnchor };
+  }
+
+  function moyutaiBuildInlineFlowSegments(baseText, scopedBlocks, opts = {}) {
+    const text = String(baseText ?? '');
+    const includeDisabled = opts.includeDisabled === true;
+    const isComfyOrSd = opts.isComfyOrSd === true;
+    const { safeLimit, boundaries } = moyutaiGetSafeInlineBoundaries(text);
+    const headBlocks = [];
+    const tailBlocks = [];
+    const inlineMap = new Map();
+
+    for (const blk of (Array.isArray(scopedBlocks) ? scopedBlocks : [])) {
+      if (!blk || blk.kind === 'negative') continue;
+      if (!includeDisabled && blk.enabled === false) continue;
+      const rawTxt = String(blk.tagsText || '').trim();
+      if (!rawTxt && !includeDisabled) continue;
+      const weighted = rawTxt ? moyutaiWrapBlockWeight(rawTxt, blk.weight, isComfyOrSd) : '';
+      const resolved = moyutaiResolveInlineAnchor(text, blk.inlineAnchor);
+      const entry = { block: blk, weighted, resolved };
+      if (resolved.mode === 'head') {
+        headBlocks.push(entry);
+      } else if (resolved.mode === 'inline' && text.trim()) {
+        if (!inlineMap.has(resolved.offset)) inlineMap.set(resolved.offset, []);
+        inlineMap.get(resolved.offset).push(entry);
+      } else {
+        tailBlocks.push(entry);
+      }
+    }
+
+    const segments = [];
+    for (const h of headBlocks) {
+      segments.push({ kind: 'block', block: h.block, weighted: h.weighted, anchorMode: 'head', offset: 0, fallback: false });
+    }
+    const pushInlineAt = (off) => {
+      const list = inlineMap.get(off);
+      if (!list) return;
+      for (const item of list) {
+        segments.push({
+          kind: 'block',
+          block: item.block,
+          weighted: item.weighted,
+          anchorMode: 'inline',
+          offset: off,
+          reanchored: Boolean(item.resolved.reanchored),
+          fallback: false,
+        });
+      }
+    };
+
+    if (text.trim()) {
+      pushInlineAt(0);
+      for (let i = 0; i < boundaries.length - 1; i++) {
+        const s = boundaries[i];
+        const e = boundaries[i + 1];
+        const rawChunk = text.slice(s, e);
+        const cleanChunk = rawChunk.replace(/^[\s,，;]+|[\s,，;]+$/g, '').trim();
+        if (cleanChunk) {
+          segments.push({ kind: 'text', text: cleanChunk, rawChunk, startOffset: s, endOffset: e });
+        }
+        if (e > 0) pushInlineAt(e);
+      }
+      const protectedTail = text.slice(safeLimit).trim();
+      if (protectedTail) {
+        segments.push({ kind: 'protected_tail', text: protectedTail, startOffset: safeLimit, endOffset: text.length });
+      }
+    }
+
+    for (const t of tailBlocks) {
+      segments.push({
+        kind: 'block',
+        block: t.block,
+        weighted: t.weighted,
+        anchorMode: 'tail',
+        offset: safeLimit,
+        fallback: Boolean(t.resolved.fallback),
+      });
+    }
+    return { segments, headBlocks, inlineMap, tailBlocks, safeLimit, boundaries };
+  }
+
+  function moyutaiCompileScopedInlinePrompt(baseText, scopedBlocks, opts = {}) {
+    const text = String(baseText ?? '');
+    const appendTail = opts.appendTail !== false;
+    const flow = moyutaiBuildInlineFlowSegments(text, scopedBlocks, { includeDisabled: false, isComfyOrSd: false });
+    const tailParts = flow.tailBlocks.map((t) => t.weighted).filter(Boolean);
+
+    if (!text.trim()) {
+      const headAndInline = [
+        ...flow.headBlocks.map((h) => h.weighted),
+        ...Array.from(flow.inlineMap.values()).flatMap((arr) => arr.map((x) => x.weighted)),
+      ].filter(Boolean);
+      const all = appendTail ? [...headAndInline, ...tailParts] : headAndInline;
+      return {
+        compiledBase: all.join(', ').replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, ''),
+        tailParts,
+        flow,
+      };
+    }
+
+    // 零破坏原位拼接：保留 baseText 中的自然语言句号、Text: 台词与空白结构，仅在解析出的安全锚点处织入积木
+    const sortedOffsets = Array.from(flow.inlineMap.keys())
+      .filter((off) => off > 0 && off < flow.safeLimit)
+      .sort((a, b) => a - b);
+
+    let body = '';
+    let cursor = 0;
+    for (const off of sortedOffsets) {
+      const entries = flow.inlineMap.get(off) || [];
+      const ins = entries.map((x) => x.weighted).filter(Boolean).join(', ');
+      if (!ins) continue;
+      const leftChunk = text.slice(cursor, off);
+      const fullLeft = body + leftChunk;
+      const rightPeek = text.slice(off, flow.safeLimit);
+      const leftHasComma = /[,，;]\s*$/.test(fullLeft);
+      const rightStartsWithComma = /^\s*[,，;]/.test(rightPeek);
+      const lead = leftHasComma ? (fullLeft.endsWith(' ') ? '' : ' ') : ', ';
+      const trail = rightStartsWithComma ? '' : (rightPeek.trim() ? (rightPeek.startsWith(' ') ? ',' : ', ') : '');
+      body = fullLeft + lead + ins + trail;
+      cursor = off;
+    }
+    body += text.slice(cursor, flow.safeLimit);
+
+    const atZero = (flow.inlineMap.get(0) || []).map((x) => x.weighted).filter(Boolean);
+    const headAll = [...flow.headBlocks.map((h) => h.weighted).filter(Boolean), ...atZero];
+    const atSafeLimit = (flow.inlineMap.get(flow.safeLimit) || []).map((x) => x.weighted).filter(Boolean);
+    const inlineTailAll = appendTail ? [...atSafeLimit, ...tailParts] : atSafeLimit;
+
+    body = body.trim().replace(/^[,，]+\s*|\s*[,，]+$/g, '');
+    const coreParts = [];
+    if (headAll.length) coreParts.push(headAll.join(', '));
+    if (body) coreParts.push(body);
+    if (inlineTailAll.length) coreParts.push(inlineTailAll.join(', '));
+
+    let compiledBase = coreParts.join(', ');
+    const suffix = text.slice(flow.safeLimit);
+    if (suffix) {
+      const sTrim = suffix.trimStart();
+      if (/^[,，|;]/.test(sTrim)) {
+        compiledBase = compiledBase ? `${compiledBase}${suffix}` : sTrim.replace(/^[,，]\s*/, '');
+      } else if (/^Text\s*:/i.test(sTrim)) {
+        compiledBase = compiledBase ? `${compiledBase}, ${sTrim}` : sTrim;
+      } else {
+        compiledBase = compiledBase ? `${compiledBase}${suffix}` : suffix.trim();
+      }
+    }
+    compiledBase = compiledBase.replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, '').trim();
+    return {
+      compiledBase,
+      tailParts,
+      flow,
+    };
+  }
+
+  // ==================== 轻量 A/B 试衣快照槽（持久化 + 旧存档零破坏） ====================
+  function moyutaiSaveAbSlot(state, slotKey = 'A', opts = {}) {
+    if (!state || typeof state !== 'object') return { ok: false, reason: '状态无效' };
+    const key = slotKey === 'B' ? 'B' : 'A';
+    if (!state.abSlots || typeof state.abSlots !== 'object') {
+      state.abSlots = { A: null, B: null };
+    }
+    const rawBlocks = Array.isArray(state.blocks)
+      ? JSON.parse(JSON.stringify(state.blocks))
+      : [];
+    const snap = moyutaiNormalizeAbSlotSnapshot({
+      slot: key,
+      label: opts.label || `方案${key}`,
+      savedAt: Date.now(),
+      blocks: rawBlocks,
+      customExtraPrompt: String(state.customExtraPrompt || ''),
+      manualPromptOverride: String(state.manualPromptOverride || ''),
+      selectedMoods: Array.isArray(state.selectedMoods) ? [...state.selectedMoods] : [],
+      charPromptStates: (Array.isArray(state.chars) ? state.chars : []).map((c) => ({
+        ctag: (c && c.ctag) || '',
+        name: (c && c.name) || '',
+        rawOverride: (c && typeof c.rawOverride === 'string') ? c.rawOverride : '',
+        stripDefaultOutfit: !c || c.stripDefaultOutfit !== false,
+        enabled: !c || c.enabled !== false,
+      })),
+    }, key);
+    state.abSlots[key] = snap;
+    state.activeAbSlot = key;
+    return { ok: true, slot: key, snapshot: snap };
+  }
+
+  function moyutaiApplyAbSlot(state, slotKey = 'A') {
+    if (!state || typeof state !== 'object') return { ok: false, reason: '状态无效' };
+    const key = slotKey === 'B' ? 'B' : 'A';
+    const rawSnap = state.abSlots && state.abSlots[key];
+    const snap = moyutaiNormalizeAbSlotSnapshot(rawSnap, key);
+    if (!snap) return { ok: false, reason: `方案 ${key} 尚未暂存快照` };
+
+    const charsLen = Array.isArray(state.chars) ? state.chars.length : 0;
+    state.blocks = snap.blocks.map((b) => {
+      const cloned = moyutaiCreateBlock(JSON.parse(JSON.stringify(b)));
+      if (cloned.targetCharIdx >= charsLen) cloned.targetCharIdx = -2;
+      return cloned;
+    });
+    state.customExtraPrompt = snap.customExtraPrompt;
+    state.manualPromptOverride = snap.manualPromptOverride;
+    state.selectedMoods = [...snap.selectedMoods];
+    if (Array.isArray(state.chars) && Array.isArray(snap.charPromptStates)) {
+      for (let i = 0; i < Math.min(state.chars.length, snap.charPromptStates.length); i++) {
+        const curC = state.chars[i];
+        const savedC = snap.charPromptStates[i];
+        if (!curC || !savedC) continue;
+        if (!savedC.ctag || !curC.ctag || savedC.ctag === curC.ctag || savedC.name === curC.name) {
+          curC.rawOverride = savedC.rawOverride;
+          curC.stripDefaultOutfit = savedC.stripDefaultOutfit;
+        }
+      }
+    }
+    state.activeAbSlot = key;
+    return { ok: true, slot: key, blockCount: state.blocks.length };
+  }
+
+  function moyutaiClearAbSlot(state, slotKey = 'A') {
+    if (!state || typeof state !== 'object') return { ok: false };
+    const key = slotKey === 'B' ? 'B' : 'A';
+    if (!state.abSlots || typeof state.abSlots !== 'object') {
+      state.abSlots = { A: null, B: null };
+    }
+    state.abSlots[key] = null;
+    if (state.activeAbSlot === key) state.activeAbSlot = '';
+    return { ok: true, slot: key };
+  }
+
+  // 把某块积木的英文提示词一键展开拆入正面/负面主框（若为内联积木则按原位锚点无损回填），并移除该积木防止重复
   function moyutaiUnpackBlockIntoPrompt(state, blockId) {
     if (!state || !Array.isArray(state.blocks)) return false;
     const idx = state.blocks.findIndex((b) => b && b.id === blockId);
@@ -361,19 +1003,31 @@
       }
       return out.join(', ');
     };
+    state.blocks.splice(idx, 1);
     if (blk.kind === 'negative') {
       state.customNegative = dedupeJoin(String(state.customNegative || '').trim(), weighted);
     } else {
       const targetCi = Number.isInteger(blk.targetCharIdx) ? blk.targetCharIdx : -1;
+      const anchor = moyutaiNormalizeInlineAnchor(blk.inlineAnchor);
       if (weighted) {
         if (targetCi >= 0 && Array.isArray(state.chars) && state.chars[targetCi]) {
           const tc = state.chars[targetCi];
           const curTc = (tc.rawOverride && tc.rawOverride.trim())
             ? tc.rawOverride.trim()
             : [tc.ctag, tc.appearance, tc.body, (tc.stripDefaultOutfit === false ? tc.defaultOutfit : '')].filter(Boolean).join(', ');
-          tc.rawOverride = moyutaiDedupeCharPromptLine(dedupeJoin(curTc, weighted));
+          const nextTc = anchor.mode === 'tail'
+            ? dedupeJoin(curTc, weighted)
+            : moyutaiCompileScopedInlinePrompt(curTc, [{ ...blk, enabled: true }], { appendTail: true }).compiledBase;
+          const cleanedTc = moyutaiDedupeCharPromptLine(nextTc);
+          moyutaiSyncInlineAnchorsToText(state, curTc, cleanedTc, 'char', targetCi);
+          tc.rawOverride = cleanedTc;
         } else {
-          state.customExtraPrompt = dedupeJoin(String(state.customExtraPrompt || '').trim(), weighted);
+          const curPos = String(state.customExtraPrompt || '').trim();
+          const nextPos = anchor.mode === 'tail'
+            ? dedupeJoin(curPos, weighted)
+            : moyutaiCompileScopedInlinePrompt(curPos, [{ ...blk, enabled: true }], { appendTail: true }).compiledBase;
+          moyutaiSyncInlineAnchorsToText(state, curPos, nextPos, 'pos', -1);
+          state.customExtraPrompt = nextPos;
         }
       }
       if (Array.isArray(blk.charGroups) && blk.charGroups.some((g) => g && g.trim())) {
@@ -406,11 +1060,10 @@
         });
       }
     }
-    state.blocks.splice(idx, 1);
     return true;
   }
 
-  // ==================== v5.9.0 积木同作用域真实排位、克隆、批量开关与选区收块 ====================
+  // ==================== v5.9.0 / v6.0.0 积木同作用域真实排位、克隆、批量开关与选区原位收块 ====================
   function moyutaiIsBlockInScope(blk, scope, curCharIdx = -1) {
     if (!blk || blk.kind === 'negative') return false;
     if (scope === 'char') {
@@ -482,11 +1135,14 @@
     const idx = blocks.findIndex((b) => b && b.id === blockId);
     if (idx < 0) return null;
     const src = blocks[idx];
+    const nextTarget = Number.isInteger(targetCharIdx) ? targetCharIdx : src.targetCharIdx;
+    const sameTarget = nextTarget === src.targetCharIdx;
     const cloned = moyutaiCreateBlock({
       ...src,
       id: `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       title: `${String(src.title || '积木').replace(/\s*副本\d*$/, '')} 副本`.slice(0, 60),
-      targetCharIdx: Number.isInteger(targetCharIdx) ? targetCharIdx : src.targetCharIdx,
+      targetCharIdx: nextTarget,
+      inlineAnchor: sameTarget ? moyutaiNormalizeInlineAnchor(src.inlineAnchor) : { mode: 'tail' },
       charGroups: Array.isArray(src.charGroups) ? [...src.charGroups] : null,
       origCharGroups: Array.isArray(src.origCharGroups) ? [...src.origCharGroups] : null,
       charGroupTargets: Array.isArray(src.charGroupTargets) ? [...src.charGroupTargets] : null,
@@ -511,11 +1167,31 @@
   function moyutaiPackTextToBlock(state, { scope = 'pos', curCharIdx = -1, selStart = null, selEnd = null, title = '' } = {}) {
     if (!state || !Array.isArray(state.blocks)) return { ok: false, block: null };
     const isChar = scope === 'char' && Number.isInteger(curCharIdx) && curCharIdx >= 0 && Array.isArray(state.chars) && state.chars[curCharIdx];
+    const charObj = isChar ? state.chars[curCharIdx] : null;
     const srcText = isChar
-      ? String(state.chars[curCharIdx].rawOverride || '')
+      ? ((charObj.rawOverride && charObj.rawOverride.trim())
+        ? String(charObj.rawOverride)
+        : [charObj.gender === 'female' ? 'girl' : (charObj.gender === 'male' ? 'boy' : ''), charObj.ctag, charObj.appearance, charObj.body, (charObj.stripDefaultOutfit === false ? charObj.defaultOutfit : '')].filter(Boolean).join(', '))
       : String(state.editorMode === 'raw' ? (state.manualPromptOverride || '') : (state.customExtraPrompt || ''));
     const ext = promptEditExtractSelection(srcText, selStart, selEnd);
     if (!ext.ok || !ext.extracted) return { ok: false, block: null };
+
+    // 记录同作用域现有内联积木在切口前的原始解析偏移，保证连续多次乱序收块仍 100% 保持原文相对顺序
+    const cutPoint = Number.isInteger(ext.cutStart) ? ext.cutStart : 0;
+    let insertBeforeBlockId = '';
+    for (const eb of moyutaiGetInlineScopedBlocks(state.blocks, isChar ? 'char' : 'pos', isChar ? curCharIdx : -1)) {
+      const ea = moyutaiNormalizeInlineAnchor(eb.inlineAnchor);
+      if (ea.mode === 'inline') {
+        const eres = moyutaiResolveInlineAnchor(srcText, ea);
+        if (eres.mode === 'inline' && eres.offset > cutPoint) {
+          insertBeforeBlockId = eb.id;
+          break;
+        }
+      }
+    }
+
+    // 先平移同作用域已有内联锚点，再为新积木生成零占位符原位 inlineAnchor
+    moyutaiSyncInlineAnchorsToText(state, srcText, ext.nextSource, isChar ? 'char' : 'pos', isChar ? curCharIdx : -1);
 
     if (isChar) {
       state.chars[curCharIdx].rawOverride = ext.nextSource;
@@ -524,6 +1200,11 @@
     } else {
       state.customExtraPrompt = ext.nextSource;
     }
+
+    const inlineAnchor = ext.nextSource.trim()
+      ? moyutaiBuildInlineAnchor(ext.nextSource, ext.anchorOffset, 'inline')
+      : { mode: 'tail' };
+
     const autoTitle = String(title || '').trim()
       || (isChar ? `角色${curCharIdx + 1}片段` : '正文片段');
     const nb = moyutaiCreateBlock({
@@ -532,9 +1213,16 @@
       tagsText: ext.extracted,
       origTagsText: ext.extracted,
       targetCharIdx: isChar ? curCharIdx : -1,
+      inlineAnchor,
     });
-    state.blocks.push(nb);
-    return { ok: true, block: nb, nextSource: ext.nextSource };
+    if (insertBeforeBlockId) {
+      const insIdx = state.blocks.findIndex((b) => b && b.id === insertBeforeBlockId);
+      if (insIdx >= 0) state.blocks.splice(insIdx, 0, nb);
+      else state.blocks.push(nb);
+    } else {
+      state.blocks.push(nb);
+    }
+    return { ok: true, block: nb, nextSource: ext.nextSource, inlineAnchor: nb.inlineAnchor };
   }
 
   // 删除角色 K 的纯函数闭环：不销毁其积木，自动转入待归属(-2)并前移后续角色索引，彻底防止串台与丢数据
@@ -1656,12 +2344,15 @@
     if (oCnt === 1 && fCnt === 0 && mCnt === 0) countTags.push('1other');
     if (chars.length === 1) countTags.push('solo');
 
-    // 2. 全局场景主干（先聚合启用的 W.O.F 积木块，同时无缝兼容旧版 sceneCard/compCard/customTags）
+    // 2. 全局场景主干（积木 3.0 零占位符内联编译 + 无缝兼容旧版 sceneCard/compCard/customTags 与缺省 tail 积木）
     const mainParts = [];
     if (countTags.length) mainParts.push(countTags.join(', '));
 
-    // 收集挂载到指定角色的积木块与场景分角色组
-    const charExtraFromBlocks = chars.map(() => []);
+    // 按作用域收集全局积木、指定角色积木与场景分角色投影词
+    const globalScopedBlocks = [];
+    const globalCharGroupTags = [];
+    const charBlocksByEnabledIdx = chars.map(() => []);
+    const charGroupTagsByEnabledIdx = chars.map(() => []);
     const orphanCharTags = [];
 
     if (blocks.length > 0) {
@@ -1669,17 +2360,13 @@
         if (!blk || blk.enabled === false || blk.kind === 'negative') continue;
         const txt = String(blk.tagsText || '').trim();
         if (txt) {
-          const weighted = moyutaiWrapBlockWeight(txt, blk.weight, false);
           const targetSlot = Number.isInteger(blk.targetCharIdx) ? blk.targetCharIdx : -1;
           if (targetSlot === -1) {
-            mainParts.push(weighted); // -1 = 全局画面
+            globalScopedBlocks.push(blk);
           } else if (targetSlot >= 0 && targetSlot < allChars.length) {
             const mapped = enabledIndexBySlot.get(targetSlot);
-            if (mapped !== undefined) charExtraFromBlocks[mapped].push(weighted);
-            // 该槽已关闭：跳过，既不套给他人也不注入全局，重新开启后自动恢复
+            if (mapped !== undefined) charBlocksByEnabledIdx[mapped].push(blk);
           }
-          // 其余情况（detached -2 / 超出角色总数的旧数字索引）：
-          // 保留可重绑素材，但既不悄悄套给别人、也不注入全局，等待用户重绑
         }
         if (Array.isArray(blk.charGroups)) {
           blk.charGroups.forEach((grpTxt, gi) => {
@@ -1687,14 +2374,14 @@
             if (!gClean) return;
             const weighted = moyutaiWrapBlockWeight(gClean, blk.weight, false);
             const targetCi = (Array.isArray(blk.charGroupTargets) && Number.isInteger(blk.charGroupTargets[gi])) ? blk.charGroupTargets[gi] : gi;
-            if (targetCi === -2) return; // 用户手动关闭此分槽
+            if (targetCi === -2) return;
             if (targetCi === -1) {
-              mainParts.push(weighted);
+              globalCharGroupTags.push(weighted);
               return;
             }
             if (targetCi >= 0 && targetCi < allChars.length) {
               const mapped = enabledIndexBySlot.get(targetCi);
-              if (mapped !== undefined) charExtraFromBlocks[mapped].push(weighted);
+              if (mapped !== undefined) charGroupTagsByEnabledIdx[mapped].push(weighted);
             } else {
               orphanCharTags.push(weighted);
             }
@@ -1717,9 +2404,17 @@
       const ct = st.customTags.filter((t) => t && t.enabled !== false && t.inner).map(moyutaiFormatTokenEn).filter(Boolean);
       if (ct.length) mainParts.push(ct.join(', '));
     }
-    if (st.customExtraPrompt && st.customExtraPrompt.trim()) mainParts.push(st.customExtraPrompt.trim());
+    if (globalCharGroupTags.length) mainParts.push(globalCharGroupTags.join(', '));
 
-    // 3. 每个角色的完整词条
+    // 编译全局主框正文 + 内联/开头积木，tail 积木追加于孤立分槽兜底之后（100% 兼容旧存档并满足退让至段尾 'tail'）
+    const globalCompiled = moyutaiCompileScopedInlinePrompt(
+      String(st.customExtraPrompt || '').trim(),
+      globalScopedBlocks,
+      { appendTail: false },
+    );
+    if (globalCompiled.compiledBase) mainParts.push(globalCompiled.compiledBase);
+
+    // 3. 每个角色的完整词条（同样支持角色框原位 inlineAnchor 内联编译）
     const charLines = [];
     const charDetails = [];
     const legacyCharGroups = (blocks.length === 0 && scene && Array.isArray(scene.charTokenGroups))
@@ -1728,26 +2423,40 @@
 
     for (let i = 0; i < chars.length; i++) {
       const c = chars[i];
-      const parts = [];
+      let charBaseText = '';
       if (c.rawOverride && c.rawOverride.trim()) {
-        parts.push(c.rawOverride.trim());
+        charBaseText = c.rawOverride.trim();
       } else {
-        if (c.gender === 'female') parts.push('girl');
-        else if (c.gender === 'male') parts.push('boy');
+        const baseSegs = [];
+        if (c.gender === 'female') baseSegs.push('girl');
+        else if (c.gender === 'male') baseSegs.push('boy');
         const parsed = c._rawContent
           ? moyutaiParseCharPrompt(c._rawContent, [c.name, [], [c.work]], c.stripDefaultOutfit !== false)
           : { prompt: [c.ctag, c.appearance, c.body, (c.stripDefaultOutfit === false ? c.defaultOutfit : '')].filter(Boolean).join(', ') };
-        if (parsed.prompt) parts.push(parsed.prompt);
+        if (parsed.prompt) baseSegs.push(parsed.prompt);
+        charBaseText = baseSegs.join(', ');
       }
+
+      const charCompiled = moyutaiCompileScopedInlinePrompt(
+        charBaseText,
+        charBlocksByEnabledIdx[i] || [],
+        { appendTail: false },
+      );
+
+      const parts = [];
+      if (charCompiled.compiledBase) parts.push(charCompiled.compiledBase);
 
       // 旧版 outfitSlot 兼容（仅当 blocks 为空时）
       if (blocks.length === 0 && charSlots[i] === 0 && st.outfitSlot && st.outfitSlot.tags) {
         parts.push(st.outfitSlot.tags);
       }
 
-      // 挂到该角色的积木块 + 场景分组
-      if (charExtraFromBlocks[i] && charExtraFromBlocks[i].length) {
-        parts.push(charExtraFromBlocks[i].join(', '));
+      // 场景分角色投影槽词 + 挂到该角色段尾 ('tail') 的积木块
+      if (charGroupTagsByEnabledIdx[i] && charGroupTagsByEnabledIdx[i].length) {
+        parts.push(charGroupTagsByEnabledIdx[i].join(', '));
+      }
+      if (charCompiled.tailParts.length) {
+        parts.push(charCompiled.tailParts.join(', '));
       }
 
       if (Array.isArray(c.customTags) && c.customTags.length) {
@@ -1771,8 +2480,7 @@
       }
     }
 
-    // 防止孤立角色槽位：真正多余的角色分组（组数多于角色槽总数）合并回主场景兜底；
-    // 已关闭角色专属分组按槽跳过（不注入全局），重新开启后恢复
+    // 防止孤立角色槽位：真正多余的角色分组（组数多于角色槽总数）合并回主场景兜底
     if (legacyCharGroups.length > allChars.length) {
       for (let i = allChars.length; i < legacyCharGroups.length; i++) {
         const gTokens = (legacyCharGroups[i] || []).filter((t) => t.enabled !== false).map(moyutaiFormatTokenEn).filter(Boolean);
@@ -1780,6 +2488,7 @@
       }
     }
     if (orphanCharTags.length) mainParts.push(orphanCharTags.join(', '));
+    if (globalCompiled.tailParts.length) mainParts.push(globalCompiled.tailParts.join(', '));
 
     const sceneMain = mainParts.join(', ').replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, '');
     const sendCharCount = charLines.length;

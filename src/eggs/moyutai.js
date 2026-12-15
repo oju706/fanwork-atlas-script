@@ -62,6 +62,12 @@
     lastHadOverlay: false,
     sortScope: '', // '' | 'pos' | 'char'
     sortSelectedId: '',
+    flowScope: '', // '' | 'pos' | 'char'
+    flowSelectedId: '',
+    lastPosCaret: null,
+    lastCharCaret: null,
+    lastPosSel: null,
+    lastCharSel: null,
     blockUndoStack: [], // 最近 15 步积木/正文快照，供一键撤销
     blkInsertOpen: false,
     blkInsertQuery: '',
@@ -77,6 +83,8 @@
         customExtraPrompt: moyutaiState.customExtraPrompt,
         manualPromptOverride: moyutaiState.manualPromptOverride,
         chars: moyutaiState.chars,
+        selectedMoods: moyutaiState.selectedMoods,
+        activeAbSlot: moyutaiState.activeAbSlot || '',
       });
       moyutaiRuntime.blockUndoStack.push({ snap, label: String(label || '上一步') });
       if (moyutaiRuntime.blockUndoStack.length > 15) moyutaiRuntime.blockUndoStack.shift();
@@ -92,6 +100,8 @@
       if (typeof parsed.customExtraPrompt === 'string') moyutaiState.customExtraPrompt = parsed.customExtraPrompt;
       if (typeof parsed.manualPromptOverride === 'string') moyutaiState.manualPromptOverride = parsed.manualPromptOverride;
       if (Array.isArray(parsed.chars)) moyutaiState.chars = parsed.chars;
+      if (Array.isArray(parsed.selectedMoods)) moyutaiState.selectedMoods = parsed.selectedMoods;
+      if (typeof parsed.activeAbSlot === 'string') moyutaiState.activeAbSlot = parsed.activeAbSlot;
       moyutaiRuntime.editingBlockId = null;
       moyutaiRuntime.editingBlockCgIdx = null;
       return item.label;
@@ -2180,10 +2190,102 @@
     });
   }
 
-  // ==================== 5 大专属分页渲染（积木 2.0 分流胶囊 + 弹出式精修层 + 正面/负面/角色/素材/配置） ====================
+  // ==================== 5 大专属分页渲染（积木 3.0 内联混排流 + A/B 试衣快照槽 + 弹出式精修层） ====================
+  function moyutaiRenderAbSlotsBar() {
+    const ab = (moyutaiState && moyutaiState.abSlots) || { A: null, B: null };
+    const activeKey = (moyutaiState && moyutaiState.activeAbSlot) || '';
+    const renderSlot = (key) => {
+      const snap = ab[key];
+      const icon = key === 'A' ? '🅰' : '🅱';
+      if (!snap) {
+        return `<button type="button" class="fg-nb xs" data-ab-save="${key}" title="将当前积木组合与试衣状态暂存到方案 ${key}">📥 存${key}</button>`;
+      }
+      const isAct = activeKey === key;
+      return `
+        <span class="fg-ab-pill${isAct ? ' is-active' : ''}">
+          <button type="button" class="fg-ab-apply" data-ab-apply="${key}" title="一键切换到方案 ${key}（含 ${snap.blockCount} 块积木，可随时撤销）">${icon} ${moyutaiEscapeHtml(snap.label || `方案${key}`)}(${snap.enabledBlockCount}/${snap.blockCount})</button>
+          <button type="button" class="fg-ab-mini" data-ab-save="${key}" title="用当前积木组合覆盖更新方案 ${key}">↻</button>
+          <button type="button" class="fg-ab-mini del" data-ab-clear="${key}" title="清空方案 ${key} 快照">×</button>
+        </span>
+      `;
+    };
+    return `
+      <div class="fg-ab-slot-bar" data-ab-bar="1">
+        <span class="fg-ab-slot-lbl">👔 A/B 试衣槽</span>
+        <div class="fg-ab-slot-group">
+          ${renderSlot('A')}
+          ${renderSlot('B')}
+        </div>
+      </div>
+    `;
+  }
+
+  function moyutaiRenderInlineFlowInnerHtml(scope, curCharIdx = -1) {
+    const inlineBlocks = moyutaiGetInlineScopedBlocks(moyutaiState.blocks, scope, curCharIdx)
+      .filter((b) => String(b.tagsText || '').trim() || b.id === moyutaiRuntime.flowSelectedId);
+    if (!inlineBlocks.length) {
+      return `<div style="font-size:11px;color:var(--nai-muted);">当前无可内联正文的文本积木（仅含分角色槽的彩蛋请在角色页查看）</div>`;
+    }
+    let selId = moyutaiRuntime.flowSelectedId;
+    if (!inlineBlocks.some((b) => b.id === selId)) {
+      selId = inlineBlocks[0].id;
+      moyutaiRuntime.flowSelectedId = selId;
+    }
+    const selBlk = inlineBlocks.find((b) => b.id === selId);
+    const targetText = moyutaiGetScopeTargetPromptText(moyutaiState, scope, curCharIdx);
+    const flow = moyutaiBuildInlineFlowSegments(targetText, inlineBlocks, { includeDisabled: true });
+    const streamParts = [];
+    const renderGapBtn = (off, lbl = '＋插此') => (selBlk
+      ? `<button type="button" class="fg-flow-gap" data-flow-place-off="${off}" title="将「${moyutaiEscapeHtml(selBlk.title)}」零占位符内联到此位置">${lbl}</button>`
+      : '');
+
+    if (targetText.trim() && selBlk) {
+      streamParts.push(renderGapBtn(0, '⏫首'));
+    }
+    for (const seg of flow.segments) {
+      if (seg.kind === 'block') {
+        const b = seg.block;
+        const kMeta = MOYUTAI_BLOCK_KINDS[b.kind] || MOYUTAI_BLOCK_KINDS.custom;
+        const isSel = b.id === selId;
+        const isOff = b.enabled === false;
+        const posTag = seg.anchorMode === 'head' ? '首' : (seg.anchorMode === 'inline' ? '内联' : '尾');
+        streamParts.push(`
+          <span class="fg-flow-blk${isOff ? ' is-off' : ''}${isSel ? ' is-sel' : ''}">
+            <button type="button" class="fg-flow-step" data-flow-step-dir="left" data-flow-blk-id="${moyutaiEscapeHtml(b.id)}" title="在正文词间左移一位">◀</button>
+            <button type="button" class="fg-flow-blk-main" data-flow-pick-blk="${moyutaiEscapeHtml(b.id)}" title="点击选中以点选落位，再次点击打开精修">${kMeta.icon} ${moyutaiEscapeHtml(b.title)} <small style="opacity:.75;">[${posTag}]</small></button>
+            <button type="button" class="fg-flow-step" data-flow-step-dir="right" data-flow-blk-id="${moyutaiEscapeHtml(b.id)}" title="在正文词间右移一位">▶</button>
+          </span>
+        `);
+      } else if (seg.kind === 'text') {
+        const shortTxt = seg.text.length > 26 ? `${seg.text.slice(0, 24)}…` : seg.text;
+        streamParts.push(`<span class="fg-flow-txt" title="${moyutaiEscapeHtml(seg.text)}">${moyutaiEscapeHtml(shortTxt)}</span>`);
+        if (selBlk && seg.endOffset > 0 && seg.endOffset < flow.safeLimit) {
+          streamParts.push(renderGapBtn(seg.endOffset, '＋'));
+        }
+      } else if (seg.kind === 'protected_tail') {
+        const shortProt = seg.text.length > 28 ? `${seg.text.slice(0, 26)}…` : seg.text;
+        streamParts.push(`<span class="fg-flow-txt is-prot" title="受保护尾部（台词/坐标自动保持在积木之后）">${moyutaiEscapeHtml(shortProt)}</span>`);
+      }
+    }
+    if (targetText.trim() && selBlk) {
+      streamParts.push(`<button type="button" class="fg-flow-gap" data-flow-place-mode="tail" title="将「${moyutaiEscapeHtml(selBlk.title)}」恢复为段尾跟随">📌尾</button>`);
+    }
+
+    return `
+      <div class="fg-blk-flow-box">
+        <div class="fg-blk-flow-hd">
+          <span>🔀 <b>零占位符混排流</b>（点积木 ◀ ▶ 穿插词间，或点 <b>＋</b> 落位；原文本框 0 污染）</span>
+          ${selBlk ? `<button type="button" class="fg-nb xs" data-flow-open-sheet="${moyutaiEscapeHtml(selBlk.id)}">✎ 精修「${moyutaiEscapeHtml(selBlk.title.slice(0, 8))}」</button>` : ''}
+        </div>
+        <div class="fg-blk-flow-stream">${streamParts.join('')}</div>
+      </div>
+    `;
+  }
+
   function moyutaiRenderBlocksSection(scope, curCharIdx = -1, maxChars = 18) {
     const allPosBlocks = (moyutaiState.blocks || []).filter((b) => b && b.kind !== 'negative');
     const blurOn = moyutaiState.blurEggs !== false;
+    const hasSavedAb = Boolean(moyutaiState.abSlots && (moyutaiState.abSlots.A || moyutaiState.abSlots.B));
 
     const renderPillV2 = (blk, opts = {}) => {
       const { isProjection = false, cgIdx = null, charDisabled = false, charOverLimit = false, inSortMode = false } = opts;
@@ -2196,6 +2298,8 @@
       const activeCgCount = !isProjection && Array.isArray(blk.charGroups)
         ? blk.charGroups.filter((g) => String(g || '').trim()).length
         : 0;
+      const anchorNorm = !isProjection ? moyutaiNormalizeInlineAnchor(blk.inlineAnchor) : { mode: 'tail' };
+      const posBadge = anchorNorm.mode === 'head' ? '⏫首' : (anchorNorm.mode === 'inline' ? '📌内联' : '');
       const label = isProjection ? `${blk.title || '彩蛋'} · 槽${cgIdx + 1}` : (blk.title || '未命名积木');
       const mutedLabel = charOverLimit ? '超限' : (charDisabled ? '未出场' : '');
       const isSortSel = inSortMode && !isProjection && moyutaiRuntime.sortSelectedId === blk.id;
@@ -2209,6 +2313,7 @@
             ? `<img class="fg-blk-v2-thumb${blurOn ? ' is-blurred' : ''}" src="${moyutaiEscapeHtml(thumb)}" alt="" />`
             : `<span class="fg-blk-v2-ico">${isProjection ? '🔗' : (activeCgCount ? '👥' : kMeta.icon)}</span>`}
           <span class="fg-blk-v2-name">${moyutaiEscapeHtml(label)}</span>
+          ${posBadge ? `<span class="fg-blk-v2-badge is-pos">${posBadge}</span>` : ''}
           ${wDisp ? `<span class="fg-blk-v2-badge">${wDisp}</span>` : ''}
           ${activeCgCount ? `<span class="fg-blk-v2-badge">${activeCgCount}槽</span>` : ''}
           ${mutedLabel ? `<span class="fg-blk-v2-muted">${mutedLabel}</span>` : ''}
@@ -2242,10 +2347,12 @@
 
     if (scope === 'pos') {
       const mainBlocks = allPosBlocks.filter((b) => moyutaiIsBlockInScope(b, 'pos', -1));
+      const inlineCapablePos = moyutaiGetInlineScopedBlocks(allPosBlocks, 'pos', -1);
       const charBoundCount = allPosBlocks.filter((b) => Number.isInteger(b.targetCharIdx) && b.targetCharIdx >= 0).length;
       const orphanBlocks = allPosBlocks.filter((b) => b.targetCharIdx === -2);
-      if (!mainBlocks.length && !charBoundCount && !orphanBlocks.length) return '';
+      if (!mainBlocks.length && !charBoundCount && !orphanBlocks.length && !hasSavedAb) return '';
       const inSort = moyutaiRuntime.sortScope === 'pos' && mainBlocks.length >= 2;
+      const inFlow = moyutaiRuntime.flowScope === 'pos' && inlineCapablePos.length >= 1;
       const anyMainOn = mainBlocks.some((b) => b.enabled !== false);
       return `
         <div class="fg-blk-v2-sec" data-blk-scope="pos">
@@ -2253,16 +2360,21 @@
             <span>🧱 积木 · 主画面${mainBlocks.length ? ` (${mainBlocks.length})` : ''}</span>
             <div class="fg-blk-v2-hd-acts">
               ${moyutaiRuntime.blockUndoStack.length ? `<button type="button" class="fg-nb xs" data-blk-undo="1">↶撤销</button>` : ''}
+              ${inlineCapablePos.length >= 1 ? `<button type="button" class="fg-nb xs${inFlow ? ' gold' : ''}" data-flow-toggle="pos">${inFlow ? '收起混排' : '🔀 混排'}</button>` : ''}
               ${mainBlocks.length >= 2 ? `<button type="button" class="fg-nb xs" data-blk-toggle-all="pos" data-sort-ci="-1">${anyMainOn ? '全关' : '全开'}</button>` : ''}
-              ${mainBlocks.length >= 2 ? `<button type="button" class="fg-nb xs${inSort ? ' gold' : ''}" data-sort-toggle="pos">${inSort ? '完成排序' : '⇅ 排序'}</button>` : '<span class="fg-blk-v2-hint">点胶囊精修 · 点圆点暂关</span>'}
+              ${mainBlocks.length >= 2 ? `<button type="button" class="fg-nb xs${inSort ? ' gold' : ''}" data-sort-toggle="pos">${inSort ? '完成排序' : '⇅ 排序'}</button>` : '<span class="fg-blk-v2-hint">点胶囊精修 · 选文字点＋积木可原位内联</span>'}
             </div>
           </div>
+          ${moyutaiRenderAbSlotsBar()}
           ${renderSortBar('pos', mainBlocks, -1)}
-          <div class="fg-blk-v2-rail">
-            ${mainBlocks.map((b) => renderPillV2(b, { inSortMode: inSort })).join('')}
-            ${charBoundCount > 0 ? `<button type="button" class="fg-blk-pill-v2 is-nav" data-jump-char-blocks="1" title="前往角色页查看与管理角色专属积木">👤 角色积木 ×${charBoundCount} →</button>` : ''}
-            ${orphanBlocks.length > 0 ? `<button type="button" class="fg-blk-pill-v2 is-orphan" data-open-blk-sheet="${moyutaiEscapeHtml(orphanBlocks[0].id)}" title="原角色已移除，点此重新绑定给其他角色或移除">⚠️ 待归属积木 (${orphanBlocks.length})</button>` : ''}
-          </div>
+          ${inFlow ? `<div id="fg_m_inline_flow_host" data-flow-scope="pos" data-flow-ci="-1">${moyutaiRenderInlineFlowInnerHtml('pos', -1)}</div>` : ''}
+          ${(mainBlocks.length || charBoundCount || orphanBlocks.length) ? `
+            <div class="fg-blk-v2-rail">
+              ${mainBlocks.map((b) => renderPillV2(b, { inSortMode: inSort })).join('')}
+              ${charBoundCount > 0 ? `<button type="button" class="fg-blk-pill-v2 is-nav" data-jump-char-blocks="1" title="前往角色页查看与管理角色专属积木">👤 角色积木 ×${charBoundCount} →</button>` : ''}
+              ${orphanBlocks.length > 0 ? `<button type="button" class="fg-blk-pill-v2 is-orphan" data-open-blk-sheet="${moyutaiEscapeHtml(orphanBlocks[0].id)}" title="原角色已移除，点此重新绑定给其他角色或移除">⚠️ 待归属积木 (${orphanBlocks.length})</button>` : ''}
+            </div>
+          ` : ''}
         </div>
       `;
     }
@@ -2284,6 +2396,7 @@
     }
     const totalCnt = ownBlocks.length + slotProjections.length;
     const inCharSort = moyutaiRuntime.sortScope === 'char' && ownBlocks.length >= 2;
+    const inCharFlow = moyutaiRuntime.flowScope === 'char' && ownBlocks.length >= 1;
     const anyCharOn = ownBlocks.some((b) => b.enabled !== false);
     return `
       <div class="fg-blk-v2-sec" data-blk-scope="char">
@@ -2291,13 +2404,16 @@
           <span>👗 角色 ${curCharIdx + 1} 专属积木${totalCnt ? ` (${totalCnt})` : ''}</span>
           <div class="fg-blk-v2-hd-acts">
             ${moyutaiRuntime.blockUndoStack.length ? `<button type="button" class="fg-nb xs" data-blk-undo="1">↶撤销</button>` : ''}
+            ${ownBlocks.length >= 1 ? `<button type="button" class="fg-nb xs${inCharFlow ? ' gold' : ''}" data-flow-toggle="char">${inCharFlow ? '收起混排' : '🔀 混排'}</button>` : ''}
             ${ownBlocks.length >= 2 ? `<button type="button" class="fg-nb xs" data-blk-toggle-all="char" data-sort-ci="${curCharIdx}">${anyCharOn ? '全关' : '全开'}</button>` : ''}
             ${ownBlocks.length >= 2 ? `<button type="button" class="fg-nb xs${inCharSort ? ' gold' : ''}" data-sort-toggle="char">${inCharSort ? '完成排序' : '⇅ 排序'}</button>` : (charOverLimit
               ? `<span class="fg-blk-v2-warn">超当前模型上限(${maxChars})，暂挂不丢</span>`
               : (charDisabled ? `<span class="fg-blk-v2-hint">角色已关闭出场，积木暂不生效</span>` : `<span class="fg-blk-v2-hint">点胶囊精修或一键换装</span>`))}
           </div>
         </div>
+        ${moyutaiRenderAbSlotsBar()}
         ${renderSortBar('char', ownBlocks, curCharIdx)}
+        ${inCharFlow ? `<div id="fg_m_inline_flow_host" data-flow-scope="char" data-flow-ci="${curCharIdx}">${moyutaiRenderInlineFlowInnerHtml('char', curCharIdx)}</div>` : ''}
         <div class="fg-blk-v2-rail">
           ${ownBlocks.map((b) => renderPillV2(b, { charDisabled, charOverLimit, inSortMode: inCharSort })).join('')}
           ${slotProjections.map((p) => renderPillV2(p.blk, { isProjection: true, cgIdx: p.cgIdx, charDisabled, charOverLimit })).join('')}
@@ -2429,6 +2545,29 @@
               </div>
             </div>
 
+            ${blk.kind !== 'negative' && curTarget >= -1 ? (() => {
+              const targetTxt = moyutaiGetScopeTargetPromptText(moyutaiState, curTarget >= 0 ? 'char' : 'pos', curTarget);
+              const resolvedAnchor = moyutaiResolveInlineAnchor(targetTxt, blk.inlineAnchor);
+              const anchorMode = resolvedAnchor.mode;
+              const anchorHint = anchorMode === 'head'
+                ? '当前：插入在正文最开头'
+                : (anchorMode === 'inline'
+                  ? `当前：零占位符内联于偏移 #${resolvedAnchor.offset}${blk.inlineAnchor?.leftCtx ? `（「${String(blk.inlineAnchor.leftCtx).slice(-16)}」后）` : ''}`
+                  : '当前：默认段尾跟随（100% 兼容传统排位）');
+              return `
+                <div class="fg-blk-sheet-sec">
+                  <div class="fg-blk-sheet-lbl">正文内联落位（${moyutaiEscapeHtml(anchorHint)}）</div>
+                  <div class="fg-blk-sheet-pills">
+                    <button type="button" class="fg-sh-pill${anchorMode === 'tail' ? ' active' : ''}" data-sh-anchor-mode="tail">📌 段尾跟随</button>
+                    <button type="button" class="fg-sh-pill${anchorMode === 'head' ? ' active' : ''}" data-sh-anchor-mode="head">⏫ 正文开头</button>
+                    <button type="button" class="fg-sh-pill${anchorMode === 'inline' ? ' active' : ''}" data-sh-anchor-mode="cursor">🎯 光标处内联</button>
+                    <button type="button" class="fg-nb xs" data-sh-anchor-step="left" title="在正文词间向前移动一位">◀ 左移一词</button>
+                    <button type="button" class="fg-nb xs" data-sh-anchor-step="right" title="在正文词间向后移动一位">右移一词 ▶</button>
+                  </div>
+                </div>
+              `;
+            })() : ''}
+
             <div class="fg-blk-sheet-sec">
               <div class="fg-blk-sheet-lbl">积木权重</div>
               <div class="fg-blk-sheet-wrow">
@@ -2510,8 +2649,29 @@
   }
 
   function moyutaiSetPositiveText(value) {
-    if (moyutaiState.editorMode === 'raw') moyutaiState.manualPromptOverride = value;
-    else moyutaiState.customExtraPrompt = value;
+    const nextVal = String(value ?? '');
+    if (moyutaiState.editorMode === 'raw') {
+      moyutaiState.manualPromptOverride = nextVal;
+    } else {
+      const prevVal = String(moyutaiState.customExtraPrompt || '');
+      if (prevVal !== nextVal) {
+        moyutaiSyncInlineAnchorsToText(moyutaiState, prevVal, nextVal, 'pos', -1);
+      }
+      moyutaiState.customExtraPrompt = nextVal;
+    }
+  }
+
+  function moyutaiSetCharPositiveText(charIdx, value) {
+    const c = Array.isArray(moyutaiState.chars) ? moyutaiState.chars[charIdx] : null;
+    if (!c) return;
+    const prevVal = (c.rawOverride && c.rawOverride.trim())
+      ? String(c.rawOverride)
+      : [c.ctag, c.appearance, c.body, (c.stripDefaultOutfit === false ? c.defaultOutfit : '')].filter(Boolean).join(', ');
+    const nextVal = String(value ?? '');
+    if (prevVal !== nextVal) {
+      moyutaiSyncInlineAnchorsToText(moyutaiState, prevVal, nextVal, 'char', charIdx);
+    }
+    c.rawOverride = nextVal;
   }
 
   function moyutaiRenderMainControls(chatu8, inspector) {
@@ -3880,6 +4040,14 @@
   function moyutaiRefreshInputPreviews() {
     moyutaiRefreshLivePills();
     moyutaiRefreshInspectorPreview();
+    try {
+      const flowHost = topDoc.getElementById('fg_m_inline_flow_host');
+      if (flowHost) {
+        const sc = flowHost.dataset.flowScope || 'pos';
+        const ci = Number(flowHost.dataset.flowCi);
+        flowHost.innerHTML = moyutaiRenderInlineFlowInnerHtml(sc, Number.isInteger(ci) ? ci : -1);
+      }
+    } catch {}
   }
 
   // ==================== 主入口渲染 ====================
@@ -4569,11 +4737,30 @@
       moyutaiSaveState(); renderMoyutaiTab();
     });
 
-    const bindPrompt = (id, menuId, onInput) => {
+    const trackCaretAndSel = (el, kind) => {
+      if (!el) return;
+      const syncSel = () => {
+        const s = Number.isInteger(el.selectionStart) ? el.selectionStart : null;
+        const e = Number.isInteger(el.selectionEnd) ? el.selectionEnd : null;
+        if (s === null) return;
+        if (kind === 'pos') {
+          moyutaiRuntime.lastPosCaret = s;
+          moyutaiRuntime.lastPosSel = (e !== null && e > s) ? { start: s, end: e, text: el.value } : null;
+        } else {
+          moyutaiRuntime.lastCharCaret = s;
+          moyutaiRuntime.lastCharSel = (e !== null && e > s) ? { start: s, end: e, text: el.value, charIdx: curCIdx } : null;
+        }
+      };
+      ['select', 'keyup', 'mouseup', 'touchend', 'click'].forEach((evName) => el.addEventListener(evName, syncSel));
+    };
+    const bindPrompt = (id, menuId, onInput, trackKind = '') => {
       const input = pane.querySelector(id);
       if (!input) return;
+      if (trackKind) trackCaretAndSel(input, trackKind);
       input.addEventListener('input', (ev) => {
         onInput(input.value);
+        if (trackKind === 'pos') moyutaiRuntime.lastPosSel = null;
+        if (trackKind === 'char') moyutaiRuntime.lastCharSel = null;
         moyutaiSaveState();
         if (!(ev && ev.isComposing)) moyutaiRefreshInputPreviews();
       });
@@ -4584,11 +4771,11 @@
       });
       moyutaiBindAutocomplete(input, pane.querySelector(menuId));
     };
-    bindPrompt('#fg_m_pos_ta', '#fg_m_pos_ac', moyutaiSetPositiveText);
+    bindPrompt('#fg_m_pos_ta', '#fg_m_pos_ac', moyutaiSetPositiveText, 'pos');
     bindPrompt('#fg_m_neg_ta', '#fg_m_neg_ac', (value) => { moyutaiState.customNegative = value; });
     bindPrompt('#fg_m_pos_quick_neg', '#fg_m_pos_quick_neg_ac', (value) => { moyutaiState.customNegative = value; });
     if (curC) {
-      bindPrompt('#fg_m_char_pos_ta', '#fg_m_char_pos_ac', (value) => { curC.rawOverride = value; });
+      bindPrompt('#fg_m_char_pos_ta', '#fg_m_char_pos_ac', (value) => { moyutaiSetCharPositiveText(curCIdx, value); }, 'char');
       bindPrompt('#fg_m_char_neg_ta', '#fg_m_char_neg_ac', (value) => { curC.uc = value; });
     }
     pane.querySelector('#fg_m_exit_legacy_prompt')?.addEventListener('click', () => {
@@ -4618,20 +4805,25 @@
     };
     pane.querySelector('#fg_m_add_blk')?.addEventListener('click', () => {
       const posTa = pane.querySelector('#fg_m_pos_ta');
-      const hasSel = posTa && Number.isInteger(posTa.selectionStart) && Number.isInteger(posTa.selectionEnd) && posTa.selectionEnd > posTa.selectionStart;
-      if (hasSel) {
-        moyutaiPushBlockUndo('选区收为积木');
+      const liveSel = posTa && Number.isInteger(posTa.selectionStart) && Number.isInteger(posTa.selectionEnd) && posTa.selectionEnd > posTa.selectionStart
+        ? { start: posTa.selectionStart, end: posTa.selectionEnd }
+        : (moyutaiRuntime.lastPosSel && moyutaiRuntime.lastPosSel.text === moyutaiGetPositiveText()
+          ? { start: moyutaiRuntime.lastPosSel.start, end: moyutaiRuntime.lastPosSel.end }
+          : null);
+      if (liveSel) {
+        moyutaiPushBlockUndo('选区原位收为积木');
         const packed = moyutaiPackTextToBlock(moyutaiState, {
           scope: 'pos',
-          selStart: posTa.selectionStart,
-          selEnd: posTa.selectionEnd,
+          selStart: liveSel.start,
+          selEnd: liveSel.end,
         });
+        moyutaiRuntime.lastPosSel = null;
         if (packed.ok && packed.block) {
           moyutaiRuntime.editingBlockId = packed.block.id;
           moyutaiRuntime.editingBlockCgIdx = null;
           moyutaiSaveState();
           renderMoyutaiTab();
-          if (typeof showToast === 'function') showToast('📦 已将选中文字收为新积木');
+          if (typeof showToast === 'function') showToast('📦 已原位收为内联积木（输出顺序保持不变）');
           return;
         }
       }
@@ -4641,6 +4833,106 @@
       moyutaiRuntime.editingBlockCgIdx = null;
       moyutaiSaveState();
       renderMoyutaiTab();
+    });
+    pane.querySelectorAll('[data-flow-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sc = btn.dataset.flowToggle || '';
+        moyutaiRuntime.flowScope = moyutaiRuntime.flowScope === sc ? '' : sc;
+        keepLeftScroll(renderMoyutaiTab);
+      });
+    });
+    const flowHostEl = pane.querySelector('#fg_m_inline_flow_host');
+    if (flowHostEl) {
+      flowHostEl.addEventListener('click', (ev) => {
+        const t = ev.target && ev.target.closest ? ev.target : null;
+        if (!t) return;
+        const stepBtn = t.closest('[data-flow-step-dir]');
+        if (stepBtn) {
+          const bid = stepBtn.dataset.flowBlkId || '';
+          const dir = stepBtn.dataset.flowStepDir || 'left';
+          moyutaiPushBlockUndo('移动内联位置');
+          if (moyutaiStepBlockInlineAnchor(moyutaiState, bid, dir).ok) {
+            moyutaiRuntime.flowSelectedId = bid;
+            moyutaiSaveState();
+            keepLeftScroll(renderMoyutaiTab);
+          }
+          return;
+        }
+        const pickBlk = t.closest('[data-flow-pick-blk]');
+        if (pickBlk) {
+          const bid = pickBlk.dataset.flowPickBlk || '';
+          if (moyutaiRuntime.flowSelectedId === bid) {
+            moyutaiRuntime.editingBlockId = bid;
+            moyutaiRuntime.editingBlockCgIdx = null;
+            renderMoyutaiTab();
+          } else {
+            moyutaiRuntime.flowSelectedId = bid;
+            keepLeftScroll(renderMoyutaiTab);
+          }
+          return;
+        }
+        const gapOff = t.closest('[data-flow-place-off]');
+        if (gapOff && moyutaiRuntime.flowSelectedId) {
+          moyutaiPushBlockUndo('设置内联落位');
+          if (moyutaiSetBlockInlineAnchor(moyutaiState, moyutaiRuntime.flowSelectedId, Number(gapOff.dataset.flowPlaceOff)).ok) {
+            moyutaiSaveState();
+            keepLeftScroll(renderMoyutaiTab);
+          }
+          return;
+        }
+        const gapMode = t.closest('[data-flow-place-mode]');
+        if (gapMode && moyutaiRuntime.flowSelectedId) {
+          moyutaiPushBlockUndo('恢复段尾跟随');
+          if (moyutaiSetBlockInlineAnchor(moyutaiState, moyutaiRuntime.flowSelectedId, gapMode.dataset.flowPlaceMode).ok) {
+            moyutaiSaveState();
+            keepLeftScroll(renderMoyutaiTab);
+          }
+          return;
+        }
+        const openSheetBtn = t.closest('[data-flow-open-sheet]');
+        if (openSheetBtn) {
+          moyutaiRuntime.editingBlockId = openSheetBtn.dataset.flowOpenSheet || null;
+          moyutaiRuntime.editingBlockCgIdx = null;
+          renderMoyutaiTab();
+        }
+      });
+    }
+    pane.querySelectorAll('[data-ab-save]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const key = btn.dataset.abSave === 'B' ? 'B' : 'A';
+        const res = moyutaiSaveAbSlot(moyutaiState, key);
+        if (res.ok) {
+          moyutaiSaveState();
+          keepLeftScroll(renderMoyutaiTab);
+          if (typeof showToast === 'function') showToast(`👔 已暂存当前组合到方案 ${key}`);
+        }
+      });
+    });
+    pane.querySelectorAll('[data-ab-apply]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const key = btn.dataset.abApply === 'B' ? 'B' : 'A';
+        moyutaiPushBlockUndo(`切换方案${key}`);
+        const res = moyutaiApplyAbSlot(moyutaiState, key);
+        if (res.ok) {
+          moyutaiSaveState();
+          keepLeftScroll(renderMoyutaiTab);
+          if (typeof showToast === 'function') showToast(`👔 已切换到试衣方案 ${key}（可点撤销回退）`);
+        } else {
+          moyutaiRuntime.blockUndoStack.pop();
+        }
+      });
+    });
+    pane.querySelectorAll('[data-ab-clear]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const key = btn.dataset.abClear === 'B' ? 'B' : 'A';
+        moyutaiClearAbSlot(moyutaiState, key);
+        moyutaiSaveState();
+        keepLeftScroll(renderMoyutaiTab);
+        if (typeof showToast === 'function') showToast(`已清空试衣方案 ${key}`);
+      });
     });
     pane.querySelectorAll('[data-sort-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -4756,21 +5048,26 @@
       btn.addEventListener('click', () => {
         const ci = Number(btn.dataset.charAddCustom);
         const charTa = pane.querySelector('#fg_m_char_pos_ta');
-        const hasSel = charTa && Number.isInteger(charTa.selectionStart) && Number.isInteger(charTa.selectionEnd) && charTa.selectionEnd > charTa.selectionStart;
-        if (hasSel && Number.isInteger(ci) && ci >= 0) {
-          moyutaiPushBlockUndo('角色选区收为积木');
+        const liveSel = charTa && Number.isInteger(charTa.selectionStart) && Number.isInteger(charTa.selectionEnd) && charTa.selectionEnd > charTa.selectionStart
+          ? { start: charTa.selectionStart, end: charTa.selectionEnd }
+          : (moyutaiRuntime.lastCharSel && moyutaiRuntime.lastCharSel.charIdx === ci
+            ? { start: moyutaiRuntime.lastCharSel.start, end: moyutaiRuntime.lastCharSel.end }
+            : null);
+        if (liveSel && Number.isInteger(ci) && ci >= 0) {
+          moyutaiPushBlockUndo('角色选区原位收为积木');
           const packed = moyutaiPackTextToBlock(moyutaiState, {
             scope: 'char',
             curCharIdx: ci,
-            selStart: charTa.selectionStart,
-            selEnd: charTa.selectionEnd,
+            selStart: liveSel.start,
+            selEnd: liveSel.end,
           });
+          moyutaiRuntime.lastCharSel = null;
           if (packed.ok && packed.block) {
             moyutaiRuntime.editingBlockId = packed.block.id;
             moyutaiRuntime.editingBlockCgIdx = null;
             moyutaiSaveState();
             renderMoyutaiTab();
-            if (typeof showToast === 'function') showToast('📦 已将角色选中文字收为新积木');
+            if (typeof showToast === 'function') showToast('📦 已原位收为角色内联积木（输出顺序保持不变）');
             return;
           }
         }
@@ -4818,7 +5115,40 @@
       btn.addEventListener('click', () => {
         const b = findBlk(moyutaiRuntime.editingBlockId);
         if (!b) return;
-        b.targetCharIdx = Number(btn.dataset.shSetTarget);
+        const nextTarget = Number(btn.dataset.shSetTarget);
+        if (b.targetCharIdx !== nextTarget) {
+          b.targetCharIdx = nextTarget;
+          b.inlineAnchor = { mode: 'tail' };
+        }
+        moyutaiSaveState();
+        renderMoyutaiTab();
+      });
+    });
+    pane.querySelectorAll('[data-sh-anchor-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = findBlk(moyutaiRuntime.editingBlockId);
+        if (!b) return;
+        const mode = btn.dataset.shAnchorMode || 'tail';
+        moyutaiPushBlockUndo('切换积木内联位置');
+        if (mode === 'cursor') {
+          const isChar = Number.isInteger(b.targetCharIdx) && b.targetCharIdx >= 0;
+          const caret = isChar ? moyutaiRuntime.lastCharCaret : moyutaiRuntime.lastPosCaret;
+          const txt = moyutaiGetScopeTargetPromptText(moyutaiState, isChar ? 'char' : 'pos', isChar ? b.targetCharIdx : -1);
+          const off = Number.isInteger(caret) ? caret : Math.floor(txt.length / 2);
+          moyutaiSetBlockInlineAnchor(moyutaiState, b.id, off);
+        } else {
+          moyutaiSetBlockInlineAnchor(moyutaiState, b.id, mode);
+        }
+        moyutaiSaveState();
+        renderMoyutaiTab();
+      });
+    });
+    pane.querySelectorAll('[data-sh-anchor-step]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = findBlk(moyutaiRuntime.editingBlockId);
+        if (!b) return;
+        moyutaiPushBlockUndo('微调积木内联词位');
+        moyutaiStepBlockInlineAnchor(moyutaiState, b.id, btn.dataset.shAnchorStep || 'left');
         moyutaiSaveState();
         renderMoyutaiTab();
       });
@@ -5033,7 +5363,14 @@
       });
     });
     pane.querySelectorAll('[data-blk-target]').forEach((sel) => {
-      sel.addEventListener('change', () => { const b = findBlk(sel.dataset.blkTarget); if (b) { b.targetCharIdx = Number(sel.value); moyutaiSaveState(); renderMoyutaiTab(); } });
+      sel.addEventListener('change', () => {
+        const b = findBlk(sel.dataset.blkTarget);
+        if (b) {
+          const nt = Number(sel.value);
+          if (b.targetCharIdx !== nt) { b.targetCharIdx = nt; b.inlineAnchor = { mode: 'tail' }; }
+          moyutaiSaveState(); renderMoyutaiTab();
+        }
+      });
     });
     pane.querySelectorAll('[data-blk-ta]').forEach((ta) => {
       const id = ta.dataset.blkTa;
@@ -5197,7 +5534,7 @@
       });
     });
     pane.querySelectorAll('[data-char-override]').forEach((inp) => {
-      inp.addEventListener('input', () => { const c = moyutaiState.chars[Number(inp.dataset.charOverride)]; if (c) { c.rawOverride = inp.value; moyutaiSaveState(); } });
+      inp.addEventListener('input', () => { moyutaiSetCharPositiveText(Number(inp.dataset.charOverride), inp.value); moyutaiSaveState(); });
       inp.addEventListener('blur', () => moyutaiRefreshInputPreviews());
     });
     pane.querySelectorAll('[data-char-uc]').forEach((inp) => {

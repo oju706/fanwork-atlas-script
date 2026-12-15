@@ -219,17 +219,37 @@
       .trim();
   }
 
+  function tagZhHasMatchingOuterPair(str, openCh, closeCh) {
+    if (!str || str.length < 2 || str[0] !== openCh || str[str.length - 1] !== closeCh) return false;
+    let depth = 0;
+    for (let i = 0; i < str.length - 1; i++) {
+      if (str[i] === '\\' && i + 1 < str.length) { i++; continue; }
+      if (str[i] === openCh) depth++;
+      else if (str[i] === closeCh) {
+        depth--;
+        if (depth <= 0) return false;
+      }
+    }
+    return depth === 1;
+  }
+
   function tagZhStripWrapper(rawAtom) {
     let s = String(rawAtom || '').trim();
     let weight = 1;
-    const wm = s.match(/^(-?\d+(?:\.\d+)?)::(.*?)(?:::)?$/);
-    if (wm) {
-      const w = parseFloat(wm[1]);
-      if (Number.isFinite(w)) weight = w;
-      s = wm[2].trim();
-    }
-    while ((s.startsWith('{') && s.endsWith('}')) || (s.startsWith('[') && s.endsWith(']'))) {
-      s = s.slice(1, -1).trim();
+    let changed = true;
+    while (changed && s) {
+      changed = false;
+      while (tagZhHasMatchingOuterPair(s, '{', '}') || tagZhHasMatchingOuterPair(s, '[', ']')) {
+        s = s.slice(1, -1).trim();
+        changed = true;
+      }
+      const wm = s.match(/^(-?\d+(?:\.\d+)?)::([\s\S]*?)(::)?$/);
+      if (wm && (!wm[3] || !wm[2].includes('::'))) {
+        const w = parseFloat(wm[1]);
+        if (Number.isFinite(w)) weight = w;
+        s = wm[2].trim();
+        changed = true;
+      }
     }
     return { inner: s, weight };
   }

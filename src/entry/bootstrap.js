@@ -132,6 +132,13 @@
       tagBankHasSrcCode,
       tagBankGetStatus,
       tagBankParseData,
+      tagZhSetMemoryBundle: ({ dict = null, bank = null } = {}) => {
+        if (dict) tagZhDict = tagZhParseDictionary(dict);
+        if (bank) {
+          tagBankData = tagBankParseData(bank);
+          tagBankRebuildLookupMap(tagBankData);
+        }
+      },
       tagZhBuildSyncFingerprint,
       tagZhNormalizeRemoteMeta,
       tagZhEvaluateDictStatus,
@@ -189,6 +196,25 @@
       getLastMatchedOutfits: () => lastMatchedOutfits,
       moyutaiSearchAtlasCharsFast,
       moyutaiEnsureAtlasSearchIndex,
+      moyutaiNormalizeState,
+      moyutaiNormalizeInlineAnchor,
+      moyutaiGetSafeInlineBoundaries,
+      moyutaiSnapAnchorOffsetToSafeBoundary,
+      moyutaiBuildInlineAnchor,
+      moyutaiResolveInlineAnchor,
+      moyutaiSyncInlineAnchorsToText,
+      moyutaiSetBlockInlineAnchor,
+      moyutaiStepBlockInlineAnchor,
+      moyutaiBuildInlineFlowSegments,
+      moyutaiCompileScopedInlinePrompt,
+      moyutaiSaveAbSlot,
+      moyutaiApplyAbSlot,
+      moyutaiClearAbSlot,
+      moyutaiSetPositiveText,
+      moyutaiSetCharPositiveText,
+      renderMoyutaiTab,
+      chatu8UnwrapWeightGroupSpan,
+      chatu8SyncWriteTextarea,
       moyutaiInsertTokenIntoBlock,
       moyutaiRecoverCrashGuard,
       moyutaiTriggerGenerate,

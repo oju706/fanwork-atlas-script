@@ -187,6 +187,205 @@
     return { kind: 'tag', lookup: chatu8BiLookup(strippedEnd), endsSentence };
   }
 
+  // 解包多词/单词共享权重壳（如 {{1.2::tagA, tagB, tagC::}} / 1.2::tagA, tagB:: / {{tagA, tagB}}），保留原文绝对字符区间
+  function chatu8UnwrapWeightGroupSpan(text, start, end) {
+    const src = String(text || '');
+    let s = Math.max(0, Number(start) || 0);
+    let e = Math.min(src.length, Number(end) || 0);
+    while (s < e && /\s/.test(src[s])) s++;
+    while (e > s && /\s/.test(src[e - 1])) e--;
+    if (e <= s) return null;
+    const groupStart = s;
+    const groupEnd = e;
+
+    const hasOuterPair = (a, b, openCh, closeCh) => {
+      if (b - a < 2 || src[a] !== openCh || src[b - 1] !== closeCh) return false;
+      let depth = 0;
+      for (let k = a; k < b - 1; k++) {
+        if (src[k] === '\\' && k + 1 < b) { k++; continue; }
+        if (src[k] === openCh) depth++;
+        else if (src[k] === closeCh) {
+          depth--;
+          if (depth <= 0) return false;
+        }
+      }
+      return depth === 1;
+    };
+
+    const hasTopLevelDoubleColon = (a, b) => {
+      let br = 0, bk = 0, pr = 0;
+      for (let k = a; k < b - 1; k++) {
+        const c = src[k];
+        if (c === '\\' && k + 1 < b) { k++; continue; }
+        if (c === '{') br++;
+        else if (c === '}' && br > 0) br--;
+        else if (c === '[') bk++;
+        else if (c === ']' && bk > 0) bk--;
+        else if (c === '(') pr++;
+        else if (c === ')' && pr > 0) pr--;
+        else if (br === 0 && bk === 0 && pr === 0 && c === ':' && src[k + 1] === ':') return true;
+      }
+      return false;
+    };
+
+    let braceLayers = 0;
+    let bracketLayers = 0;
+    let explicitWeight = null;
+    let changed = true;
+    while (changed && s < e) {
+      changed = false;
+      while (s < e) {
+        if (hasOuterPair(s, e, '{', '}')) {
+          braceLayers++;
+          s++; e--;
+          while (s < e && /\s/.test(src[s])) s++;
+          while (e > s && /\s/.test(src[e - 1])) e--;
+          changed = true;
+        } else if (hasOuterPair(s, e, '[', ']')) {
+          bracketLayers++;
+          s++; e--;
+          while (s < e && /\s/.test(src[s])) s++;
+          while (e > s && /\s/.test(src[e - 1])) e--;
+          changed = true;
+        } else {
+          break;
+        }
+      }
+      const slice = src.slice(s, e);
+      const wm = slice.match(/^(-?\d+(?:\.\d+)?)::/);
+      if (wm && slice.endsWith('::') && slice.length >= wm[0].length + 2) {
+        const innerA = s + wm[0].length;
+        const innerB = e - 2;
+        if (innerB >= innerA && !hasTopLevelDoubleColon(innerA, innerB)) {
+          const wNum = parseFloat(wm[1]);
+          if (Number.isFinite(wNum)) {
+            explicitWeight = wNum;
+            s = innerA;
+            e = innerB;
+            while (s < e && /\s/.test(src[s])) s++;
+            while (e > s && /\s/.test(src[e - 1])) e--;
+            changed = true;
+          }
+        }
+      }
+    }
+
+    if (explicitWeight === null && braceLayers === 0 && bracketLayers === 0) {
+      return null;
+    }
+
+    const bodyStart = s;
+    const bodyEnd = e;
+    const groupWeight = explicitWeight !== null
+      ? Math.round(explicitWeight * 100) / 100
+      : Math.round(Math.pow(1.05, braceLayers) * Math.pow(1 / 1.05, bracketLayers) * 100) / 100;
+
+    // 在权重组内部按顶层逗号拆分为独立子标签区间
+    const items = [];
+    let tokS = bodyStart;
+    let br = 0, bk = 0, pr = 0, inInnerW = false;
+    const pushItem = (endPos) => {
+      let ia = tokS;
+      let ib = endPos;
+      while (ia < ib && /\s/.test(src[ia])) ia++;
+      while (ib > ia && /\s/.test(src[ib - 1])) ib--;
+      if (ib > ia) {
+        items.push({ start: ia, end: ib, raw: src.slice(ia, ib) });
+      }
+      tokS = endPos + 1;
+    };
+    for (let k = bodyStart; k < bodyEnd; k++) {
+      const ch = src[k];
+      if (ch === '\\' && k + 1 < bodyEnd) { k++; continue; }
+      if (ch === '$') {
+        const cd = src.indexOf('$', k + 1);
+        if (cd > k && cd < bodyEnd) { k = cd; continue; }
+      }
+      if (!inInnerW && br === 0 && bk === 0 && pr === 0) {
+        let iProbe = tokS;
+        while (iProbe < k && /\s/.test(src[iProbe])) iProbe++;
+        if (k === iProbe) {
+          const iwm = src.slice(k, bodyEnd).match(/^-?\d+(?:\.\d+)?::/);
+          if (iwm) { inInnerW = true; k += iwm[0].length - 1; continue; }
+        }
+      }
+      if (inInnerW && ch === ':' && src[k + 1] === ':') { inInnerW = false; k++; continue; }
+      if (ch === '{') { br++; continue; }
+      if (ch === '}' && br > 0) { br--; continue; }
+      if (ch === '[') { bk++; continue; }
+      if (ch === ']' && bk > 0) { bk--; continue; }
+      if (ch === '(') { pr++; continue; }
+      if (ch === ')' && pr > 0) { pr--; continue; }
+      if (!inInnerW && br === 0 && bk === 0 && pr === 0 && (ch === ',' || ch === '，' || ch === '\n')) {
+        pushItem(k);
+      }
+    }
+    pushItem(bodyEnd);
+
+    return {
+      groupStart,
+      groupEnd,
+      bodyStart,
+      bodyEnd,
+      groupWeight,
+      explicitWeight,
+      braceLayers,
+      bracketLayers,
+      items,
+    };
+  }
+
+  // 双向镜像同步写入原生 textarea（兼容 setRangeText、原生 value descriptor 与智绘姬镜像高亮滚动层）
+  function chatu8SyncWriteTextarea(inputEl, nextValue, editRange = null) {
+    if (!inputEl) return '';
+    const prevScroll = Number(inputEl.scrollTop) || 0;
+    const strVal = String(nextValue ?? '');
+    let usedRange = false;
+    if (
+      editRange
+      && Number.isInteger(editRange.start)
+      && Number.isInteger(editRange.end)
+      && typeof editRange.text === 'string'
+      && typeof inputEl.setRangeText === 'function'
+    ) {
+      try {
+        inputEl.setRangeText(editRange.text, editRange.start, editRange.end, 'end');
+        if (String(inputEl.value || '') === strVal) {
+          usedRange = true;
+        }
+      } catch {}
+    }
+    if (!usedRange) {
+      try {
+        const proto = (topWin && topWin.HTMLTextAreaElement && topWin.HTMLTextAreaElement.prototype)
+          || (typeof HTMLTextAreaElement !== 'undefined' && HTMLTextAreaElement.prototype)
+          || null;
+        const desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
+        if (desc && typeof desc.set === 'function') {
+          desc.set.call(inputEl, strVal);
+        } else {
+          inputEl.value = strVal;
+        }
+      } catch {
+        inputEl.value = strVal;
+      }
+    }
+    if (editRange && Number.isInteger(editRange.caret)) {
+      try { inputEl.setSelectionRange(editRange.caret, editRange.caret); } catch {}
+    }
+    try {
+      if (typeof prevScroll === 'number') inputEl.scrollTop = prevScroll;
+    } catch {}
+    try {
+      const EvCtor = (topWin && topWin.Event) || (typeof Event === 'function' ? Event : null);
+      if (EvCtor && typeof inputEl.dispatchEvent === 'function') {
+        inputEl.dispatchEvent(new EvCtor('input', { bubbles: true }));
+        inputEl.dispatchEvent(new EvCtor('scroll', { bubbles: false }));
+      }
+    } catch {}
+    return String(inputEl.value || '');
+  }
+
   // 三级混合解析管线：结构分段 + 受保护区间锁定（Text: 台词 / $变量$ / centers / 分辨率）+ Tag/自然语言判别与跨逗号长句缝合
   function chatu8ParseHybridPrompt(rawText) {
     const text = String(rawText || '');
@@ -194,8 +393,8 @@
       return { sections: [], stats: { totalTags: 0, translatedTags: 0, atlasTags: 0, proseCount: 0, dialogueCount: 0 } };
     }
 
-    // 1. 识别 NAI V5 / 智绘姬结构段头
-    const headerRe = /(?:^|[\r\n;]\s*)(Scene\s+Composition|Character\s+(\d+)\s+Prompt|Character\s+(\d+)\s+UC|Negative\s+Prompt)\s*:/gi;
+    // 1. 识别 NAI V5 / 智绘姬结构段头（含 Global Negative: 独立分段）
+    const headerRe = /(?:^|[\r\n;]\s*)(Scene\s+Composition|Character\s+(\d+)\s+Prompt|Character\s+(\d+)\s+UC|Negative\s+Prompt|Global\s+Negative(?:\s+Prompt)?)\s*:/gi;
     const headers = [];
     let hm;
     while ((hm = headerRe.exec(text)) !== null) {
@@ -218,6 +417,10 @@
         kind = 'uc';
         id = `uc_${charNum}`;
         label = `🚫 角色 ${charNum} 负面`;
+      } else if (/^Global\s+Negative(?:\s+Prompt)?$/i.test(rawTitle)) {
+        kind = 'uc';
+        id = 'global_neg';
+        label = '🚫 全局负面';
       } else if (/^Negative\s+Prompt$/i.test(rawTitle)) {
         kind = 'uc';
         id = 'neg';
@@ -272,15 +475,21 @@
       while (effEnd > effStart && /[\s;]/.test(text[effEnd - 1])) effEnd--;
 
       let centers = '';
+      let resolution = '';
       const tailSlice = text.slice(effStart, effEnd);
-      const cm = tailSlice.match(/\|\s*centers\s*:\s*\[([^\]]*)\]\s*$/i);
+      const cm = tailSlice.match(/\|\s*centers\s*:\s*\[([^\]]*)\](?:\s*[,;]?\s*(\d{3,4}\s*[x×]\s*\d{3,4}))?\s*$/i);
       if (cm) {
         centers = cm[1].trim();
+        if (cm[2]) resolution = cm[2].trim();
         effEnd = effStart + cm.index;
-        while (effEnd > effStart && /[\s,;]/.test(text[effEnd - 1])) effEnd--;
+        while (effEnd > effStart && /\s/.test(text[effEnd - 1])) effEnd--;
+        // 仅在非 Text: 台词末尾剥离多余尾部逗号/分号，避免吞掉台词标点
+        const preBeforeCenters = text.slice(effStart, effEnd);
+        if (!/\bText\s*:[\s\S]*$/i.test(preBeforeCenters)) {
+          while (effEnd > effStart && /[\s,;]/.test(text[effEnd - 1])) effEnd--;
+        }
       }
 
-      let resolution = '';
       // 在当前段内做线性保护扫描：先切出 $var$、Text:... 台词块，再对普通片段做逗号/句号安全拆分
       const rawAtoms = []; // { type: 'var'|'dialogue'|'raw', start, end, sepAfter }
 
@@ -297,13 +506,22 @@
           while (a < b && /\s/.test(text[a])) a++;
           while (b > a && /\s/.test(text[b - 1])) b--;
           if (b > a) {
-            // 进一步按合法句号边界切分（处理 manga. Read... 与 wall lamps.comic）
+            // 进一步按合法句号边界切分（处理 manga. Read... 与 wall lamps.comic；绝不在权重块/花括号内切分）
             let pStart = a;
+            let sBr = 0, sBk = 0, sInW = false;
             for (let k = a; k < b; k++) {
-              if (chatu8BiIsSentenceDot(text, k)) {
+              const kc = text[k];
+              if (!sInW && sBr === 0 && sBk === 0 && k === pStart && /^-?\d+(?:\.\d+)?::/.test(text.slice(k, b))) {
+                sInW = true;
+              } else if (sInW && kc === ':' && text[k + 1] === ':') {
+                sInW = false; k++; continue;
+              } else if (kc === '{') { sBr++; continue; }
+              else if (kc === '}' && sBr > 0) { sBr--; continue; }
+              else if (kc === '[') { sBk++; continue; }
+              else if (kc === ']' && sBk > 0) { sBk--; continue; }
+              if (!sInW && sBr === 0 && sBk === 0 && chatu8BiIsSentenceDot(text, k)) {
                 const subA = pStart;
                 let subB = k + 1;
-                // 如果句号前仅是一个短标签（如 manga.），把句号留在边界并切开
                 while (subB > subA && /\s/.test(text[subB - 1])) subB--;
                 if (subB > subA) {
                   rawAtoms.push({ type: 'raw', start: subA, end: subB, sepAfter: '.' });
@@ -322,11 +540,15 @@
         while (i < segEnd) {
           const ch = text[i];
           if (!inWeightBlock && braceDepth === 0 && bracketDepth === 0) {
-            const wm = text.slice(i, segEnd).match(/^-?\d+(?:\.\d+)?::/);
-            if (wm && i === tokStart) {
-              inWeightBlock = true;
-              i += wm[0].length;
-              continue;
+            let leadProbe = tokStart;
+            while (leadProbe < i && /\s/.test(text[leadProbe])) leadProbe++;
+            if (i === leadProbe) {
+              const wm = text.slice(i, segEnd).match(/^-?\d+(?:\.\d+)?::/);
+              if (wm) {
+                inWeightBlock = true;
+                i += wm[0].length;
+                continue;
+              }
             }
           }
           if (inWeightBlock && ch === ':' && text[i + 1] === ':') {
@@ -371,8 +593,8 @@
         ) {
           if (cursor > plainStart) pushRawSubchunks(plainStart, cursor);
           const rest = text.slice(cursor, effEnd);
-          // 扫描到分辨率标记或换行段头或末尾
-          const stopMatch = rest.match(/(?:,\s*\d{3,4}\s*[x×]\s*\d{3,4}\b|\r?\n\s*(?:Character\s+\d+|Scene\s+Composition|Negative))/i);
+          // 扫描到 | centers: 坐标、分辨率标记或换行段头或末尾，绝不吞掉坐标
+          const stopMatch = rest.match(/(?:\|\s*centers\s*:\s*\[[^\]]*\]|,\s*\d{3,4}\s*[x×]\s*\d{3,4}\b|\r?\n\s*(?:Character\s+\d+|Scene\s+Composition|Negative\s+Prompt|Global\s+Negative))/i);
           let dEnd = stopMatch ? cursor + stopMatch.index : effEnd;
           while (dEnd > cursor && /[\s,;]/.test(text[dEnd - 1])) dEnd--;
           rawAtoms.push({ type: 'dialogue', start: cursor, end: dEnd, sepAfter: '' });
@@ -407,6 +629,45 @@
         if (/^\d{3,4}\s*[x×]\s*\d{3,4}$/i.test(rawStr.trim())) {
           if (!resolution) resolution = rawStr.trim();
           nodes.push({ type: 'meta', raw: rawStr.trim(), rawStart: atom.start, rawEnd: atom.end });
+          continue;
+        }
+
+        // BI-6.1: 多词共享权重组拆解（{{1.2::tagA, tagB, tagC::}} / 1.2::tagA, tagB:: / {{tagA, tagB}}）
+        const wg = chatu8UnwrapWeightGroupSpan(text, atom.start, atom.end);
+        if (wg && wg.items.length >= 2) {
+          for (const child of wg.items) {
+            const lk = chatu8BiLookup(child.raw);
+            let childW = wg.groupWeight;
+            if (Math.abs((Number(lk.weight) || 1) - 1) > 0.01) {
+              childW = Number(lk.weight);
+            } else {
+              const subWg = chatu8UnwrapWeightGroupSpan(text, child.start, child.end);
+              if (subWg) {
+                childW = subWg.explicitWeight !== null
+                  ? subWg.groupWeight
+                  : Math.round(wg.groupWeight * subWg.groupWeight * 100) / 100;
+              }
+            }
+            nodes.push({
+              type: 'tag',
+              raw: child.raw,
+              rawStart: child.start,
+              rawEnd: child.end,
+              inner: lk.inner || child.raw,
+              weight: childW,
+              zh: lk.zh || '',
+              isAi: Boolean(lk.isAi),
+              isCodex: Boolean(lk.isCodex),
+              isAtlas: Boolean(lk.isAtlas),
+              inWeightGroup: true,
+              groupWeight: wg.groupWeight,
+              groupStart: wg.groupStart,
+              groupEnd: wg.groupEnd,
+            });
+            stats.totalTags++;
+            if (lk.zh) stats.translatedTags++;
+            if (lk.isAtlas) stats.atlasTags++;
+          }
           continue;
         }
 
@@ -450,13 +711,16 @@
         const cleanRaw = cls.endsSentence ? rawStr.slice(0, -1).trim() : rawStr;
         const cleanEnd = cls.endsSentence ? atom.end - 1 : atom.end;
         const lk = cls.lookup || chatu8BiLookup(cleanRaw);
+        const effTagWeight = Math.abs((Number(lk.weight) || 1) - 1) > 0.01
+          ? Number(lk.weight)
+          : (wg ? wg.groupWeight : 1);
         nodes.push({
           type: 'tag',
           raw: cleanRaw,
           rawStart: atom.start,
           rawEnd: cleanEnd,
           inner: lk.inner || cleanRaw,
-          weight: Number(lk.weight) || 1,
+          weight: effTagWeight,
           zh: lk.zh || '',
           isAi: Boolean(lk.isAi),
           isCodex: Boolean(lk.isCodex),
@@ -496,7 +760,7 @@
     return { sections, stats };
   }
 
-  // 精准字符区间反删：绝不误伤自然语言句子、Text: 台词或相似子串
+  // 精准字符区间反删：支持多词权重组局部单删（保留外壳闭合）及组内末词删空时整块连壳拔除
   function chatu8DeleteSpanFromPrompt(rawText, rawStart, rawEnd, expectedRaw) {
     const text = String(rawText || '');
     if (!Number.isInteger(rawStart) || !Number.isInteger(rawEnd) || rawStart < 0 || rawEnd <= rawStart || rawEnd > text.length) {
@@ -508,19 +772,49 @@
     let cutStart = rawStart;
     let cutEnd = rawEnd;
 
+    // BI-6.1: 若待删区间已是外层权重壳（w::...:: / {...} / [...]）内唯一剩余词，自动向外扩张将空权重壳整块移除
+    let wsL = cutStart;
+    let wsR = cutEnd;
+    let expandedShell = false;
+    while (true) {
+      let sL = wsL;
+      let sR = wsR;
+      while (sL > 0 && /[ \t]/.test(text[sL - 1])) sL--;
+      while (sR < text.length && /[ \t]/.test(text[sR])) sR++;
+      const leftHead = text.slice(0, sL);
+      const rightTail = text.slice(sR);
+      const wmLeft = leftHead.match(/(-?\d+(?:\.\d+)?)::$/);
+      if (wmLeft && rightTail.startsWith('::')) {
+        wsL = sL - wmLeft[0].length;
+        wsR = sR + 2;
+        expandedShell = true;
+        continue;
+      }
+      if (sL > 0 && sR < text.length && ((text[sL - 1] === '{' && text[sR] === '}') || (text[sL - 1] === '[' && text[sR] === ']'))) {
+        wsL = sL - 1;
+        wsR = sR + 1;
+        expandedShell = true;
+        continue;
+      }
+      break;
+    }
+    if (expandedShell) {
+      cutStart = wsL;
+      cutEnd = wsR;
+    }
+
     const right = text.slice(cutEnd);
     const left = text.slice(0, cutStart);
 
-    // 优先吞掉右侧紧邻的逗号与空白（如 "2girls, manga" 删 2girls → "manga"）
+    // 优先吞掉右侧紧邻的逗号与空白（如 "2girls, manga" 或 "{{1.2::tagA, tagB, tagC::}}" 删 tagB → "{{1.2::tagA, tagC::}}"）
     const rightComma = right.match(/^[ \t]*[,，][ \t]*/);
     if (rightComma) {
       cutEnd += rightComma[0].length;
     } else if (/^[ \t]*\.[ \t]*/.test(right) && !/^[ \t]*\.\./.test(right)) {
-      // 如 "manga. Read..." 删 manga 时一并去掉多余句点
       const rightDot = right.match(/^[ \t]*\.[ \t]*/);
       if (rightDot) cutEnd += rightDot[0].length;
     } else {
-      // 右侧是段尾 / 坐标 / 分号：向左吸收紧邻的逗号与空白（绝不吞冒号段头）
+      // 右侧是段尾 / :: / }} / 坐标 / 分号：向左吸收紧邻的逗号与空白（绝不吞冒号段头或 ::）
       const leftComma = left.match(/[ \t]*[,，][ \t]*$/);
       if (leftComma) {
         cutStart -= leftComma[0].length;
@@ -530,8 +824,8 @@
     const before = text.slice(0, cutStart);
     const after = text.slice(cutEnd);
     let next = before + after;
-    // 温和清理拼接点附近可能出现的多余空格，不改动其余全文
-    next = next.replace(/:\s*[,，]\s*/g, ': ');
+    // 温和清理单冒号段头后多余逗号（使用负向环视严禁破坏 1.2::...:: 双冒号权重块）
+    next = next.replace(/(?<!:)\:\s*[,，]\s*(?!:)/g, ': ');
     return { ok: true, text: next };
   }
 
@@ -1329,11 +1623,23 @@
         session.lastAst = chatu8ParseHybridPrompt(raw);
       }
       const ast = session.lastAst;
-      // 校验当前插入锚点是否仍与最新原文严格一致，若外部已修改则自动回退到首段段尾避免错位
+      // 校验当前插入锚点是否仍与最新原文同步；若原框发生前置编辑导致偏移平移，尝试在同分段内唯一重定位
       if (session.insertAnchor && session.insertAnchor.rawStart !== undefined && session.insertAnchor.rawEnd !== undefined) {
         const a = session.insertAnchor;
         if (raw.slice(a.rawStart, a.rawEnd) !== a.expectedRaw) {
-          session.insertAnchor = null;
+          const sameSec = ast.sections.find((s) => s.id === a.secId);
+          const candidates = sameSec
+            ? sameSec.nodes.filter((n) => n.type === 'tag' && n.raw === a.expectedRaw)
+            : [];
+          if (candidates.length === 1) {
+            session.insertAnchor = {
+              ...a,
+              rawStart: candidates[0].rawStart,
+              rawEnd: candidates[0].rawEnd,
+            };
+          } else {
+            session.insertAnchor = null;
+          }
         }
       }
       const activeSec = (session.insertAnchor && ast.sections.find((s) => s.id === session.insertAnchor.secId)) || ast.sections[0] || null;
@@ -1627,17 +1933,25 @@
       }
       session.hostEl = host;
 
-      const pushUndo = (before, after, label) => {
+      const pushUndo = (before, after, label, meta = {}) => {
         if (before === after) return;
-        session.undoStack.push({ before, after, label });
+        session.undoStack.push({
+          before,
+          after,
+          label,
+          prevAnchor: meta.prevAnchor ? { ...meta.prevAnchor } : null,
+          prevSide: meta.prevSide || 'after',
+        });
         if (session.undoStack.length > 20) session.undoStack.shift();
       };
 
-      const performSafeInsert = (rawToken) => {
+      const performSafeInsert = (rawToken, opts = {}) => {
         const current = String(input.value || '');
         const ast = chatu8ParseHybridPrompt(current);
         const sec = (session.insertAnchor && ast.sections.find((s) => s.id === session.insertAnchor.secId)) || ast.sections[0] || null;
         const side = session.insertSide || 'after';
+        const prevAnchor = session.insertAnchor ? { ...session.insertAnchor } : null;
+        const prevSide = side;
         let res;
         if ((side === 'before' || side === 'after') && session.insertAnchor) {
           res = promptEditInsertAtSpan(
@@ -1663,31 +1977,29 @@
           renderPanelContent(true);
           return;
         }
-        try {
-          if (typeof input.setRangeText === 'function') {
-            input.setRangeText(res.insertion, res.offset, res.offset, 'end');
-          } else {
-            input.value = res.nextText;
-          }
-        } catch {
-          input.value = res.nextText;
-        }
-        const afterVal = String(input.value || '');
-        pushUndo(current, afterVal, `插入 ${res.insertedRaw}`);
-        input.dispatchEvent(new topWin.Event('input', { bubbles: true }));
-        // 锚点自动跟随新插入的词，方便连续插词
+        clearTimeout(session.debounceTimer);
+        const afterVal = chatu8SyncWriteTextarea(input, res.nextText, {
+          start: res.offset,
+          end: res.offset,
+          text: res.insertion,
+          caret: res.insertedEnd,
+        });
+        pushUndo(current, afterVal, `插入 ${res.insertedRaw}`, { prevAnchor, prevSide });
+        // BI-6.3: 无论首步为 before / after / sec_start / sec_end，锚点统一前移至刚插入词块之后，实现连续正序连插
         const nextLk = chatu8BiLookup(res.insertedRaw);
         session.insertAnchor = {
-          secId: sec ? sec.id : 'main',
+          secId: sec ? sec.id : 'scene',
           rawStart: res.insertedStart,
           rawEnd: res.insertedEnd,
           expectedRaw: res.insertedRaw,
           labelZh: (nextLk && nextLk.zh) || res.insertedRaw,
         };
-        if (session.insertSide === 'sec_start' || session.insertSide === 'sec_end') {
-          session.insertSide = 'after';
+        session.insertSide = 'after';
+        if (!opts.keepQuery) {
+          session.insertQuery = '';
         }
-        session.insertQuery = '';
+        session.lastRawText = afterVal;
+        session.lastAst = null;
         renderPanelContent(true);
         const nextInp = panel.querySelector('#fg_c8bi_ins_q');
         if (nextInp) nextInp.focus();
@@ -1721,9 +2033,12 @@
             return;
           }
           session.undoStack.pop();
-          input.value = last.before;
-          session.insertAnchor = null;
-          input.dispatchEvent(new topWin.Event('input', { bubbles: true }));
+          clearTimeout(session.debounceTimer);
+          const restoredVal = chatu8SyncWriteTextarea(input, last.before);
+          session.insertAnchor = last.prevAnchor ? { ...last.prevAnchor } : null;
+          session.insertSide = last.prevSide || 'after';
+          session.lastRawText = restoredVal;
+          session.lastAst = null;
           renderPanelContent(true);
           if (typeof showToast === 'function') showToast(`↶ 已撤销：${last.label}`);
           return;
@@ -1736,11 +2051,11 @@
         }
         const insTagBtn = target.closest('[data-bi-ins-tag]');
         if (insTagBtn) {
-          performSafeInsert(insTagBtn.dataset.biInsTag || '');
+          performSafeInsert(insTagBtn.dataset.biInsTag || '', { keepQuery: true });
           return;
         }
         if (target.closest('[data-bi-ins-commit]')) {
-          performSafeInsert(session.insertQuery);
+          performSafeInsert(session.insertQuery, { keepQuery: false });
           return;
         }
         const pickAnchorBtn = target.closest('[data-bi-pick-anchor]');
@@ -1792,12 +2107,16 @@
           const s = Number(delBtn.dataset.biDelS);
           const en = Number(delBtn.dataset.biDelE);
           const rawExpect = delBtn.dataset.biDelRaw || '';
+          const prevAnchor = session.insertAnchor ? { ...session.insertAnchor } : null;
+          const prevSide = session.insertSide || 'after';
           const res = chatu8DeleteSpanFromPrompt(beforeVal, s, en, rawExpect);
           if (res.ok) {
-            pushUndo(beforeVal, res.text, `移除 ${rawExpect}`);
-            input.value = res.text;
+            clearTimeout(session.debounceTimer);
+            const afterDel = chatu8SyncWriteTextarea(input, res.text);
+            pushUndo(beforeVal, afterDel, `移除 ${rawExpect}`, { prevAnchor, prevSide });
             session.insertAnchor = null;
-            input.dispatchEvent(new topWin.Event('input', { bubbles: true }));
+            session.lastRawText = afterDel;
+            session.lastAst = null;
             renderPanelContent(true);
             if (typeof showToast === 'function') showToast(`已精准移除 · ${rawExpect}`);
           } else {
@@ -1887,6 +2206,7 @@
       if (ev && ev.isComposing) return;
       scheduleHostInputRefresh();
     }, { signal });
+    input.addEventListener('change', scheduleHostInputRefresh, { signal });
     input.addEventListener('compositionend', scheduleHostInputRefresh, { signal });
 
     // 监听图片/视频标签切换：切视频立即休眠，切回图片恢复按钮
