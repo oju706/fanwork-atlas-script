@@ -42,6 +42,20 @@
   let legacyMigrateTimer = null;
   let dbWriteEpoch = 0;
   let isDestroyed = false;
+  let lifecycleAbort = new AbortController();
+  function getLifecycleOpts(extra) {
+    if (!extra) return { signal: lifecycleAbort.signal };
+    if (typeof extra === 'boolean') return { capture: extra, signal: lifecycleAbort.signal };
+    return { ...extra, signal: lifecycleAbort.signal };
+  }
+  function resetLifecycleAbortIfNeeded() {
+    if (isDestroyed || lifecycleAbort.signal.aborted) {
+      isDestroyed = false;
+      lifecycleAbort = new AbortController();
+    }
+  }
+  let diyRevision = 0;
+  let trackedOverriddenBaseIdxs = new Set();
   let chatSessionEpoch = 0;
   let importLockPromise = Promise.resolve();
   function withImportLock(fn) {

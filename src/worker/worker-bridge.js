@@ -79,12 +79,20 @@
             scanWorkerPending.delete(d.id);
             p.resolve(Array.isArray(d.indices) ? d.indices : []);
           }
+        } else if (d.type === 'diyPatchRes') {
+          const p = scanWorkerPending.get(d.id);
+          if (p) {
+            scanWorkerPending.delete(d.id);
+            p.resolve(d);
+          }
         }
       };
       w.onerror = (ev) => { try { console.warn('[FanworkAtlas] ScanWorker error, falling back to main thread:', ev && ev.message || ev); } catch {} terminateScanWorker(); };
       scanWorker = w;
-      const hasDiyOnMain = (records.length !== baseRecordCount) || (cfg.diyOverrides && Object.keys(cfg.diyOverrides).length > 0);
-      if (isHotSplitMode && !hasDiyOnMain && baseRecordCount > 0) {
+      const hasDiyOnMain = (records.length !== baseRecordCount) || Boolean(cfg.diyOverrides && Object.keys(cfg.diyOverrides).length > 0);
+      if (isHotSplitMode && baseRecordCount > 0) {
+        const baseWtags = hasDiyOnMain ? recordWorkTag.slice(0, baseRecordCount) : recordWorkTag;
+        const baseCids = hasDiyOnMain ? recordIds.slice(0, baseRecordCount) : recordIds;
         w.postMessage({
           type: 'initIdb',
           dbName: DB_NAME,
@@ -95,11 +103,12 @@
           metaKey: DB_META_KEY,
           charShardKeys: (shardedMetaRef && Array.isArray(shardedMetaRef.charShards)) ? shardedMetaRef.charShards.map((s) => `hot_shard_${s.id}_${s.gen || shardGenFromSha(s.sha256)}`) : [],
           volNames: (packMeta && packMeta.volumes) || [],
-          expectedLen: records.length,
+          expectedLen: baseRecordCount,
           expectedVer: String((packMeta && packMeta.version) || ''),
-          wtagsText: recordWorkTag.join('\n'),
-          cidsText: recordIds.join('\n'),
-          uniqueBaseText: Array.from(uniqueBaseFullNames).join('\n'),
+          wtagsText: baseWtags.join('\n'),
+          cidsText: baseCids.join('\n'),
+          uniqueBaseText: hasDiyOnMain ? '' : Array.from(uniqueBaseFullNames).join('\n'),
+          initDiyPatch: hasDiyOnMain ? buildCurrentDiyPatchPayload() : null,
         });
       } else {
         sendWorkerPayload(false);
@@ -199,3 +208,48 @@
   }
 
 
+
+  function buildCurrentDiyPatchPayload() {
+    const upserts = [];
+    for (const idx of trackedOverriddenBaseIdxs) {
+      if (idx >= 0 && idx < baseRecordCount && records[idx]) {
+        const r = records[idx];
+        upserts.push({
+          idx,
+          rec: [r[0], r[1], r[2], r[4] || 0, r[5] || 0],
+          wtag: recordWorkTag[idx] || '',
+          cid: recordIds[idx] || '',
+          trait: (recordTraits && idx < recordTraits.length) ? recordTraits[idx] : 0,
+        });
+      }
+    }
+    const tailCustom = [];
+    for (let i = baseRecordCount; i < records.length; i++) {
+      const r = records[i];
+      if (!r) continue;
+      tailCustom.push({
+        rec: [r[0], r[1], r[2], r[4] || 0, r[5] || 0],
+        wtag: recordWorkTag[i] || '',
+        cid: recordIds[i] || '',
+        trait: (recordTraits && i < recordTraits.length) ? recordTraits[i] : 0,
+      });
+    }
+    return { baseCount: baseRecordCount, upserts, tailCustom };
+  }
+
+  function postWorkerDiyPatch(patch) {
+    if (!scanWorker || !scanWorkerReady) return false;
+    try {
+      const payload = patch || buildCurrentDiyPatchPayload();
+      scanWorker.postMessage({
+        type: 'diyPatch',
+        baseCount: payload.baseCount,
+        upserts: payload.upserts || [],
+        tailCustom: payload.tailCustom || [],
+      });
+      workerTraitsSyncedVer = `${indexVersion}:${traitsHydrated ? 1 : 0}`;
+      return true;
+    } catch {
+      return false;
+    }
+  }

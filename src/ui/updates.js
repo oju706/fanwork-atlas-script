@@ -6,6 +6,12 @@
   const RELEASE_VERSION = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
   let releasePanel = null;
   let releaseRequest = null;
+  let releaseHandoffTimer = null;
+  function resolveScriptHostWin() {
+    return (typeof window !== 'undefined' && typeof window.getScriptId === 'function')
+      ? window
+      : ((typeof topWin !== 'undefined' && topWin && typeof topWin.getScriptId === 'function') ? topWin : window);
+  }
 
   function newerScriptVersion(candidate, installed) {
     if (typeof candidate !== 'string' || typeof installed !== 'string') return false;
@@ -34,13 +40,14 @@
   }
 
   async function requestReleaseFile(url, json = false) {
+    if (releaseRequest) { try { releaseRequest.abort(); } catch {} }
     const controller = new AbortController();
     releaseRequest = controller;
     const timeout = setTimeout(() => controller.abort(), json ? 12000 : 30000);
     try {
       const res = await fetch(url, {
         credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
-        redirect: 'error', signal: controller.signal,
+        redirect: 'follow', signal: controller.signal,
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return json ? await res.json() : new Uint8Array(await res.arrayBuffer());
@@ -87,8 +94,11 @@
       throw new Error('发布信息已改变，请重新检查并确认');
     }
     const path = 'v' + live.version + '/update/atlas.json';
-    const urls = ['https://raw.githubusercontent.com/' + RELEASE_REPO + '/' + path,
-      'https://cdn.jsdelivr.net/gh/' + RELEASE_REPO + '@' + path];
+    const urls = [
+      'https://raw.githubusercontent.com/' + RELEASE_REPO + '/' + path,
+      'https://cdn.jsdelivr.net/gh/' + RELEASE_REPO + '@' + path,
+      'https://fastly.jsdelivr.net/gh/' + RELEASE_REPO + '@' + path,
+    ];
     for (const url of urls) {
       if (isDestroyed) break;
       let bytes;
@@ -104,15 +114,16 @@
   }
 
   function currentAtlasScript() {
-    if (typeof window.getScriptId !== 'function' || typeof window.getScriptTrees !== 'function' ||
-        typeof window.updateScriptTreesWith !== 'function' || window.getScriptWorldbookName?.() != null) {
+    const hostWin = resolveScriptHostWin();
+    if (!hostWin || typeof hostWin.getScriptId !== 'function' || typeof hostWin.getScriptTrees !== 'function' ||
+        typeof hostWin.updateScriptTreesWith !== 'function' || hostWin.getScriptWorldbookName?.() != null) {
       throw new Error('当前脚本环境不支持酒馆助手原地更新');
     }
-    const id = window.getScriptId();
+    const id = hostWin.getScriptId();
     if (!id) throw new Error('无法确定当前脚本');
     const found = [];
     for (const type of ['global', 'preset', 'character']) {
-      const matches = scriptMatches(window.getScriptTrees({ type }), id);
+      const matches = scriptMatches(hostWin.getScriptTrees({ type }) || [], id);
       for (const script of matches) found.push({ type, id, script });
     }
     if (found.length !== 1 || !matchesAtlasContent(found[0].script.content, SCRIPT_VERSION)) {
@@ -152,7 +163,7 @@
   }
 
   function ensureScriptIdle() {
-    if (isDestroyed || syncing || (typeof moyutaiRuntime !== 'undefined' && moyutaiRuntime.generating) ||
+    if (isDestroyed || syncing || (typeof moyutaiRuntime !== 'undefined' && (moyutaiRuntime.generating || moyutaiRuntime.sandboxBorrowed)) ||
         topDoc.getElementById('fg_crc_sync_btn')?.dataset.busy === '1' || topDoc.getElementById('fg_cloud_dl')?.disabled) {
       throw new Error('请在扫描、生成或资源同步完成后再操作');
     }
@@ -164,7 +175,8 @@
     const changed = new Error('当前脚本已变化，请重新检查');
     if (current.id !== target.id || current.type !== target.type) throw changed;
     // 酒馆助手会重建当前 iframe。所有异步工作都要在这次同步写入之前完成。
-    const updated = window.updateScriptTreesWith(trees => {
+    const hostWin = resolveScriptHostWin();
+    const updated = hostWin.updateScriptTreesWith(trees => {
       const items = scriptMatches(trees, target.id);
       if (items.length !== 1 || items[0].content !== target.script.content || !items[0].enabled) throw changed;
       const script = items[0];
@@ -200,6 +212,11 @@
 
   function cancelScriptCheck() {
     releaseRequest?.abort();
+    releaseRequest = null;
+    if (releaseHandoffTimer) {
+      clearTimeout(releaseHandoffTimer);
+      releaseHandoffTimer = null;
+    }
     releasePanel = null;
   }
 
@@ -223,7 +240,7 @@
     };
     function lock(working) {
       busy = working;
-      for (const k of ['check', 'install', 'skip', 'revert', 'auto']) el(k).disabled = working;
+      for (const k of ['check', 'install', 'skip', 'revert', 'auto']) { const node = el(k); if (node) node.disabled = working; }
     }
     function showOffer(release) {
       offer = release && newerScriptVersion(release.version, SCRIPT_VERSION) && release.version !== cache.skip ? release : null;
@@ -259,7 +276,7 @@
         cache.failed = true;
         save();
         status.textContent = err.message + '。可手动重试。';
-      } finally { lock(false); }
+      } finally { if (!isDestroyed) lock(false); }
     }
     releasePanel = { check };
     auto.checked = cfg.autoCheckScript;
@@ -308,26 +325,30 @@
     status.textContent = cache.failed ? '上次检查失败，可手动重试。' :
       (offer ? '发现新版本。' : cache.at ? '上次检查 ' + new Date(cache.at).toLocaleString() : '可随时手动检查正式版。');
     try {
+      const hostWin = resolveScriptHostWin();
       const msg = JSON.parse(topWin.sessionStorage.getItem(RELEASE_HANDOFF));
-      if (msg && msg.version === SCRIPT_VERSION && msg.id === window.getScriptId?.() && Date.now() - msg.at < 30000) {
+      if (msg && msg.version === SCRIPT_VERSION && msg.id === hostWin?.getScriptId?.() && Date.now() - msg.at < 30000) {
         topWin.sessionStorage.removeItem(RELEASE_HANDOFF);
         status.textContent = (msg.reverting ? '已回退到 ' : '已更新到 ') + 'v' + SCRIPT_VERSION + '。';
-        setTimeout(() => {
+        releaseHandoffTimer = setTimeout(() => {
+          releaseHandoffTimer = null;
           if (isDestroyed) return;
           if (!topDoc.getElementById(BACKDROP_ID)?.classList.contains('open')) toggleModal();
           modal.querySelector('.fg-tab[data-tab="settings"]')?.click();
-          el('card').scrollIntoView({ block: 'start' });
+          el('card')?.scrollIntoView({ block: 'start' });
         }, 80);
       }
     } catch {}
     // 只在这份脚本有本机备份时才读取并校验完整脚本树。
     (async () => {
-      if (typeof window.getScriptId !== 'function') return;
-      const id = window.getScriptId();
+      const hostWin = resolveScriptHostWin();
+      if (!hostWin || typeof hostWin.getScriptId !== 'function') return;
+      const id = hostWin.getScriptId();
       for (const type of ['global', 'preset', 'character']) {
         const backup = await scriptBackup({ type, id });
         if (!backup || backup.installed !== SCRIPT_VERSION || isDestroyed) continue;
-        const target = currentAtlasScript();
+        let target = null;
+        try { target = currentAtlasScript(); } catch { continue; }
         if (target.type === type && await validScriptBackup(target, backup)) {
           backupVersion = backup.version;
           revert.textContent = '回退到 v' + backup.version;

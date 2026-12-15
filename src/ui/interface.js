@@ -22,6 +22,74 @@
     return `<svg class="fg-ui-ico fg-i-${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${ATLAS_LINE_ART[name]}"/></svg>`;
   }
 
+  function bindBottomSheetSwipeDismiss(panelEl, onDismiss, scrollSel = '') {
+    if (!panelEl || typeof onDismiss !== 'function') return;
+    let startY = 0;
+    let startX = 0;
+    let startAt = 0;
+    let tracking = false;
+    let dragging = false;
+    const canDragFrom = (target) => {
+      if ((topWin.innerWidth || 900) > 899) return false;
+      if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) return false;
+      if (scrollSel) {
+        const sc = panelEl.querySelector(scrollSel);
+        if (sc && sc.contains(target) && sc.scrollTop > 2) return false;
+      } else if (panelEl.scrollTop > 2) {
+        return false;
+      }
+      return true;
+    };
+    panelEl.addEventListener('touchstart', (e) => {
+      const t = e.touches && e.touches[0];
+      if (!t || !canDragFrom(e.target)) { tracking = false; return; }
+      startY = t.clientY;
+      startX = t.clientX;
+      startAt = Date.now();
+      tracking = true;
+      dragging = false;
+    }, { passive: true });
+    panelEl.addEventListener('touchmove', (e) => {
+      if (!tracking) return;
+      const t = e.touches && e.touches[0];
+      if (!t) return;
+      const dy = t.clientY - startY;
+      const dx = t.clientX - startX;
+      if (!dragging) {
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) { tracking = false; return; }
+        if (dy > 10) {
+          dragging = true;
+          panelEl.style.transition = 'none';
+        }
+      }
+      if (dragging && dy > 0) {
+        panelEl.style.transform = `translateY(${Math.round(dy)}px)`;
+      }
+    }, { passive: true });
+    const endTouch = (e) => {
+      if (!tracking) return;
+      tracking = false;
+      if (!dragging) return;
+      dragging = false;
+      const t = (e.changedTouches && e.changedTouches[0]) || null;
+      const dy = t ? (t.clientY - startY) : 0;
+      const elapsed = Math.max(1, Date.now() - startAt);
+      const velocity = dy / elapsed;
+      panelEl.style.transition = '';
+      panelEl.style.transform = '';
+      if (dy >= 72 || (dy >= 38 && velocity > 0.45)) {
+        onDismiss();
+      }
+    };
+    panelEl.addEventListener('touchend', endTouch, { passive: true });
+    panelEl.addEventListener('touchcancel', () => {
+      tracking = false;
+      dragging = false;
+      panelEl.style.transition = '';
+      panelEl.style.transform = '';
+    }, { passive: true });
+  }
+
   function setupAtlasNavigation(modal) {
     const tabs = modal.querySelector('.fg-tabs');
     const body = modal.querySelector('.fg-body');
@@ -57,6 +125,9 @@
     };
     sheet.addEventListener('close', () => more.setAttribute('aria-expanded', 'false'));
     sheet.querySelector('button').addEventListener('click', dismiss);
+    bindBottomSheetSwipeDismiss(sheet, dismiss);
+    modal.addEventListener('focusin', () => { setTimeout(syncViewportBox, 40); });
+    modal.addEventListener('focusout', () => { setTimeout(syncViewportBox, 80); });
     sheet.addEventListener('click', e => {
       if (e.target !== sheet) return;
       const r = sheet.getBoundingClientRect();

@@ -2294,6 +2294,12 @@
       chatu8BiObserver = null;
     }
     try {
+      for (const s of Array.from(chatu8BiSessions.values())) {
+        try { if (s && typeof s.destroy === 'function') s.destroy(); } catch {}
+      }
+      chatu8BiSessions.clear();
+    } catch {}
+    try {
       topDoc.querySelectorAll('.st-chatu8-edit-backdrop').forEach((bd) => {
         const s = chatu8BiSessions.get(bd);
         if (s && typeof s.destroy === 'function') s.destroy();

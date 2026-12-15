@@ -835,12 +835,15 @@
         });
         if (tBtn) tBtn.textContent = anyClosed ? '收起说明' : '展开说明';
       });
+      if (typeof bindBottomSheetSwipeDismiss === 'function') {
+        bindBottomSheetSwipeDismiss(bd.querySelector('#fg_variant_sheet'), closeSheet, '#fg_vs_body');
+      }
       topWin.addEventListener('keydown', (ev) => {
         if (ev.key === 'Escape' && bd.classList.contains('open')) {
           ev.stopPropagation();
           closeSheet();
         }
-      });
+      }, typeof getLifecycleOpts === 'function' ? getLifecycleOpts() : undefined);
       const vsSearchEl = bd.querySelector('#fg_vs_search');
       if (vsSearchEl) {
         let vsComposing = false;

@@ -1,6 +1,7 @@
   // ==================== 实例生命周期、Node 测试导出与浏览器启动入口 (entry/bootstrap.js) ====================
   function cleanupUI() {
     isDestroyed = true;
+    try { lifecycleAbort.abort(); } catch {}
     cancelScriptCheck();
     try { removeAtlasWindowListeners(); } catch {}
     try { if (typeof stopEggImageObserver === 'function') stopEggImageObserver(); } catch {}
@@ -42,8 +43,9 @@
       if (prev && prev.instanceId !== INSTANCE_ID && typeof prev.destroy === 'function') {
         prev.destroy();
       }
+      resetLifecycleAbortIfNeeded();
       topWin[CTRL_KEY] = { version: SCRIPT_VERSION, instanceId: INSTANCE_ID, destroy: cleanupUI };
-    } catch {}
+    } catch { resetLifecycleAbortIfNeeded(); }
     try { if (typeof moyutaiRecoverCrashGuard === 'function') moyutaiRecoverCrashGuard(); } catch {}
     mountUI();
     bindEvents();
@@ -57,7 +59,8 @@
       hasBackup = Boolean(bakExists);
       const hasDiyCustomOnBoot = Array.isArray(cfg.diyCustomChars) && cfg.diyCustomChars.length > 0;
       if (saved && Array.isArray(saved.records) && saved.records.length > 0) {
-        buildIndex(saved);
+        const ok = await buildIndexAsync(saved);
+        if (!ok || isDestroyed) return;
         updatePanelUI();
         scheduleSync(800, '启动自动扫描');
       } else if (hasDiyCustomOnBoot) {
@@ -225,16 +228,38 @@
       AtlasTabs,
       CONFIG_SCHEMA,
       atlasPublicApi,
+      savePackToDB,
+      loadPackFromDB,
+      saveBackupToDB,
+      loadBackupFromDB,
+      saveCharShardToDB,
+      commitShardedMetaToDB,
+      hydrateFullRecordsForExport,
+      hydrateTraitsFromChunksIfNeeded,
+      buildIndexAsync,
+      applyDiyIncrementalUpdate,
+      postWorkerDiyPatch,
+      buildCurrentDiyPatchPayload,
+      tagZhSearchFast,
+      tagZhGetStatus,
+      moyutaiLoadEggCatalog,
+      moyutaiResolveEggEntry,
+      moyutaiRefreshEggManifestCount,
+      moyutaiSearchEggsDeepAsync,
+      eggIdbSavePack,
+      eggIdbClearAll,
+      purgeStaleDOM,
+      getRecordTraits: () => recordTraits,
+      getLifecycleSignal: () => lifecycleAbort.signal,
     };
   } else {
 
     try { topWin.FanworkAtlasAPI = atlasPublicApi; } catch {}
+    try { window.addEventListener('pagehide', cleanupUI, getLifecycleOpts()); } catch {}
 
     if (typeof $ === 'function') {
       $(() => { init(); });
-      $(window).on('pagehide', cleanupUI);
     } else {
       setTimeout(init, 300);
-      window.addEventListener('pagehide', cleanupUI);
     }
   }

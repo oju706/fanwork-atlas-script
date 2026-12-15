@@ -316,6 +316,7 @@
     expandedPersonaKeys.clear();
     const baseRecs = Array.isArray(pack.records) ? pack.records : [];
     baseRecordCount = baseRecs.length;
+    trackedOverriddenBaseIdxs = new Set();
     const hasDiyOvr = !skipDiy && cfg.diyOverrides && Object.keys(cfg.diyOverrides).length > 0;
     const hasDiyCust = !skipDiy && Array.isArray(cfg.diyCustomChars) && cfg.diyCustomChars.length > 0;
     if (hasDiyOvr || hasDiyCust) {
@@ -326,6 +327,7 @@
           const origCid = computeCanonicalId(r);
           const ov = cfg.diyOverrides[origCid];
           if (ov) {
+            trackedOverriddenBaseIdxs.add(i);
             const ctag = (typeof r[6] === 'string' && r[6]) ? r[6] : extractCtag(r[3]);
             const wtag = (typeof r[7] === 'string' && r[7]) ? r[7] : extractWorkTag(r[3], packMeta.volumes[r[5] || 0] || '');
             const ovHasContent = typeof ov.content === 'string' && ov.content.trim().length > 0;
@@ -367,6 +369,7 @@
             ctagDiy,
             wt,
             origDiyCid, // 锁定自建角色主键，改名后仍精准对应同一条 DIY 记录
+            (typeof dc.traits === 'number' && dc.traits > 0) ? dc.traits : extractCharTraits(String(dc.content || '')),
           ]);
           if (dc.content) cachePutContent(idxNew, String(dc.content));
         }
@@ -670,69 +673,362 @@
     try { scanWorkerInitTimer = setTimeout(() => { scanWorkerInitTimer = null; initScanWorker(); }, 150); } catch {}
   }
 
+  function syncUniqueNamesAndWorkCatalog() {
+    uniqueBaseFullNames = new Set();
+    const baseKeyFreq = new Map();
+    const workBuckets = new Map();
+    for (let i = 0; i < records.length; i++) {
+      const rec = records[i];
+      const rName = String(rec[0] || '');
+      const rKeys = rec[1];
+      if (rName.indexOf('（') === -1 && rName.indexOf('(') === -1 && Array.isArray(rKeys)) {
+        for (let j = 0; j < rKeys.length; j++) {
+          const rawK = rKeys[j];
+          if (typeof rawK === 'string' && rawK.length >= 3 && countCjkChars(rawK) >= 3) {
+            const kl = rawK.trim().toLowerCase();
+            if (kl && !GENERIC_FULLNAME_BLOCK.has(kl)) baseKeyFreq.set(kl, (baseKeyFreq.get(kl) || 0) + 1);
+          }
+        }
+      }
+      const volName = (packMeta && packMeta.volumes && packMeta.volumes[rec[5] || 0]) || '';
+      const wtag = recordWorkTag[i] || ((typeof rec[7] === 'string' && rec[7]) ? rec[7] : extractWorkTag(rec[3], volName));
+      recordWorkTag[i] = wtag;
+      let wb = workBuckets.get(wtag);
+      if (!wb) {
+        const wm = packWorkMeta[wtag];
+        const hasStdCn = Array.isArray(wm) && typeof wm[3] === 'string' && wm[3].trim().length > 0;
+        wb = { wtag, indices: [], cnFreq: new Map(), volNames: new Set(), needCnFreq: !hasStdCn };
+        workBuckets.set(wtag, wb);
+      }
+      wb.indices.push(i);
+      if (volName) wb.volNames.add(volName);
+      const sec = rec[2];
+      if ((wb.needCnFreq || wb.cnFreq.size < 6) && Array.isArray(sec) && sec.length > 0) {
+        for (let s = 0; s < Math.min(2, sec.length); s++) {
+          const sk = sec[s];
+          if (typeof sk === 'string' && sk.length >= 2 && !/^(指定作品|原作|原著|未分类|未知作品|其他|通用|角色|动漫|游戏|特摄)$/.test(sk) && !/[发瞳眼辫耳尾角翼裙服]/.test(sk)) {
+            wb.cnFreq.set(sk, (wb.cnFreq.get(sk) || 0) + 1);
+          }
+        }
+      }
+    }
+    for (const [kl, cnt] of baseKeyFreq.entries()) if (cnt === 1) uniqueBaseFullNames.add(kl);
+    workCatalog = [];
+    workByTag = new Map();
+    for (const wb of workBuckets.values()) {
+      let bestCn = '', bestCnt = 0;
+      const aliases = [];
+      for (const [k, cnt] of wb.cnFreq.entries()) {
+        aliases.push(k);
+        if (cnt > bestCnt || (cnt === bestCnt && k.length > bestCn.length)) { bestCn = k; bestCnt = cnt; }
+      }
+      const volList = Array.from(wb.volNames);
+      const prettyWtag = wb.wtag.replace(/_\(series\)$/i, '').replace(/_/g, ' ').replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
+      const wmEntry = packWorkMeta[wb.wtag];
+      let cat = 'acg', sub = '经典 / 综合漫改', year = 0, stdCn = '';
+      if (Array.isArray(wmEntry) && wmEntry.length >= 2) {
+        cat = wmEntry[0] || 'acg'; sub = wmEntry[1] || '经典 / 综合漫改'; year = Number(wmEntry[2]) || 0;
+        if (typeof wmEntry[3] === 'string' && wmEntry[3].trim()) stdCn = wmEntry[3].trim();
+      } else {
+        const vStr = volList.join(' ');
+        if (/特摄怪兽/.test(vStr)) { cat = 'other'; sub = '特摄与怪兽'; }
+        else if (/虚拟主播/.test(vStr)) { cat = 'other'; sub = '虚拟主播 / VTuber'; }
+        else if (/欧美动画影视/.test(vStr)) { cat = 'other'; sub = '欧美动画与影视'; }
+        else if (/视觉小说/.test(vStr)) { cat = 'game'; sub = '视觉小说 / Galgame'; }
+        else if (/主机PC单机|宝可梦|数码宝贝/.test(vStr)) { cat = 'game'; sub = '主机 / PC 单机'; }
+        else if (/二游偶像|碧蓝|明日方舟|御城|千年战争|怪物弹珠|智龙迷城|花骑士|赛马娘|米哈游|蔚蓝档案|Fate/.test(vStr)) { cat = 'game'; sub = '二游 / 手游抽卡'; }
+        else if (/高达/.test(vStr)) { cat = 'acg'; sub = '机甲 / 科幻 / 赛博'; }
+      }
+      const cnLabel = stdCn || bestCn || prettyWtag;
+      const metaRegion = (Array.isArray(wmEntry) && typeof wmEntry[4] === 'string') ? wmEntry[4] : '';
+      const metaFranchise = (Array.isArray(wmEntry) && typeof wmEntry[5] === 'string') ? wmEntry[5] : '';
+      const fi = getFranchiseInfo(wb.wtag, metaFranchise);
+      const obj = {
+        wtag: wb.wtag, cnLabel, origLabel: prettyWtag, cat, sub, year,
+        region: inferWorkRegion(wb.wtag, sub, metaRegion), era: getWorkEra(year),
+        franchiseId: fi ? fi.id : '', franchiseLabel: fi ? fi.label : '',
+        count: wb.indices.length, indices: wb.indices,
+        searchStr: `${cnLabel} ${prettyWtag} ${wb.wtag} ${sub} ${year || ''} ${aliases.slice(0, 6).join(' ')} ${volList.join(' ')}`.toLowerCase(),
+      };
+      workCatalog.push(obj);
+      workByTag.set(wb.wtag, obj);
+    }
+    const labelFreq = new Map();
+    for (const w of workCatalog) labelFreq.set(w.cnLabel, (labelFreq.get(w.cnLabel) || 0) + 1);
+    for (const w of workCatalog) {
+      if (labelFreq.get(w.cnLabel) > 1) {
+        const readable = w.wtag.replace(/_/g, ' ').replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
+        w.cnLabel = readable.toLowerCase() === w.cnLabel.toLowerCase() ? `${w.cnLabel} (${w.wtag})` : `${w.cnLabel} · ${readable}`;
+        w.searchStr = `${w.cnLabel} ${w.searchStr}`.toLowerCase();
+      }
+    }
+    workCatalog.sort((a, b) => b.count - a.count || a.wtag.localeCompare(b.wtag));
+    catCountsCache = { all: workCatalog.length, game: 0, acg: 0, other: 0 };
+    for (let i = 0; i < workCatalog.length; i++) catCountsCache[workCatalog[i].cat] = (catCountsCache[workCatalog[i].cat] || 0) + 1;
+    workFilterCacheKey = ''; workDisplayCacheKey = ''; workDisplayCacheItems = []; workFilterCacheList = [];
+  }
+
+  async function buildIndexAsync(pack, skipDiy = false, sliceBudgetMs = 10) {
+    if (!pack || !Array.isArray(pack.records) || pack.records.length < 4000) {
+      buildIndex(pack || { version: 'empty', count: 0, volumes: [], records: [], outfits: [] }, skipDiy);
+      return true;
+    }
+    const __biT0 = performance.now();
+    const myVer = ++indexVersion;
+    terminateScanWorker();
+    let sliceClock = performance.now(), sliceCount = 1;
+    const maybeYield = async () => {
+      if (performance.now() - sliceClock >= sliceBudgetMs) {
+        await new Promise((r) => setTimeout(r, 0));
+        if (isDestroyed || myVer !== indexVersion) return false;
+        sliceClock = performance.now();
+        sliceCount++;
+      }
+      return !(isDestroyed || myVer !== indexVersion);
+    };
+    lastLoadedPackRef = pack;
+    packMeta = {
+      version: pack.version || 'unknown', count: pack.records.length,
+      volumes: Array.isArray(pack.volumes) ? pack.volumes : [],
+      scopeAliases: normalizeScopeAliasesMap(pack.scopeAliases),
+      scopeAliasesMeta: normalizeScopeAliasesMeta(pack.scopeAliasesMeta),
+    };
+    scopeExtraCacheKey = ''; scopeExtraCacheMap = new Map();
+    basePackWorkMeta = (pack.workMeta && typeof pack.workMeta === 'object') ? { ...pack.workMeta } : {};
+    packWorkMeta = { ...basePackWorkMeta };
+    basePackWorkTaxonomy = (pack.workTaxonomy && typeof pack.workTaxonomy === 'object') ? { ...pack.workTaxonomy } : {};
+    basePackVariantNotes = (pack.variantNotes && typeof pack.variantNotes === 'object') ? { ...pack.variantNotes } : {};
+    packWorkTaxonomy = { ...basePackWorkTaxonomy };
+    taxonomyCompileCache.clear(); expandedPersonaKeys.clear();
+    const baseRecs = pack.records;
+    baseRecordCount = baseRecs.length;
+    trackedOverriddenBaseIdxs = new Set();
+    const hasDiyOvr = !skipDiy && cfg.diyOverrides && Object.keys(cfg.diyOverrides).length > 0;
+    const hasDiyCust = !skipDiy && Array.isArray(cfg.diyCustomChars) && cfg.diyCustomChars.length > 0;
+    if (hasDiyOvr || hasDiyCust) {
+      records = baseRecs.slice();
+      if (hasDiyOvr) {
+        for (let i = 0; i < records.length; i++) {
+          if ((i & 2047) === 2047 && !(await maybeYield())) return false;
+          const r = records[i], origCid = computeCanonicalId(r), ov = cfg.diyOverrides[origCid];
+          if (ov) {
+            trackedOverriddenBaseIdxs.add(i);
+            const ctag = (typeof r[6] === 'string' && r[6]) ? r[6] : extractCtag(r[3]);
+            const wtag = (typeof r[7] === 'string' && r[7]) ? r[7] : extractWorkTag(r[3], packMeta.volumes[r[5] || 0] || '');
+            const ovHas = typeof ov.content === 'string' && ov.content.trim().length > 0;
+            const ovTr = ovHas ? extractCharTraits(ov.content) : (typeof r[9] === 'number' ? r[9] : 0);
+            records[i] = [ov.name || r[0], Array.isArray(ov.keys) && ov.keys.length > 0 ? ov.keys : r[1], Array.isArray(ov.sec) ? ov.sec : r[2], ovHas ? ov.content : r[3], r[4] || 0, r[5] || 0, ctag, wtag, origCid, ovTr];
+            if (ovHas) cachePutContent(i, ov.content);
+          }
+        }
+      }
+      if (hasDiyCust) {
+        if (!packWorkMeta['diy_custom']) packWorkMeta['diy_custom'] = ['other', '我的 DIY 自建', 2026, '我的 DIY 自建'];
+        for (let c = 0; c < cfg.diyCustomChars.length; c++) {
+          const dc = cfg.diyCustomChars[c], wt = (dc.wtag || 'diy_custom').trim() || 'diy_custom';
+          if (wt !== 'diy_custom' && dc.workCn && !packWorkMeta[wt]) packWorkMeta[wt] = ['other', '我的 DIY 自建', 2026, dc.workCn];
+          const idxNew = records.length, origDiyCid = dc.cid || `diy_${c}::${normName(dc.name)}`, diyTxt = String(dc.content || '');
+          const diyTraits = (typeof dc.traits === 'number' && dc.traits > 0) ? dc.traits : extractCharTraits(diyTxt);
+          records.push([dc.name, Array.isArray(dc.keys) && dc.keys.length > 0 ? dc.keys : [dc.name], Array.isArray(dc.sec) ? dc.sec : [], diyTxt, 0, 0, String(origDiyCid).split('::')[0], wt, origDiyCid, diyTraits]);
+          if (diyTxt) cachePutContent(idxNew, diyTxt);
+        }
+      }
+    } else records = baseRecs;
+    const skipMainBigram = (records.length >= 2000) && Boolean((topWin.Worker || (typeof Worker === 'function' ? Worker : null)) && (topWin.Blob || (typeof Blob === 'function' ? Blob : null)) && (topWin.URL || (typeof URL !== 'undefined' ? URL : null)) && typeof (topWin.URL || URL).createObjectURL === 'function');
+    bigramMap = new Map(); shortList = []; mainBigramReleased = skipMainBigram;
+    recordWorkTag = new Array(records.length); recordIds = new Array(records.length); recordTraits = new Int32Array(records.length);
+    searchHaystack = []; searchHaystackBuilt = false; charFoldCacheKey = ''; charFoldCacheGroups = null;
+    scanStamp = new Uint32Array(records.length); scanEpoch = 0; idToIdx = new Map();
+    packOutfitTaxonomy = (pack.outfitTaxonomy && Array.isArray(pack.outfitTaxonomy.cats)) ? pack.outfitTaxonomy : null;
+    outfitSubToCatName = new Map(); outfitSubToName = new Map();
+    if (packOutfitTaxonomy) {
+      for (const c of packOutfitTaxonomy.cats) for (const pair of (c.subs || [])) if (Array.isArray(pair) && pair[0]) { outfitSubToCatName.set(pair[0], c.name || ''); outfitSubToName.set(pair[0], pair[1] || ''); }
+    }
+    if (!(await maybeYield())) return false;
+    buildOutfitIndex(Array.isArray(pack.outfits) ? pack.outfits : []);
+    selectedOutfitOrigin = 'all';
+    if (!(await maybeYield())) return false;
+    let __traitsMissingCnt = 0;
+    for (let i = 0; i < records.length; i++) {
+      if ((i & 2047) === 2047 && !(await maybeYield())) return false;
+      const rec = records[i], keys = rec[1], content = rec[3], volName = packMeta.volumes[rec[5] || 0] || '';
+      if (typeof rec[9] === 'number' && rec[9] > 0) recordTraits[i] = rec[9];
+      else if (typeof content === 'string' && content.length > 0) recordTraits[i] = extractCharTraits(content);
+      else __traitsMissingCnt++;
+      const cid = computeCanonicalId(rec);
+      recordIds[i] = cid;
+      if (!idToIdx.has(cid)) idToIdx.set(cid, i);
+      recordWorkTag[i] = (typeof rec[7] === 'string' && rec[7]) ? rec[7] : extractWorkTag(content, volName);
+      if (skipMainBigram || !Array.isArray(keys)) continue;
+      let addedShort = false, bg0 = '', bg1 = '', bg2 = '', bg3 = '', bgExtra = null, bgCount = 0;
+      for (let j = 0; j < keys.length; j++) {
+        const k = keys[j];
+        if (typeof k !== 'string' || !k) continue;
+        const kl = k.toLowerCase();
+        if (kl.length === 1) { if (!addedShort) { shortList.push(i); addedShort = true; } }
+        else {
+          const bg = pickSmartBigram(kl);
+          const dup = (bgCount > 0 && bg === bg0) || (bgCount > 1 && bg === bg1) || (bgCount > 2 && bg === bg2) || (bgCount > 3 && bg === bg3) || Boolean(bgExtra && bgExtra.has(bg));
+          if (!dup) {
+            if (bgCount === 0) bg0 = bg; else if (bgCount === 1) bg1 = bg; else if (bgCount === 2) bg2 = bg; else if (bgCount === 3) bg3 = bg; else { if (!bgExtra) bgExtra = new Set(); bgExtra.add(bg); }
+            bgCount++;
+            let arr = bigramMap.get(bg);
+            if (!arr) { arr = []; bigramMap.set(bg, arr); }
+            arr.push(i);
+          }
+        }
+      }
+    }
+    const __biT1 = performance.now();
+    if (!(await maybeYield())) return false;
+    syncUniqueNamesAndWorkCatalog();
+    if (selectedWorkTag && !workByTag.has(selectedWorkTag)) { selectedWorkTag = ''; selectedFacetIdx = 0; selectedFacetGroup = 'all'; worksViewMode = 'dir'; charPage = 1; }
+    if (Array.isArray(cfg.legacyPinnedIndices) && cfg.legacyPinnedIndices.length > 0 && records.length > 0) {
+      const migrated = new Set(cfg.pinnedIds);
+      for (const oldIdx of cfg.legacyPinnedIndices) if (oldIdx >= 0 && oldIdx < recordIds.length && recordIds[oldIdx]) migrated.add(recordIds[oldIdx]);
+      cfg.pinnedIds = Array.from(migrated); cfg.legacyPinnedIndices = []; saveCfg();
+    }
+    const __biT3 = performance.now();
+    traitsHydrated = (__traitsMissingCnt === 0);
+    perfStats.buildIndexMs = Number((__biT3 - __biT0).toFixed(1));
+    perfStats.buildPhases = `切片×${sliceCount}(主循环${(__biT1 - __biT0).toFixed(0)}ms${skipMainBigram ? '·免2-gram' : ''} + 目录${(__biT3 - __biT1).toFixed(0)}ms)`;
+    try { scanWorkerInitTimer = setTimeout(() => { scanWorkerInitTimer = null; initScanWorker(); }, 120); } catch {}
+    return true;
+  }
+
+  function applyDiyIncrementalUpdate() {
+    const basePack = lastLoadedPackRef;
+    if (!basePack || !Array.isArray(basePack.records) || baseRecordCount === 0) {
+      buildIndex(basePack || { version: 'diy-only', count: 0, volumes: [], records: [], workMeta: {}, outfits: [] });
+      return { mode: 'full' };
+    }
+    const baseRecs = basePack.records;
+    if (records === baseRecs) records = baseRecs.slice();
+    packWorkMeta = { ...basePackWorkMeta };
+    const nextOverridden = new Set(), upserts = [];
+    for (const idx of trackedOverriddenBaseIdxs) {
+      if (idx < 0 || idx >= baseRecordCount) continue;
+      const origR = baseRecs[idx], origCid = computeCanonicalId(origR);
+      if (!cfg.diyOverrides || !cfg.diyOverrides[origCid]) {
+        records[idx] = origR;
+        const volName = (packMeta && packMeta.volumes && packMeta.volumes[origR[5] || 0]) || '';
+        const wtag = (typeof origR[7] === 'string' && origR[7]) ? origR[7] : extractWorkTag(origR[3], volName);
+        const trait = (typeof origR[9] === 'number' && origR[9] > 0) ? origR[9] : (origR[3] ? extractCharTraits(origR[3]) : 0);
+        recordWorkTag[idx] = wtag; recordIds[idx] = origCid;
+        if (idx < recordTraits.length) recordTraits[idx] = trait;
+        upserts.push({ idx, rec: [origR[0], origR[1], origR[2], origR[4] || 0, origR[5] || 0], wtag, cid: origCid, trait });
+      }
+    }
+    if (cfg.diyOverrides && typeof cfg.diyOverrides === 'object') {
+      for (const [ovCid, ov] of Object.entries(cfg.diyOverrides)) {
+        if (!ov) continue;
+        let idx = idToIdx.has(ovCid) ? idToIdx.get(ovCid) : -1;
+        if (idx < 0 || idx >= baseRecordCount) {
+          for (let i = 0; i < baseRecordCount; i++) if (computeCanonicalId(baseRecs[i]) === ovCid) { idx = i; break; }
+        }
+        if (idx < 0 || idx >= baseRecordCount) continue;
+        nextOverridden.add(idx);
+        const r = baseRecs[idx], volName = (packMeta && packMeta.volumes && packMeta.volumes[r[5] || 0]) || '';
+        const ctag = (typeof r[6] === 'string' && r[6]) ? r[6] : extractCtag(r[3]);
+        const wtag = (typeof r[7] === 'string' && r[7]) ? r[7] : extractWorkTag(r[3], volName);
+        const ovHas = typeof ov.content === 'string' && ov.content.trim().length > 0;
+        const ovTraits = ovHas ? extractCharTraits(ov.content) : ((typeof r[9] === 'number' && r[9] > 0) ? r[9] : (recordTraits[idx] || 0));
+        const nextRow = [ov.name || r[0], Array.isArray(ov.keys) && ov.keys.length > 0 ? ov.keys : r[1], Array.isArray(ov.sec) ? ov.sec : r[2], ovHas ? ov.content : r[3], r[4] || 0, r[5] || 0, ctag, wtag, ovCid, ovTraits];
+        records[idx] = nextRow; recordWorkTag[idx] = wtag; recordIds[idx] = ovCid;
+        if (idx < recordTraits.length) recordTraits[idx] = ovTraits;
+        if (ovHas) cachePutContent(idx, ov.content);
+        upserts.push({ idx, rec: [nextRow[0], nextRow[1], nextRow[2], nextRow[4] || 0, nextRow[5] || 0], wtag, cid: ovCid, trait: ovTraits });
+      }
+    }
+    trackedOverriddenBaseIdxs = nextOverridden;
+    records.length = baseRecordCount; recordWorkTag.length = baseRecordCount; recordIds.length = baseRecordCount;
+    const tailCustom = [];
+    if (Array.isArray(cfg.diyCustomChars) && cfg.diyCustomChars.length > 0) {
+      if (!packWorkMeta['diy_custom']) packWorkMeta['diy_custom'] = ['other', '我的 DIY 自建', 2026, '我的 DIY 自建'];
+      for (let c = 0; c < cfg.diyCustomChars.length; c++) {
+        const dc = cfg.diyCustomChars[c], wt = (dc.wtag || 'diy_custom').trim() || 'diy_custom';
+        if (wt !== 'diy_custom' && dc.workCn && !packWorkMeta[wt]) packWorkMeta[wt] = ['other', '我的 DIY 自建', 2026, dc.workCn];
+        const idxNew = records.length, origDiyCid = dc.cid || `diy_${c}::${normName(dc.name)}`, diyTxt = String(dc.content || '');
+        const diyTraits = (typeof dc.traits === 'number' && dc.traits > 0) ? dc.traits : extractCharTraits(diyTxt);
+        const row = [dc.name, Array.isArray(dc.keys) && dc.keys.length > 0 ? dc.keys : [dc.name], Array.isArray(dc.sec) ? dc.sec : [], diyTxt, 0, 0, String(origDiyCid).split('::')[0], wt, origDiyCid, diyTraits];
+        records.push(row); recordWorkTag.push(wt); recordIds.push(origDiyCid);
+        if (diyTxt) cachePutContent(idxNew, diyTxt);
+        tailCustom.push({ rec: [row[0], row[1], row[2], 0, 0], wtag: wt, cid: origDiyCid, trait: diyTraits });
+      }
+    }
+    const nextTraits = new Int32Array(records.length);
+    nextTraits.set(recordTraits.subarray(0, Math.min(recordTraits.length, baseRecordCount)));
+    for (let t = 0; t < tailCustom.length; t++) nextTraits[baseRecordCount + t] = tailCustom[t].trait || 0;
+    recordTraits = nextTraits;
+    if (scanStamp.length < records.length) { scanStamp = new Uint32Array(records.length); scanEpoch = 0; }
+    idToIdx = new Map();
+    for (let i = 0; i < recordIds.length; i++) if (!idToIdx.has(recordIds[i])) idToIdx.set(recordIds[i], i);
+    searchHaystack = []; searchHaystackBuilt = false; charFoldCacheKey = ''; charFoldCacheGroups = null;
+    scopeExtraCacheKey = ''; scopeExtraCacheMap = new Map();
+    diyRevision++;
+    syncUniqueNamesAndWorkCatalog();
+    if (!mainBigramReleased) { bigramMap.clear(); shortList = []; ensureMainBigramIndex(); }
+    const patched = typeof postWorkerDiyPatch === 'function' ? postWorkerDiyPatch({ baseCount: baseRecordCount, upserts, tailCustom }) : false;
+    return { mode: patched ? 'worker-patch' : 'main-only', upserts: upserts.length, tailCustom: tailCustom.length };
+  }
+
   async function hydrateTraitsFromChunksIfNeeded() {
     if (traitsHydrated || !isHotSplitMode || baseRecordCount === 0) return;
-    if (traitsHydratePromise && traitsHydrateVer === indexVersion) {
-      await traitsHydratePromise;
-      return;
-    }
+    if (traitsHydratePromise && traitsHydrateVer === indexVersion) { await traitsHydratePromise; return; }
     const myVer = indexVersion;
     const run = (async () => {
       let hadError = false;
       try {
+        const needChunks = new Map();
+        for (let i = 0; i < baseRecordCount; i++) {
+          if (!recordTraits[i]) {
+            const ref = resolveCharChunkRef(i);
+            let ent = needChunks.get(ref.key);
+            if (!ent) { ent = { base: ref.base, list: [] }; needChunks.set(ref.key, ent); }
+            ent.list.push(i);
+          }
+        }
+        if (needChunks.size === 0) { if (myVer === indexVersion && !isDestroyed) traitsHydrated = true; return; }
         const db = await openDB();
         if (!db.objectStoreNames.contains(DB_CHUNK_STORE)) { db.close(); return; }
-        const totalChunks = Math.ceil(baseRecordCount / CHUNK_SIZE);
         await new Promise((resolve) => {
           const tx = db.transaction(DB_CHUNK_STORE, 'readonly');
           const store = tx.objectStore(DB_CHUNK_STORE);
           let done = 0;
-          const step = () => { if (++done >= totalChunks) { db.close(); resolve(); } };
-          for (let cid = 0; cid < totalChunks; cid++) {
-            const req = store.get(`chunk_${cid}`);
+          const totalReqs = needChunks.size;
+          const step = () => { if (++done >= totalReqs) { db.close(); resolve(); } };
+          for (const [ckey, ent] of needChunks.entries()) {
+            const req = store.get(ckey);
             req.onsuccess = () => {
               try {
                 if (myVer === indexVersion && !isDestroyed) {
-                  if (!req.result) {
-                    hadError = true;
-                  } else {
-                    const arr = typeof req.result === 'string' ? JSON.parse(req.result) : req.result;
-                    if (!Array.isArray(arr)) {
-                      hadError = true;
-                    } else {
-                      const base = cid * CHUNK_SIZE;
-                      const lim = Math.min(baseRecordCount, base + arr.length);
-                      for (let i = base; i < lim; i++) {
-                        if (!recordTraits[i] && typeof arr[i - base] === 'string') {
-                          recordTraits[i] = extractCharTraits(arr[i - base]);
-                        }
+                  const arr = req.result ? (typeof req.result === 'string' ? JSON.parse(req.result) : req.result) : null;
+                  if (!Array.isArray(arr)) hadError = true;
+                  else {
+                    for (let k = 0; k < ent.list.length; k++) {
+                      const idx = ent.list[k], txt = arr[idx - ent.base];
+                      if (!recordTraits[idx] && typeof txt === 'string') {
+                        const mask = extractCharTraits(txt);
+                        recordTraits[idx] = mask;
+                        if (Array.isArray(records[idx]) && !(records[idx][9] > 0)) records[idx][9] = mask;
                       }
                     }
                   }
                 }
-              } catch {
-                hadError = true;
-              }
+              } catch { hadError = true; }
               step();
             };
             req.onerror = () => { hadError = true; step(); };
           }
         });
         if (myVer === indexVersion && !isDestroyed && !hadError) traitsHydrated = true;
-      } catch {
-        hadError = true;
-      } finally {
-        if (traitsHydratePromise === run) {
-          traitsHydratePromise = null;
-          traitsHydrateVer = -1;
-        }
+      } catch { hadError = true; } finally {
+        if (traitsHydratePromise === run) { traitsHydratePromise = null; traitsHydrateVer = -1; }
       }
     })();
-    traitsHydratePromise = run;
-    traitsHydrateVer = myVer;
+    traitsHydratePromise = run; traitsHydrateVer = myVer;
     await run;
     if (!traitsHydrated && !isDestroyed && myVer !== indexVersion && isHotSplitMode && baseRecordCount > 0) {
       await hydrateTraitsFromChunksIfNeeded();
     }
   }
-

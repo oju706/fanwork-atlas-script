@@ -1616,8 +1616,19 @@
       }
     }
     if (tagZhDict && results.length < limit * 2) {
-      for (const [en, zh] of Object.entries(tagZhDict.d)) addMatch(en, String(zh || ''), '词典', 8, '');
-      for (const [en, zh] of Object.entries(tagZhDict.a)) addMatch(en, String(zh || ''), '词典', 0, '');
+      if (typeof tagZhSearchFast === 'function' && tagZhDict.colV1 === 1) {
+        const fastHits = tagZhSearchFast(q, limit * 3);
+        for (let i = 0; i < fastHits.length; i++) {
+          const h = fastHits[i];
+          if (!seen.has(h.norm)) {
+            seen.add(h.norm);
+            results.push({ en: h.en, zh: h.zh, cat: '词典', srcCode: '', score: h.score });
+          }
+        }
+      } else {
+        for (const [en, zh] of Object.entries(tagZhDict.d || {})) addMatch(en, String(zh || ''), '词典', 8, '');
+        for (const [en, zh] of Object.entries(tagZhDict.a || {})) addMatch(en, String(zh || ''), '词典', 0, '');
+      }
     }
 
     results.sort((a, b) => b.score - a.score || a.en.length - b.en.length);

@@ -465,7 +465,7 @@
     if (!eggCfg.enabled) return;
     if (!eggClickInterceptorBound) {
       try {
-        topDoc.addEventListener('click', eggPreImageClickInterceptor, true);
+        topDoc.addEventListener('click', eggPreImageClickInterceptor, typeof getLifecycleOpts === 'function' ? getLifecycleOpts(true) : true);
         eggClickInterceptorBound = true;
       } catch {}
     }

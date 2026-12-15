@@ -5,9 +5,55 @@
 'use strict';
 
 let recs = [], wtags = [], cids = [], volNames = [], traitsArr = null;
-let namesLower = [], keysLowerArr = [];
-let bigramMap = new Map(), charMap = new Map(), uniqueBaseFullNames = new Set();
+let namesLower = [], keysLowerArr = [], recBigrams = [], recChars = [];
+let bigramMap = new Map(), charMap = new Map(), bgFreq = new Map(), baseCjkKeyFreq = new Map(), uniqueBaseFullNames = new Set();
 let scanStamp = new Uint32Array(0), scanEpoch = 0;
+const GENERIC_FULLNAME_BLOCK_W = new Set([
+  '流浪者','开拓者','旅行者','漂泊者','指挥官','管理员','制作人','审神者','魔法少女',
+  '圣骑士','大魔法师','机器人','女主角','男主角','学生会长','大小姐','骑士团长','黑衣人',
+  '神秘人','吸血鬼','堕天使','大天使','美少女','女忍者','小恶魔','召唤师','冒险者',
+  '驯兽师','阴阳师','驱魔师','赏金猎人','雇佣兵','暗杀者','狙击手','炼金术士','占星术士',
+  '司令官','女高中生','小学生','中学生','大学生','上班族','服务员','调酒师','设计师',
+  '漫画家','小说家','科学家','青梅竹马','未婚妻','未婚夫','史莱姆','哥布林','兔女郎',
+  '机械人','外星人','超能力者','时空旅者','守墓人','引路人','守门人','观察者','记录者',
+  '执行官','审判官','仲裁者','老板娘','服务生','快递员','外卖员','程序员','飞行员',
+  '宇航员','潜水员','消防员','救生员','运动员','拳击手','魔术师','占卜师','药剂师',
+  '锻造师','工程师','建筑师','摄影师','吉他手','贝斯手','键盘手','小提琴手','钢琴家',
+  '大提琴手','指挥家','作曲家','作词家','经纪人','主持人','解说员','训练员','饲养员',
+  '甜点师','面包师','咖啡师','茶艺师','花艺师','牧羊人','吟游诗人','死灵法师','狂战士',
+  '弓箭手','飞行兵','装甲兵','特种兵','不良少年','不良少女','天然呆','中二病'
+]);
+function countCjkCharsW(str){
+  let c = 0;
+  for(let i=0;i<str.length;i++){
+    const code = str.charCodeAt(i);
+    if(code >= 0x4e00 && code <= 0x9fff) c++;
+  }
+  return c;
+}
+function insertSortedUnique(arr, idx){
+  const len = arr.length;
+  if(len === 0 || arr[len - 1] < idx){ arr.push(idx); return; }
+  let lo = 0, hi = len - 1;
+  while(lo <= hi){
+    const mid = (lo + hi) >>> 1;
+    const v = arr[mid];
+    if(v === idx) return;
+    if(v < idx) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  arr.splice(lo, 0, idx);
+}
+function removeSorted(arr, idx){
+  let lo = 0, hi = arr.length - 1;
+  while(lo <= hi){
+    const mid = (lo + hi) >>> 1;
+    const v = arr[mid];
+    if(v === idx){ arr.splice(mid, 1); return; }
+    if(v < idx) lo = mid + 1;
+    else hi = mid - 1;
+  }
+}
 const wholeWordReCache = new Map();
 const RE_SKIN = /(泳装|比基尼|水着|私服|便服|常服|校服|制服|花嫁|婚纱|新娘|礼服|晚礼服|万圣|圣诞|新年|春节|正月|情人节|女仆|兔女郎|旗袍|浴衣|和服|睡衣|运动服|体操服|舞台|演出|战斗服|装甲|联动|初始|衣装|一破|二破|三破|满破|灵基|再临|夏装|冬装|秋装|春装|日常|打工|客服|面具|形态|变身|觉醒|律者|幼年|成年|五年后|赛车|偶像|乐队|泳池|温泉|校园|女巫|修女|护士|警服|军服|西装|斗篷|cos|ver\.|lv\.)/i;
 function escapeRe(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -39,21 +85,214 @@ function matchKey(kw, text, textLower, cs, ww){
   }
   return cs ? text.includes(kw) : textLower.includes(kw.toLowerCase());
 }
-function buildWorkerBigram(modeLabel, t0){
+function updateBaseFullNameDelta(rec, delta){
+  if(!rec) return;
+  const rName = String(rec[0] || '');
+  if(rName.indexOf('（') !== -1 || rName.indexOf('(') !== -1) return;
+  const rKeys = rec[1];
+  if(!Array.isArray(rKeys)) return;
+  for(let j=0;j<rKeys.length;j++){
+    const rawK = rKeys[j];
+    if(typeof rawK !== 'string' || rawK.length < 3) continue;
+    if(countCjkCharsW(rawK) < 3) continue;
+    const kl = rawK.trim().toLowerCase();
+    if(!kl || GENERIC_FULLNAME_BLOCK_W.has(kl)) continue;
+    const nextCnt = (baseCjkKeyFreq.get(kl) || 0) + delta;
+    if(nextCnt <= 0){
+      baseCjkKeyFreq.delete(kl);
+      uniqueBaseFullNames.delete(kl);
+    } else {
+      baseCjkKeyFreq.set(kl, nextCnt);
+      if(nextCnt === 1) uniqueBaseFullNames.add(kl);
+      else uniqueBaseFullNames.delete(kl);
+    }
+  }
+}
+function unindexWorkerRecord(idx){
+  const oldRec = recs[idx];
+  if(oldRec) updateBaseFullNameDelta(oldRec, -1);
+  const kls = keysLowerArr[idx];
+  if(Array.isArray(kls)){
+    for(let j=0;j<kls.length;j++){
+      const kl = kls[j];
+      if(kl && kl.length >= 2){
+        for(let p=0;p<kl.length-1;p++){
+          const bg = kl.slice(p, p+2);
+          const nf = (bgFreq.get(bg) || 1) - 1;
+          if(nf <= 0) bgFreq.delete(bg);
+          else bgFreq.set(bg, nf);
+        }
+      }
+    }
+  }
+  const oldBgs = recBigrams[idx];
+  if(Array.isArray(oldBgs)){
+    for(let b=0;b<oldBgs.length;b++){
+      const arr = bigramMap.get(oldBgs[b]);
+      if(arr){
+        removeSorted(arr, idx);
+        if(arr.length === 0) bigramMap.delete(oldBgs[b]);
+      }
+    }
+  }
+  const oldChs = recChars[idx];
+  if(Array.isArray(oldChs)){
+    for(let c=0;c<oldChs.length;c++){
+      const carr = charMap.get(oldChs[c]);
+      if(carr){
+        removeSorted(carr, idx);
+        if(carr.length === 0) charMap.delete(oldChs[c]);
+      }
+    }
+  }
+  recBigrams[idx] = null;
+  recChars[idx] = null;
+}
+function indexWorkerRecord(idx){
+  const r = recs[idx];
+  if(!r){ namesLower[idx] = ''; keysLowerArr[idx] = []; recBigrams[idx] = null; recChars[idx] = null; return; }
+  namesLower[idx] = String(r[0] || '').toLowerCase();
+  updateBaseFullNameDelta(r, 1);
+  const keys = r[1];
+  if(!Array.isArray(keys) || keys.length === 0){
+    keysLowerArr[idx] = [];
+    recBigrams[idx] = null;
+    recChars[idx] = null;
+    return;
+  }
+  const kls = new Array(keys.length);
+  for(let j=0;j<keys.length;j++){
+    const k = keys[j];
+    const kl = (typeof k === 'string' && k) ? k.toLowerCase() : '';
+    kls[j] = kl;
+    if(kl.length >= 2){
+      for(let p=0;p<kl.length-1;p++){
+        const bg = kl.slice(p, p+2);
+        bgFreq.set(bg, (bgFreq.get(bg) || 0) + 1);
+      }
+    }
+  }
+  keysLowerArr[idx] = kls;
+  const myBgs = [];
+  let myChs = null;
+  for(let j=0;j<kls.length;j++){
+    const kl = kls[j];
+    const klen = kl.length;
+    if(klen === 0) continue;
+    if(klen === 1){
+      if(!myChs) myChs = [];
+      if(myChs.indexOf(kl) === -1){
+        myChs.push(kl);
+        let carr = charMap.get(kl);
+        if(!carr){ carr = []; charMap.set(kl, carr); }
+        insertSortedUnique(carr, idx);
+      }
+    } else {
+      let bestBg = kl.slice(0, 2);
+      if(klen >= 3){
+        let bestF = bgFreq.get(bestBg) || 1;
+        for(let p=1;p<klen-1;p++){
+          const cand = kl.slice(p, p+2);
+          const f = bgFreq.get(cand) || 1;
+          if(f < bestF){ bestF = f; bestBg = cand; if(bestF <= 1) break; }
+        }
+      }
+      if(myBgs.indexOf(bestBg) === -1){
+        myBgs.push(bestBg);
+        let arr = bigramMap.get(bestBg);
+        if(!arr){ arr = []; bigramMap.set(bestBg, arr); }
+        insertSortedUnique(arr, idx);
+      }
+    }
+  }
+  recBigrams[idx] = myBgs.length ? myBgs : null;
+  recChars[idx] = myChs;
+}
+function applyDiyPatchInWorker(patch){
+  if(!patch || typeof patch !== 'object') return;
+  const bCnt = (Number.isInteger(patch.baseCount) && patch.baseCount >= 0 && patch.baseCount <= recs.length)
+    ? patch.baseCount
+    : recs.length;
+  for(let i = recs.length - 1; i >= bCnt; i--){
+    unindexWorkerRecord(i);
+  }
+  recs.length = bCnt;
+  wtags.length = bCnt;
+  cids.length = bCnt;
+  namesLower.length = bCnt;
+  keysLowerArr.length = bCnt;
+  recBigrams.length = bCnt;
+  recChars.length = bCnt;
+  const upserts = Array.isArray(patch.upserts) ? patch.upserts : [];
+  for(let k=0;k<upserts.length;k++){
+    const u = upserts[k];
+    if(!u || !Number.isInteger(u.idx) || u.idx < 0 || u.idx >= bCnt || !Array.isArray(u.rec)) continue;
+    unindexWorkerRecord(u.idx);
+    recs[u.idx] = u.rec;
+    wtags[u.idx] = String(u.wtag || '');
+    cids[u.idx] = String(u.cid || '');
+    indexWorkerRecord(u.idx);
+  }
+  const tail = Array.isArray(patch.tailCustom) ? patch.tailCustom : [];
+  for(let t=0;t<tail.length;t++){
+    const c = tail[t];
+    if(!c || !Array.isArray(c.rec)) continue;
+    const nIdx = recs.length;
+    recs.push(c.rec);
+    wtags.push(String(c.wtag || ''));
+    cids.push(String(c.cid || ''));
+    indexWorkerRecord(nIdx);
+  }
+  if(scanStamp.length < recs.length){
+    scanStamp = new Uint32Array(recs.length);
+    scanEpoch = 0;
+  } else {
+    for(let i=bCnt;i<scanStamp.length;i++) scanStamp[i] = 0;
+  }
+  if(traitsArr){
+    const nextT = new Int32Array(recs.length);
+    nextT.set(traitsArr.subarray(0, Math.min(traitsArr.length, bCnt)));
+    for(let k=0;k<upserts.length;k++){
+      const u = upserts[k];
+      if(u && Number.isInteger(u.idx) && u.idx >= 0 && u.idx < bCnt && typeof u.trait === 'number'){
+        nextT[u.idx] = u.trait;
+      }
+    }
+    for(let t=0;t<tail.length;t++){
+      const c = tail[t];
+      if(c && typeof c.trait === 'number' && (bCnt + t) < nextT.length){
+        nextT[bCnt + t] = c.trait;
+      }
+    }
+    traitsArr = nextT;
+  }
+}
+function buildWorkerBigram(modeLabel, t0, deferReady){
   const n = recs.length;
-  bigramMap = new Map(); charMap = new Map();
+  bigramMap = new Map(); charMap = new Map(); bgFreq = new Map(); baseCjkKeyFreq = new Map();
+  const hasExplicitUnique = uniqueBaseFullNames && uniqueBaseFullNames.size > 0;
+  if(!hasExplicitUnique) uniqueBaseFullNames = new Set();
   namesLower = new Array(n); keysLowerArr = new Array(n);
+  recBigrams = new Array(n); recChars = new Array(n);
   scanStamp = new Uint32Array(n); scanEpoch = 0;
-  const bgFreq = new Map();
   for(let i=0;i<n;i++){
-    namesLower[i] = String(recs[i][0] || '').toLowerCase();
-    const keys = recs[i][1];
+    const r = recs[i];
+    namesLower[i] = String(r[0] || '').toLowerCase();
+    const rName = String(r[0] || '');
+    const isBase = rName.indexOf('（') === -1 && rName.indexOf('(') === -1;
+    const keys = r[1];
     if(!Array.isArray(keys) || keys.length === 0){ keysLowerArr[i] = []; continue; }
     const kls = new Array(keys.length);
     for(let j=0;j<keys.length;j++){
       const k = keys[j];
       const kl = (typeof k === 'string' && k) ? k.toLowerCase() : '';
       kls[j] = kl;
+      if(isBase && typeof k === 'string' && k.length >= 3 && countCjkCharsW(k) >= 3){
+        const cjkKey = k.trim().toLowerCase();
+        if(cjkKey && !GENERIC_FULLNAME_BLOCK_W.has(cjkKey)){
+          baseCjkKeyFreq.set(cjkKey, (baseCjkKeyFreq.get(cjkKey) || 0) + 1);
+        }
+      }
       const klen = kl.length;
       if(klen >= 2){
         for(let p=0;p<klen-1;p++){
@@ -64,19 +303,25 @@ function buildWorkerBigram(modeLabel, t0){
     }
     keysLowerArr[i] = kls;
   }
+  if(!hasExplicitUnique){
+    for(const [ck, cnt] of baseCjkKeyFreq.entries()){
+      if(cnt === 1) uniqueBaseFullNames.add(ck);
+    }
+  }
   for(let i=0;i<n;i++){
     const kls = keysLowerArr[i];
     if(!kls || kls.length === 0) continue;
     let bg0='', bg1='', bg2='', bg3='', bgExtra=null, bgCnt=0;
+    let myBgs = null;
     let chSeen = null;
     for(let j=0;j<kls.length;j++){
       const kl = kls[j];
       const klen = kl.length;
       if(klen === 0) continue;
       if(klen === 1){
-        if(!chSeen) chSeen = new Set();
-        if(!chSeen.has(kl)){
-          chSeen.add(kl);
+        if(!chSeen) chSeen = [];
+        if(chSeen.indexOf(kl) === -1){
+          chSeen.push(kl);
           let carr = charMap.get(kl);
           if(!carr){ carr = []; charMap.set(kl, carr); }
           carr.push(i);
@@ -95,14 +340,20 @@ function buildWorkerBigram(modeLabel, t0){
         if(!dup){
           if(bgCnt===0)bg0=bestBg; else if(bgCnt===1)bg1=bestBg; else if(bgCnt===2)bg2=bestBg; else if(bgCnt===3)bg3=bestBg; else { if(!bgExtra)bgExtra=new Set(); bgExtra.add(bestBg); }
           bgCnt++;
+          if(!myBgs) myBgs = [];
+          myBgs.push(bestBg);
           let arr = bigramMap.get(bestBg);
           if(!arr){ arr=[]; bigramMap.set(bestBg, arr); }
           arr.push(i);
         }
       }
     }
+    recBigrams[i] = myBgs;
+    recChars[i] = chSeen;
   }
-  self.postMessage({ type: 'ready', mode: modeLabel, ms: Number((performance.now()-t0).toFixed(1)) });
+  if(!deferReady){
+    self.postMessage({ type: 'ready', mode: modeLabel, ms: Number((performance.now()-t0).toFixed(1)) });
+  }
 }
 self.onmessage = function(ev){
   const msg = ev.data || {};
@@ -163,7 +414,11 @@ self.onmessage = function(ev){
                       cids = msg.cidsText ? msg.cidsText.split(String.fromCharCode(10)) : [];
                       volNames = Array.isArray(mObj.volumes) ? mObj.volumes : (Array.isArray(msg.volNames) ? msg.volNames : []);
                       uniqueBaseFullNames = new Set(msg.uniqueBaseText ? msg.uniqueBaseText.split(String.fromCharCode(10)) : []);
-                      buildWorkerBigram('IDB分片直读', t0);
+                      buildWorkerBigram('IDB分片直读', t0, Boolean(msg.initDiyPatch));
+                      if (msg.initDiyPatch) {
+                        applyDiyPatchInWorker(msg.initDiyPatch);
+                        self.postMessage({ type: 'ready', mode: 'IDB分片直读+DIY增量', ms: Number((performance.now()-t0).toFixed(1)) });
+                      }
                     } catch { self.postMessage({ type: 'needPayload' }); }
                   }
                 };
@@ -193,7 +448,11 @@ self.onmessage = function(ev){
               cids = msg.cidsText ? msg.cidsText.split(String.fromCharCode(10)) : [];
               volNames = Array.isArray(p.volumes) ? p.volumes : [];
               uniqueBaseFullNames = new Set(msg.uniqueBaseText ? msg.uniqueBaseText.split(String.fromCharCode(10)) : []);
-              buildWorkerBigram('IDB直读', t0);
+              buildWorkerBigram('IDB直读', t0, Boolean(msg.initDiyPatch));
+              if (msg.initDiyPatch) {
+                applyDiyPatchInWorker(msg.initDiyPatch);
+                self.postMessage({ type: 'ready', mode: 'IDB直读+DIY增量', ms: Number((performance.now()-t0).toFixed(1)) });
+              }
             } catch { self.postMessage({ type: 'needPayload' }); }
           };
         } catch { try { db.close(); } catch {} self.postMessage({ type: 'needPayload' }); }
@@ -218,6 +477,14 @@ self.onmessage = function(ev){
     buildWorkerBigram('标准克隆', t0);
     return;
   }
+  if(msg.type === 'diyPatch'){
+    const t0 = performance.now();
+    applyDiyPatchInWorker(msg);
+    if(msg.id !== undefined){
+      self.postMessage({ type: 'diyPatchRes', id: msg.id, count: recs.length, ms: Number((performance.now()-t0).toFixed(2)) });
+    }
+    return;
+  }
   if(msg.type === 'syncTraits'){
     if(msg.traitsBuf) traitsArr = new Int32Array(msg.traitsBuf);
     return;
@@ -232,7 +499,6 @@ self.onmessage = function(ev){
     const hasTrait = Boolean(gNeed || hNeed || eNeed);
     if(!q || recs.length === 0){ self.postMessage({ type: 'searchRes', id: msg.id, indices: [], ms: 0 }); return; }
     const out = [];
-    const seen = new Set();
     const matchTraitW = (idx) => {
       if(!hasTrait) return true;
       const m = (traitsArr && idx < traitsArr.length) ? traitsArr[idx] : 0;
@@ -250,23 +516,8 @@ self.onmessage = function(ev){
       }
       return false;
     };
-    if(q.length >= 2){
-      let bestBucket = null;
-      for(let p=0;p<q.length-1;p++){
-        const b = bigramMap.get(q.slice(p, p+2));
-        if(b && (!bestBucket || b.length < bestBucket.length)) bestBucket = b;
-      }
-      if(bestBucket){
-        for(let b=0;b<bestBucket.length && out.length<limit;b++){
-          const idx = bestBucket[b];
-          if(!seen.has(idx) && matchRec(idx)){ seen.add(idx); out.push(idx); }
-        }
-      }
-    }
-    if(out.length < limit){
-      for(let i=0;i<recs.length && out.length<limit;i++){
-        if(!seen.has(i) && matchRec(i)){ seen.add(i); out.push(i); }
-      }
+    for(let i=0;i<recs.length && out.length<limit;i++){
+      if(matchRec(i)) out.push(i);
     }
     self.postMessage({ type: 'searchRes', id: msg.id, indices: out, ms: Number((performance.now()-t0).toFixed(2)) });
     return;

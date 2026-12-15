@@ -16,35 +16,68 @@
   function setupFloatDrag(btn) {
     let startY = 0;
     let startPct = cfg.floatTopPct;
+    let dragging = false;
     let moved = false;
+    let activePointerId = null;
+    let suppressClickUntil = 0;
+    btn.style.touchAction = 'none';
 
     const onStart = (clientY) => {
       startY = clientY;
       startPct = cfg.floatTopPct;
+      dragging = true;
       moved = false;
     };
     const onMove = (clientY) => {
+      if (!dragging) return;
       const dy = clientY - startY;
       if (Math.abs(dy) > 6) moved = true;
       if (!moved) return;
-      const vh = topWin.innerHeight || 700;
+      const vh = Math.max(240, topWin.innerHeight || 700);
       cfg.floatTopPct = clampInt(startPct + (dy / vh) * 100, 12, 88, 74);
       btn.style.top = `${cfg.floatTopPct}%`;
     };
     const onEnd = () => {
-      if (moved) saveCfg();
+      if (!dragging) return;
+      dragging = false;
+      if (moved) {
+        suppressClickUntil = Date.now() + 260;
+        saveCfg();
+      }
     };
 
-    btn.addEventListener('touchstart', (e) => {
-      if (e.touches && e.touches[0]) onStart(e.touches[0].clientY);
-    }, { passive: true });
-    btn.addEventListener('touchmove', (e) => {
-      if (e.touches && e.touches[0]) onMove(e.touches[0].clientY);
-    }, { passive: true });
-    btn.addEventListener('touchend', onEnd);
+    if (typeof topWin.PointerEvent === 'function' || typeof PointerEvent === 'function') {
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        activePointerId = e.pointerId;
+        try { if (typeof btn.setPointerCapture === 'function') btn.setPointerCapture(e.pointerId); } catch {}
+        onStart(e.clientY);
+      });
+      btn.addEventListener('pointermove', (e) => {
+        if (!dragging || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+        onMove(e.clientY);
+      });
+      const finishPointer = (e) => {
+        if (activePointerId !== null && e.pointerId !== activePointerId) return;
+        try { if (typeof btn.releasePointerCapture === 'function') btn.releasePointerCapture(e.pointerId); } catch {}
+        activePointerId = null;
+        onEnd();
+      };
+      btn.addEventListener('pointerup', finishPointer);
+      btn.addEventListener('pointercancel', finishPointer);
+    } else {
+      btn.addEventListener('touchstart', (e) => {
+        if (e.touches && e.touches[0]) onStart(e.touches[0].clientY);
+      }, { passive: true });
+      btn.addEventListener('touchmove', (e) => {
+        if (e.touches && e.touches[0]) onMove(e.touches[0].clientY);
+      }, { passive: true });
+      btn.addEventListener('touchend', onEnd);
+      btn.addEventListener('touchcancel', onEnd);
+    }
 
     btn.addEventListener('click', (e) => {
-      if (moved) {
+      if (moved || Date.now() < suppressClickUntil) {
         e.preventDefault();
         moved = false;
         return;
@@ -54,7 +87,19 @@
   }
 
   function purgeStaleDOM() {
-    for (const id of [FLOAT_ID, TOAST_ID, BACKDROP_ID, STYLE_ID, MENU_ITEM_ID]) {
+    for (const id of [
+      FLOAT_ID,
+      TOAST_ID,
+      BACKDROP_ID,
+      STYLE_ID,
+      MENU_ITEM_ID,
+      'fg_moyutai_lightbox',
+      'fg_danbooru_confirm_mask',
+      'fg-moyutai-styles-v590',
+      'fg-chatu8-bilingual-style-v570',
+      'fg_egg_extra_css',
+      'fg_chatu8_bi_host',
+    ]) {
       const el = topDoc.getElementById(id);
       if (el && el.parentNode) el.parentNode.removeChild(el);
     }
@@ -76,6 +121,16 @@
     bd.style.setProperty('height', `${vh}px`, 'important');
     md.style.setProperty('--fg-vh', `${vh}px`);
     md.style.maxHeight = vw <= 899 ? '' : `${Math.max(280, vh - 44)}px`;
+    const fullH = topWin.innerHeight || vh;
+    const actEl = topDoc.activeElement;
+    const isTextFocus = Boolean(
+      actEl &&
+      typeof md.contains === 'function' &&
+      md.contains(actEl) &&
+      (actEl.tagName === 'TEXTAREA' || (actEl.tagName === 'INPUT' && !/^(?:checkbox|radio|button|submit|file|range|color)$/i.test(actEl.type || 'text')))
+    );
+    const kbOpen = vw <= 899 && isTextFocus && ((fullH - vh >= 100) || vh <= 480);
+    md.classList.toggle('fg-kb-open', kbOpen);
   }
 
   let vpResizeHandler = null;
@@ -119,7 +174,9 @@
     if (fb) fb.classList.remove('fg-hidden-by-modal');
     // 面板关闭后主动回收长列表 DOM 节点，防止应用久开后内存与排版节点累积
     const modal = topDoc.getElementById(MODAL_ID);
+    if (typeof clearEggShardCache === 'function') clearEggShardCache();
     if (modal) {
+      modal.classList.remove('fg-kb-open');
       const cList = modal.querySelector('#fg_char_list');
       if (cList) cList.innerHTML = '';
       const wChips = modal.querySelector('#fg_work_chips');

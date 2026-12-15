@@ -137,7 +137,8 @@
     const kOut = modal.querySelector('#fg_kpi_outfits');
     if (kOut) {
       kOut.textContent = outfits.length.toLocaleString();
-      modal.querySelector('#fg_kpi_btn_outfits .fg-kpi-label').textContent = '服装库 · 已穿 ' + lastMatchedOutfits.length;
+      const kOutLbl = modal.querySelector('#fg_kpi_btn_outfits .fg-kpi-label');
+      if (kOutLbl) kOutLbl.textContent = '服装库 · 已穿 ' + lastMatchedOutfits.length;
     }
     setVal('#fg_role', cfg.scanRole);
     setVal('#fg_depth', cfg.scanDepth);
@@ -169,9 +170,9 @@
     if (cfg.blockedIds.length === 0) { blockedBatchMode = false; blockedSelIds.clear(); }
 
     const manual = cfg.pinnedIds.length + cfg.pinnedOutfitIds.length;
-    modal.querySelector('#fg_clear_pins').hidden = !manual;
-    modal.querySelector('#fg_manual_count').textContent = manual ? `手动加入 ${cfg.pinnedIds.length} 人 · ${cfg.pinnedOutfitIds.length} 套服装` : '';
-    modal.querySelector('.fg-cast-foot').hidden = !manual && !lastBatchUndo;
+    const clearPinsEl = modal.querySelector('#fg_clear_pins'); if (clearPinsEl) clearPinsEl.hidden = !manual;
+    const manualCntEl = modal.querySelector('#fg_manual_count'); if (manualCntEl) manualCntEl.textContent = manual ? `手动加入 ${cfg.pinnedIds.length} 人 · ${cfg.pinnedOutfitIds.length} 套服装` : '';
+    const castFootEl = modal.querySelector('.fg-cast-foot'); if (castFootEl) castFootEl.hidden = !manual && !lastBatchUndo;
     // 撤销按钮与绿灯区批量工具栏
     const undoBtn = modal.querySelector('#fg_batch_undo_btn');
     if (undoBtn) {

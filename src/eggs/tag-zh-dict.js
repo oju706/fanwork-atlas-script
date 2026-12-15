@@ -71,6 +71,22 @@
     return tagZhNormalizeRemoteMeta(parsed);
   }
 
+  function tagZhGetDictCounts(dictObj) {
+    if (!dictObj || typeof dictObj !== 'object') return { hasDict: false, dCount: 0, aCount: 0, total: 0 };
+    if (dictObj.colV1 === 1 && Array.isArray(dictObj.enCols) && Array.isArray(dictObj.zhCols)) {
+      const total = dictObj.enCols.length;
+      const dCount = Math.min(total, Math.max(0, Number(dictObj.dCount) || 0));
+      const aCount = Math.max(0, total - dCount);
+      return { hasDict: dCount > 0 || total > 0, dCount, aCount, total };
+    }
+    if (dictObj.d && typeof dictObj.d === 'object' && !Array.isArray(dictObj.d)) {
+      const dCount = Object.keys(dictObj.d).length;
+      const aCount = (dictObj.a && typeof dictObj.a === 'object' && !Array.isArray(dictObj.a)) ? Object.keys(dictObj.a).length : 0;
+      return { hasDict: dCount > 0, dCount, aCount, total: dCount + aCount };
+    }
+    return { hasDict: false, dCount: 0, aCount: 0, total: 0 };
+  }
+
   function tagZhEvaluateDictStatus({
     localDict = null,
     localBank = null,
@@ -79,7 +95,8 @@
     remoteError = '',
     sourceKey = '',
   } = {}) {
-    const hasDict = Boolean(localDict && localDict.d && typeof localDict.d === 'object' && Object.keys(localDict.d).length > 0);
+    const dictCounts = tagZhGetDictCounts(localDict);
+    const hasDict = dictCounts.hasDict;
     const hasBank = Boolean(localBank && Array.isArray(localBank.tags) && localBank.tags.length > 0);
     if (!hasDict && !hasBank) {
       return { status: 'unloaded', label: '未下载', badgeCls: 'warn', note: '词典未下载' };
@@ -106,7 +123,7 @@
     );
 
     if (!trustedCloud) {
-      const localDictCount = Object.keys(localDict.d || {}).length + Object.keys(localDict.a || {}).length;
+      const localDictCount = dictCounts.total;
       const localBankCount = localBank.tags.length;
       const localBankSchema = Number(localBank.schema) || 0;
       const remoteBank = remoteMeta.curatedTagBank || {};
@@ -200,12 +217,180 @@
     return JSON.parse(new TextDecoder('utf-8').decode(plain));
   }
 
+  function tagZhSerializeDictForIdb(dict) {
+    if (!dict || typeof dict !== 'object') return dict;
+    if (dict.colV1 === 1 && Array.isArray(dict.enCols) && Array.isArray(dict.zhCols)) {
+      return {
+        colV1: 1,
+        enCols: dict.enCols,
+        zhCols: dict.zhCols,
+        dCount: dict.dCount,
+        aCount: dict.aCount,
+        updatedAt: dict.updatedAt || Date.now(),
+      };
+    }
+    return dict;
+  }
+
+  function tagZhCreateColumnarDict(enCols, zhCols, dCount, aCount, updatedAt) {
+    const count = enCols.length;
+    const lookupIdx = new Map();
+    for (let i = 0; i < count; i++) {
+      const nk = tagZhNormKey(enCols[i]);
+      if (nk && !lookupIdx.has(nk)) lookupIdx.set(nk, i);
+    }
+    return {
+      colV1: 1,
+      enCols,
+      zhCols,
+      dCount,
+      aCount,
+      count,
+      updatedAt: updatedAt || Date.now(),
+      lookupIdx,
+      _gramIdx: null,
+    };
+  }
+
   function tagZhParseDictionary(parsed) {
+    if (
+      parsed &&
+      parsed.colV1 === 1 &&
+      Array.isArray(parsed.enCols) &&
+      Array.isArray(parsed.zhCols) &&
+      parsed.enCols.length === parsed.zhCols.length
+    ) {
+      if (parsed.lookupIdx instanceof Map) return parsed;
+      const total = parsed.enCols.length;
+      const dCnt = Math.min(total, Math.max(0, Number(parsed.dCount) || 0));
+      return tagZhCreateColumnarDict(parsed.enCols, parsed.zhCols, dCnt, Math.max(0, total - dCnt), parsed.updatedAt);
+    }
     const isMap = (value) => value && typeof value === 'object' && !Array.isArray(value);
     if (!isMap(parsed?.d) || (parsed.a != null && !isMap(parsed.a))) {
       throw new Error('中英词典格式异常');
     }
-    return { d: parsed.d, a: parsed.a || {}, updatedAt: parsed.updatedAt || Date.now() };
+    const dKeys = Object.keys(parsed.d);
+    const aObj = parsed.a || {};
+    const aKeys = Object.keys(aObj);
+    const dCount = dKeys.length;
+    const aCount = aKeys.length;
+    const total = dCount + aCount;
+    const enCols = new Array(total);
+    const zhCols = new Array(total);
+    for (let i = 0; i < dCount; i++) {
+      const k = dKeys[i];
+      enCols[i] = k;
+      zhCols[i] = String(parsed.d[k] || '');
+    }
+    for (let j = 0; j < aCount; j++) {
+      const k = aKeys[j];
+      enCols[dCount + j] = k;
+      zhCols[dCount + j] = String(aObj[k] || '');
+    }
+    return tagZhCreateColumnarDict(enCols, zhCols, dCount, aCount, parsed.updatedAt);
+  }
+
+  function tagZhEnsure2GramIndex(dict) {
+    if (!dict || dict.colV1 !== 1) return null;
+    if (dict._gramIdx) return dict._gramIdx;
+    const n = dict.enCols.length;
+    const normEnCols = new Array(n);
+    const zhLowCols = new Array(n);
+    const enBg = new Map();
+    const enCh1 = new Map();
+    const zhBg = new Map();
+    const zhCh1 = new Map();
+    const pushUniqueLast = (map, key, idx) => {
+      let arr = map.get(key);
+      if (!arr) { arr = []; map.set(key, arr); }
+      if (arr.length === 0 || arr[arr.length - 1] !== idx) arr.push(idx);
+    };
+    for (let i = 0; i < n; i++) {
+      const nk = tagZhNormKey(dict.enCols[i]);
+      const zl = String(dict.zhCols[i] || '').toLowerCase();
+      normEnCols[i] = nk;
+      zhLowCols[i] = zl;
+      if (nk.length >= 1) pushUniqueLast(enCh1, nk[0], i);
+      if (nk.length >= 2) {
+        for (let p = 0; p < nk.length - 1; p++) {
+          pushUniqueLast(enBg, nk.slice(p, p + 2), i);
+        }
+      }
+      if (zl.length >= 1) {
+        for (let c = 0; c < zl.length; c++) {
+          const code = zl.charCodeAt(c);
+          if (code >= 0x4e00 && code <= 0x9fff) pushUniqueLast(zhCh1, zl[c], i);
+        }
+      }
+      if (zl.length >= 2) {
+        for (let p = 0; p < zl.length - 1; p++) {
+          pushUniqueLast(zhBg, zl.slice(p, p + 2), i);
+        }
+      }
+    }
+    dict._gramIdx = { normEnCols, zhLowCols, enBg, enCh1, zhBg, zhCh1 };
+    return dict._gramIdx;
+  }
+
+  function tagZhSearchFast(rawQuery, limit = 36) {
+    if (!tagZhDict || tagZhDict.colV1 !== 1) return [];
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return [];
+    const isChinese = /[\u4e00-\u9fff]/.test(q);
+    const normalizedQuery = tagZhNormKey(q);
+    if (!normalizedQuery) return [];
+    const gIdx = tagZhEnsure2GramIndex(tagZhDict);
+    if (!gIdx) return [];
+    const { normEnCols, zhLowCols, enBg, enCh1, zhBg, zhCh1 } = gIdx;
+    const dCount = tagZhDict.dCount;
+    let candidates = null;
+
+    if (isChinese) {
+      if (normalizedQuery.length >= 2) {
+        let rarest = null;
+        for (let p = 0; p < normalizedQuery.length - 1; p++) {
+          const bucket = zhBg.get(normalizedQuery.slice(p, p + 2));
+          if (!bucket) return [];
+          if (!rarest || bucket.length < rarest.length) rarest = bucket;
+        }
+        candidates = rarest;
+      } else {
+        candidates = zhCh1.get(normalizedQuery) || [];
+      }
+    } else if (normalizedQuery.length >= 2) {
+      let rarest = null;
+      for (let p = 0; p < normalizedQuery.length - 1; p++) {
+        const bucket = enBg.get(normalizedQuery.slice(p, p + 2));
+        if (!bucket) return [];
+        if (!rarest || bucket.length < rarest.length) rarest = bucket;
+      }
+      candidates = rarest;
+    } else {
+      candidates = enCh1.get(normalizedQuery) || [];
+    }
+
+    const out = [];
+    const maxCollect = Math.max(limit * 4, 96);
+    for (let k = 0; k < candidates.length; k++) {
+      const i = candidates[k];
+      const key = normEnCols[i];
+      if (!key) continue;
+      const value = isChinese ? zhLowCols[i] : key;
+      const baseScore = value === normalizedQuery ? 100 : value.startsWith(normalizedQuery) ? 79 : value.includes(normalizedQuery) ? 50 : 0;
+      if (!baseScore) continue;
+      const isAi = i >= dCount;
+      const bonus = isAi ? 0 : 8;
+      out.push({
+        en: tagZhDict.enCols[i],
+        zh: tagZhDict.zhCols[i],
+        norm: key,
+        isAi,
+        bonus,
+        score: baseScore + bonus,
+      });
+      if (out.length >= maxCollect && baseScore < 79) break;
+    }
+    return out;
   }
 
   function tagZhNormKey(raw) {
@@ -262,7 +447,10 @@
       try {
         if (!forceRefresh) {
           const cached = await tagZhIdbGet(TAG_ZH_DICT_KEY);
-          if (cached?.d && typeof cached.d === 'object' && !Array.isArray(cached.d)) {
+          if (
+            (cached?.colV1 === 1 && Array.isArray(cached.enCols) && Array.isArray(cached.zhCols)) ||
+            (cached?.d && typeof cached.d === 'object' && !Array.isArray(cached.d))
+          ) {
             tagZhDict = tagZhParseDictionary(cached);
             tagZhNotifyReady();
             return tagZhDict;
@@ -273,7 +461,7 @@
           : DEFAULT_TAG_ZH_URL;
         const { res } = await eggFetchWithFallback(dictUrl);
         tagZhDict = tagZhParseDictionary(await tagZhReadJson(await res.arrayBuffer()));
-        await tagZhIdbPut(TAG_ZH_DICT_KEY, tagZhDict);
+        await tagZhIdbPut(TAG_ZH_DICT_KEY, tagZhSerializeDictForIdb(tagZhDict));
         tagZhNotifyReady();
         return tagZhDict;
       } catch (e) {
@@ -288,9 +476,8 @@
 
   function tagZhGetStatus() {
     if (tagZhDict) {
-      const dLen = Object.keys(tagZhDict.d || {}).length;
-      const aLen = Object.keys(tagZhDict.a || {}).length;
-      return { ready: true, loading: Boolean(tagZhLoadingPromise), count: dLen + aLen, dictCount: dLen, aiCount: aLen, error: tagZhLastError };
+      const c = tagZhGetDictCounts(tagZhDict);
+      return { ready: true, loading: Boolean(tagZhLoadingPromise), count: c.total, dictCount: c.dCount, aiCount: c.aCount, error: tagZhLastError };
     }
     return { ready: false, loading: Boolean(tagZhLoadingPromise), count: 0, dictCount: 0, aiCount: 0, error: tagZhLastError };
   }
@@ -311,9 +498,15 @@
     let zh = '';
     let isAi = false;
     if (tagZhDict && norm) {
-      if (Object.prototype.hasOwnProperty.call(tagZhDict.d, norm)) {
+      if (tagZhDict.lookupIdx instanceof Map) {
+        const hitIdx = tagZhDict.lookupIdx.get(norm);
+        if (hitIdx !== undefined) {
+          zh = String(tagZhDict.zhCols[hitIdx] || '');
+          isAi = hitIdx >= tagZhDict.dCount;
+        }
+      } else if (tagZhDict.d && Object.prototype.hasOwnProperty.call(tagZhDict.d, norm)) {
         zh = tagZhDict.d[norm];
-      } else if (Object.prototype.hasOwnProperty.call(tagZhDict.a, norm)) {
+      } else if (tagZhDict.a && Object.prototype.hasOwnProperty.call(tagZhDict.a, norm)) {
         zh = tagZhDict.a[norm];
         isAi = true;
       }
@@ -463,11 +656,11 @@
     } catch {
       throw new Error('无法读取词库文件，请选择 JSON 或 JSON.GZ 文件');
     }
-    if (Object.prototype.hasOwnProperty.call(parsed || {}, 'd')) {
+    if (Object.prototype.hasOwnProperty.call(parsed || {}, 'd') || (parsed && parsed.colV1 === 1 && Array.isArray(parsed.enCols))) {
       const dict = tagZhParseDictionary(parsed);
       await tagZhLoadingPromise;
       const manualMeta = { schema: 1, source: 'manual', syncedAt: Date.now() };
-      const saved = await tagZhIdbPutMany([[TAG_ZH_DICT_KEY, dict], [TAG_ZH_SYNC_META_KEY, manualMeta]]);
+      const saved = await tagZhIdbPutMany([[TAG_ZH_DICT_KEY, tagZhSerializeDictForIdb(dict)], [TAG_ZH_SYNC_META_KEY, manualMeta]]);
       tagZhDict = dict;
       tagZhSyncMeta = manualMeta;
       tagZhLastRemoteCheck = { status: 'manual', label: '本地导入', badgeCls: 'ok', note: '词典为本地导入，保留当前版本', checkedAt: Date.now() };
@@ -594,7 +787,7 @@
       throw new Error(`词典同步失败：${msg}`);
     }
 
-    const dictCount = Object.keys(nextDict.d || {}).length + Object.keys(nextDict.a || {}).length;
+    const dictCount = tagZhGetDictCounts(nextDict).total;
     const bankCount = nextBank.tags.length;
     const bankSchema = Number(nextBank.schema) || 0;
     let nextSyncMeta = null;
@@ -613,7 +806,7 @@
     }
 
     const writes = [
-      [TAG_ZH_DICT_KEY, nextDict],
+      [TAG_ZH_DICT_KEY, tagZhSerializeDictForIdb(nextDict)],
       [TAG_BANK_KEY, nextBank],
     ];
     if (nextSyncMeta) writes.push([TAG_ZH_SYNC_META_KEY, nextSyncMeta]);

@@ -1478,3 +1478,35 @@
     };
   }
 
+  function eggRowToHeader(mf, row, shardIdx = 0, rowIdx = 0) {
+    const rawThumb = row[10] || '';
+    const thumbUrl = eggResolveThumbUrl(mf, rawThumb);
+    const pathName = (mf.paths && mf.paths[row[2]]) || '未分组';
+    const authors = eggInferEntryAuthor(mf, pathName);
+    const hasZhMap = Boolean(row[11] && typeof row[11] === 'object' && !Array.isArray(row[11]) && Object.keys(row[11]).length > 0);
+    const hasNote = Boolean(typeof row[12] === 'string' && row[12].trim());
+    return {
+      packName: mf.name,
+      packId: mf.packId,
+      authors,
+      pathName,
+      id: row[0],
+      title: row[1],
+      slot: EGG_SLOT_NAMES[row[3]] || 'scene',
+      slotIdx: Number(row[3]) || 0,
+      mode: EGG_MODE_NAMES[row[4]] || 'any',
+      flags: row[5] || 0,
+      aspect: row[9] || '',
+      thumbUrl,
+      hasZhMap,
+      hasNote,
+      snippet: thumbUrl ? '' : String(row[6] || '').slice(0, 90),
+      _shardIdx: shardIdx,
+      _rowIdx: rowIdx,
+      _headerOnly: true,
+    };
+  }
+
+  function clearEggShardCache() {
+    try { eggShardLRU.clear(); } catch {}
+  }

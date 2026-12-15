@@ -252,6 +252,31 @@
     return result;
   }
 
+  function preserveFullCharRecord(r, txt) {
+    const content = String(txt ?? (r && r[3]) ?? '');
+    const ctag = (r && typeof r[6] === 'string' && r[6]) ? r[6] : extractCtag(content);
+    const wtag = (r && typeof r[7] === 'string' && r[7]) ? r[7] : (RE_WORK.test(content) ? extractWorkTag(content, '') : '');
+    const cid = (r && typeof r[8] === 'string' && r[8]) ? r[8] : '';
+    const traits = (r && typeof r[9] === 'number' && r[9] > 0) ? r[9] : (content ? extractCharTraits(content) : 0);
+    return [r[0], r[1], r[2], content, r[4] || 0, r[5] || 0, ctag, wtag, cid, traits];
+  }
+
+  function clonePackForNativeStore(obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    return {
+      ...obj,
+      records: Array.isArray(obj.records) ? obj.records.map((r) => (Array.isArray(r) ? r.slice() : r)) : [],
+      outfits: Array.isArray(obj.outfits) ? obj.outfits.map((o) => (Array.isArray(o) ? o.slice() : o)) : [],
+    };
+  }
+
+  async function yieldIdbPrepSliceIfNeeded(clock, budgetMs = 10) {
+    if (performance.now() - clock.t >= budgetMs) {
+      await new Promise((r) => setTimeout(r, 0));
+      clock.t = performance.now();
+    }
+  }
+
   async function hydrateFullRecordsForExport(strict = true, excludeDiy = true) {
     // 当 excludeDiy=true（用于备份、增量合并、云端补丁、一键去重）时，仅读取纯净底库（不含 DIY 覆盖与自建角色），防止 DIY 被永久写进底库或重复叠加
     const srcList = (excludeDiy && lastLoadedPackRef && Array.isArray(lastLoadedPackRef.records))
@@ -263,9 +288,9 @@
     for (let i = 0; i < n; i++) {
       const r = srcList[i];
       if (typeof r[3] === 'string' && r[3].length > 0) {
-        out[i] = [r[0], r[1], r[2], r[3], r[4] || 0, r[5] || 0];
+        out[i] = preserveFullCharRecord(r, r[3]);
       } else if (!excludeDiy && contentCache.has(i) && contentCache.get(i)) {
-        out[i] = [r[0], r[1], r[2], contentCache.get(i), r[4] || 0, r[5] || 0];
+        out[i] = preserveFullCharRecord(r, contentCache.get(i));
       } else {
         const ref = resolveCharChunkRef(i);
         let entry = needChunks.get(ref.key);
@@ -315,7 +340,7 @@
                     }
                     if (!out[i]) {
                       const r = srcList[i];
-                      out[i] = [r[0], r[1], r[2], String(cell || ''), r[4] || 0, r[5] || 0];
+                      out[i] = preserveFullCharRecord(r, String(cell || ''));
                     }
                   }
                 }
@@ -335,7 +360,7 @@
     for (let i = 0; i < n; i++) {
       if (!out[i]) {
         const r = srcList[i];
-        out[i] = [r[0], r[1], r[2], String(r[3] || ''), r[4] || 0, r[5] || 0];
+        out[i] = preserveFullCharRecord(r, String(r[3] || ''));
       }
     }
     return out;
@@ -525,6 +550,7 @@
     const n = Array.isArray(rawRecs) ? rawRecs.length : 0;
     const hotShard = new Array(n);
     const chunks = [];
+    const prepClock = { t: performance.now() };
     for (let base = 0; base < n; base += CHUNK_SIZE) {
       const end = Math.min(n, base + CHUNK_SIZE);
       const slice = new Array(end - base);
@@ -537,10 +563,14 @@
         const traits = (typeof r[9] === 'number' && r[9] > 0) ? r[9] : extractCharTraits(content);
         hotShard[i] = [r[0], r[1], r[2], '', r[4] || 0, r[5] || 0, ctag, wtag, r[8] || '', traits];
       }
-      chunks.push([`chunk_${gen}_${Math.floor(base / CHUNK_SIZE)}`, JSON.stringify(slice)]);
+      chunks.push([`chunk_${gen}_${Math.floor(base / CHUNK_SIZE)}`, slice]);
+      if (n >= 4000) {
+        await yieldIdbPrepSliceIfNeeded(prepClock);
+        if (isDestroyed) throw new Error('实例已销毁，已中止分片写入');
+      }
     }
     const hotKey = `hot_shard_${shardId}_${gen}`;
-    const hotPayload = JSON.stringify(hotShard);
+    const hotPayload = hotShard;
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readwrite');
@@ -573,10 +603,10 @@
           ? [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet, o[10]]
           : [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet];
       }
-      chunks.push([`outfit_chunk_${gen}_${Math.floor(base / CHUNK_SIZE)}`, JSON.stringify(oSlice)]);
+      chunks.push([`outfit_chunk_${gen}_${Math.floor(base / CHUNK_SIZE)}`, oSlice]);
     }
     const hotKey = `hot_outfit_shard_${shardId}_${gen}`;
-    const hotPayload = JSON.stringify(hotOutfits);
+    const hotPayload = hotOutfits;
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readwrite');
@@ -633,7 +663,7 @@
     const metaPayload = JSON.stringify(metaObj);
     const bakMetaPayload = (keepPrevAsBackup && prevMeta && prevMeta.sharded) ? JSON.stringify(prevMeta) : null;
     const legacyBakPayload = (!bakMetaPayload && legacyBackupSnap && Array.isArray(legacyBackupSnap.records) && legacyBackupSnap.records.length > 0)
-      ? JSON.stringify(legacyBackupSnap)
+      ? clonePackForNativeStore(legacyBackupSnap)
       : null;
     return new Promise((resolve, reject) => {
       const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readwrite');
@@ -714,7 +744,7 @@
     const hasContentInRecs = rawRecs.some((r) => typeof r[3] === 'string' && r[3].length > 0);
 
     if (!hasChunksStore || !hasContentInRecs) {
-      const payload = JSON.stringify(obj);
+      const payload = clonePackForNativeStore(obj);
       return new Promise((resolve, reject) => {
         const tx = db.transaction(DB_STORE, 'readwrite');
         const pStore = tx.objectStore(DB_STORE);
@@ -748,7 +778,7 @@
         const traits = (typeof r[9] === 'number' && r[9] > 0) ? r[9] : extractCharTraits(content);
         hotRecords[i] = [r[0], r[1], r[2], '', r[4] || 0, r[5] || 0, ctag, wtag, r[8] || '', traits];
       }
-      chunks.push([`chunk_${Math.floor(base / CHUNK_SIZE)}`, JSON.stringify(slice)]);
+      chunks.push([`chunk_${Math.floor(base / CHUNK_SIZE)}`, slice]);
     }
     // v2.8.1 服装区同步冷热分离：15,464+ 套服装正文按 500 套/块沉底存 outfit_chunk_*，热库仅留索引与 o[8]/o[9]/o[10]
     const rawOutfits = Array.isArray(obj && obj.outfits) ? obj.outfits : [];
@@ -771,12 +801,12 @@
           const odet = (o && typeof o[9] === 'string' && o[9]) ? o[9] : (od && od[1] ? od[1].trim().toLowerCase() : '');
           hotOutfits[i] = Array.isArray(o && o[10]) ? [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet, o[10]] : [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet];
         }
-        chunks.push([`outfit_chunk_${Math.floor(base / CHUNK_SIZE)}`, JSON.stringify(oSlice)]);
+        chunks.push([`outfit_chunk_${Math.floor(base / CHUNK_SIZE)}`, oSlice]);
       }
       outfitSplit = true;
     }
     const hotPack = { ...obj, records: hotRecords, outfits: hotOutfits, hotSplit: true, outfitHotSplit: outfitSplit };
-    const hotPayload = JSON.stringify(hotPack);
+    const hotPayload = hotPack;
 
     return new Promise((resolve, reject) => {
       const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readwrite');
@@ -837,10 +867,10 @@
         const odet = (o && typeof o[9] === 'string' && o[9]) ? o[9] : (od && od[1] ? od[1].trim().toLowerCase() : '');
         hotOutfits[i] = Array.isArray(o && o[10]) ? [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet, o[10]] : [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet];
       }
-      oChunks.push([`outfit_chunk_${Math.floor(base / CHUNK_SIZE)}`, JSON.stringify(oSlice)]);
+      oChunks.push([`outfit_chunk_${Math.floor(base / CHUNK_SIZE)}`, oSlice]);
     }
     const updatedHot = { ...parsedHot, outfits: hotOutfits, outfitHotSplit: true };
-    const hotPayload = JSON.stringify(updatedHot);
+    const hotPayload = updatedHot;
     if (isDestroyed || migEpoch !== dbWriteEpoch) return;
     const db = await openDB();
     await new Promise((resolve, reject) => {
@@ -879,7 +909,7 @@
           const rawHot = hotReq.result;
           try {
             const __pT0 = performance.now();
-            const parsedHot = typeof rawHot === 'string' ? JSON.parse(rawHot) : rawHot;
+            const parsedHot = typeof rawHot === 'string' ? JSON.parse(rawHot) : (rawHot && typeof rawHot === 'object' ? { ...rawHot } : rawHot);
             perfStats.idbParseMs = Number((performance.now() - __pT0).toFixed(1));
             isOutfitHotSplitMode = Boolean(parsedHot && parsedHot.outfitHotSplit);
             // v2.7.3 自动后台迁移旧版 hot_pack 中尚未冷热分离的服装正文（不动角色分片）
@@ -909,6 +939,8 @@
           let parsed = raw;
           if (typeof raw === 'string') {
             try { parsed = JSON.parse(raw); } catch (e) { return reject(e); }
+          } else if (raw && typeof raw === 'object') {
+            parsed = { ...raw };
           }
           isHotSplitMode = false; isOutfitHotSplitMode = false;
           try {
@@ -930,7 +962,10 @@
                     if (records[i] && typeof records[i][3] === 'string' && records[i][3].length > 0) {
                       const ctag = records[i][6] || extractCtag(records[i][3]);
                       const wtag = records[i][7] || recordWorkTag[i] || '';
-                      records[i] = [records[i][0], records[i][1], records[i][2], '', records[i][4] || 0, records[i][5] || 0, ctag, wtag, records[i][8] || ''];
+                      const traits = (typeof records[i][9] === 'number' && records[i][9] > 0)
+                        ? records[i][9]
+                        : (recordTraits[i] || extractCharTraits(records[i][3]));
+                      records[i] = [records[i][0], records[i][1], records[i][2], '', records[i][4] || 0, records[i][5] || 0, ctag, wtag, records[i][8] || '', traits];
                     }
                   }
                   isHotSplitMode = true;
@@ -1018,11 +1053,13 @@
   }
 
   async function saveBackupToDB(pack) {
-    if (!pack || !Array.isArray(pack.records) || pack.records.length === 0) return;
+    const obj = typeof pack === 'string' ? JSON.parse(pack) : pack;
+    if (!obj || !Array.isArray(obj.records) || obj.records.length === 0) return;
+    const payload = clonePackForNativeStore(obj);
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(DB_STORE, 'readwrite');
-      tx.objectStore(DB_STORE).put(typeof pack === 'string' ? pack : JSON.stringify(pack), DB_BACKUP_KEY);
+      tx.objectStore(DB_STORE).put(payload, DB_BACKUP_KEY);
       tx.oncomplete = () => { db.close(); hasBackup = true; resolve(); };
       tx.onerror = () => { db.close(); reject(tx.error || new Error('写入快照失败')); };
     });
@@ -1045,7 +1082,7 @@
     return new Promise((resolve, reject) => {
       const tx = db.transaction(DB_STORE, 'readonly');
       const req = tx.objectStore(DB_STORE).get(DB_BACKUP_KEY);
-      req.onsuccess = () => { db.close(); const r = req.result; if (!r) return resolve(null); if (typeof r === 'string') { try { return resolve(JSON.parse(r)); } catch { return resolve(null); } } resolve(r); };
+      req.onsuccess = () => { db.close(); const r = req.result; if (!r) return resolve(null); if (typeof r === 'string') { try { return resolve(JSON.parse(r)); } catch { return resolve(null); } } resolve(r && typeof r === 'object' ? { ...r } : r); };
       req.onerror = () => { db.close(); reject(req.error || new Error('读取快照失败')); };
     });
   }

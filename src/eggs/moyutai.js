@@ -18,6 +18,12 @@
     tagBankQuery: '',
     eggCatalog: [],
     eggCatalogLoaded: false,
+    eggCatalogLoading: null,
+    eggTotalCount: 0,
+    eggCountLoaded: false,
+    eggDeepMatchQuery: '',
+    eggDeepMatchKeys: null,
+    eggDeepSearchSeq: 0,
     syncingAll: false,
     syncProgressText: '',
     pendingCancelRestore: null,
@@ -731,24 +737,121 @@
     showToast('已单独加入正面 · ' + tag);
   }
 
-  // ==================== 云端彩蛋与词典目录加载 ====================
+  // ==================== 云端彩蛋轻量目录头加载与按需分片补水 ====================
+  async function moyutaiRefreshEggManifestCount(force = false) {
+    if (moyutaiRuntime.eggCountLoaded && !force) return moyutaiRuntime.eggTotalCount;
+    let sum = 0;
+    try {
+      const manifests = await eggIdbGetAllManifests();
+      for (const mf of manifests.values()) {
+        sum += Math.max(0, Number(mf && mf.count) || 0);
+      }
+    } catch {}
+    moyutaiRuntime.eggTotalCount = moyutaiRuntime.eggCatalogLoaded ? moyutaiRuntime.eggCatalog.length : sum;
+    moyutaiRuntime.eggCountLoaded = true;
+    return moyutaiRuntime.eggTotalCount;
+  }
+
   async function moyutaiLoadEggCatalog(force) {
     if (moyutaiRuntime.eggCatalogLoaded && !force) return moyutaiRuntime.eggCatalog;
-    const list = [];
+    if (moyutaiRuntime.eggCatalogLoading && !force) return moyutaiRuntime.eggCatalogLoading;
+    const job = (async () => {
+      const list = [];
+      let sliceT0 = performance.now();
+      try {
+        const manifests = await eggIdbGetAllManifests();
+        for (const mf of manifests.values()) {
+          for (let i = 0; i < (mf.shards || []).length; i++) {
+            const rows = await eggIdbGetShard(mf.packId, i);
+            for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+              const row = rows[rIdx];
+              if (eggIsValidEntryRow(row)) {
+                list.push(typeof eggRowToHeader === 'function' ? eggRowToHeader(mf, row, i, rIdx) : eggRowToObj(mf, row));
+              }
+            }
+            if (performance.now() - sliceT0 >= 10) {
+              await new Promise((r) => setTimeout(r, 0));
+              if (typeof isDestroyed !== 'undefined' && isDestroyed) break;
+              sliceT0 = performance.now();
+            }
+          }
+        }
+      } catch {} finally {
+        if (typeof clearEggShardCache === 'function') clearEggShardCache();
+      }
+      moyutaiRuntime.eggCatalog = list;
+      moyutaiRuntime.eggTotalCount = list.length;
+      moyutaiRuntime.eggCountLoaded = true;
+      moyutaiRuntime.eggCatalogLoaded = true;
+      moyutaiRuntime.eggCatalogLoading = null;
+      return list;
+    })();
+    moyutaiRuntime.eggCatalogLoading = job;
+    return job;
+  }
+
+  async function moyutaiResolveEggEntry(item) {
+    if (!item || !item._headerOnly) return item;
+    try {
+      const manifests = await eggIdbGetAllManifests();
+      const mf = manifests.get(item.packId);
+      if (!mf) return item;
+      const rows = await eggIdbGetShard(item.packId, Number(item._shardIdx) || 0);
+      let row = rows[Number(item._rowIdx) || 0];
+      if (!Array.isArray(row) || String(row[0]) !== String(item.id)) {
+        row = rows.find((r) => Array.isArray(r) && String(r[0]) === String(item.id));
+      }
+      if (row && eggIsValidEntryRow(row)) return eggRowToObj(mf, row);
+    } catch {}
+    return item;
+  }
+
+  async function moyutaiSearchEggsDeepAsync(rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (q.length < 2) {
+      moyutaiRuntime.eggDeepMatchQuery = '';
+      moyutaiRuntime.eggDeepMatchKeys = null;
+      return null;
+    }
+    if (moyutaiRuntime.eggDeepMatchQuery === q && moyutaiRuntime.eggDeepMatchKeys) {
+      return moyutaiRuntime.eggDeepMatchKeys;
+    }
+    const seq = ++moyutaiRuntime.eggDeepSearchSeq;
+    const hitKeys = new Set();
+    let sliceT0 = performance.now();
     try {
       const manifests = await eggIdbGetAllManifests();
       for (const mf of manifests.values()) {
         for (let i = 0; i < (mf.shards || []).length; i++) {
+          if (seq !== moyutaiRuntime.eggDeepSearchSeq || (typeof isDestroyed !== 'undefined' && isDestroyed)) return null;
           const rows = await eggIdbGetShard(mf.packId, i);
-          for (const row of rows) {
-            if (eggIsValidEntryRow(row)) list.push(eggRowToObj(mf, row));
+          for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+            const r = rows[rIdx];
+            if (!Array.isArray(r)) continue;
+            const tagsStr = String(r[6] || '');
+            const slotsStr = Array.isArray(r[7]) ? r[7].join(' ') : '';
+            const noteStr = typeof r[12] === 'string' ? r[12] : '';
+            if (
+              (tagsStr && tagsStr.toLowerCase().includes(q)) ||
+              (slotsStr && slotsStr.toLowerCase().includes(q)) ||
+              (noteStr && noteStr.toLowerCase().includes(q))
+            ) {
+              hitKeys.add(`${mf.packId}::${r[0]}`);
+            }
+          }
+          if (performance.now() - sliceT0 >= 10) {
+            await new Promise((res) => setTimeout(res, 0));
+            sliceT0 = performance.now();
           }
         }
       }
-    } catch {}
-    moyutaiRuntime.eggCatalog = list;
-    moyutaiRuntime.eggCatalogLoaded = true;
-    return list;
+    } catch {} finally {
+      if (typeof clearEggShardCache === 'function') clearEggShardCache();
+    }
+    if (seq !== moyutaiRuntime.eggDeepSearchSeq) return null;
+    moyutaiRuntime.eggDeepMatchQuery = q;
+    moyutaiRuntime.eggDeepMatchKeys = hitKeys;
+    return hitKeys;
   }
 
   function moyutaiParseEggToBlockSpec(eggObj) {
@@ -951,7 +1054,7 @@
     const spec = moyutaiParseEggToBlockSpec(eggObj);
     if (!spec) return false;
     const pathStr = String((eggObj && (eggObj.pathName || eggObj.title)) || '');
-    const isOutfitEgg = eggObj && (eggObj.slot === 1 || /服装|穿搭|衣|制服|泳装|女仆|礼服|旗袍|outfit|costume/i.test(pathStr));
+    const isOutfitEgg = eggObj && (eggObj.slot === 1 || eggObj.slotIdx === 1 || eggObj.slot === 'outfit' || /服装|穿搭|衣|制服|泳装|女仆|礼服|旗袍|outfit|costume/i.test(pathStr));
     if (isOutfitEgg && spec.kind !== 'comp') {
       spec.kind = 'outfit';
       const targetIdx = Number.isInteger(moyutaiState.activeScope) && moyutaiState.chars[moyutaiState.activeScope]
@@ -1372,11 +1475,15 @@
     // 清理旧场景/服装积木，始终保持干净一套
     moyutaiState.blocks = moyutaiState.blocks.filter((b) => b.kind === 'negative' || (keepChars && b.kind === 'custom'));
 
+    if (!moyutaiRuntime.eggCatalogLoaded) {
+      await moyutaiLoadEggCatalog(false);
+    }
     const eggPool = moyutaiFilterEggs();
     if (eggPool.length) {
-      const pickedEgg = (typeof eggPickWeightedItem === 'function' && typeof eggGetEffectiveWeight === 'function')
+      const pickedHeader = (typeof eggPickWeightedItem === 'function' && typeof eggGetEffectiveWeight === 'function')
         ? (eggPickWeightedItem(eggPool, (e) => eggGetEffectiveWeight(e.packId, e.pathName, e.id)) || eggPool[Math.floor(Math.random() * eggPool.length)])
         : eggPool[Math.floor(Math.random() * eggPool.length)];
+      const pickedEgg = await moyutaiResolveEggEntry(pickedHeader);
       const spec = moyutaiParseEggToBlockSpec(pickedEgg);
       if (spec) {
         const blk = moyutaiCreateBlock(spec);
@@ -1521,7 +1628,7 @@
         renderMoyutaiTab();
       };
       eventSource.on('generate-image-response', onResponse);
-      topWin.addEventListener('beforeunload', cleanup);
+      topWin.addEventListener('beforeunload', cleanup, typeof getLifecycleOpts === 'function' ? getLifecycleOpts() : undefined);
       timer = setTimeout(() => fail('等待出图超过 180 秒，已恢复智绘姬原配置。'), 180000);
       const payload = { id: reqId, prompt: inspector.rawBlocksPrompt };
       Object.defineProperty(payload, '__fgMoyutaiSandboxReq', { value: true, enumerable: false, configurable: true });
@@ -1539,6 +1646,7 @@
     if (typeof moyutaiRuntime.pendingCancelRestore === 'function') {
       try { moyutaiRuntime.pendingCancelRestore(); } catch {}
     }
+    if (typeof clearEggShardCache === 'function') clearEggShardCache();
     const lb = topDoc.getElementById('fg_moyutai_lightbox');
     if (lb) lb.remove();
   }
@@ -1583,7 +1691,7 @@
     moyutaiRuntime.lightboxZoom = 1;
     moyutaiRuntime.lightboxPanX = 0;
     moyutaiRuntime.lightboxPanY = 0;
-    try { topWin.removeEventListener('keydown', moyutaiOnLightboxKeydown, true); topWin.addEventListener('keydown', moyutaiOnLightboxKeydown, true); } catch {}
+    try { topWin.removeEventListener('keydown', moyutaiOnLightboxKeydown, true); topWin.addEventListener('keydown', moyutaiOnLightboxKeydown, typeof getLifecycleOpts === 'function' ? getLifecycleOpts(true) : true); } catch {}
     moyutaiRenderLightbox();
   }
 
@@ -1856,7 +1964,7 @@
   let moyutaiAtlasIdxCache = null;
   function moyutaiEnsureAtlasSearchIndex() {
     const recs = Array.isArray(records) ? records : [];
-    const curVer = typeof indexVersion === 'number' ? indexVersion : 0;
+    const curVer = `${typeof indexVersion === 'number' ? indexVersion : 0}:${typeof diyRevision === 'number' ? diyRevision : 0}`;
     if (
       moyutaiAtlasIdxCache &&
       moyutaiAtlasIdxCache.ver === curVer &&
@@ -3042,7 +3150,7 @@
     if (activePage === 'assets') {
       const sub = moyutaiState.assetSubTab || 'eggs';
       const subTabs = [
-        ['eggs', `✨ 彩蛋(${moyutaiRuntime.eggCatalog.length})`],
+        ['eggs', `✨ 彩蛋(${moyutaiRuntime.eggCatalogLoaded ? moyutaiRuntime.eggCatalog.length : moyutaiRuntime.eggTotalCount})`],
         ['outfits', '👗 服装库'],
         ['tags', '📖 词典'],
         ['styles', '🎨 画风封面'],
@@ -3441,12 +3549,14 @@
     const q = moyutaiRuntime.eggSearchQuery.trim().toLowerCase();
     const nf = moyutaiState.sceneNsfwMode || 'all';
     if (q) {
+      const deepSet = (moyutaiRuntime.eggDeepMatchQuery === q) ? moyutaiRuntime.eggDeepMatchKeys : null;
       return moyutaiRuntime.eggCatalog.filter((e) => {
         const packId = String(e.packId || '').replace(/^codex_/, '');
         const nsfw = e.nsfw === true || /r18|18禁/i.test(packId + ' ' + e.pathName);
         if (nf === 'safe' && nsfw) return false;
         if (nf === 'nsfw' && !nsfw) return false;
-        const hay = `${e.title || ''} ${e.pathName || ''} ${e.prompt || ''} ${e.authors || ''}`.toLowerCase();
+        if (deepSet && deepSet.has(`${e.packId}::${e.id}`)) return true;
+        const hay = `${e.title || ''} ${e.pathName || ''} ${e.snippet || e.tags || e.prompt || ''} ${e.authors || ''}`.toLowerCase();
         return hay.includes(q);
       });
     }
@@ -3463,10 +3573,13 @@
   }
 
   function moyutaiRenderEggsListHtml() {
+    if (!moyutaiRuntime.eggCatalogLoaded && moyutaiRuntime.eggCatalogLoading) {
+      return `<div style="text-align:center;padding:20px 8px;color:var(--nai-muted);">正在按需加载轻量彩蛋目录…</div>`;
+    }
     if (!moyutaiRuntime.eggCatalog.length) {
       return `<div style="text-align:center;padding:20px 8px;color:var(--nai-muted);">
         还没有同步云端彩蛋包。<br/>
-        <button type="button" class="fg-nb gold" style="margin-top:10px;" id="fg_m_sync_empty">☁️ 一键同步 25,355 彩蛋 + 8.7万词典</button>
+        <button type="button" class="fg-nb gold" style="margin-top:10px;" id="fg_m_sync_empty">☁️ 一键同步 25,355 彩蛋 + 12.3万词典</button>
       </div>`;
     }
     const allItems = moyutaiFilterEggs();
@@ -3484,8 +3597,8 @@
           const isBlurred = globalBlur && !moyutaiRuntime.unblurredEggKeys.has(cardKey);
           const effW = (typeof eggGetEffectiveWeight === 'function') ? eggGetEffectiveWeight(e.packId, e.pathName, e.id) : 1;
           const wBadge = effW === 0 ? '○不随' : (effW < 1 ? '◐低权' : '');
-          const hasCodexZh = Boolean(e.zhMap && typeof e.zhMap === 'object' && Object.keys(e.zhMap).length > 0);
-          const hasCodexNote = Boolean(e.note && String(e.note).trim());
+          const hasCodexZh = Boolean(e.hasZhMap || (e.zhMap && typeof e.zhMap === 'object' && Object.keys(e.zhMap).length > 0));
+          const hasCodexNote = Boolean(e.hasNote || (e.note && String(e.note).trim()));
           const zhBadge = hasCodexZh && hasCodexNote ? '📖专译·注' : (hasCodexZh ? '🏷️专译' : (hasCodexNote ? '📝有注' : ''));
           return `
           <div class="fg-egg-tile-wrap">
@@ -3497,7 +3610,7 @@
                 ${zhBadge ? `<span class="fg-egg-wbadge zh">${zhBadge}</span>` : ''}
                 ${globalBlur ? `<button type="button" class="fg-egg-unblur-btn" data-egg-unblur="${moyutaiEscapeHtml(cardKey)}">${isBlurred ? '👁看图' : '🙈打码'}</button>` : ''}
               </div>
-            ` : (e.prompt ? `<div class="fg-egg-tile-snip">${moyutaiEscapeHtml(String(e.prompt).slice(0, 90))}</div>` : '')}
+            ` : ((e.snippet || e.tags || e.prompt) ? `<div class="fg-egg-tile-snip">${moyutaiEscapeHtml(String(e.snippet || e.tags || e.prompt).slice(0, 90))}</div>` : '')}
             <div class="fg-egg-tile-meta" style="padding:5px 6px;">
               <div class="fg-egg-tile-t">${moyutaiEscapeHtml(e.title || `彩蛋 #${i + 1}`)}${!e.thumbUrl && wBadge ? ` <span class="fg-egg-wbadge inline">${wBadge}</span>` : ''}${!e.thumbUrl && zhBadge ? ` <span class="fg-egg-wbadge zh inline">${zhBadge}</span>` : ''}</div>
               <div class="fg-egg-tile-s">${moyutaiEscapeHtml(e.pathName || e.packName || e.packId)}</div>
@@ -4056,8 +4169,16 @@
     const pane = topDoc.getElementById('fg_pane_moyutai');
     if (!pane) return;
 
-    if (!moyutaiRuntime.eggCatalogLoaded) {
-      moyutaiLoadEggCatalog(false).then(() => { if (pane.classList.contains('active') && pane.querySelector('#fg_m_egg_list_box')) renderMoyutaiTab(); });
+    const needEggCatalogNow = moyutaiState.pickerTab === 'eggs' || moyutaiState.studioPage === 'assets';
+    if (!moyutaiRuntime.eggCountLoaded) {
+      moyutaiRefreshEggManifestCount(false).then(() => {
+        if (pane.classList.contains('active') && !moyutaiRuntime.eggCatalogLoaded) renderMoyutaiTab();
+      });
+    }
+    if (needEggCatalogNow && !moyutaiRuntime.eggCatalogLoaded) {
+      moyutaiLoadEggCatalog(false).then(() => {
+        if (pane.classList.contains('active') && pane.querySelector('#fg_m_egg_list_box')) renderMoyutaiTab();
+      });
     }
     if (!moyutaiRuntime.dictionaryStarted) {
       moyutaiRuntime.dictionaryStarted = true;
@@ -4145,7 +4266,7 @@
           </div>
         </div>
 
-        ${(!moyutaiRuntime.emptyGuideDismissed && (!Array.isArray(records) || records.length === 0) && moyutaiRuntime.eggCatalogLoaded && moyutaiRuntime.eggCatalog.length === 0 && !tagBankGetStatus().ready) ? `
+        ${(!moyutaiRuntime.emptyGuideDismissed && (!Array.isArray(records) || records.length === 0) && moyutaiRuntime.eggCountLoaded && (moyutaiRuntime.eggCatalogLoaded ? moyutaiRuntime.eggCatalog.length : moyutaiRuntime.eggTotalCount) === 0 && !tagBankGetStatus().ready) ? `
           <div class="fg-m-onboard-bar">
             <span>✨ 首次使用？前往「☁️ 云端资源中心」一键同步图鉴、彩蛋与词典</span>
             <div style="display:flex;gap:4px;flex-shrink:0;">
@@ -5876,10 +5997,11 @@
         });
       });
       scope.querySelectorAll('[data-pick-egg-id]').forEach((tile) => {
-        tile.addEventListener('click', () => {
+        tile.addEventListener('click', async () => {
           const found = moyutaiRuntime.eggCatalog.find((e) => String(e.id) === tile.dataset.pickEggId && e.packId === tile.dataset.pickEggPack);
           if (!found) return;
-          moyutaiSmartInsertEgg(found, tile.dataset.pickEggMode === 'replace' ? 'replace' : 'add');
+          const hydrated = await moyutaiResolveEggEntry(found);
+          moyutaiSmartInsertEgg(hydrated, tile.dataset.pickEggMode === 'replace' ? 'replace' : 'add');
         });
       });
       scope.querySelectorAll('[data-single-tag]').forEach((sBtn) => {
@@ -5889,11 +6011,11 @@
         });
       });
       scope.querySelectorAll('[data-egg-ruby-id]').forEach((rBtn) => {
-        rBtn.addEventListener('click', (ev) => {
+        rBtn.addEventListener('click', async (ev) => {
           ev.stopPropagation();
           const found = moyutaiRuntime.eggCatalog.find((e) => String(e.id) === rBtn.dataset.eggRubyId && e.packId === rBtn.dataset.eggRubyPack);
           if (!found) return;
-          moyutaiRuntime.activeEggRuby = found;
+          moyutaiRuntime.activeEggRuby = await moyutaiResolveEggEntry(found);
           renderMoyutaiTab();
         });
       });
@@ -6054,11 +6176,26 @@
     const eggQ = pane.querySelector('#fg_m_egg_q');
     if (eggQ && eggListBox) {
       let eggComposing = false;
+      let deepTimer = null;
       const runEggSearch = () => {
-        moyutaiRuntime.eggSearchQuery = eggQ.value;
+        const qVal = eggQ.value;
+        moyutaiRuntime.eggSearchQuery = qVal;
         moyutaiRuntime.eggPickerPage = 1;
         eggListBox.innerHTML = moyutaiRenderEggsListHtml();
         bindEggTiles(eggListBox);
+        clearTimeout(deepTimer);
+        if (qVal.trim().length >= 2) {
+          deepTimer = setTimeout(async () => {
+            const hits = await moyutaiSearchEggsDeepAsync(qVal);
+            if (hits && pane.isConnected && moyutaiRuntime.eggSearchQuery === qVal) {
+              const curBox = pane.querySelector('#fg_m_egg_list_box');
+              if (curBox) {
+                curBox.innerHTML = moyutaiRenderEggsListHtml();
+                bindEggTiles(curBox);
+              }
+            }
+          }, 120);
+        }
       };
       eggQ.addEventListener('compositionstart', () => { eggComposing = true; });
       eggQ.addEventListener('compositionend', () => { eggComposing = false; runEggSearch(); });

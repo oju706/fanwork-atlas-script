@@ -745,13 +745,13 @@
         jumpGlobalSearch();
       }
     };
-    topDoc.addEventListener('keydown', atlasShortcut);
+    topDoc.addEventListener('keydown', atlasShortcut, getLifecycleOpts());
     try {
-      topWin.addEventListener('resize', vpResizeHandler);
-      topWin.addEventListener('orientationchange', vpResizeHandler);
+      topWin.addEventListener('resize', vpResizeHandler, getLifecycleOpts());
+      topWin.addEventListener('orientationchange', vpResizeHandler, getLifecycleOpts());
       if (topWin.visualViewport) {
-        topWin.visualViewport.addEventListener('resize', vpResizeHandler);
-        topWin.visualViewport.addEventListener('scroll', vpResizeHandler);
+        topWin.visualViewport.addEventListener('resize', vpResizeHandler, getLifecycleOpts());
+        topWin.visualViewport.addEventListener('scroll', vpResizeHandler, getLifecycleOpts());
       }
     } catch {}
 
@@ -1958,6 +1958,7 @@
       setWorksSheet(!(sb && sb.classList.contains('sheet-open')));
     });
     modal.querySelector('#fg_works_sheet_close')?.addEventListener('click', () => setWorksSheet(false));
+    bindBottomSheetSwipeDismiss(modal.querySelector('#fg_works_sidebar'), () => setWorksSheet(false));
     modal.querySelectorAll('.fg-wv-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextMode = btn.dataset.wv === 'series' ? 'series' : 'standalone';
@@ -1984,6 +1985,7 @@
       setOutfitsSheet(!(sb && sb.classList.contains('sheet-open')));
     });
     modal.querySelector('#fg_outfits_sheet_close')?.addEventListener('click', () => setOutfitsSheet(false));
+    bindBottomSheetSwipeDismiss(modal.querySelector('#fg_outfits_sidebar'), () => setOutfitsSheet(false));
     modal.querySelector('#fg_outfits_sheet_backdrop')?.addEventListener('click', () => setOutfitsSheet(false));
 
     modal.querySelector('#fg_outfit_worn_toggle')?.addEventListener('click', () => {
@@ -2126,11 +2128,11 @@
     modal.querySelector('#fg_baibai_refresh')?.addEventListener('click', () => {
       updatePanelUI(true);
     });
-    if (!topWin.__fgBaiBaiReadyBound) {
-      topWin.__fgBaiBaiReadyBound = true;
-      const onBbReady = () => { try { updatePanelUI(true); } catch (_) {} };
-      try { topWin.addEventListener('st-baibai-image:ready', onBbReady, { once: true }); } catch (_) {}
-      try { if (window !== topWin) window.addEventListener('st-baibai-image:ready', onBbReady, { once: true }); } catch (_) {}
+    try { delete topWin.__fgBaiBaiReadyBound; } catch (_) {}
+    {
+      const onBbReady = () => { if (!isDestroyed) { try { updatePanelUI(true); } catch (_) {} } };
+      try { topWin.addEventListener('st-baibai-image:ready', onBbReady, getLifecycleOpts()); } catch (_) {}
+      try { if (window !== topWin) window.addEventListener('st-baibai-image:ready', onBbReady, getLifecycleOpts()); } catch (_) {}
     }
 
     modal.querySelector('#fg_test_run').addEventListener('click', async () => {
@@ -2389,7 +2391,7 @@
         showToast('本地存储空间已满，DIY 保存失败（已保留原有配置）', true);
         return;
       }
-      buildIndex(lastLoadedPackRef || { version: 'diy-only', count: 0, volumes: [], records: [], workMeta: {}, outfits: [] });
+      applyDiyIncrementalUpdate();
       closeDiy();
       renderWorkChips(false);
       const hasActiveTrait = selectedCharGender !== 'all' || selectedCharHair !== 0 || selectedCharEye !== 0;
@@ -2420,7 +2422,7 @@
       }
       if (diyEditMode === 'custom') showToast('🗑 已删除该自建 DIY 角色');
       else if (diyEditMode === 'override') { contentCache.delete(diyTargetIdx); showToast('↩ 已恢复该角色原版数据'); }
-      buildIndex(lastLoadedPackRef || { version: 'diy-only', count: 0, volumes: [], records: [], workMeta: {}, outfits: [] });
+      applyDiyIncrementalUpdate();
       closeDiy();
       renderWorkChips(false);
       const hasActiveTrait = selectedCharGender !== 'all' || selectedCharHair !== 0 || selectedCharEye !== 0;

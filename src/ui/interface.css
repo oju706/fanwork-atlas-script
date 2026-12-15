@@ -60,6 +60,7 @@
   box-sizing:border-box; width:min(100%,540px); max-width:100%; max-height:88%; position:fixed; inset:auto 0 0;
   z-index:2147483646; box-shadow:0 -8px 42px #17132e34; font-family:inherit;
 }
+#__MODAL_ID__ #fg_nav_sheet::before {content:"";display:block;width:38px;height:4px;border-radius:99px;background:var(--fg-border);margin:-6px auto 10px}
 #__MODAL_ID__ #fg_nav_sheet:not([open]) {display:none}
 #__MODAL_ID__ #fg_nav_sheet::backdrop {background:rgba(27,18,54,.4)}
 #__MODAL_ID__ .fg-menu-grid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
@@ -174,6 +175,8 @@
   #__MODAL_ID__ .fg-hd .fg-tabs :is([data-tab="eggs"],[data-tab="settings"],[data-tab="guide"],[data-tab="baibai"],#fg_cmd_jump),
   #__MODAL_ID__.fg-mode-moyutai .fg-hd .fg-tabs, #__MODAL_ID__.fg-mode-moyutai .fg-brand-wrap {display:none!important}
   #__MODAL_ID__.fg-mode-moyutai #fg_studio_back {display:flex}
+  #__MODAL_ID__.fg-kb-open .fg-hd .fg-tabs, #__MODAL_ID__.fg-kb-open .fg-nai .fg-mobile-dock {display:none!important}
+  #__MODAL_ID__ :is(#fg_nav_sheet .fg-row button,#fg_works_sheet_close,#fg_outfits_sheet_close,#fg_vs_close) {min-height:44px;min-width:44px}
   #__MODAL_ID__ .fg-tabs .fg-tab, #__MODAL_ID__ #fg_nav_more {
     display:inline-flex;flex-direction:column; align-items:center; justify-content:center;
     background:none; border:none!important;min-height:52px; gap:3px; padding:3px 0;

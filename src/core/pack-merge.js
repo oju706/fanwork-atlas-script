@@ -31,7 +31,10 @@
         let flags = 0;
         if (e.caseSensitive === true) flags |= 1;
         if (e.matchWholeWords === true) flags |= 2;
-        out.push([name || keys[0], keys, sec, content, flags, 0]);
+        const ctag = extractCtag(content);
+        const wtag = RE_WORK.test(content) ? extractWorkTag(content, '') : '';
+        const traits = extractCharTraits(content);
+        out.push([name || keys[0], keys, sec, content, flags, 0, ctag, wtag, '', traits]);
       }
       return { volumes: [sourceName], records: out };
     }
@@ -85,7 +88,11 @@
       }
 
       const srcVolName = (incoming.volumes && incoming.volumes[rawRec[5] || 0]) || '增量扩展';
-      const newRec = [cleanName || cleanKeys[0], cleanKeys, cleanSec, cleanContent, rawRec[4] || 0, ensureVolIdx(srcVolName)];
+      const ctag = (typeof rawRec[6] === 'string' && rawRec[6]) ? rawRec[6] : extractCtag(cleanContent);
+      const wtag = (typeof rawRec[7] === 'string' && rawRec[7]) ? rawRec[7] : (RE_WORK.test(cleanContent) ? extractWorkTag(cleanContent, '') : '');
+      const rawCid = (typeof rawRec[8] === 'string' && rawRec[8]) ? rawRec[8] : '';
+      const traits = (typeof rawRec[9] === 'number' && rawRec[9] > 0) ? rawRec[9] : extractCharTraits(cleanContent);
+      const newRec = [cleanName || cleanKeys[0], cleanKeys, cleanSec, cleanContent, rawRec[4] || 0, ensureVolIdx(srcVolName), ctag, wtag, rawCid, traits];
       const cid = computeCanonicalId(newRec);
       const existIdx = cidToIdx.has(cid) ? cidToIdx.get(cid) : -1;
 
@@ -187,7 +194,15 @@
         const [winner, loser] = recordRichness(rec) > recordRichness(prev) ? [rec, prev] : [prev, rec];
         const mKeys = Array.from(new Set([...(winner[1] || []), ...(loser[1] || [])]));
         const mSec = Array.from(new Set([...(winner[2] || []), ...(loser[2] || [])]));
-        byId.set(cid, [winner[0], mKeys, mSec, winner[3], winner[4], winner[5]]);
+        const wTxt = String(winner[3] || '');
+        const lTxt = String(loser[3] || '');
+        const ctag = (typeof winner[6] === 'string' && winner[6]) ? winner[6] : ((typeof loser[6] === 'string' && loser[6]) ? loser[6] : extractCtag(wTxt || lTxt));
+        const wtag = (typeof winner[7] === 'string' && winner[7]) ? winner[7] : ((typeof loser[7] === 'string' && loser[7]) ? loser[7] : (RE_WORK.test(wTxt) ? extractWorkTag(wTxt, '') : ''));
+        const rawCid = (typeof winner[8] === 'string' && winner[8]) ? winner[8] : ((typeof loser[8] === 'string' && loser[8]) ? loser[8] : '');
+        const traits = (typeof winner[9] === 'number' && winner[9] > 0)
+          ? winner[9]
+          : ((typeof loser[9] === 'number' && loser[9] > 0) ? loser[9] : extractCharTraits(wTxt || lTxt));
+        byId.set(cid, [winner[0], mKeys, mSec, winner[3], winner[4], winner[5], ctag, wtag, rawCid, traits]);
       } else {
         byId.set(cid, rec);
         order.push(cid);
