@@ -5,6 +5,14 @@
   let outfitIds = [];       // string[] canonical IDs aligned with outfits
   let outfitIdToIdx = new Map();
   let outfitHaystack = [];  // 预计算服装检索串
+  let outfit2Gram = new Map();
+  let outfitShortList = [];
+  let outfitScanStamp = new Uint32Array(0);
+  let outfitScanEpoch = 0;
+  let outfitIndexVersion = 0;
+  let outfit2GramBuiltVer = -1;
+  let outfit2GramBuiltRef = null;
+  let outfit2GramBuiltLen = -1;
   let selectedOutfitOrigin = 'all';
   let selectedOutfitCat = 'all';
   let selectedOutfitSub = 'all';
@@ -165,6 +173,7 @@
   let lastWrittenRelayEntries = []; // 'status' | 'works' | 'settings'
   let lastMatched = [];
   let lastSyncSig = '';
+  let lastSyncedEnabled = Boolean(cfg && cfg.enabled !== false);
   let lastDiag = {
     trigger: '尚未扫描',
     time: '',

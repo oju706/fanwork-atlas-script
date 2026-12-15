@@ -1012,9 +1012,29 @@
       const searchEl = pane.querySelector('#fg_egg_search');
       if (searchEl) {
         let stTimer = null;
-        searchEl.addEventListener('input', () => {
+        let eggSearchComposing = false;
+        const scheduleEggSearch = () => {
           clearTimeout(stTimer);
-          stTimer = setTimeout(() => { eggViewSearch = searchEl.value; eggViewPage = 1; renderEggTab(); }, 220);
+          stTimer = setTimeout(async () => {
+            eggViewSearch = searchEl.value;
+            eggViewPage = 1;
+            const wasActive = topDoc && topDoc.activeElement === searchEl;
+            const caret = searchEl.selectionStart ?? eggViewSearch.length;
+            await renderEggTab();
+            if (wasActive) {
+              const nextEl = pane.querySelector('#fg_egg_search');
+              if (nextEl) {
+                nextEl.focus();
+                try { nextEl.setSelectionRange(caret, caret); } catch {}
+              }
+            }
+          }, 220);
+        };
+        searchEl.addEventListener('compositionstart', () => { eggSearchComposing = true; });
+        searchEl.addEventListener('compositionend', () => { eggSearchComposing = false; scheduleEggSearch(); });
+        searchEl.addEventListener('input', (ev) => {
+          if ((ev && ev.isComposing) || eggSearchComposing) return;
+          scheduleEggSearch();
         });
       }
       pane.querySelector('#fg_egg_prev_page')?.addEventListener('click', () => { if (eggViewPage > 1) { eggViewPage--; eggExpandedCardId = ''; renderEggTab(); } });

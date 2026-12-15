@@ -836,6 +836,7 @@
         runSync(true, '顶栏恢复扫描');
       } else {
         showToast('⏸ 已暂停自动扫描（手动中转与服装区仍可操作）');
+        runSync(true, '顶栏暂停扫描');
       }
     });
     modal.querySelector('#fg_kpi_btn_works')?.addEventListener('click', () => switchToTab('works'));
@@ -1556,13 +1557,23 @@
       runSync(true, '清空服装区手动中转');
       renderOutfitTab();
     });
-    modal.querySelector('#fg_outfit_search')?.addEventListener('input', () => {
-      clearTimeout(outfitSearchTimer);
-      outfitSearchTimer = setTimeout(() => {
-        outfitPage = 1;
-        renderOutfitTab();
-      }, 120);
-    });
+    const outfitSearchEl = modal.querySelector('#fg_outfit_search');
+    if (outfitSearchEl) {
+      let outfitComposing = false;
+      const scheduleOutfitSearch = (delayMs = 120) => {
+        clearTimeout(outfitSearchTimer);
+        outfitSearchTimer = setTimeout(() => {
+          outfitPage = 1;
+          renderOutfitTab();
+        }, delayMs);
+      };
+      outfitSearchEl.addEventListener('compositionstart', () => { outfitComposing = true; });
+      outfitSearchEl.addEventListener('compositionend', () => { outfitComposing = false; scheduleOutfitSearch(80); });
+      outfitSearchEl.addEventListener('input', (ev) => {
+        if ((ev && ev.isComposing) || outfitComposing) return;
+        scheduleOutfitSearch(120);
+      });
+    }
     modal.querySelector('#fg_outfit_prev')?.addEventListener('click', () => {
       if (outfitPage > 1) { outfitPage--; renderOutfitTab(); }
     });

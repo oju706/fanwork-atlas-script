@@ -105,6 +105,7 @@
               floorIds: picked.map((m) => m.id),
               totalFloors: lastId >= 0 ? lastId + 1 : picked.length,
               skippedGreeting,
+              floors: picked.map((m) => ({ id: m.id, role: m.role, text: m.text })),
               rawText: picked.map((m) => m.text).join('\n\n'),
               labeledText: picked.map((m) => formatEntry(m.id, m.role, m.text)).join('\n\n'),
             };
@@ -136,6 +137,7 @@
             floorIds: picked.map((m) => m.id),
             totalFloors: ctxChat.length,
             skippedGreeting,
+            floors: picked.map((m) => ({ id: m.id, role: m.role, text: m.mes })),
             rawText: picked.map((m) => m.mes).join('\n\n'),
             labeledText: picked.map((m) => formatEntry(m.id, m.role, m.mes)).join('\n\n'),
           };
@@ -149,6 +151,7 @@
       floorIds: [],
       totalFloors: lastId >= 0 ? lastId + 1 : 0,
       skippedGreeting,
+      floors: [],
       rawText: '',
       labeledText: '',
     };

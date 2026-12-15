@@ -351,7 +351,7 @@ self.onmessage = function(ev){
           const parenTagS = mParenS && mParenS[1] ? mParenS[1].trim().toLowerCase() : '';
           const wtCleanS = String(wtags[idx] || '').replace(/_/g, ' ').toLowerCase();
           const isWorkDisambigS = Boolean(parenTagS && !RE_SKIN.test(parenTagS) && (scopeCnSet.has(parenTagS) || (wtCleanS && parenTagS === wtCleanS)));
-          const midIdxS = name.indexOf('·'); const midPreS = midIdxS > 0 ? name.slice(0, midIdxS).trim() : ''; const midDotTailS = midIdxS > 0 ? name.slice(midIdxS + 1) : ''; const midDotSkinS = Boolean(midDotTailS && (RE_SKIN.test(midDotTailS) || /(?:装|服|礼|裙|形态|模式|皮肤|祭|版|Ver|d{4})$/i.test(midDotTailS) || (keys.includes(midPreS) && !keys.includes(name))));
+          const midIdxS = name.indexOf('·'); const midPreS = midIdxS > 0 ? name.slice(0, midIdxS).trim() : ''; const midDotTailS = midIdxS > 0 ? name.slice(midIdxS + 1) : ''; const midDotSkinS = Boolean(midDotTailS && (RE_SKIN.test(midDotTailS) || /(?:装|服|礼|裙|形态|模式|皮肤|祭|版|Ver|\d{4})$/i.test(midDotTailS) || (keys.includes(midPreS) && !keys.includes(name))));
           if(!midDotSkinS && (!mParenS || isWorkDisambigS)){ secHit = true; viaScopeSingle = true; }
         }
         if(!secHit){ for(let s=0;s<sec.length;s++){ if(matchKey(sec[s], text, textLower, cs, ww)){ secHit=true; break; } } }

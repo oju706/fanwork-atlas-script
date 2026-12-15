@@ -64,6 +64,73 @@
     return false;
   }
 
+  function rebuildOutfit2GramIndex() {
+    outfit2Gram = new Map();
+    outfitShortList = [];
+    outfitScanStamp = new Uint32Array(outfits.length);
+    outfitScanEpoch = 0;
+    for (let i = 0; i < outfits.length; i++) {
+      const o = outfits[i];
+      if (!Array.isArray(o)) continue;
+      const keys = Array.isArray(o[1]) ? o[1] : [];
+      const cs = Boolean((o[4] || 0) & 1);
+      let addedShort = false;
+      let bg0 = '', bg1 = '', bg2 = '', bg3 = '';
+      let bgExtra = null;
+      let bgCount = 0;
+      for (let j = 0; j < keys.length; j++) {
+        const k = keys[j];
+        if (!k) continue;
+        const ks = String(k);
+        const kl = ks.toLowerCase();
+        if (!kl) continue;
+        if (kl.length < 2 || (cs && ks.length !== kl.length)) {
+          if (!addedShort) {
+            outfitShortList.push(i);
+            addedShort = true;
+          }
+        } else {
+          const bg = pickSmartBigram(kl);
+          const dup = (bgCount > 0 && bg === bg0)
+            || (bgCount > 1 && bg === bg1)
+            || (bgCount > 2 && bg === bg2)
+            || (bgCount > 3 && bg === bg3)
+            || Boolean(bgExtra && bgExtra.has(bg));
+          if (!dup) {
+            if (bgCount === 0) bg0 = bg;
+            else if (bgCount === 1) bg1 = bg;
+            else if (bgCount === 2) bg2 = bg;
+            else if (bgCount === 3) bg3 = bg;
+            else {
+              if (!bgExtra) bgExtra = new Set();
+              bgExtra.add(bg);
+            }
+            bgCount++;
+            let bucket = outfit2Gram.get(bg);
+            if (!bucket) {
+              bucket = [];
+              outfit2Gram.set(bg, bucket);
+            }
+            bucket.push(i);
+          }
+        }
+      }
+    }
+    outfit2GramBuiltVer = outfitIndexVersion;
+    outfit2GramBuiltRef = outfits;
+    outfit2GramBuiltLen = outfits.length;
+  }
+
+  function ensureOutfit2GramIndex() {
+    if (
+      outfit2GramBuiltVer !== outfitIndexVersion ||
+      outfit2GramBuiltRef !== outfits ||
+      outfit2GramBuiltLen !== outfits.length
+    ) {
+      rebuildOutfit2GramIndex();
+    }
+  }
+
   function buildOutfitIndex(rawOutfits) {
     outfits = Array.isArray(rawOutfits) ? rawOutfits.filter((o) => Array.isArray(o) && o.length > 0) : [];
     outfitIds = new Array(outfits.length);
@@ -77,48 +144,8 @@
       outfitIds[i] = oid;
       outfitIdToIdx.set(oid, i);
     }
-  }
-
-  function scanTextForOutfits(text) {
-    if (!text || outfits.length === 0) return [];
-    const textLower = text.toLowerCase();
-    const hits = [];
-    for (let i = 0; i < outfits.length; i++) {
-      const o = outfits[i];
-      const keys = Array.isArray(o[1]) ? o[1] : [];
-      const sec = Array.isArray(o[2]) ? o[2] : [];
-      const flags = o[4] || 0;
-      const cs = Boolean(flags & 1);
-      const ww = Boolean(flags & 2);
-      const matchedKeys = [];
-      for (const k of keys) {
-        if (k && matchSingleKey(k, text, textLower, cs, ww)) {
-          matchedKeys.push(k);
-        }
-      }
-      if (matchedKeys.length === 0) continue;
-      if (sec.length > 0) {
-        let secOk = false;
-        for (const s of sec) {
-          if (s && matchSingleKey(s, text, textLower, false, false)) {
-            secOk = true;
-            break;
-          }
-        }
-        if (!secOk) continue;
-      }
-      hits.push({
-        idx: i,
-        oid: outfitIds[i],
-        name: o[0],
-        matchedKeys,
-        wtag: o[5] || '',
-        cat: o[6] || '专属服饰',
-        workCn: o[7] || o[5] || '',
-        pinned: false,
-      });
-    }
-    return hits;
+    outfitIndexVersion++;
+    rebuildOutfit2GramIndex();
   }
 
 

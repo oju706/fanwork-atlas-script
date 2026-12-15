@@ -841,10 +841,20 @@
           closeSheet();
         }
       });
-      bd.querySelector('#fg_vs_search')?.addEventListener('input', () => {
-        const curKey = bd.getAttribute('data-open-key');
-        if (curKey && typeof renderVariantSheetBody === 'function') renderVariantSheetBody(curKey);
-      });
+      const vsSearchEl = bd.querySelector('#fg_vs_search');
+      if (vsSearchEl) {
+        let vsComposing = false;
+        const runVsSearch = () => {
+          const curKey = bd.getAttribute('data-open-key');
+          if (curKey && typeof renderVariantSheetBody === 'function') renderVariantSheetBody(curKey);
+        };
+        vsSearchEl.addEventListener('compositionstart', () => { vsComposing = true; });
+        vsSearchEl.addEventListener('compositionend', () => { vsComposing = false; runVsSearch(); });
+        vsSearchEl.addEventListener('input', (ev) => {
+          if ((ev && ev.isComposing) || vsComposing) return;
+          runVsSearch();
+        });
+      }
       bd.querySelector('#fg_vs_body')?.addEventListener('click', (ev) => {
         const noteBtn = ev.target && ev.target.closest ? ev.target.closest('button[data-vs-act="note"]') : null;
         if (noteBtn) {

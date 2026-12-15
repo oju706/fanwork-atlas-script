@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '5.9.1';
+  const SCRIPT_VERSION = '5.9.2';
   const RELAY_BOOK_NAME = '【同人图鉴_动态绿灯】';
   const DB_NAME = 'ST_Fanwork_Greenlight_DB';
   const DB_VERSION = 2;
@@ -29,6 +29,16 @@
   })();
   const topDoc = topWin.document;
   const isTauriTavern = Boolean(topWin.__TAURITAVERN__);
+  const MOYUTAI_CRASH_GUARD_KEY = 'fg_moyutai_crash_guard_v1';
+  function getSafeSessionStorage() {
+    try {
+      if (topWin && topWin.sessionStorage) return topWin.sessionStorage;
+    } catch {}
+    try {
+      if (typeof sessionStorage !== 'undefined' && sessionStorage) return sessionStorage;
+    } catch {}
+    return null;
+  }
 
   const DEFAULT_CFG = {
     enabled: true,

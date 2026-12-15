@@ -66,6 +66,8 @@
     blkInsertOpen: false,
     blkInsertQuery: '',
     blkInsertPos: 'end', // 'start' | 'end'
+    sandboxBorrowed: false,
+    deferredSaveSettings: false,
   };
 
   function moyutaiPushBlockUndo(label) {
@@ -1512,6 +1514,7 @@
       topWin.addEventListener('beforeunload', cleanup);
       timer = setTimeout(() => fail('等待出图超过 180 秒，已恢复智绘姬原配置。'), 180000);
       const payload = { id: reqId, prompt: inspector.rawBlocksPrompt };
+      Object.defineProperty(payload, '__fgMoyutaiSandboxReq', { value: true, enumerable: false, configurable: true });
       if (inspector.rawUserNegative) payload.negative_prompt = inspector.rawUserNegative;
       if (activeAspect.w && activeAspect.h) { payload.width = activeAspect.w; payload.height = activeAspect.h; }
       await eventSource.emit('generate-image-request', payload);
@@ -1839,19 +1842,39 @@
     }
   }
 
-  // ==================== 惰性 O(1) 图鉴角色倒排桶 + 角色/作品中文反查表 ====================
+  // ==================== 惰性全量图鉴角色 2-gram 倒排桶（零截断突破 45k 上限 + DIY 热更新同步） ====================
   let moyutaiAtlasIdxCache = null;
   function moyutaiEnsureAtlasSearchIndex() {
     const recs = Array.isArray(records) ? records : [];
-    if (moyutaiAtlasIdxCache && moyutaiAtlasIdxCache.len === recs.length) return moyutaiAtlasIdxCache;
+    const curVer = typeof indexVersion === 'number' ? indexVersion : 0;
+    if (
+      moyutaiAtlasIdxCache &&
+      moyutaiAtlasIdxCache.ver === curVer &&
+      moyutaiAtlasIdxCache.recsRef === recs &&
+      moyutaiAtlasIdxCache.len === recs.length
+    ) {
+      return moyutaiAtlasIdxCache;
+    }
     const tagZhMap = new Map();
     const bucket1 = new Map();
-    const bucket2 = new Map();
-    const addBucket = (map, key, idx) => {
+    const prefix2 = new Map();
+    const gram2 = new Map();
+    const addUnique = (map, key, idx) => {
       if (!key) return;
       let arr = map.get(key);
       if (!arr) { arr = []; map.set(key, arr); }
-      if (arr.length < 400) arr.push(idx);
+      if (arr.length === 0 || arr[arr.length - 1] !== idx) arr.push(idx);
+    };
+    const indexTokenGrams = (str, idx) => {
+      if (!str) return;
+      const n = str.length;
+      if (n >= 1) addUnique(bucket1, str[0], idx);
+      if (n >= 2) {
+        addUnique(prefix2, str.slice(0, 2), idx);
+        for (let p = 0; p < n - 1; p++) {
+          addUnique(gram2, str.slice(p, p + 2), idx);
+        }
+      }
     };
     const wMap = typeof workByTag !== 'undefined' && workByTag instanceof Map ? workByTag : null;
     if (wMap) {
@@ -1874,21 +1897,24 @@
         if (normC && !tagZhMap.has(normC)) tagZhMap.set(normC, `👤 ${name}${wk ? `(${wk})` : ''}`);
       }
       const nameLow = name.toLowerCase();
-      if (nameLow.length >= 1) addBucket(bucket1, nameLow[0], i);
-      if (nameLow.length >= 2) addBucket(bucket2, nameLow.slice(0, 2), i);
+      indexTokenGrams(nameLow, i);
       if (ctag) {
         const cLow = ctag.toLowerCase();
-        if (cLow.length >= 2) addBucket(bucket2, cLow.slice(0, 2), i);
+        const parenCut = cLow.indexOf('_(');
+        const cBase = parenCut > 0 ? cLow.slice(0, parenCut) : cLow;
+        indexTokenGrams(cBase, i);
+        if (cBase.includes('_')) {
+          indexTokenGrams(cBase.replace(/_/g, ' '), i);
+        }
       }
       if (Array.isArray(r[1])) {
-        for (let ai = 0; ai < Math.min(r[1].length, 5); ai++) {
+        for (let ai = 0; ai < r[1].length; ai++) {
           const ap = String(r[1][ai] || '').trim().toLowerCase();
-          if (ap.length >= 1) addBucket(bucket1, ap[0], i);
-          if (ap.length >= 2) addBucket(bucket2, ap.slice(0, 2), i);
+          if (ap && ap !== nameLow) indexTokenGrams(ap, i);
         }
       }
     }
-    moyutaiAtlasIdxCache = { len: recs.length, tagZhMap, bucket1, bucket2 };
+    moyutaiAtlasIdxCache = { ver: curVer, recsRef: recs, len: recs.length, tagZhMap, bucket1, prefix2, bucket2: prefix2, gram2 };
     return moyutaiAtlasIdxCache;
   }
 
@@ -1915,15 +1941,18 @@
     return raw;
   }
 
-  function moyutaiSearchAtlasCharsFast(rawQuery, limit = 6) {
+  function moyutaiSearchAtlasCharsFast(rawQuery, limit = 6, opts = {}) {
     const q = String(rawQuery || '').trim().toLowerCase();
     if (!q) return [];
-    const isAscii = /^[a-z0-9_\s-]+$/.test(q);
+    const requireCtag = opts.requireCtag !== false;
+    const isAscii = /^[a-z0-9_\s()-]+$/.test(q);
     if (isAscii && q.length < 2) return [];
     const recs = Array.isArray(records) ? records : [];
     if (!recs.length) return [];
     const cache = moyutaiEnsureAtlasSearchIndex();
+    const qUnderscore = q.replace(/\s+/g, '_');
     const seen = new Set();
+    const exactHits = [];
     const prefixHits = [];
     const subHits = [];
 
@@ -1932,47 +1961,110 @@
       const r = recs[i];
       if (!r) return;
       const ctag = moyutaiExtractRecordEnglishCtag(r);
-      if (!ctag) return;
+      if (requireCtag && !ctag) return;
       const name = String(r[0] || '');
       const nameL = name.toLowerCase();
-      const ctagL = ctag.toLowerCase();
+      const ctagL = ctag ? ctag.toLowerCase() : '';
+      const ctagSpaceL = ctagL ? ctagL.replace(/_/g, ' ') : '';
       const keysArr = Array.isArray(r[1]) ? r[1] : [];
+      let aliasExact = false;
       let aliasPrefix = false;
       let aliasMatch = false;
       for (let ki = 0; ki < keysArr.length; ki++) {
         const kl = String(keysArr[ki] || '').toLowerCase();
         if (!kl) continue;
-        if (kl.startsWith(q)) { aliasPrefix = true; aliasMatch = true; break; }
-        if (kl.includes(q)) aliasMatch = true;
+        if (kl === q) { aliasExact = true; aliasPrefix = true; aliasMatch = true; break; }
+        if (kl.startsWith(q)) { aliasPrefix = true; aliasMatch = true; }
+        else if (kl.includes(q)) aliasMatch = true;
       }
-      const isPrefix = nameL.startsWith(q) || ctagL.startsWith(q) || aliasPrefix;
-      const isMatch = isPrefix || nameL.includes(q) || ctagL.includes(q) || aliasMatch;
+      const isExact = nameL === q || ctagL === q || ctagL === qUnderscore || ctagSpaceL === q || aliasExact;
+      const isPrefix = isExact || nameL.startsWith(q) || (ctagL && (ctagL.startsWith(q) || ctagL.startsWith(qUnderscore) || ctagSpaceL.startsWith(q))) || aliasPrefix;
+      const isMatch = isPrefix || nameL.includes(q) || (ctagL && (ctagL.includes(q) || ctagL.includes(qUnderscore) || ctagSpaceL.includes(q))) || aliasMatch;
       if (!isMatch) return;
       seen.add(i);
       const wk = typeof moyutaiGetCharWorkLabel === 'function' ? moyutaiGetCharWorkLabel(i, r) : '';
       const wtag = moyutaiExtractRecordEnglishWtag(i, r);
       const item = { idx: i, name, wk, ctag, wtag };
-      if (isPrefix) prefixHits.push(item);
+      if (isExact) exactHits.push(item);
+      else if (isPrefix) prefixHits.push(item);
       else subHits.push(item);
     };
 
-    const cand2 = q.length >= 2 ? cache.bucket2.get(q.slice(0, 2)) : null;
-    if (cand2) {
-      for (let k = 0; k < cand2.length && prefixHits.length < limit; k++) checkIdx(cand2[k]);
-    }
-    if (prefixHits.length + subHits.length < limit) {
+    if (q.length >= 2) {
+      // 1) 全量 2-char 前缀桶（无 400 条截断）
+      const p2 = cache.prefix2.get(q.slice(0, 2));
+      if (p2) {
+        for (let k = 0; k < p2.length && (exactHits.length + prefixHits.length) < limit * 2; k++) {
+          checkIdx(p2[k]);
+        }
+      }
+      if (qUnderscore !== q) {
+        const p2u = cache.prefix2.get(qUnderscore.slice(0, 2));
+        if (p2u) {
+          for (let k = 0; k < p2u.length && (exactHits.length + prefixHits.length) < limit * 2; k++) {
+            checkIdx(p2u[k]);
+          }
+        }
+      }
+      // 2) 全量 2-gram 倒排桶：取查询词中最稀有的 2-gram 桶精确验证（覆盖全库 27.6 万角色任意位置子串，0 截断）
+      if (exactHits.length + prefixHits.length + subHits.length < limit) {
+        const pickRarestBucket = (qStr) => {
+          let rarest = null;
+          for (let p = 0; p < qStr.length - 1; p++) {
+            const g = qStr.slice(p, p + 2);
+            if (g.includes('(') || g.includes(')')) continue;
+            const b = cache.gram2.get(g);
+            if (!b || b.length === 0) return null;
+            if (!rarest || b.length < rarest.length) rarest = b;
+          }
+          return rarest;
+        };
+        const rarest = pickRarestBucket(q) || (qUnderscore !== q ? pickRarestBucket(qUnderscore) : null);
+        if (rarest) {
+          for (let k = 0; k < rarest.length && (exactHits.length + prefixHits.length + subHits.length) < limit * 2; k++) {
+            checkIdx(rarest[k]);
+          }
+        }
+      }
+      // 3) 作品后缀 / 中文作品名穿透兜底（如搜 genshin / 原神）
+      if (exactHits.length + prefixHits.length + subHits.length < limit && typeof workCatalog !== 'undefined' && Array.isArray(workCatalog)) {
+        for (let wi = 0; wi < workCatalog.length && (exactHits.length + prefixHits.length + subHits.length) < limit; wi++) {
+          const w = workCatalog[wi];
+          if (w && w.searchStr && (w.searchStr.includes(q) || w.searchStr.includes(qUnderscore)) && Array.isArray(w.indices)) {
+            for (let j = 0; j < w.indices.length && (exactHits.length + prefixHits.length + subHits.length) < limit; j++) {
+              const rIdx = w.indices[j];
+              if (seen.has(rIdx)) continue;
+              const r = recs[rIdx];
+              if (!r) continue;
+              const ctag = moyutaiExtractRecordEnglishCtag(r);
+              if (requireCtag && !ctag) continue;
+              seen.add(rIdx);
+              subHits.push({
+                idx: rIdx,
+                name: String(r[0] || ''),
+                wk: typeof moyutaiGetCharWorkLabel === 'function' ? moyutaiGetCharWorkLabel(rIdx, r) : '',
+                ctag,
+                wtag: moyutaiExtractRecordEnglishWtag(rIdx, r),
+              });
+            }
+          }
+        }
+      }
+    } else {
+      // 单汉字前缀桶 + 无 45,000 截断的全库包含兜底
       const cand1 = cache.bucket1.get(q[0]);
       if (cand1) {
-        for (let k = 0; k < cand1.length && (prefixHits.length + subHits.length) < limit * 2; k++) checkIdx(cand1[k]);
+        for (let k = 0; k < cand1.length && (exactHits.length + prefixHits.length) < limit; k++) {
+          checkIdx(cand1[k]);
+        }
+      }
+      if (exactHits.length + prefixHits.length + subHits.length < limit) {
+        for (let i = 0; i < recs.length && (exactHits.length + prefixHits.length + subHits.length) < limit; i++) {
+          checkIdx(i);
+        }
       }
     }
-    if (prefixHits.length + subHits.length < limit && q.length >= 2) {
-      const stepCap = Math.min(recs.length, 45000);
-      for (let i = 0; i < stepCap && (prefixHits.length + subHits.length) < limit; i++) {
-        checkIdx(i);
-      }
-    }
-    return [...prefixHits, ...subHits].slice(0, limit);
+    return [...exactHits, ...prefixHits, ...subHits].slice(0, limit);
   }
 
   // ==================== 中英文词典 + 框内角色名半字联想自动补全 ====================
@@ -2233,6 +2325,23 @@
     const isSlotMode = cgIdx !== null && Array.isArray(blk.charGroups) && typeof blk.charGroups[cgIdx] === 'string';
     const wVal = Number(blk.weight) || 1;
     const wDisp = `${Math.round(wVal * 100) / 100}x`;
+    const blkInsCands = moyutaiRuntime.blkInsertOpen && typeof chatu8BiSearchInsertCandidates === 'function'
+      ? chatu8BiSearchInsertCandidates(moyutaiRuntime.blkInsertQuery, 8)
+      : [];
+    const renderBlkInsCandsHtml = (cands) => (cands && cands.length
+      ? `<div class="fg-blk-ins-res">${cands.map((c) => `<button type="button" class="fg-nb xs" data-blk-ins-tag="${moyutaiEscapeHtml(c.en)}" title="${moyutaiEscapeHtml(c.en)}">＋ ${moyutaiEscapeHtml(c.zh || c.en)}</button>`).join('')}</div>`
+      : '');
+    const renderBlkInsertBarHtml = (placeholderText) => (moyutaiRuntime.blkInsertOpen ? `
+      <div class="fg-blk-ins-bar">
+        <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
+          <input type="search" class="fg-nai-inp" id="fg_m_blk_ins_q" style="flex:1;min-width:120px;font-size:12px;padding:4px 8px;" value="${moyutaiEscapeHtml(moyutaiRuntime.blkInsertQuery)}" placeholder="${moyutaiEscapeHtml(placeholderText)}" />
+          <button type="button" class="fg-nb xs${moyutaiRuntime.blkInsertPos === 'start' ? ' active' : ''}" data-blk-ins-pos="start">块首</button>
+          <button type="button" class="fg-nb xs${moyutaiRuntime.blkInsertPos !== 'start' ? ' active' : ''}" data-blk-ins-pos="end">块尾</button>
+          <button type="button" class="fg-nb xs gold" id="fg_m_blk_ins_commit">插入</button>
+        </div>
+        <div id="fg_m_blk_ins_res_host">${renderBlkInsCandsHtml(blkInsCands)}</div>
+      </div>
+    ` : '');
 
     if (isSlotMode) {
       const slotTxt = String(blk.charGroups[cgIdx] || '');
@@ -2264,10 +2373,14 @@
                 </div>
               </div>
               <div class="fg-blk-sheet-sec">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
                   <span class="fg-blk-sheet-lbl">该槽专属英文提示词（随组合块权重 ${wDisp}）</span>
-                  <button type="button" class="fg-nb xs" data-blk-cg-clean="${moyutaiEscapeHtml(blk.id)}" data-cg-idx="${cgIdx}">🧹 软洗此槽</button>
+                  <div style="display:flex;gap:4px;">
+                    <button type="button" class="fg-nb xs${moyutaiRuntime.blkInsertOpen ? ' gold' : ''}" id="fg_m_blk_ins_toggle">＋安全插词</button>
+                    <button type="button" class="fg-nb xs" data-blk-cg-clean="${moyutaiEscapeHtml(blk.id)}" data-cg-idx="${cgIdx}">🧹 软洗此槽</button>
+                  </div>
                 </div>
+                ${renderBlkInsertBarHtml(`搜中文/英文标签安全插入槽${cgIdx + 1}...`)}
                 <textarea class="fg-nai-ta" rows="3" data-blk-cg-ta="${moyutaiEscapeHtml(blk.id)}" data-cg-idx="${cgIdx}" placeholder="该角色的专属动作/表情词...">${moyutaiEscapeHtml(slotTxt)}</textarea>
                 <div data-live-pills="blkCg" data-blk-id="${moyutaiEscapeHtml(blk.id)}" data-cg-idx="${cgIdx}">${moyutaiRenderBilingualPills(slotTxt, { blkPickId: `${blk.id}::cg::${cgIdx}`, removableAttr: `data-blk-cg-deltok="${blk.id}" data-cg-idx="${cgIdx}" data-tok-idx`, maxShow: 48 })}</div>
               </div>
@@ -2284,9 +2397,6 @@
     const sheetScope = curTarget >= 0 ? 'char' : 'pos';
     const scopeIdxs = moyutaiGetScopeBlockIndices(moyutaiState.blocks, sheetScope, curTarget);
     const scopePos = scopeIdxs.indexOf(bi);
-    const blkInsCands = moyutaiRuntime.blkInsertOpen && typeof chatu8BiSearchInsertCandidates === 'function'
-      ? chatu8BiSearchInsertCandidates(moyutaiRuntime.blkInsertQuery, 8)
-      : [];
     const ownerPills = [
       { val: -1, lbl: '🖼️ 主画面' },
       ...moyutaiState.chars.map((c, ci) => ({ val: ci, lbl: `👤 角色${ci + 1}·${String(c.name || '').slice(0, 6)}` })),
@@ -2336,17 +2446,7 @@
                 <div class="fg-blk-sheet-lbl">英文提示词（仅英文发往后端，支持中文/角色名补全）</div>
                 <button type="button" class="fg-nb xs${moyutaiRuntime.blkInsertOpen ? ' gold' : ''}" id="fg_m_blk_ins_toggle">＋安全插词</button>
               </div>
-              ${moyutaiRuntime.blkInsertOpen ? `
-                <div class="fg-blk-ins-bar">
-                  <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
-                    <input type="search" class="fg-nai-inp" id="fg_m_blk_ins_q" style="flex:1;min-width:120px;font-size:12px;padding:4px 8px;" value="${moyutaiEscapeHtml(moyutaiRuntime.blkInsertQuery)}" placeholder="搜中文/英文标签安全插入此积木..." />
-                    <button type="button" class="fg-nb xs${moyutaiRuntime.blkInsertPos === 'start' ? ' active' : ''}" data-blk-ins-pos="start">块首</button>
-                    <button type="button" class="fg-nb xs${moyutaiRuntime.blkInsertPos !== 'start' ? ' active' : ''}" data-blk-ins-pos="end">块尾</button>
-                    <button type="button" class="fg-nb xs gold" id="fg_m_blk_ins_commit">插入</button>
-                  </div>
-                  ${blkInsCands.length ? `<div class="fg-blk-ins-res">${blkInsCands.map((c) => `<button type="button" class="fg-nb xs" data-blk-ins-tag="${moyutaiEscapeHtml(c.en)}" title="${moyutaiEscapeHtml(c.en)}">＋ ${moyutaiEscapeHtml(c.zh || c.en)}</button>`).join('')}</div>` : ''}
-                </div>
-              ` : ''}
+              ${renderBlkInsertBarHtml('搜中文/英文标签安全插入此积木...')}
               <div class="fg-ac-wrap">
                 <textarea class="fg-nai-ta" rows="3" data-blk-ta="${moyutaiEscapeHtml(blk.id)}" placeholder="输入英文 tag 或中文词联想...">${moyutaiEscapeHtml(blk.tagsText)}</textarea>
                 <div class="fg-ac-menu" data-blk-ac="${moyutaiEscapeHtml(blk.id)}"></div>
@@ -4139,6 +4239,7 @@
     const qCharInp = pane.querySelector('#fg_m_quick_char_inp');
     const qCharMenu = pane.querySelector('#fg_m_quick_char_menu');
     if (qCharInp && qCharMenu) {
+      let qCharComposing = false;
       const renderQuickCharHits = () => {
         const q = qCharInp.value.trim().toLowerCase();
         if (!q) {
@@ -4146,19 +4247,8 @@
           qCharMenu.innerHTML = '';
           return;
         }
-        const recs = Array.isArray(records) ? records : [];
-        const hits = [];
-        for (let i = 0; i < recs.length && hits.length < 15; i++) {
-          const r = recs[i];
-          if (!r) continue;
-          const nm = String(r[0] || '');
-          const wk = moyutaiGetCharWorkLabel(i, r);
-          const wtag = (Array.isArray(recordWorkTag) && recordWorkTag[i]) ? String(recordWorkTag[i]) : '';
-          const aliasHit = Array.isArray(r[1]) && r[1].some((k) => String(k || '').toLowerCase().includes(q));
-          if (nm.toLowerCase().includes(q) || wk.toLowerCase().includes(q) || wtag.toLowerCase().includes(q) || aliasHit) {
-            hits.push({ idx: i, nm, wk });
-          }
-        }
+        const fast = moyutaiSearchAtlasCharsFast(q, 15, { requireCtag: false });
+        const hits = fast.map((h) => ({ idx: h.idx, nm: h.name, wk: h.wk }));
         if (!hits.length) {
           qCharMenu.innerHTML = `<div style="padding:8px;text-align:center;font-size:11px;color:var(--nai-muted);">未找到匹配角色</div>`;
           qCharMenu.classList.add('open');
@@ -4192,7 +4282,12 @@
           });
         });
       };
-      qCharInp.addEventListener('input', renderQuickCharHits);
+      qCharInp.addEventListener('compositionstart', () => { qCharComposing = true; });
+      qCharInp.addEventListener('compositionend', () => { qCharComposing = false; renderQuickCharHits(); });
+      qCharInp.addEventListener('input', (ev) => {
+        if ((ev && ev.isComposing) || qCharComposing) return;
+        renderQuickCharHits();
+      });
       qCharInp.addEventListener('focus', () => { if (qCharInp.value.trim()) renderQuickCharHits(); });
     }
     pane.querySelector('#fg_m_toggle_pos_pills')?.addEventListener('click', () => {
@@ -4248,7 +4343,7 @@
     const bindLiveStyleInput = (sel, field) => {
       const el = pane.querySelector(sel);
       if (!el) return;
-      el.addEventListener('input', () => {
+      const syncStyleVal = (composing) => {
         if (moyutaiState.sandbox.mode !== 'custom') {
           moyutaiState.sandbox.fixedPrompt = inspector.style.fixedPrompt;
           moyutaiState.sandbox.fixedPromptEnd = inspector.style.fixedPromptEnd;
@@ -4258,8 +4353,10 @@
         }
         moyutaiState.sandbox[field] = el.value;
         moyutaiSaveState();
-        moyutaiRefreshInspectorPreview();
-      });
+        if (!composing) moyutaiRefreshInspectorPreview();
+      };
+      el.addEventListener('input', (ev) => syncStyleVal(Boolean(ev && ev.isComposing)));
+      el.addEventListener('compositionend', () => syncStyleVal(false));
     };
     bindLiveStyleInput('#fg_m_l_style_front', 'fixedPrompt');
     bindLiveStyleInput('#fg_m_l_style_end', 'fixedPromptEnd');
@@ -4475,7 +4572,12 @@
     const bindPrompt = (id, menuId, onInput) => {
       const input = pane.querySelector(id);
       if (!input) return;
-      input.addEventListener('input', () => {
+      input.addEventListener('input', (ev) => {
+        onInput(input.value);
+        moyutaiSaveState();
+        if (!(ev && ev.isComposing)) moyutaiRefreshInputPreviews();
+      });
+      input.addEventListener('compositionend', () => {
         onInput(input.value);
         moyutaiSaveState();
         moyutaiRefreshInputPreviews();
@@ -4806,39 +4908,49 @@
     const commitBlkInsert = (rawTok) => {
       const b = findBlk(moyutaiRuntime.editingBlockId);
       if (!b) return;
-      const cur = String(b.tagsText || '');
-      const res = promptEditInsertAtSectionEdge(
-        cur,
-        { bodyStart: 0, bodyEnd: cur.length, safeEnd: cur.length },
-        rawTok,
-        moyutaiRuntime.blkInsertPos === 'start' ? 'start' : 'end',
-      );
+      const gi = moyutaiRuntime.editingBlockCgIdx;
+      const isSlotTarget = Number.isInteger(gi) && gi >= 0 && Array.isArray(b.charGroups) && gi < b.charGroups.length;
+      moyutaiPushBlockUndo(isSlotTarget ? `分槽插词` : `积木插词`);
+      const res = moyutaiInsertTokenIntoBlock(b, rawTok, {
+        cgIdx: isSlotTarget ? gi : null,
+        pos: moyutaiRuntime.blkInsertPos === 'start' ? 'start' : 'end',
+      });
       if (!res.ok) {
+        moyutaiRuntime.blockUndoStack.pop();
         if (typeof showToast === 'function') showToast(res.reason || '插入失败', true);
         return;
       }
-      moyutaiPushBlockUndo(`积木插词 ${res.insertedRaw}`);
-      b.tagsText = res.nextText;
-      b.isModified = b.tagsText !== b.origTagsText;
+      const lastUndo = moyutaiRuntime.blockUndoStack[moyutaiRuntime.blockUndoStack.length - 1];
+      if (lastUndo) lastUndo.label = `${res.isSlot ? `槽${res.cgIdx + 1}` : '积木'}插词 ${res.insertedRaw}`;
       moyutaiRuntime.blkInsertQuery = '';
       moyutaiSaveState();
       renderMoyutaiTab();
       topDoc.querySelector('#fg_m_blk_ins_q')?.focus();
-      if (typeof showToast === 'function') showToast(`✅ 已插入 · ${res.insertedRaw}`);
+      if (typeof showToast === 'function') showToast(`✅ 已插入${res.isSlot ? `（槽${res.cgIdx + 1}）` : ''} · ${res.insertedRaw}`);
     };
     const blkInsInp = pane.querySelector('#fg_m_blk_ins_q');
+    const blkInsResHost = pane.querySelector('#fg_m_blk_ins_res_host');
     if (blkInsInp) {
-      blkInsInp.addEventListener('input', () => {
+      let blkInsComposing = false;
+      const refreshBlkInsCands = () => {
         moyutaiRuntime.blkInsertQuery = blkInsInp.value;
-        renderMoyutaiTab();
-        const nextInp = topDoc.querySelector('#fg_m_blk_ins_q');
-        if (nextInp) {
-          nextInp.focus();
-          try { nextInp.setSelectionRange(nextInp.value.length, nextInp.value.length); } catch {}
-        }
+        if (!blkInsResHost) return;
+        const cands = typeof chatu8BiSearchInsertCandidates === 'function'
+          ? chatu8BiSearchInsertCandidates(moyutaiRuntime.blkInsertQuery, 8)
+          : [];
+        blkInsResHost.innerHTML = cands.length
+          ? `<div class="fg-blk-ins-res">${cands.map((c) => `<button type="button" class="fg-nb xs" data-blk-ins-tag="${moyutaiEscapeHtml(c.en)}" title="${moyutaiEscapeHtml(c.en)}">＋ ${moyutaiEscapeHtml(c.zh || c.en)}</button>`).join('')}</div>`
+          : '';
+      };
+      blkInsInp.addEventListener('compositionstart', () => { blkInsComposing = true; });
+      blkInsInp.addEventListener('compositionend', () => { blkInsComposing = false; refreshBlkInsCands(); });
+      blkInsInp.addEventListener('input', (ev) => {
+        moyutaiRuntime.blkInsertQuery = blkInsInp.value;
+        if ((ev && ev.isComposing) || blkInsComposing) return;
+        refreshBlkInsCands();
       });
       blkInsInp.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter' && !ev.isComposing) {
+        if (ev.key === 'Enter' && !ev.isComposing && !blkInsComposing) {
           ev.preventDefault();
           const first = pane.querySelector('[data-blk-ins-tag]');
           commitBlkInsert(first ? first.dataset.blkInsTag : blkInsInp.value);
@@ -4846,8 +4958,9 @@
       });
     }
     pane.querySelector('#fg_m_blk_ins_commit')?.addEventListener('click', () => commitBlkInsert(moyutaiRuntime.blkInsertQuery));
-    pane.querySelectorAll('[data-blk-ins-tag]').forEach((btn) => {
-      btn.addEventListener('click', () => commitBlkInsert(btn.dataset.blkInsTag || ''));
+    pane.querySelector('.fg-blk-ins-bar')?.addEventListener('click', (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-blk-ins-tag]') : null;
+      if (btn) commitBlkInsert(btn.dataset.blkInsTag || '');
     });
     pane.querySelectorAll('[data-blk-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => { const b = findBlk(btn.dataset.blkToggle); if (b) { b.enabled = b.enabled === false; moyutaiSaveState(); renderMoyutaiTab(); } });
@@ -4924,14 +5037,16 @@
     });
     pane.querySelectorAll('[data-blk-ta]').forEach((ta) => {
       const id = ta.dataset.blkTa;
-      ta.addEventListener('input', () => {
+      const syncBlkTa = (composing) => {
         const block = findBlk(id);
         if (!block) return;
         block.tagsText = ta.value;
         block.isModified = block.tagsText.trim() !== block.origTagsText.trim();
         moyutaiSaveState();
-        moyutaiRefreshInputPreviews();
-      });
+        if (!composing) moyutaiRefreshInputPreviews();
+      };
+      ta.addEventListener('input', (ev) => syncBlkTa(Boolean(ev && ev.isComposing)));
+      ta.addEventListener('compositionend', () => syncBlkTa(false));
       moyutaiBindAutocomplete(ta, pane.querySelector('[data-blk-ac="' + id + '"]'));
     });
     pane.querySelectorAll('[data-live-pills="blk"]').forEach((wrap) => {
@@ -4987,14 +5102,16 @@
     pane.querySelectorAll('[data-blk-cg-ta]').forEach((ta) => {
       const id = ta.dataset.blkCgTa;
       const gi = Number(ta.dataset.cgIdx);
-      ta.addEventListener('input', () => {
+      const syncCgTa = (composing) => {
         const b = findBlk(id);
         if (!b || !Array.isArray(b.charGroups)) return;
         b.charGroups[gi] = ta.value;
         b.isModified = true;
         moyutaiSaveState();
-        moyutaiRefreshInputPreviews();
-      });
+        if (!composing) moyutaiRefreshInputPreviews();
+      };
+      ta.addEventListener('input', (ev) => syncCgTa(Boolean(ev && ev.isComposing)));
+      ta.addEventListener('compositionend', () => syncCgTa(false));
     });
     pane.querySelectorAll('[data-live-pills="blkCg"]').forEach((wrap) => {
       wrap.addEventListener('click', (e) => {
@@ -5599,11 +5716,19 @@
     bindEggCats();
     const eggQ = pane.querySelector('#fg_m_egg_q');
     if (eggQ && eggListBox) {
-      eggQ.addEventListener('input', () => {
+      let eggComposing = false;
+      const runEggSearch = () => {
         moyutaiRuntime.eggSearchQuery = eggQ.value;
         moyutaiRuntime.eggPickerPage = 1;
         eggListBox.innerHTML = moyutaiRenderEggsListHtml();
         bindEggTiles(eggListBox);
+      };
+      eggQ.addEventListener('compositionstart', () => { eggComposing = true; });
+      eggQ.addEventListener('compositionend', () => { eggComposing = false; runEggSearch(); });
+      eggQ.addEventListener('input', (ev) => {
+        moyutaiRuntime.eggSearchQuery = eggQ.value;
+        if ((ev && ev.isComposing) || eggComposing) return;
+        runEggSearch();
       });
     }
 
@@ -5657,7 +5782,8 @@
     const outfitList = pane.querySelector('#fg_m_outfit_list');
     const outfitQ = pane.querySelector('#fg_m_outfit_q');
     if (outfitQ && outfitList) {
-      outfitQ.addEventListener('input', () => {
+      let outfitComposing = false;
+      const runOutfitPickerSearch = () => {
         moyutaiRuntime.outfitSearchQuery = outfitQ.value;
         const list = Array.isArray(outfits) ? outfits : [];
         const q = outfitQ.value.trim().toLowerCase();
@@ -5683,6 +5809,13 @@
           </div>
         `).join('') || `<div style="text-align:center;color:var(--nai-muted);padding:16px;">无匹配服装</div>`;
         bindOutfitBtns(outfitList);
+      };
+      outfitQ.addEventListener('compositionstart', () => { outfitComposing = true; });
+      outfitQ.addEventListener('compositionend', () => { outfitComposing = false; runOutfitPickerSearch(); });
+      outfitQ.addEventListener('input', (ev) => {
+        moyutaiRuntime.outfitSearchQuery = outfitQ.value;
+        if ((ev && ev.isComposing) || outfitComposing) return;
+        runOutfitPickerSearch();
       });
     }
 
@@ -5719,11 +5852,22 @@
       if (nextCat >= 0) moyutaiRuntime.dictCatsOpen = false;
       refreshTagResults();
     });
-    tbQ?.addEventListener('input', () => {
-      moyutaiRuntime.tagBankQuery = tbQ.value;
-      moyutaiRuntime.tagBankPage = 1;
-      refreshTagResults();
-    });
+    if (tbQ) {
+      let tbComposing = false;
+      tbQ.addEventListener('compositionstart', () => { tbComposing = true; });
+      tbQ.addEventListener('compositionend', () => {
+        tbComposing = false;
+        moyutaiRuntime.tagBankQuery = tbQ.value;
+        moyutaiRuntime.tagBankPage = 1;
+        refreshTagResults();
+      });
+      tbQ.addEventListener('input', (ev) => {
+        moyutaiRuntime.tagBankQuery = tbQ.value;
+        if ((ev && ev.isComposing) || tbComposing) return;
+        moyutaiRuntime.tagBankPage = 1;
+        refreshTagResults();
+      });
+    }
     pane.querySelector('#fg_m_tb_target')?.addEventListener('change', (event) => {
       moyutaiRuntime.tagBankTarget = event.target.value === 'neg' ? 'neg' : 'pos';
       refreshTagResults();

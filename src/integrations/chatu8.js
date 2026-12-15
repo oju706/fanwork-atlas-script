@@ -93,15 +93,29 @@
     return true;
   }
 
-  // -------------------- 借用智绘姬正则管道清洗正文 --------------------
+  // -------------------- 借用智绘姬正则管道清洗正文（单飞互斥 + 焦点避让） --------------------
   let chatu8RegexCooldownUntil = 0;
+  let chatu8RegexMutex = Promise.resolve();
   const CHATU8_REGEX_COOLDOWN_MS = 30000;
   function resetChatu8RegexCircuit() {
     chatu8RegexCooldownUntil = 0;
   }
+  function isChatu8RegexInputFocused() {
+    try {
+      if (!topDoc || typeof topDoc.querySelector !== 'function' || !topDoc.activeElement) return false;
+      const origEl = topDoc.querySelector('#ch-regex-test-original-text');
+      const resEl = topDoc.querySelector('#ch-regex-test-result-text');
+      return Boolean((origEl && topDoc.activeElement === origEl) || (resEl && topDoc.activeElement === resEl));
+    } catch {
+      return false;
+    }
+  }
   async function cleanViaChatu8Regex(raw) {
     const text = String(raw || '');
     if (!text.trim() || !cfg.useChatu8Regex || Date.now() < chatu8RegexCooldownUntil) return { text, used: false };
+    if (isChatu8RegexInputFocused()) {
+      return { text: cfg.cleanText ? cleanTavernText(text) : text, used: false, skippedFocus: true };
+    }
     let stCtx = null;
     try { stCtx = getSTContext(); } catch { stCtx = null; }
     const es = stCtx && stCtx.eventSource;
@@ -111,54 +125,63 @@
     if (!ch || !es || typeof es.emit !== 'function' || typeof es.on !== 'function') {
       return { text, used: false };
     }
-    let scene = null;
-    try {
-      scene = {
-        log: ch.log,
-        orig: (topDoc.querySelector('#ch-regex-test-original-text') || {}).value,
-        res: (topDoc.querySelector('#ch-regex-test-result-text') || {}).value,
-      };
-    } catch {}
-    try {
-      const cleaned = await new Promise((resolve) => {
-        const REQ = 'regex-st-chatu8-test-message';
-        const RES = 'regex-st-chatu8-result-message';
-        const rid = 'fg-rx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
-        let done = false;
-        const finish = (val, timedOut) => {
-          if (done) return;
-          done = true;
-          try { es.removeListener && es.removeListener(RES, onRes); } catch {}
-          clearTimeout(timer);
-          if (timedOut) {
-            chatu8RegexCooldownUntil = Date.now() + CHATU8_REGEX_COOLDOWN_MS;
-            resolve({ text, used: false });
-          } else {
-            chatu8RegexCooldownUntil = 0;
-            resolve({ text: typeof val === 'string' ? val : text, used: true });
-          }
-        };
-        const onRes = (d) => { if (d && d.id === rid) finish(d.message, false); };
-        const timer = setTimeout(() => finish(text, true), 800);
-        try {
-          es.on(RES, onRes);
-          es.emit(REQ, { message: text, id: rid });
-        } catch {
-          finish(text, true);
-        }
-      });
-      return cleaned;
-    } finally {
-      if (scene) {
-        try {
-          if (scene.log !== undefined) ch.log = scene.log;
-          const origEl = topDoc.querySelector('#ch-regex-test-original-text');
-          if (origEl && scene.orig !== undefined) origEl.value = scene.orig;
-          const resEl = topDoc.querySelector('#ch-regex-test-result-text');
-          if (resEl && scene.res !== undefined) resEl.value = scene.res;
-        } catch {}
+    const runTask = async () => {
+      if (Date.now() < chatu8RegexCooldownUntil) return { text, used: false };
+      if (isChatu8RegexInputFocused()) {
+        return { text: cfg.cleanText ? cleanTavernText(text) : text, used: false, skippedFocus: true };
       }
-    }
+      let scene = null;
+      try {
+        scene = {
+          log: ch.log,
+          orig: (topDoc.querySelector('#ch-regex-test-original-text') || {}).value,
+          res: (topDoc.querySelector('#ch-regex-test-result-text') || {}).value,
+        };
+      } catch {}
+      try {
+        const cleaned = await new Promise((resolve) => {
+          const REQ = 'regex-st-chatu8-test-message';
+          const RES = 'regex-st-chatu8-result-message';
+          const rid = 'fg-rx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+          let done = false;
+          const finish = (val, timedOut) => {
+            if (done) return;
+            done = true;
+            try { es.removeListener && es.removeListener(RES, onRes); } catch {}
+            clearTimeout(timer);
+            if (timedOut) {
+              chatu8RegexCooldownUntil = Date.now() + CHATU8_REGEX_COOLDOWN_MS;
+              resolve({ text, used: false });
+            } else {
+              chatu8RegexCooldownUntil = 0;
+              resolve({ text: typeof val === 'string' ? val : text, used: true });
+            }
+          };
+          const onRes = (d) => { if (d && d.id === rid) finish(d.message, false); };
+          const timer = setTimeout(() => finish(text, true), 800);
+          try {
+            es.on(RES, onRes);
+            es.emit(REQ, { message: text, id: rid });
+          } catch {
+            finish(text, true);
+          }
+        });
+        return cleaned;
+      } finally {
+        if (scene) {
+          try {
+            if (scene.log !== undefined) ch.log = scene.log;
+            const origEl = topDoc.querySelector('#ch-regex-test-original-text');
+            if (origEl && scene.orig !== undefined) origEl.value = scene.orig;
+            const resEl = topDoc.querySelector('#ch-regex-test-result-text');
+            if (resEl && scene.res !== undefined) resEl.value = scene.res;
+          } catch {}
+        }
+      }
+    };
+    const queued = chatu8RegexMutex.then(runTask, runTask);
+    chatu8RegexMutex = queued.catch(() => {});
+    return queued;
   }
 
   function findChatu8DnaConfig(ctx) {
@@ -263,15 +286,53 @@
       .filter((e) => e && (!e.enabled || (e.name && e.name.includes('【状态】'))))
       .map((e) => e.uid);
 
+    const forceUidSet = new Set(forceUids.map((x) => String(x)));
+    const activeAutoKeySet = new Set();
+    if (cfg.enabled) {
+      for (const uid of activeUids) {
+        const su = String(uid);
+        if (!forceUidSet.has(su)) {
+          activeAutoKeySet.add(su);
+          activeAutoKeySet.add(`${RELAY_BOOK_NAME}::${su}`);
+        }
+      }
+    }
+    const pruneFgAutoMap = (stateObj) => {
+      if (!stateObj || typeof stateObj !== 'object' || Array.isArray(stateObj)) return;
+      for (const [k, v] of Object.entries(stateObj)) {
+        if (v === 'fg-auto') {
+          if (!cfg.enabled || !activeAutoKeySet.has(String(k))) {
+            delete stateObj[k];
+          }
+        } else if (v && typeof v === 'object' && !Array.isArray(v)) {
+          for (const [sk, sv] of Object.entries(v)) {
+            if (sv === 'fg-auto') {
+              const composite = `${k}::${sk}`;
+              if (!cfg.enabled || (!activeAutoKeySet.has(String(sk)) && !activeAutoKeySet.has(composite))) {
+                delete v[sk];
+              }
+            }
+          }
+        }
+      }
+    };
+
     const msgs = [];
     if (found) {
       const targets = [];
+      pruneFgAutoMap(found.conf.worldbookEntryStates);
       if (found.conf.worldBookConfig) {
+        pruneFgAutoMap(found.conf.worldBookConfig.worldbookEntryStates);
+        pruneFgAutoMap(found.conf.worldBookConfig.savedEntrySelections);
+        pruneFgAutoMap(found.conf.worldBookConfig.worldEntrySelections);
         const wbForceVal = detectChatu8ForceValue(found.conf.worldBookConfig, found.conf);
         applySelectionContainer(found.conf.worldBookConfig, RELAY_BOOK_NAME, activeUids, cfg.autoSelectBook, disabledUids, forceUids, wbForceVal);
         targets.push('世界书');
       }
       if (cfg.syncKnowledgeBase && found.conf.knowledgeBaseConfig) {
+        pruneFgAutoMap(found.conf.knowledgeBaseConfig.worldbookEntryStates);
+        pruneFgAutoMap(found.conf.knowledgeBaseConfig.savedEntrySelections);
+        pruneFgAutoMap(found.conf.knowledgeBaseConfig.worldEntrySelections);
         const kbForceVal = detectChatu8ForceValue(found.conf.knowledgeBaseConfig, found.conf);
         applySelectionContainer(
           found.conf.knowledgeBaseConfig,
@@ -297,10 +358,14 @@
     }
 
     if (!msgs.length) return '未检测到智绘姬或 DNA 扩展配置（若已安装，请先打开一次扩展设置）';
-    try {
-      if (typeof ctx.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced();
-      else if (typeof builtin !== 'undefined' && typeof builtin.saveSettings === 'function') builtin.saveSettings();
-    } catch {}
+    if (typeof moyutaiRuntime !== 'undefined' && moyutaiRuntime && moyutaiRuntime.sandboxBorrowed) {
+      moyutaiRuntime.deferredSaveSettings = true;
+    } else {
+      try {
+        if (ctx && typeof ctx.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced();
+        else if (typeof builtin !== 'undefined' && typeof builtin.saveSettings === 'function') builtin.saveSettings();
+      } catch {}
+    }
     return msgs.join(' + ');
   }
 
@@ -321,7 +386,7 @@
           cfg.enabled &&
           cfg.autoSelectBook &&
           records.length > 0 &&
-          args[0] && typeof args[0] === 'object' && typeof args[0].prompt === 'string' &&
+          args[0] && typeof args[0] === 'object' && !args[0].__fgMoyutaiSandboxReq && typeof args[0].prompt === 'string' &&
           !preGenPassedPayloads.has(args[0]) &&
           (debounceTimer || syncing)
         ) {

@@ -44,6 +44,7 @@
       }
       topWin[CTRL_KEY] = { version: SCRIPT_VERSION, instanceId: INSTANCE_ID, destroy: cleanupUI };
     } catch {}
+    try { if (typeof moyutaiRecoverCrashGuard === 'function') moyutaiRecoverCrashGuard(); } catch {}
     mountUI();
     bindEvents();
     if (eggCfg.enabled) startEggImageObserver();
@@ -175,6 +176,24 @@
       chatu8DeleteSpanFromPrompt,
       startChatu8BilingualObserver,
       stopChatu8BilingualObserver,
+      INJECTED_SCAN_WORKER_SRC,
+      scanTextForOutfits,
+      getOutfit2Gram: () => outfit2Gram,
+      cleanViaChatu8Regex,
+      runSync,
+      scheduleSync,
+      installChatu8PreGenGate,
+      setEnabled: (v) => { cfg.enabled = Boolean(v); },
+      setOutfitAutoTrigger: (v) => { cfg.outfitAutoTrigger = Boolean(v); },
+      getLastMatched: () => lastMatched,
+      getLastMatchedOutfits: () => lastMatchedOutfits,
+      moyutaiSearchAtlasCharsFast,
+      moyutaiEnsureAtlasSearchIndex,
+      moyutaiInsertTokenIntoBlock,
+      moyutaiRecoverCrashGuard,
+      moyutaiTriggerGenerate,
+      moyutaiGetRuntime: () => moyutaiRuntime,
+      moyutaiGetState: () => moyutaiState,
       AtlasBus,
       AtlasCardActions,
       AtlasTabs,

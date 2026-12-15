@@ -1377,6 +1377,32 @@
       }
     }
 
+    const applied = savedFields.size > 0 || tmpYusheCreated;
+    if (applied) {
+      if (typeof moyutaiRuntime !== 'undefined' && moyutaiRuntime) {
+        moyutaiRuntime.sandboxBorrowed = true;
+      }
+      try {
+        const ss = typeof getSafeSessionStorage === 'function' ? getSafeSessionStorage() : null;
+        if (ss) {
+          const snapFields = [];
+          for (const [fk, fSnap] of savedFields.entries()) {
+            snapFields.push([fk, { existed: Boolean(fSnap.existed), value: fSnap.value }]);
+          }
+          ss.setItem(MOYUTAI_CRASH_GUARD_KEY, JSON.stringify({
+            ts: Date.now(),
+            origMode,
+            crossEngineSwitched,
+            fields: snapFields,
+            tmpKey: TMP_KEY,
+            tmpYusheCreated,
+            hadTmpYushe: savedTmpYushe !== null,
+            savedTmpYushe,
+          }));
+        }
+      } catch {}
+    }
+
     let restored = false;
     const restore = () => {
       if (restored) return;
@@ -1395,9 +1421,71 @@
           conf.mode = origMode;
         }
       } catch {}
+      try {
+        const ss = typeof getSafeSessionStorage === 'function' ? getSafeSessionStorage() : null;
+        if (ss) ss.removeItem(MOYUTAI_CRASH_GUARD_KEY);
+      } catch {}
+      if (typeof moyutaiRuntime !== 'undefined' && moyutaiRuntime) {
+        moyutaiRuntime.sandboxBorrowed = false;
+        if (moyutaiRuntime.deferredSaveSettings) {
+          moyutaiRuntime.deferredSaveSettings = false;
+          try {
+            const stCtx = typeof getSTContext === 'function' ? getSTContext() : null;
+            if (stCtx && typeof stCtx.saveSettingsDebounced === 'function') stCtx.saveSettingsDebounced();
+            else if (typeof builtin !== 'undefined' && typeof builtin.saveSettings === 'function') builtin.saveSettings();
+          } catch {}
+        }
+      }
     };
 
-    return { applied: savedFields.size > 0 || tmpYusheCreated, targetMode, crossEngineSwitched, restore };
+    return { applied, targetMode, crossEngineSwitched, restore };
+  }
+
+  function moyutaiRecoverCrashGuard(ctxOverride) {
+    const ss = typeof getSafeSessionStorage === 'function' ? getSafeSessionStorage() : null;
+    if (!ss) return { recovered: false };
+    let raw = null;
+    try { raw = ss.getItem(MOYUTAI_CRASH_GUARD_KEY); } catch {}
+    if (!raw) return { recovered: false };
+    try {
+      const guard = JSON.parse(raw);
+      const ctx = ctxOverride || (typeof getSTContext === 'function' ? getSTContext() : null);
+      const found = typeof findChatu8Config === 'function' ? findChatu8Config(ctx) : null;
+      const ext = ctx && ctx.extensionSettings ? ctx.extensionSettings : null;
+      const conf = (found && found.conf)
+        || (ext && (ext['st-chatu8'] || ext['chatu8'] || ext['st_chatu8']))
+        || null;
+      if (!conf || typeof conf !== 'object') return { recovered: false };
+      const tmpKey = (guard && guard.tmpKey) || '__fg_moyutai_tmp__';
+      if (conf.yushe && typeof conf.yushe === 'object') {
+        if (guard && guard.hadTmpYushe) conf.yushe[tmpKey] = guard.savedTmpYushe;
+        else delete conf.yushe[tmpKey];
+      }
+      if (guard && Array.isArray(guard.fields)) {
+        for (const pair of guard.fields) {
+          if (!Array.isArray(pair) || typeof pair[0] !== 'string') continue;
+          const [k, snap] = pair;
+          if (snap && snap.existed) conf[k] = snap.value;
+          else delete conf[k];
+        }
+      }
+      if (guard && guard.crossEngineSwitched && guard.origMode) {
+        conf.mode = guard.origMode;
+      }
+      try { ss.removeItem(MOYUTAI_CRASH_GUARD_KEY); } catch {}
+      if (typeof moyutaiRuntime !== 'undefined' && moyutaiRuntime) {
+        moyutaiRuntime.sandboxBorrowed = false;
+        moyutaiRuntime.deferredSaveSettings = false;
+      }
+      try {
+        if (ctx && typeof ctx.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced();
+        else if (typeof builtin !== 'undefined' && typeof builtin.saveSettings === 'function') builtin.saveSettings();
+      } catch {}
+      return { recovered: true };
+    } catch {
+      try { ss.removeItem(MOYUTAI_CRASH_GUARD_KEY); } catch {}
+      return { recovered: false };
+    }
   }
 
   // ==================== 获取当前生效的画风串（前置 / 后置 / 默认负面 + AQT/UCP 说明） ====================
@@ -1786,4 +1874,35 @@
         userNegative: assembled.negative,
       },
     };
+  }
+
+  function moyutaiInsertTokenIntoBlock(blk, rawTok, opts = {}) {
+    if (!blk || typeof blk !== 'object') {
+      return { ok: false, reason: '未找到目标积木' };
+    }
+    const pos = opts.pos === 'start' ? 'start' : 'end';
+    const rawCg = opts.cgIdx !== undefined ? opts.cgIdx : null;
+    const cgIdx = Number.isInteger(rawCg) && rawCg >= 0 ? rawCg : null;
+    const isSlot = cgIdx !== null && Array.isArray(blk.charGroups) && cgIdx < blk.charGroups.length;
+    const cur = isSlot ? String(blk.charGroups[cgIdx] || '') : String(blk.tagsText || '');
+    const res = promptEditInsertAtSectionEdge(
+      cur,
+      { bodyStart: 0, bodyEnd: cur.length, safeEnd: cur.length },
+      rawTok,
+      pos,
+    );
+    if (!res || !res.ok) return res || { ok: false, reason: '插入失败' };
+    if (isSlot) {
+      blk.charGroups[cgIdx] = res.nextText;
+    } else {
+      blk.tagsText = res.nextText;
+    }
+    const masterChanged = String(blk.tagsText || '') !== String(blk.origTagsText || '');
+    const cgChanged = Array.isArray(blk.charGroups)
+      ? (Array.isArray(blk.origCharGroups)
+        ? blk.charGroups.some((g, idx) => String(g || '') !== String(blk.origCharGroups[idx] || ''))
+        : isSlot)
+      : false;
+    blk.isModified = Boolean(masterChanged || cgChanged);
+    return { ...res, isSlot, cgIdx: isSlot ? cgIdx : -1 };
   }

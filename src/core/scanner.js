@@ -20,6 +20,92 @@
     return caseSensitive ? text.includes(keyword) : textLower.includes(keyword.toLowerCase());
   }
 
+  function scanTextForOutfits(text) {
+    if (!text || outfits.length === 0) return [];
+    ensureOutfit2GramIndex();
+    const textLower = text.toLowerCase();
+    if (outfitScanStamp.length !== outfits.length) {
+      outfitScanStamp = new Uint32Array(outfits.length);
+    }
+    outfitScanEpoch++;
+    if (outfitScanEpoch >= 0xfffffff0) {
+      outfitScanStamp.fill(0);
+      outfitScanEpoch = 1;
+    }
+    const epoch = outfitScanEpoch;
+    const candidates = [];
+
+    for (let s = 0; s < outfitShortList.length; s++) {
+      const idx = outfitShortList[s];
+      if (idx >= 0 && idx < outfits.length && outfitScanStamp[idx] !== epoch) {
+        outfitScanStamp[idx] = epoch;
+        candidates.push(idx);
+      }
+    }
+
+    const seenBg = new Set();
+    const len = textLower.length;
+    for (let p = 0; p < len - 1; p++) {
+      const bg = textLower.slice(p, p + 2);
+      if (seenBg.has(bg)) continue;
+      seenBg.add(bg);
+      const bucket = outfit2Gram.get(bg);
+      if (!bucket) continue;
+      for (let b = 0; b < bucket.length; b++) {
+        const idx = bucket[b];
+        if (idx >= 0 && idx < outfits.length && outfitScanStamp[idx] !== epoch) {
+          outfitScanStamp[idx] = epoch;
+          candidates.push(idx);
+        }
+      }
+    }
+
+    if (candidates.length === 0) return [];
+    // 严格按原始下标升序校验，保证与 0..outfits.length-1 全表遍历结果 100% 严格等价
+    candidates.sort((a, b) => a - b);
+
+    const hits = [];
+    for (let c = 0; c < candidates.length; c++) {
+      const i = candidates[c];
+      const o = outfits[i];
+      if (!Array.isArray(o)) continue;
+      const keys = Array.isArray(o[1]) ? o[1] : [];
+      const sec = Array.isArray(o[2]) ? o[2] : [];
+      const flags = o[4] || 0;
+      const cs = Boolean(flags & 1);
+      const ww = Boolean(flags & 2);
+      const matchedKeys = [];
+      for (const k of keys) {
+        if (k && matchSingleKey(k, text, textLower, cs, ww)) {
+          matchedKeys.push(k);
+        }
+      }
+      if (matchedKeys.length === 0) continue;
+      if (sec.length > 0) {
+        let secOk = false;
+        for (const s of sec) {
+          if (s && matchSingleKey(s, text, textLower, false, false)) {
+            secOk = true;
+            break;
+          }
+        }
+        if (!secOk) continue;
+      }
+      const oid = outfitIds[i] || computeOutfitId(o);
+      hits.push({
+        idx: i,
+        oid,
+        name: o[0],
+        matchedKeys,
+        wtag: o[5] || '',
+        cat: o[6] || '专属服饰',
+        workCn: o[7] || o[5] || '',
+        pinned: false,
+      });
+    }
+    return hits;
+  }
+
   // RE_SKIN_PAREN_GLOBAL 已提升至顶部作用域
 
   function describeCharTriggerInfo(idx) {

@@ -609,6 +609,7 @@
         align-items: flex-end;
         justify-content: center;
       }
+      #fg_chatu8_bi_host,
       .fg-c8bi-panel {
         --bi-bg: var(--st-chatu8-bg-primary, var(--fg-card, #1e1e26));
         --bi-soft: var(--st-chatu8-bg-secondary, var(--fg-card-soft, #272733));
@@ -620,6 +621,19 @@
         --bi-pink-strong: #db2777;
         --bi-pink-soft: rgba(244, 114, 182, 0.13);
         --bi-pink-bd: rgba(244, 114, 182, 0.48);
+        --bi-bd: var(--bi-border);
+        --bi-card: var(--bi-input);
+        --bi-accent-bg: var(--bi-pink-soft);
+        --bi-accent-tx: var(--bi-pink-strong);
+      }
+      #fg_chatu8_bi_host.is-dark,
+      .fg-c8bi-panel.is-dark {
+        --bi-bd: var(--bi-border);
+        --bi-card: var(--bi-input);
+        --bi-accent-bg: rgba(244, 114, 182, 0.18);
+        --bi-accent-tx: #f9a8d4;
+      }
+      .fg-c8bi-panel {
         display: flex;
         flex-direction: column;
         background: var(--bi-bg);
@@ -1207,7 +1221,7 @@
     if (!backdrop || chatu8BiSessions.has(backdrop)) return;
     const dialog = backdrop.querySelector('.st-chatu8-edit-dialog');
     const header = backdrop.querySelector('.st-chatu8-dialog-header');
-    const input = backdrop.querySelector('#st-chatu8-edit-input, textarea.st-chatu8-edit-input');
+    let input = backdrop.querySelector('#st-chatu8-edit-input, textarea.st-chatu8-edit-input');
     if (!dialog || !header || !input) return;
 
     ensureChatu8BilingualStyles();
@@ -1464,7 +1478,16 @@
         </div>
       ` : '';
 
-      const insCands = session.insertMode ? chatu8BiSearchInsertCandidates(session.insertQuery, 10) : [];
+      const renderInsResInnerHtml = (qRaw) => {
+        const trimmed = String(qRaw || '').trim();
+        if (!trimmed) {
+          return `<div style="font-size:11px;color:var(--bi-muted);">💡 先点下方任意词块选锚点，再搜中文选英文词（零长度插入，绝不碰其他原文）</div>`;
+        }
+        const cands = chatu8BiSearchInsertCandidates(trimmed, 10);
+        return cands.length
+          ? `<div class="fg-c8bi-ins-res">${cands.map((c) => `<button type="button" class="fg-c8bi-ins-item" data-bi-ins-tag="${esc(c.en)}"><span><b>${esc(c.zh || c.en)}</b> <span style="opacity:.7;">${esc(c.en)}</span></span><span style="color:var(--bi-accent-tx);font-weight:800;">＋ ${esc(c.badge)}</span></button>`).join('')}</div>`
+          : `<div style="font-size:11px;color:var(--bi-muted);">未命中离线词典；若为纯英文标签可直接点右侧「插入」或按 Enter</div>`;
+      };
       const curSide = session.insertSide || 'after';
       const anchorDesc = (() => {
         if (!activeSec) return '整段末尾';
@@ -1485,11 +1508,7 @@
             <input type="search" class="fg-c8bi-ins-inp" id="fg_c8bi_ins_q" value="${esc(session.insertQuery)}" placeholder="搜中文/英文标签（点下方词块可换插入位置）..." />
             <button type="button" class="fg-c8bi-ins-toggle active" data-bi-ins-commit="1" title="直接插入当前输入的英文词">插入</button>
           </div>
-          ${session.insertQuery.trim()
-            ? (insCands.length
-              ? `<div class="fg-c8bi-ins-res">${insCands.map((c) => `<button type="button" class="fg-c8bi-ins-item" data-bi-ins-tag="${esc(c.en)}"><span><b>${esc(c.zh || c.en)}</b> <span style="opacity:.7;">${esc(c.en)}</span></span><span style="color:var(--bi-accent-tx);font-weight:800;">＋ ${esc(c.badge)}</span></button>`).join('')}</div>`
-              : `<div style="font-size:11px;color:var(--bi-muted);">未命中离线词典；若为纯英文标签可直接点右侧「插入」或按 Enter</div>`)
-            : `<div style="font-size:11px;color:var(--bi-muted);">💡 先点下方任意词块选锚点，再搜中文选英文词（零长度插入，绝不碰其他原文）</div>`}
+          <div id="fg_c8bi_ins_res_host">${renderInsResInnerHtml(session.insertQuery)}</div>
         </div>
       ` : '';
 
@@ -1517,21 +1536,25 @@
         </div>
       `;
 
-      // 局部聚焦回填搜索框
+      // 局部刷新候选区/列表，保留输入框 DOM 实例与中文输入法组词态（isComposing）
       if (session.insertMode) {
         const insInp = panel.querySelector('#fg_c8bi_ins_q');
+        const insHost = panel.querySelector('#fg_c8bi_ins_res_host');
         if (insInp) {
-          insInp.addEventListener('input', () => {
+          let insComposing = false;
+          const updateInsRes = () => {
             session.insertQuery = insInp.value;
-            renderPanelContent(false);
-            const nextInp = panel.querySelector('#fg_c8bi_ins_q');
-            if (nextInp) {
-              nextInp.focus();
-              try { nextInp.setSelectionRange(nextInp.value.length, nextInp.value.length); } catch {}
-            }
+            if (insHost) insHost.innerHTML = renderInsResInnerHtml(session.insertQuery);
+          };
+          insInp.addEventListener('compositionstart', () => { insComposing = true; });
+          insInp.addEventListener('compositionend', () => { insComposing = false; updateInsRes(); });
+          insInp.addEventListener('input', (ev) => {
+            session.insertQuery = insInp.value;
+            if ((ev && ev.isComposing) || insComposing) return;
+            updateInsRes();
           });
           insInp.addEventListener('keydown', (ev) => {
-            if (ev.key === 'Enter' && !ev.isComposing) {
+            if (ev.key === 'Enter' && !ev.isComposing && !insComposing) {
               ev.preventDefault();
               const firstItem = panel.querySelector('[data-bi-ins-tag]');
               const tok = firstItem ? firstItem.dataset.biInsTag : insInp.value;
@@ -1543,7 +1566,8 @@
       if (session.viewMode === 'list') {
         const qInp = panel.querySelector('#fg_c8bi_q');
         if (qInp) {
-          qInp.addEventListener('input', () => {
+          let qComposing = false;
+          const updateListFilter = () => {
             session.listQuery = qInp.value;
             renderPanelContent(false);
             const nextInp = panel.querySelector('#fg_c8bi_q');
@@ -1551,6 +1575,13 @@
               nextInp.focus();
               try { nextInp.setSelectionRange(nextInp.value.length, nextInp.value.length); } catch {}
             }
+          };
+          qInp.addEventListener('compositionstart', () => { qComposing = true; });
+          qInp.addEventListener('compositionend', () => { qComposing = false; updateListFilter(); });
+          qInp.addEventListener('input', (ev) => {
+            session.listQuery = qInp.value;
+            if ((ev && ev.isComposing) || qComposing) return;
+            updateListFilter();
           });
         }
       }
@@ -1559,6 +1590,11 @@
     const openPanel = async () => {
       if (isVideoMode()) return;
       if (session.isOpen) return;
+      const liveInp = backdrop.querySelector('#st-chatu8-edit-input, textarea.st-chatu8-edit-input');
+      if (liveInp && liveInp !== input) {
+        input = liveInp;
+        session.undoStack = [];
+      }
       session.isOpen = true;
       triggerBtn.classList.add('is-open');
       removePanelDom();
@@ -1566,8 +1602,10 @@
 
       const vw = topWin.innerWidth || window.innerWidth || 0;
       const isPc = vw >= 980;
+      const isDark = Boolean(typeof cfg !== 'undefined' && cfg && cfg.theme === 'dark');
       const panel = topDoc.createElement('div');
-      panel.className = `fg-c8bi-panel ${isPc ? 'is-pc-dock' : 'is-mobile-sheet'}`;
+      panel.id = 'fg_chatu8_bi_host';
+      panel.className = `fg-c8bi-panel ${isPc ? 'is-pc-dock' : 'is-mobile-sheet'}${isDark ? ' is-dark' : ''}`;
       panel.addEventListener('click', (e) => e.stopPropagation());
 
       let host;
@@ -1826,7 +1864,7 @@
       session.insertMode = false;
       session.insertQuery = '';
       session.insertAnchor = null;
-      session.undoStack = [];
+      // 仅收起双语抽屉，保留同一弹窗会话内的 20 步撤销栈（供手机端定位查看原文后重开继续撤销）
       removePanelDom();
     };
 
@@ -1837,14 +1875,19 @@
       else void openPanel();
     }, { signal });
 
-    // 监听输入防抖（250ms），绝不在敲键盘时逐帧卡顿
-    input.addEventListener('input', () => {
+    // 监听输入防抖（250ms + IME 组词保护），绝不在敲键盘或拼音组词时逐帧卡顿
+    const scheduleHostInputRefresh = () => {
       if (!session.isOpen || isVideoMode()) return;
       clearTimeout(session.debounceTimer);
       session.debounceTimer = setTimeout(() => {
         if (session.isOpen && !isVideoMode()) renderPanelContent(false);
       }, 250);
+    };
+    input.addEventListener('input', (ev) => {
+      if (ev && ev.isComposing) return;
+      scheduleHostInputRefresh();
     }, { signal });
+    input.addEventListener('compositionend', scheduleHostInputRefresh, { signal });
 
     // 监听图片/视频标签切换：切视频立即休眠，切回图片恢复按钮
     const syncVideoSleep = () => {
@@ -1880,6 +1923,7 @@
       clearTimeout(session.debounceTimer);
       ac.abort();
       closePanel();
+      session.undoStack = [];
       try { triggerBtn.remove(); } catch {}
       session.lastAst = null;
       chatu8BiSessions.delete(backdrop);

@@ -7,8 +7,9 @@
       if (force) pendingForce = true;
       return;
     }
-    if (!cfg.enabled && !force) return;
-    if (records.length === 0 && !force) {
+    const needPauseCleanup = !cfg.enabled && lastSyncedEnabled;
+    if (!cfg.enabled && !force && !needPauseCleanup) return;
+    if (records.length === 0 && !force && !needPauseCleanup) {
       updatePanelUI();
       return;
     }
@@ -43,6 +44,7 @@
       let skippedGreeting = false;
       let rawLen = 0;
       let cleanLen = 0;
+      let scanTarget = '';
       let preview = '';
       lastBlockedFloorHits = [];
 
@@ -52,11 +54,54 @@
         floorIds = Array.isArray(payload.floorIds) ? payload.floorIds : [];
         skippedGreeting = Boolean(payload.skippedGreeting);
         rawLen = payload.rawText.length;
-        const rxRes = await cleanViaChatu8Regex(payload.rawText);
-        const rxLabeled = rxRes.used ? (await cleanViaChatu8Regex(payload.labeledText || payload.rawText)).text : (payload.labeledText || payload.rawText);
-        const scanTarget = cfg.cleanText ? cleanTavernText(rxRes.text) : rxRes.text;
+        const FLOOR_SEP = '\n\x1e\n';
+        const fmtFloor = (id, role, txt) => {
+          const tag = role === 'assistant' ? 'AI输出' : (role === 'user' ? '玩家输入' : '系统');
+          const floorHint = id === 0 ? '第0楼·开场白' : `第${id}楼`;
+          return `[${floorHint} · ${tag}]\n${txt}`;
+        };
+        let rxRaw = payload.rawText;
+        let rxLabeled = payload.labeledText || payload.rawText;
+        let rxUsed = false;
+        if (Array.isArray(payload.floors) && payload.floors.length > 0) {
+          const joinedInput = payload.floors.map((f) => String(f.text || '')).join(FLOOR_SEP);
+          const rxRes = await cleanViaChatu8Regex(joinedInput);
+          rxUsed = Boolean(rxRes.used);
+          if (rxUsed) {
+            const parts = String(rxRes.text || '').split('\x1e');
+            if (parts.length === payload.floors.length) {
+              const cleanedFloors = parts.map((p, idx) => {
+                let s = p;
+                if (idx > 0 && s.startsWith('\n')) s = s.slice(1);
+                if (idx < parts.length - 1 && s.endsWith('\n')) s = s.slice(0, -1);
+                return s;
+              });
+              rxRaw = cleanedFloors.join('\n\n');
+              rxLabeled = payload.floors.map((f, idx) => fmtFloor(f.id, f.role, cleanedFloors[idx])).join('\n\n');
+            } else {
+              rxRaw = String(rxRes.text || '').replace(/\x1e/g, '\n');
+              rxLabeled = `[${formatFloorLabel(floorIds)}]\n${rxRaw}`;
+            }
+          }
+        } else {
+          const hasDistinctLabeled = Boolean(payload.labeledText && payload.labeledText !== payload.rawText);
+          const combinedIn = hasDistinctLabeled ? `${payload.rawText}${FLOOR_SEP}${payload.labeledText}` : payload.rawText;
+          const rxRes = await cleanViaChatu8Regex(combinedIn);
+          rxUsed = Boolean(rxRes.used);
+          if (rxUsed) {
+            if (hasDistinctLabeled) {
+              const parts = String(rxRes.text || '').split('\x1e');
+              rxRaw = (parts[0] || '').replace(/\n$/, '');
+              rxLabeled = parts.length > 1 ? parts.slice(1).join('\n').replace(/^\n/, '') : rxRaw;
+            } else {
+              rxRaw = rxRes.text;
+              rxLabeled = rxRes.text;
+            }
+          }
+        }
+        scanTarget = cfg.cleanText ? cleanTavernText(rxRaw) : rxRaw;
         const fullLabeled = cfg.cleanText ? cleanTavernText(rxLabeled) : rxLabeled;
-        var regexModeTag = rxRes.used ? (cfg.cleanText ? '智绘姬正则 + 本地清洗' : '纯智绘姬正则') : (cfg.cleanText ? '本地清洗' : '原文未洗');
+        var regexModeTag = rxUsed ? (cfg.cleanText ? '智绘姬正则 + 本地清洗' : '纯智绘姬正则') : (cfg.cleanText ? '本地清洗' : '原文未洗');
         cleanLen = scanTarget.length;
         preview = fullLabeled;
 
@@ -92,8 +137,8 @@
             });
           }
         }
-        if (cfg.enabled && cfg.outfitAutoTrigger && preview) {
-          const oHits = scanTextForOutfits(preview);
+        if (cfg.enabled && cfg.outfitAutoTrigger && scanTarget) {
+          const oHits = scanTextForOutfits(scanTarget);
           let oAuto = 0;
           for (const oh of oHits) {
             if (seenOIdx.has(oh.idx)) continue;
@@ -110,7 +155,7 @@
       const sigEgg = (typeof eggCfg !== 'undefined' && eggCfg.enabled)
         ? `E:${(typeof eggActiveCurrent !== 'undefined' && eggActiveCurrent && eggActiveCurrent.id) ? eggActiveCurrent.id : 'PENDING'}`
         : 'E:OFF';
-      const sig = `${sigChars}||${sigOutfits}||${sigEgg}`;
+      const sig = `${sigChars}||${sigOutfits}||${sigEgg}||EN:${cfg.enabled ? 1 : 0}`;
       if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
       lastMatched = merged;
       lastMatchedOutfits = mergedOutfits;
@@ -186,6 +231,7 @@
       const costMs = Date.now() - t0;
 
       lastSyncSig = sig;
+      lastSyncedEnabled = Boolean(cfg.enabled);
       lastDiag = {
         trigger: reason,
         time: nowStr,
@@ -247,6 +293,7 @@
   }
 
   function bindEvents() {
+    installChatu8PreGenGate();
     if (typeof eventOn !== 'function') return;
     const listen = (ev, fn) => {
       if (!ev) return;
@@ -275,7 +322,6 @@
         scheduleSync(400, '切换聊天');
       });
     }
-    installChatu8PreGenGate();
     if (typeof getButtonEvent === 'function') {
       listen(getButtonEvent(BUTTON_NAME), toggleModal);
     }

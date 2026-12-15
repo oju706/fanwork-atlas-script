@@ -14,6 +14,8 @@
     scanWorkerPending.clear();
   }
 
+  const INJECTED_SCAN_WORKER_SRC = __INJECTED_SCAN_WORKER_SRC__;
+
   function initScanWorker() {
     terminateScanWorker();
     if (records.length < 2000) return;
@@ -22,7 +24,7 @@
     const Ur = topWin.URL || (typeof URL !== 'undefined' ? URL : null);
     if (!Wk || !Bl || !Ur || typeof Ur.createObjectURL !== 'function') return;
     try {
-      const workerSrc = __INJECTED_SCAN_WORKER_SRC__;
+      const workerSrc = INJECTED_SCAN_WORKER_SRC;
       const blob = new Bl([workerSrc], { type: 'application/javascript' });
       const blobUrl = Ur.createObjectURL(blob);
       const w = new Wk(blobUrl);
