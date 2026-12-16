@@ -996,6 +996,7 @@
         }
         const cResults = new Array(cShards.length);
         const oResults = new Array(oShards.length);
+        const legacyShardUpgrades = [];
         let left = totalReqs;
         let parseMsAcc = 0;
         let failed = false;
@@ -1022,15 +1023,45 @@
           isShardedStoreMode = true;
           shardedMetaRef = meta;
           loadPostsStatsFromDB().catch(() => {});
+          // v6.1.1 老缓存后台逐片静默升级为原生结构化对象：免去下次启动 JSON.parse 耗时与峰值内存
+          if (legacyShardUpgrades.length > 0 && !isDestroyed) {
+            const snapEpoch = dbWriteEpoch;
+            if (legacyMigrateTimer) { clearTimeout(legacyMigrateTimer); legacyMigrateTimer = null; }
+            let upIdx = 0;
+            const runNextShardUpgrade = () => {
+              legacyMigrateTimer = null;
+              if (isDestroyed || snapEpoch !== dbWriteEpoch || upIdx >= legacyShardUpgrades.length) return;
+              const job = legacyShardUpgrades[upIdx++];
+              openDB().then((mdb) => {
+                if (isDestroyed || snapEpoch !== dbWriteEpoch) { try { mdb.close(); } catch {} return; }
+                return new Promise((res) => {
+                  try {
+                    const tx = mdb.transaction(DB_STORE, 'readwrite');
+                    tx.objectStore(DB_STORE).put(job.val, job.key);
+                    tx.oncomplete = () => { try { mdb.close(); } catch {} res(); };
+                    tx.onerror = () => { try { mdb.close(); } catch {} res(); };
+                  } catch { try { mdb.close(); } catch {} res(); }
+                });
+              }).catch(() => {}).finally(() => {
+                if (!isDestroyed && snapEpoch === dbWriteEpoch && upIdx < legacyShardUpgrades.length) {
+                  legacyMigrateTimer = setTimeout(runNextShardUpgrade, 140);
+                }
+              });
+            };
+            legacyMigrateTimer = setTimeout(runNextShardUpgrade, 3500);
+          }
           resolve({ ...meta, records: allRecs, outfits: allOutfits });
         };
         for (let i = 0; i < cShards.length; i++) {
           const cGen = cShards[i].gen || shardGenFromSha(cShards[i].sha256);
-          const req = store.get(cGen ? `hot_shard_${cShards[i].id}_${cGen}` : `hot_shard_${cShards[i].id}`);
+          const cKey = cGen ? `hot_shard_${cShards[i].id}_${cGen}` : `hot_shard_${cShards[i].id}`;
+          const req = store.get(cKey);
           req.onsuccess = () => {
             if (failed) return;
             const __p0 = performance.now();
-            try { cResults[i] = typeof req.result === 'string' ? JSON.parse(req.result) : req.result; } catch { cResults[i] = null; }
+            const isLegacyStr = typeof req.result === 'string';
+            try { cResults[i] = isLegacyStr ? JSON.parse(req.result) : req.result; } catch { cResults[i] = null; }
+            if (isLegacyStr && Array.isArray(cResults[i])) legacyShardUpgrades.push({ key: cKey, val: cResults[i] });
             parseMsAcc += (performance.now() - __p0);
             finishCheck();
           };
@@ -1038,11 +1069,14 @@
         }
         for (let i = 0; i < oShards.length; i++) {
           const oGen = oShards[i].gen || shardGenFromSha(oShards[i].sha256);
-          const req = store.get(oGen ? `hot_outfit_shard_${oShards[i].id}_${oGen}` : `hot_outfit_shard_${oShards[i].id}`);
+          const oKey = oGen ? `hot_outfit_shard_${oShards[i].id}_${oGen}` : `hot_outfit_shard_${oShards[i].id}`;
+          const req = store.get(oKey);
           req.onsuccess = () => {
             if (failed) return;
             const __p0 = performance.now();
-            try { oResults[i] = typeof req.result === 'string' ? JSON.parse(req.result) : req.result; } catch { oResults[i] = null; }
+            const isLegacyStr = typeof req.result === 'string';
+            try { oResults[i] = isLegacyStr ? JSON.parse(req.result) : req.result; } catch { oResults[i] = null; }
+            if (isLegacyStr && Array.isArray(oResults[i])) legacyShardUpgrades.push({ key: oKey, val: oResults[i] });
             parseMsAcc += (performance.now() - __p0);
             finishCheck();
           };

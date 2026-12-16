@@ -2170,12 +2170,18 @@
     });
 
     
-    const buildPerfReport = () => {
+    let cachedTotalDomNodes = -1;
+    let cachedModalDomNodes = -1;
+    const buildPerfReport = (refreshDom = true) => {
       const mem = (topWin.performance && topWin.performance.memory)
         ? `${(topWin.performance.memory.usedJSHeapSize / 1048576).toFixed(1)}MB / ${(topWin.performance.memory.totalJSHeapSize / 1048576).toFixed(1)}MB`
         : '浏览器未开放 memory API';
-      const domNodes = topDoc.getElementsByTagName('*').length;
-      const modalNodes = modal.getElementsByTagName('*').length;
+      if (refreshDom || cachedTotalDomNodes < 0) {
+        cachedTotalDomNodes = topDoc.getElementsByTagName('*').length;
+        cachedModalDomNodes = modal.getElementsByTagName('*').length;
+      }
+      const domNodes = cachedTotalDomNodes;
+      const modalNodes = cachedModalDomNodes;
       const ua = (navigator.userAgent || '').slice(0, 90);
       return [
         `【同人图鉴 ${SCRIPT_VERSION} 性能诊断报告】`,
@@ -2200,9 +2206,9 @@
       hud.style.display = 'block';
       hud.textContent = `⚡ ${perfStats.fpsNow || '-'}fps · 作品${perfStats.lastWorkPageMs || perfStats.lastWorkRenderMs}ms · 角色${perfStats.lastCharRenderMs}ms · 扫描${perfStats.lastScanMs}ms`;
     };
-    const updatePerfOut = () => {
+    const updatePerfOut = (refreshDom = true) => {
       const out = modal.querySelector('#fg_perf_out');
-      if (out) out.textContent = buildPerfReport();
+      if (out) out.textContent = buildPerfReport(refreshDom);
       updatePerfHud();
     };
     const fpsBtn = modal.querySelector('#fg_perf_fps_btn');
@@ -2214,7 +2220,7 @@
           perfStats.fpsRafId = 0;
           fpsBtn.textContent = '开启实时 FPS 监测';
           fpsBtn.className = 'fg-btn sm sec';
-          updatePerfOut();
+          updatePerfOut(true);
           return;
         }
         perfStats.fpsActive = true;
@@ -2224,11 +2230,18 @@
         perfStats.drop33 = 0;
         fpsBtn.textContent = '⏹ 停止 FPS 监测';
         fpsBtn.className = 'fg-btn sm danger';
-        let lastT = performance.now();
+        updatePerfOut(true);
+        let lastT = 0;
         let frames = 0;
-        let winStart = lastT;
+        let winStart = 0;
         const tick = (now) => {
           if (!perfStats.fpsActive) return;
+          if (!lastT) {
+            lastT = now;
+            winStart = now;
+            perfStats.fpsRafId = (topWin.requestAnimationFrame || requestAnimationFrame)(tick);
+            return;
+          }
           const dt = now - lastT;
           lastT = now;
           if (dt > perfStats.maxFrameMs && dt < 2000) perfStats.maxFrameMs = dt;
@@ -2241,7 +2254,8 @@
             if (fps > 0 && fps < perfStats.fpsMin) perfStats.fpsMin = fps;
             frames = 0;
             winStart = now;
-            updatePerfOut();
+            // v6.1.1 监测期绝不每 500ms 扫全页 5 万+ DOM 节点，避免观察者效应拖低真实 FPS
+            updatePerfOut(false);
           }
           perfStats.fpsRafId = (topWin.requestAnimationFrame || requestAnimationFrame)(tick);
         };

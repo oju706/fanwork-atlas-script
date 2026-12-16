@@ -332,7 +332,7 @@ test('cjs_export_api_surface_compat: 模块化入口与瘦身单文件 dist 产�
 
 test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v6.0.0 显著瘦身及五项红线源码与运行期守恒', () => {
   const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'script-meta.json'), 'utf8'));
-  assert.equal(meta.version, '6.1.0');
+  assert.match(meta.version, /^6\.\d+\.\d+$/);
   assert.equal(fs.existsSync(path.join(ROOT, 'src', 'eggs', 'moyutai-style.js')), false);
   for (const rel of [
     'src/core/scan-core.js', 'src/core/infra.js', 'src/eggs/moyutai.css',
@@ -404,4 +404,43 @@ test('chatu8_full_reply_viewer_readonly_capture: 零侵入只读捕获 43,599 �
   for (const set of listeners.values()) {
     assert.equal(set.size, 0, '卸载后所有智绘姬事件监听必须彻底解绑');
   }
+});
+
+test('v611_async_lazy_outfit2gram_and_fps_dom_cache: 大库异步启动懒建服装索引、时间切片目录等价且 FPS 监测免全页 DOM 遍历', async () => {
+  setupTestDom();
+  const atlas = loadAtlasFresh();
+
+  const records = [];
+  for (let i = 0; i < 4200; i++) {
+    const wt = `work_${i % 60}`;
+    records.push([`角色_${i}`, [`角色_${i}`, `char_${i}`], [`作品_${i % 60}`], '', 0, 0, `ctag_${i}`, wt, `ctag_${i}::角色_${i}`, 0]);
+  }
+  const outfits = [];
+  for (let i = 0; i < 600; i++) {
+    const p1 = String.fromCharCode(0x4e00 + (i % 80));
+    const p2 = String.fromCharCode(0x4f00 + ((i * 3) % 80));
+    outfits.push([`华丽礼服_${i}`, [`${p1}${p2}礼服_${i}`, `starry_dress_${i}`], [], '', 0, `work_${i % 20}`, '礼服', `作品_${i % 20}`, `otag_${i}`, '']);
+  }
+
+  const ok = await atlas.buildIndexAsync({
+    version: 'v611-perf-test',
+    volumes: ['默认卷'],
+    records,
+    outfits,
+  });
+  assert.equal(ok, true);
+  assert.equal(atlas.getOutfit2Gram().size, 0, '大库异步冷启动阶段不应同步构建 outfit2Gram');
+  assert.equal(atlas.getWorkCatalog().length, 60, '异步时间切片构建的作品目录数量应准确');
+
+  // 首次触发服装扫描时按需构建 outfit2Gram 且精准命中
+  const targetKey = outfits[420][1][0];
+  const hits = atlas.scanTextForOutfits(`她换上了${targetKey}在舞台上亮相`);
+  assert.ok(atlas.getOutfit2Gram().size > 50, '首次触发服装扫描后应自动按需构建 outfit2Gram');
+  assert.deepEqual(hits.map((h) => h.name), ['华丽礼服_420']);
+
+  // 静态验证 FPS 监测 tick 使用 updatePerfOut(false) 避免每 500ms 扫全页 DOM
+  const modalSrc = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'modal-mount.js'), 'utf8');
+  assert.ok(modalSrc.includes('updatePerfOut(false)'), 'FPS 500ms 刷新必须传入 refreshDom=false 避免全页 DOM 遍历');
+  const idbSrc = fs.readFileSync(path.join(ROOT, 'src', 'storage', 'idb.js'), 'utf8');
+  assert.ok(idbSrc.includes('legacyShardUpgrades'), '分片读取应具备旧版 JSON 字符串分片后台静默原生升级机制');
 });

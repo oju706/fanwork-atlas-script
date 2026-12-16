@@ -131,7 +131,7 @@
     }
   }
 
-  function buildOutfitIndex(rawOutfits) {
+  function buildOutfitIndex(rawOutfits, lazy2Gram = false) {
     outfits = Array.isArray(rawOutfits) ? rawOutfits.filter((o) => Array.isArray(o) && o.length > 0) : [];
     outfitIds = new Array(outfits.length);
     outfitIdToIdx = new Map();
@@ -145,7 +145,48 @@
       outfitIdToIdx.set(oid, i);
     }
     outfitIndexVersion++;
-    rebuildOutfit2GramIndex();
+    if (lazy2Gram) {
+      outfit2Gram = new Map();
+      outfitShortList = [];
+      outfitScanStamp = new Uint32Array(0);
+      outfitScanEpoch = 0;
+      outfit2GramBuiltVer = -1;
+      outfit2GramBuiltRef = null;
+      outfit2GramBuiltLen = -1;
+    } else {
+      rebuildOutfit2GramIndex();
+    }
+  }
+
+  async function buildOutfitIndexAsync(rawOutfits, maybeYield) {
+    const src = Array.isArray(rawOutfits) ? rawOutfits : [];
+    const nextOutfits = [];
+    for (let i = 0; i < src.length; i++) {
+      if ((i & 4095) === 4095 && !(await maybeYield())) return false;
+      const o = src[i];
+      if (Array.isArray(o) && o.length > 0) nextOutfits.push(o);
+    }
+    outfits = nextOutfits;
+    outfitIds = new Array(outfits.length);
+    outfitIdToIdx = new Map();
+    outfitHaystack = [];
+    for (let i = 0; i < outfits.length; i++) {
+      if ((i & 2047) === 2047 && !(await maybeYield())) return false;
+      const o = outfits[i];
+      const oid = computeOutfitId(o);
+      outfitIds[i] = oid;
+      outfitIdToIdx.set(oid, i);
+    }
+    outfitIndexVersion++;
+    // v6.1.1 大库冷启动懒构建：15 万套服装 2-gram 倒排索引在首次 scanTextForOutfits 时按需构建，启动零耗时、零额外堆内存
+    outfit2Gram = new Map();
+    outfitShortList = [];
+    outfitScanStamp = new Uint32Array(0);
+    outfitScanEpoch = 0;
+    outfit2GramBuiltVer = -1;
+    outfit2GramBuiltRef = null;
+    outfit2GramBuiltLen = -1;
+    return true;
   }
 
 
@@ -768,6 +809,111 @@
     workFilterCacheKey = ''; workDisplayCacheKey = ''; workDisplayCacheItems = []; workFilterCacheList = [];
   }
 
+  async function syncUniqueNamesAndWorkCatalogAsync(maybeYield) {
+    uniqueBaseFullNames = new Set();
+    const baseKeyFreq = new Map();
+    const workBuckets = new Map();
+    for (let i = 0; i < records.length; i++) {
+      if ((i & 2047) === 2047 && !(await maybeYield())) return false;
+      const rec = records[i];
+      const rName = String(rec[0] || '');
+      const rKeys = rec[1];
+      if (rName.indexOf('（') === -1 && rName.indexOf('(') === -1 && Array.isArray(rKeys)) {
+        for (let j = 0; j < rKeys.length; j++) {
+          const rawK = rKeys[j];
+          if (typeof rawK === 'string' && rawK.length >= 3 && countCjkChars(rawK) >= 3) {
+            const kl = rawK.trim().toLowerCase();
+            if (kl && !GENERIC_FULLNAME_BLOCK.has(kl)) baseKeyFreq.set(kl, (baseKeyFreq.get(kl) || 0) + 1);
+          }
+        }
+      }
+      const volName = (packMeta && packMeta.volumes && packMeta.volumes[rec[5] || 0]) || '';
+      const wtag = recordWorkTag[i] || ((typeof rec[7] === 'string' && rec[7]) ? rec[7] : extractWorkTag(rec[3], volName));
+      recordWorkTag[i] = wtag;
+      let wb = workBuckets.get(wtag);
+      if (!wb) {
+        const wm = packWorkMeta[wtag];
+        const hasStdCn = Array.isArray(wm) && typeof wm[3] === 'string' && wm[3].trim().length > 0;
+        wb = { wtag, indices: [], cnFreq: new Map(), volNames: new Set(), needCnFreq: !hasStdCn };
+        workBuckets.set(wtag, wb);
+      }
+      wb.indices.push(i);
+      if (volName) wb.volNames.add(volName);
+      const sec = rec[2];
+      if ((wb.needCnFreq || wb.cnFreq.size < 6) && Array.isArray(sec) && sec.length > 0) {
+        for (let s = 0; s < Math.min(2, sec.length); s++) {
+          const sk = sec[s];
+          if (typeof sk === 'string' && sk.length >= 2 && !/^(指定作品|原作|原著|未分类|未知作品|其他|通用|角色|动漫|游戏|特摄)$/.test(sk) && !/[发瞳眼辫耳尾角翼裙服]/.test(sk)) {
+            wb.cnFreq.set(sk, (wb.cnFreq.get(sk) || 0) + 1);
+          }
+        }
+      }
+    }
+    if (!(await maybeYield())) return false;
+    let freqTick = 0;
+    for (const [kl, cnt] of baseKeyFreq.entries()) {
+      if ((++freqTick & 8191) === 0 && !(await maybeYield())) return false;
+      if (cnt === 1) uniqueBaseFullNames.add(kl);
+    }
+    workCatalog = [];
+    workByTag = new Map();
+    let wbTick = 0;
+    for (const wb of workBuckets.values()) {
+      if ((++wbTick & 511) === 0 && !(await maybeYield())) return false;
+      let bestCn = '', bestCnt = 0;
+      const aliases = [];
+      for (const [k, cnt] of wb.cnFreq.entries()) {
+        aliases.push(k);
+        if (cnt > bestCnt || (cnt === bestCnt && k.length > bestCn.length)) { bestCn = k; bestCnt = cnt; }
+      }
+      const volList = Array.from(wb.volNames);
+      const prettyWtag = wb.wtag.replace(/_\(series\)$/i, '').replace(/_/g, ' ').replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
+      const wmEntry = packWorkMeta[wb.wtag];
+      let cat = 'acg', sub = '经典 / 综合漫改', year = 0, stdCn = '';
+      if (Array.isArray(wmEntry) && wmEntry.length >= 2) {
+        cat = wmEntry[0] || 'acg'; sub = wmEntry[1] || '经典 / 综合漫改'; year = Number(wmEntry[2]) || 0;
+        if (typeof wmEntry[3] === 'string' && wmEntry[3].trim()) stdCn = wmEntry[3].trim();
+      } else {
+        const vStr = volList.join(' ');
+        if (/特摄怪兽/.test(vStr)) { cat = 'other'; sub = '特摄与怪兽'; }
+        else if (/虚拟主播/.test(vStr)) { cat = 'other'; sub = '虚拟主播 / VTuber'; }
+        else if (/欧美动画影视/.test(vStr)) { cat = 'other'; sub = '欧美动画与影视'; }
+        else if (/视觉小说/.test(vStr)) { cat = 'game'; sub = '视觉小说 / Galgame'; }
+        else if (/主机PC单机|宝可梦|数码宝贝/.test(vStr)) { cat = 'game'; sub = '主机 / PC 单机'; }
+        else if (/二游偶像|碧蓝|明日方舟|御城|千年战争|怪物弹珠|智龙迷城|花骑士|赛马娘|米哈游|蔚蓝档案|Fate/.test(vStr)) { cat = 'game'; sub = '二游 / 手游抽卡'; }
+        else if (/高达/.test(vStr)) { cat = 'acg'; sub = '机甲 / 科幻 / 赛博'; }
+      }
+      const cnLabel = stdCn || bestCn || prettyWtag;
+      const metaRegion = (Array.isArray(wmEntry) && typeof wmEntry[4] === 'string') ? wmEntry[4] : '';
+      const metaFranchise = (Array.isArray(wmEntry) && typeof wmEntry[5] === 'string') ? wmEntry[5] : '';
+      const fi = getFranchiseInfo(wb.wtag, metaFranchise);
+      const obj = {
+        wtag: wb.wtag, cnLabel, origLabel: prettyWtag, cat, sub, year,
+        region: inferWorkRegion(wb.wtag, sub, metaRegion), era: getWorkEra(year),
+        franchiseId: fi ? fi.id : '', franchiseLabel: fi ? fi.label : '',
+        count: wb.indices.length, indices: wb.indices,
+        searchStr: `${cnLabel} ${prettyWtag} ${wb.wtag} ${sub} ${year || ''} ${aliases.slice(0, 6).join(' ')} ${volList.join(' ')}`.toLowerCase(),
+      };
+      workCatalog.push(obj);
+      workByTag.set(wb.wtag, obj);
+    }
+    if (!(await maybeYield())) return false;
+    const labelFreq = new Map();
+    for (const w of workCatalog) labelFreq.set(w.cnLabel, (labelFreq.get(w.cnLabel) || 0) + 1);
+    for (const w of workCatalog) {
+      if (labelFreq.get(w.cnLabel) > 1) {
+        const readable = w.wtag.replace(/_/g, ' ').replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
+        w.cnLabel = readable.toLowerCase() === w.cnLabel.toLowerCase() ? `${w.cnLabel} (${w.wtag})` : `${w.cnLabel} · ${readable}`;
+        w.searchStr = `${w.cnLabel} ${w.searchStr}`.toLowerCase();
+      }
+    }
+    workCatalog.sort((a, b) => b.count - a.count || a.wtag.localeCompare(b.wtag));
+    catCountsCache = { all: workCatalog.length, game: 0, acg: 0, other: 0 };
+    for (let i = 0; i < workCatalog.length; i++) catCountsCache[workCatalog[i].cat] = (catCountsCache[workCatalog[i].cat] || 0) + 1;
+    workFilterCacheKey = ''; workDisplayCacheKey = ''; workDisplayCacheItems = []; workFilterCacheList = [];
+    return true;
+  }
+
   async function buildIndexAsync(pack, skipDiy = false, sliceBudgetMs = 10) {
     if (!pack || !Array.isArray(pack.records) || pack.records.length < 4000) {
       buildIndex(pack || { version: 'empty', count: 0, volumes: [], records: [], outfits: [] }, skipDiy);
@@ -845,7 +991,7 @@
       for (const c of packOutfitTaxonomy.cats) for (const pair of (c.subs || [])) if (Array.isArray(pair) && pair[0]) { outfitSubToCatName.set(pair[0], c.name || ''); outfitSubToName.set(pair[0], pair[1] || ''); }
     }
     if (!(await maybeYield())) return false;
-    buildOutfitIndex(Array.isArray(pack.outfits) ? pack.outfits : []);
+    if (!(await buildOutfitIndexAsync(Array.isArray(pack.outfits) ? pack.outfits : [], maybeYield))) return false;
     selectedOutfitOrigin = 'all';
     if (!(await maybeYield())) return false;
     let __traitsMissingCnt = 0;
@@ -881,7 +1027,7 @@
     }
     const __biT1 = performance.now();
     if (!(await maybeYield())) return false;
-    syncUniqueNamesAndWorkCatalog();
+    if (!(await syncUniqueNamesAndWorkCatalogAsync(maybeYield))) return false;
     if (selectedWorkTag && !workByTag.has(selectedWorkTag)) { selectedWorkTag = ''; selectedFacetIdx = 0; selectedFacetGroup = 'all'; worksViewMode = 'dir'; charPage = 1; }
     if (Array.isArray(cfg.legacyPinnedIndices) && cfg.legacyPinnedIndices.length > 0 && records.length > 0) {
       const migrated = new Set(cfg.pinnedIds);
@@ -891,7 +1037,7 @@
     const __biT3 = performance.now();
     traitsHydrated = (__traitsMissingCnt === 0);
     perfStats.buildIndexMs = Number((__biT3 - __biT0).toFixed(1));
-    perfStats.buildPhases = `切片×${sliceCount}(主循环${(__biT1 - __biT0).toFixed(0)}ms${skipMainBigram ? '·免2-gram' : ''} + 目录${(__biT3 - __biT1).toFixed(0)}ms)`;
+    perfStats.buildPhases = `切片×${sliceCount}(主循环${(__biT1 - __biT0).toFixed(0)}ms${skipMainBigram ? '·免2-gram' : ''}·服装懒索引 + 目录${(__biT3 - __biT1).toFixed(0)}ms)`;
     try { scanWorkerInitTimer = setTimeout(() => { scanWorkerInitTimer = null; initScanWorker(); }, 120); } catch {}
     return true;
   }
