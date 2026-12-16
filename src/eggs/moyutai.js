@@ -256,9 +256,10 @@
   }
 
   function moyutaiSaveState() {
-    try {
-      topWin.localStorage.setItem(MOYUTAI_CFG_KEY, JSON.stringify(moyutaiStripRawForStorage(moyutaiState)));
-    } catch {}
+    PersistStore.writeJson(MOYUTAI_CFG_KEY, moyutaiStripRawForStorage(moyutaiState));
+  }
+  function moyutaiSaveStateDebounced(delayMs = 180) {
+    PersistStore.scheduleJson(MOYUTAI_CFG_KEY, () => moyutaiStripRawForStorage(moyutaiState), delayMs);
   }
 
   function moyutaiEscapeHtml(s) {
@@ -737,123 +738,6 @@
     showToast('已单独加入正面 · ' + tag);
   }
 
-  // ==================== 云端彩蛋轻量目录头加载与按需分片补水 ====================
-  async function moyutaiRefreshEggManifestCount(force = false) {
-    if (moyutaiRuntime.eggCountLoaded && !force) return moyutaiRuntime.eggTotalCount;
-    let sum = 0;
-    try {
-      const manifests = await eggIdbGetAllManifests();
-      for (const mf of manifests.values()) {
-        sum += Math.max(0, Number(mf && mf.count) || 0);
-      }
-    } catch {}
-    moyutaiRuntime.eggTotalCount = moyutaiRuntime.eggCatalogLoaded ? moyutaiRuntime.eggCatalog.length : sum;
-    moyutaiRuntime.eggCountLoaded = true;
-    return moyutaiRuntime.eggTotalCount;
-  }
-
-  async function moyutaiLoadEggCatalog(force) {
-    if (moyutaiRuntime.eggCatalogLoaded && !force) return moyutaiRuntime.eggCatalog;
-    if (moyutaiRuntime.eggCatalogLoading && !force) return moyutaiRuntime.eggCatalogLoading;
-    const job = (async () => {
-      const list = [];
-      let sliceT0 = performance.now();
-      try {
-        const manifests = await eggIdbGetAllManifests();
-        for (const mf of manifests.values()) {
-          for (let i = 0; i < (mf.shards || []).length; i++) {
-            const rows = await eggIdbGetShard(mf.packId, i);
-            for (let rIdx = 0; rIdx < rows.length; rIdx++) {
-              const row = rows[rIdx];
-              if (eggIsValidEntryRow(row)) {
-                list.push(typeof eggRowToHeader === 'function' ? eggRowToHeader(mf, row, i, rIdx) : eggRowToObj(mf, row));
-              }
-            }
-            if (performance.now() - sliceT0 >= 10) {
-              await new Promise((r) => setTimeout(r, 0));
-              if (typeof isDestroyed !== 'undefined' && isDestroyed) break;
-              sliceT0 = performance.now();
-            }
-          }
-        }
-      } catch {} finally {
-        if (typeof clearEggShardCache === 'function') clearEggShardCache();
-      }
-      moyutaiRuntime.eggCatalog = list;
-      moyutaiRuntime.eggTotalCount = list.length;
-      moyutaiRuntime.eggCountLoaded = true;
-      moyutaiRuntime.eggCatalogLoaded = true;
-      moyutaiRuntime.eggCatalogLoading = null;
-      return list;
-    })();
-    moyutaiRuntime.eggCatalogLoading = job;
-    return job;
-  }
-
-  async function moyutaiResolveEggEntry(item) {
-    if (!item || !item._headerOnly) return item;
-    try {
-      const manifests = await eggIdbGetAllManifests();
-      const mf = manifests.get(item.packId);
-      if (!mf) return item;
-      const rows = await eggIdbGetShard(item.packId, Number(item._shardIdx) || 0);
-      let row = rows[Number(item._rowIdx) || 0];
-      if (!Array.isArray(row) || String(row[0]) !== String(item.id)) {
-        row = rows.find((r) => Array.isArray(r) && String(r[0]) === String(item.id));
-      }
-      if (row && eggIsValidEntryRow(row)) return eggRowToObj(mf, row);
-    } catch {}
-    return item;
-  }
-
-  async function moyutaiSearchEggsDeepAsync(rawQuery) {
-    const q = String(rawQuery || '').trim().toLowerCase();
-    if (q.length < 2) {
-      moyutaiRuntime.eggDeepMatchQuery = '';
-      moyutaiRuntime.eggDeepMatchKeys = null;
-      return null;
-    }
-    if (moyutaiRuntime.eggDeepMatchQuery === q && moyutaiRuntime.eggDeepMatchKeys) {
-      return moyutaiRuntime.eggDeepMatchKeys;
-    }
-    const seq = ++moyutaiRuntime.eggDeepSearchSeq;
-    const hitKeys = new Set();
-    let sliceT0 = performance.now();
-    try {
-      const manifests = await eggIdbGetAllManifests();
-      for (const mf of manifests.values()) {
-        for (let i = 0; i < (mf.shards || []).length; i++) {
-          if (seq !== moyutaiRuntime.eggDeepSearchSeq || (typeof isDestroyed !== 'undefined' && isDestroyed)) return null;
-          const rows = await eggIdbGetShard(mf.packId, i);
-          for (let rIdx = 0; rIdx < rows.length; rIdx++) {
-            const r = rows[rIdx];
-            if (!Array.isArray(r)) continue;
-            const tagsStr = String(r[6] || '');
-            const slotsStr = Array.isArray(r[7]) ? r[7].join(' ') : '';
-            const noteStr = typeof r[12] === 'string' ? r[12] : '';
-            if (
-              (tagsStr && tagsStr.toLowerCase().includes(q)) ||
-              (slotsStr && slotsStr.toLowerCase().includes(q)) ||
-              (noteStr && noteStr.toLowerCase().includes(q))
-            ) {
-              hitKeys.add(`${mf.packId}::${r[0]}`);
-            }
-          }
-          if (performance.now() - sliceT0 >= 10) {
-            await new Promise((res) => setTimeout(res, 0));
-            sliceT0 = performance.now();
-          }
-        }
-      }
-    } catch {} finally {
-      if (typeof clearEggShardCache === 'function') clearEggShardCache();
-    }
-    if (seq !== moyutaiRuntime.eggDeepSearchSeq) return null;
-    moyutaiRuntime.eggDeepMatchQuery = q;
-    moyutaiRuntime.eggDeepMatchKeys = hitKeys;
-    return hitKeys;
-  }
-
   function moyutaiParseEggToBlockSpec(eggObj) {
     if (!eggObj) return null;
     const legacyParts = String(eggObj.prompt || '').split(/\s*\|\|\s*/);
@@ -1135,122 +1019,6 @@
       const tabBtn = topDoc.querySelector(`#${MODAL_ID} .fg-tab[data-tab="moyutai"]`);
       if (tabBtn) tabBtn.click();
     } catch {}
-  }
-
-  function moyutaiLoadDictionaries(forceRefresh) {
-    if (forceRefresh && typeof tagZhSyncCloudBundle === 'function') {
-      return tagZhSyncCloudBundle().catch(() => null);
-    }
-    return Promise.all([tagZhEnsureLoaded(forceRefresh), tagBankEnsureLoaded(forceRefresh)]);
-  }
-
-  function moyutaiDictionarySummary() {
-    const dict = tagZhGetStatus();
-    const bank = tagBankGetStatus();
-    const dictionary = dict.ready ? dict.count.toLocaleString() + ' 条中英释义' : '中英词典待同步';
-    const categories = bank.ready ? bank.count.toLocaleString() + ' 条分类标签' : '分类标签库待同步';
-    return dictionary + ' · ' + categories;
-  }
-
-  function moyutaiDictionaryErrors() {
-    const dictError = tagZhGetStatus().error;
-    const bankError = tagBankGetStatus().error;
-    return [dictError && '中英词典：' + dictError, bankError && '分类标签库：' + bankError].filter(Boolean).join('；');
-  }
-
-  function moyutaiRefreshDictionaryUi() {
-    const pane = topDoc.getElementById('fg_pane_moyutai');
-    if (!pane) return;
-    const busy = moyutaiRuntime.dictionaryBusy || moyutaiRuntime.syncingAll;
-    const button = pane.querySelector('#fg_m_dictionary');
-    if (button) button.title = moyutaiDictionarySummary();
-    const status = pane.querySelector('#fg_m_dict_status');
-    if (status) status.textContent = moyutaiRuntime.dictionaryMessage || moyutaiDictionarySummary();
-    const error = pane.querySelector('#fg_m_dict_error');
-    if (error) error.textContent = busy ? '' : moyutaiDictionaryErrors();
-    const cats = pane.querySelector('#fg_m_tb_cats');
-    if (cats) cats.innerHTML = moyutaiRenderDictionaryCategories();
-    const results = pane.querySelector('#fg_m_tb_list');
-    if (results) results.innerHTML = moyutaiRenderDictionaryResults();
-    for (const el of pane.querySelectorAll('#fg_m_sync_dict_only, #fg_m_import_dict_btn, #fg_m_sync_all')) {
-      el.disabled = busy;
-    }
-    moyutaiRefreshInputPreviews();
-  }
-
-  async function moyutaiSyncDictionaryOnly() {
-    if (moyutaiRuntime.dictionaryBusy || moyutaiRuntime.syncingAll) return;
-    moyutaiRuntime.dictionaryBusy = true;
-    moyutaiRuntime.dictionaryMessage = '正在从云端同步词典和分类标签库…';
-    moyutaiRefreshDictionaryUi();
-    try {
-      await moyutaiLoadDictionaries(true);
-    } finally {
-      moyutaiRuntime.dictionaryBusy = false;
-      moyutaiRuntime.dictionaryMessage = '';
-      moyutaiRefreshDictionaryUi();
-    }
-  }
-
-  async function moyutaiImportDictionaryFiles(files) {
-    if (!files.length || moyutaiRuntime.dictionaryBusy || moyutaiRuntime.syncingAll) return;
-    moyutaiRuntime.dictionaryBusy = true;
-    moyutaiRuntime.dictionaryMessage = '正在导入词库…';
-    moyutaiRefreshDictionaryUi();
-    const messages = [];
-    let failed = false;
-    try {
-      for (const file of files) {
-        try {
-          const result = await tagZhImportFile(file);
-          messages.push('已导入' + result.label + ' ' + result.count.toLocaleString() + ' 条'
-            + (result.saved ? '' : '（仅当前页面可用，浏览器未保存）'));
-        } catch (err) {
-          failed = true;
-          messages.push(file.name + ' 导入失败：' + (err.message || err));
-        }
-      }
-    } finally {
-      moyutaiRuntime.dictionaryBusy = false;
-      moyutaiRuntime.dictionaryMessage = messages.join('；');
-      moyutaiRefreshDictionaryUi();
-      if (messages.length) showToast(moyutaiRuntime.dictionaryMessage, failed);
-    }
-  }
-
-  async function moyutaiSyncAllCloudPacksAndDict() {
-    if (moyutaiRuntime.syncingAll || moyutaiRuntime.dictionaryBusy) return;
-    moyutaiRuntime.syncingAll = true;
-    moyutaiRuntime.syncProgressText = '正在同步词典和分类标签库…';
-    moyutaiRuntime.dictionaryMessage = '';
-    renderMoyutaiTab();
-    try {
-      await moyutaiLoadDictionaries(true);
-      const packs = await eggFetchCloudIndex();
-      if (!packs.length) throw new Error('云端索引没有可用彩蛋包');
-      const local = await eggIdbGetAllManifests();
-      const failed = [];
-      for (const pack of packs) {
-        if (pack.version && local.get(pack.packId)?.version === pack.version) continue;
-        moyutaiRuntime.syncProgressText = '同步彩蛋 · ' + pack.name;
-        const progress = topDoc.getElementById('fg_m_sync_progress');
-        if (progress) progress.textContent = moyutaiRuntime.syncProgressText;
-        try {
-          await eggImportFromCloudUrl(pack.manifestUrl);
-        } catch (err) {
-          failed.push(pack.name + '：' + (err.message || err));
-        }
-      }
-      await moyutaiLoadEggCatalog(true);
-      const warnings = [moyutaiDictionaryErrors(), ...failed].filter(Boolean);
-      showToast(warnings.length ? warnings.join('；') : '词典已就绪 · 彩蛋 ' + moyutaiRuntime.eggCatalog.length.toLocaleString() + ' 条', warnings.length > 0);
-    } catch (err) {
-      showToast('同步失败：' + (err.message || err), true);
-    } finally {
-      moyutaiRuntime.syncingAll = false;
-      moyutaiRuntime.syncProgressText = '';
-      renderMoyutaiTab();
-    }
   }
 
   // ==================== 角色补水 & 动态上限添加（V5 = 18 人 / V4.5 = 6 人） ====================
@@ -1647,317 +1415,11 @@
       try { moyutaiRuntime.pendingCancelRestore(); } catch {}
     }
     if (typeof clearEggShardCache === 'function') clearEggShardCache();
+    if (typeof OverlayStack !== 'undefined') {
+      for (const k of ['moyutai-lightbox', 'moyutai-submodal', 'moyutai-block-sheet', 'moyutai-picker']) OverlayStack.remove(k);
+    }
     const lb = topDoc.getElementById('fg_moyutai_lightbox');
     if (lb) lb.remove();
-  }
-
-  // ==================== 全站最高层级无遮挡缩放灯箱（画布成图 / 彩蛋例图 / 封面通用） ====================
-  function moyutaiIsSafeLightboxUrl(u) {
-    const s = String(u || '').trim();
-    return /^(?:https?:\/\/|data:image\/|blob:)/i.test(s);
-  }
-  function moyutaiInferImgExt(u) {
-    const s = String(u || '').toLowerCase();
-    if (s.startsWith('data:image/png') || /\.png(?:[?#]|$)/.test(s)) return 'png';
-    if (s.startsWith('data:image/jpeg') || /\.jpe?g(?:[?#]|$)/.test(s)) return 'jpg';
-    if (s.startsWith('data:image/gif') || /\.gif(?:[?#]|$)/.test(s)) return 'gif';
-    return 'webp';
-  }
-  function moyutaiOnLightboxKeydown(e) {
-    if (e && e.key === 'Escape' && moyutaiRuntime.lightboxOpen) {
-      e.preventDefault();
-      e.stopPropagation();
-      moyutaiCloseLightbox();
-    }
-  }
-  function moyutaiOpenLightbox(customUrl, customTitle) {
-    if (typeof ensureMoyutaiStyles === 'function') ensureMoyutaiStyles();
-    const isCustom = typeof customUrl === 'string' && customUrl.trim().length > 0;
-    if (isCustom) {
-      const cleaned = customUrl.trim();
-      if (!moyutaiIsSafeLightboxUrl(cleaned)) {
-        if (typeof showToast === 'function') showToast('图片地址协议不受支持', true);
-        return;
-      }
-      moyutaiRuntime.lightboxCustomUrl = cleaned;
-      moyutaiRuntime.lightboxCustomTitle = typeof customTitle === 'string' ? customTitle : '图片预览';
-    } else {
-      const active = moyutaiRuntime.history.find((h) => h.id === moyutaiRuntime.activeHistoryId) || moyutaiRuntime.history[0];
-      if (!active) return;
-      moyutaiRuntime.lightboxCustomUrl = '';
-      moyutaiRuntime.lightboxCustomTitle = '';
-    }
-    moyutaiRuntime.lightboxOpen = true;
-    moyutaiRuntime.lightboxZoom = 1;
-    moyutaiRuntime.lightboxPanX = 0;
-    moyutaiRuntime.lightboxPanY = 0;
-    try { topWin.removeEventListener('keydown', moyutaiOnLightboxKeydown, true); topWin.addEventListener('keydown', moyutaiOnLightboxKeydown, typeof getLifecycleOpts === 'function' ? getLifecycleOpts(true) : true); } catch {}
-    moyutaiRenderLightbox();
-  }
-
-  function moyutaiCloseLightbox() {
-    moyutaiRuntime.lightboxOpen = false;
-    moyutaiRuntime.lightboxCustomUrl = '';
-    moyutaiRuntime.lightboxCustomTitle = '';
-    moyutaiRuntime.lightboxZoom = 1;
-    moyutaiRuntime.lightboxPanX = 0;
-    moyutaiRuntime.lightboxPanY = 0;
-    try { topWin.removeEventListener('keydown', moyutaiOnLightboxKeydown, true); } catch {}
-    const lb = topDoc.getElementById('fg_moyutai_lightbox');
-    if (lb) lb.remove();
-  }
-
-  function moyutaiRenderLightbox() {
-    let lb = topDoc.getElementById('fg_moyutai_lightbox');
-    if (!moyutaiRuntime.lightboxOpen) { if (lb) lb.remove(); return; }
-    if (typeof ensureMoyutaiStyles === 'function') ensureMoyutaiStyles();
-    const isCustom = Boolean(moyutaiRuntime.lightboxCustomUrl);
-    const hist = moyutaiRuntime.history;
-    const curIdx = isCustom ? -1 : Math.max(0, hist.findIndex((h) => h.id === moyutaiRuntime.activeHistoryId));
-    const active = isCustom ? null : hist[curIdx];
-    const imgSrc = isCustom ? moyutaiRuntime.lightboxCustomUrl : (active && active.imageData);
-    if (!imgSrc || !moyutaiIsSafeLightboxUrl(imgSrc)) { moyutaiCloseLightbox(); return; }
-    const lbMountRoot = (typeof getMountRoot === 'function' ? getMountRoot() : null) || topDoc.documentElement || topDoc.body;
-    if (!lb) {
-      lb = topDoc.createElement('div');
-      lb.id = 'fg_moyutai_lightbox';
-      lb.className = 'fg-lightbox';
-      lb.setAttribute('data-tt-mobile-surface', 'fullscreen-window');
-      lbMountRoot.appendChild(lb);
-    } else if (lb.parentNode !== lbMountRoot || lbMountRoot.lastElementChild !== lb) {
-      lb.setAttribute('data-tt-mobile-surface', 'fullscreen-window');
-      lbMountRoot.appendChild(lb);
-    }
-    const zoomPct = Math.round((moyutaiRuntime.lightboxZoom || 1) * 100);
-    const dlExt = moyutaiInferImgExt(imgSrc);
-    const titleLabel = isCustom
-      ? (moyutaiRuntime.lightboxCustomTitle || '图片预览')
-      : `${curIdx + 1} / ${hist.length} · ${active.backend || 'novelai'}`;
-
-    lb.innerHTML = `
-      <div class="fg-lb-top">
-        <div class="fg-lb-title">${moyutaiEscapeHtml(titleLabel)}</div>
-        <button class="fg-lb-btn close" type="button" id="fg_lb_close">✕ 关闭</button>
-      </div>
-      <div class="fg-lightbox-stage" id="fg_lb_stage">
-        <img class="fg-lightbox-img" id="fg_lb_img" src="${moyutaiEscapeHtml(imgSrc)}" alt="预览大图" draggable="false" />
-        <div class="fg-lb-hint">双击或双指捏合缩放 · 放大后单指拖移</div>
-      </div>
-      <div class="fg-lb-foot">
-        <div class="fg-lightbox-bar">
-          ${!isCustom && hist.length > 1 ? `<button class="fg-lb-btn icon" type="button" id="fg_lb_prev" ${curIdx >= hist.length - 1 ? 'disabled' : ''} title="上一张">◀</button>` : ''}
-          <button class="fg-lb-btn" type="button" id="fg_lb_zoom_toggle" title="点击切换 100% / 200%">🔍 ${zoomPct}%</button>
-          ${!isCustom && hist.length > 1 ? `<button class="fg-lb-btn icon" type="button" id="fg_lb_next" ${curIdx <= 0 ? 'disabled' : ''} title="下一张">▶</button>` : ''}
-          ${!isCustom ? `<button class="fg-lb-btn" type="button" id="fg_lb_cover" title="设为当前画风本机封面">🎨 封面</button>` : ''}
-          <a class="fg-lb-btn primary" href="${moyutaiEscapeHtml(imgSrc)}" download="${isCustom ? `egg_preview.${dlExt}` : `moyutai_${active.ts}.${dlExt}`}" target="_blank" rel="noopener noreferrer">💾 保存</a>
-        </div>
-      </div>
-    `;
-
-    const stage = lb.querySelector('#fg_lb_stage');
-    const imgEl = lb.querySelector('#fg_lb_img');
-    const zoomBtn = lb.querySelector('#fg_lb_zoom_toggle');
-
-    const clampPan = () => {
-      const z = moyutaiRuntime.lightboxZoom || 1;
-      if (z <= 1.01) {
-        moyutaiRuntime.lightboxPanX = 0;
-        moyutaiRuntime.lightboxPanY = 0;
-        return;
-      }
-      const sw = stage ? stage.clientWidth : 360;
-      const sh = stage ? stage.clientHeight : 600;
-      const maxX = Math.max(60, (sw * (z - 1)) * 0.65);
-      const maxY = Math.max(60, (sh * (z - 1)) * 0.65);
-      moyutaiRuntime.lightboxPanX = Math.max(-maxX, Math.min(maxX, moyutaiRuntime.lightboxPanX || 0));
-      moyutaiRuntime.lightboxPanY = Math.max(-maxY, Math.min(maxY, moyutaiRuntime.lightboxPanY || 0));
-    };
-
-    const applyTransform = (animate) => {
-      clampPan();
-      const z = moyutaiRuntime.lightboxZoom || 1;
-      const tx = Math.round(moyutaiRuntime.lightboxPanX || 0);
-      const ty = Math.round(moyutaiRuntime.lightboxPanY || 0);
-      if (imgEl) {
-        imgEl.style.transition = animate ? 'transform .18s ease-out' : 'none';
-        imgEl.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${z})`;
-      }
-      if (zoomBtn) zoomBtn.textContent = `🔍 ${Math.round(z * 100)}%`;
-    };
-    applyTransform(false);
-
-    const switchHistory = (delta) => {
-      if (isCustom || hist.length <= 1) return;
-      const nextIdx = curIdx + delta;
-      if (nextIdx < 0 || nextIdx >= hist.length) return;
-      moyutaiRuntime.activeHistoryId = hist[nextIdx].id;
-      moyutaiRuntime.lightboxZoom = 1;
-      moyutaiRuntime.lightboxPanX = 0;
-      moyutaiRuntime.lightboxPanY = 0;
-      moyutaiRenderLightbox();
-      renderMoyutaiTab();
-    };
-
-    const toggleQuickZoom = () => {
-      const curZ = moyutaiRuntime.lightboxZoom || 1;
-      moyutaiRuntime.lightboxZoom = curZ > 1.25 ? 1 : 2.2;
-      moyutaiRuntime.lightboxPanX = 0;
-      moyutaiRuntime.lightboxPanY = 0;
-      applyTransform(true);
-    };
-
-    lb.onclick = (e) => { e.stopPropagation(); };
-    lb.querySelector('#fg_lb_close')?.addEventListener('click', (e) => { e.stopPropagation(); moyutaiCloseLightbox(); });
-    zoomBtn?.addEventListener('click', (e) => { e.stopPropagation(); toggleQuickZoom(); });
-
-    if (stage) {
-      // 1) 桌面滚轮缩放
-      stage.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        const curZ = moyutaiRuntime.lightboxZoom || 1;
-        moyutaiRuntime.lightboxZoom = Math.min(4, Math.max(0.5, Math.round((curZ + (e.deltaY < 0 ? 0.25 : -0.25)) * 100) / 100));
-        if (moyutaiRuntime.lightboxZoom <= 1.01) { moyutaiRuntime.lightboxPanX = 0; moyutaiRuntime.lightboxPanY = 0; }
-        applyTransform(false);
-      }, { passive: false });
-
-      // 2) 桌面双击缩放 + 拖拽平移 + 点击暗背景关闭
-      let mouseDragging = false;
-      let mouseMoved = false;
-      let mStartX = 0;
-      let mStartY = 0;
-      let mBasePanX = 0;
-      let mBasePanY = 0;
-      stage.addEventListener('dblclick', (e) => {
-        e.preventDefault(); e.stopPropagation();
-        toggleQuickZoom();
-      });
-      stage.addEventListener('mousedown', (e) => {
-        if (e.button !== 0) return;
-        mouseMoved = false;
-        if ((moyutaiRuntime.lightboxZoom || 1) > 1.02) {
-          mouseDragging = true;
-          mStartX = e.clientX; mStartY = e.clientY;
-          mBasePanX = moyutaiRuntime.lightboxPanX || 0;
-          mBasePanY = moyutaiRuntime.lightboxPanY || 0;
-          stage.classList.add('is-dragging');
-        }
-      });
-      const onMouseMove = (e) => {
-        if (!mouseDragging) return;
-        const dx = e.clientX - mStartX;
-        const dy = e.clientY - mStartY;
-        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) mouseMoved = true;
-        moyutaiRuntime.lightboxPanX = mBasePanX + dx;
-        moyutaiRuntime.lightboxPanY = mBasePanY + dy;
-        applyTransform(false);
-      };
-      const onMouseUp = () => {
-        if (mouseDragging) {
-          mouseDragging = false;
-          stage.classList.remove('is-dragging');
-        }
-      };
-      stage.addEventListener('mousemove', onMouseMove);
-      stage.addEventListener('mouseup', onMouseUp);
-      stage.addEventListener('mouseleave', onMouseUp);
-      stage.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (!mouseMoved && e.target === stage && (moyutaiRuntime.lightboxZoom || 1) <= 1.02) {
-          moyutaiCloseLightbox();
-        }
-      });
-
-      // 3) 手机原生触摸手势：双指捏合缩放 + 单指拖移 + 双击 100%/220% + 未放大时左右滑切图
-      let tMode = ''; // 'pan' | 'pinch' | 'swipe'
-      let tStartX = 0;
-      let tStartY = 0;
-      let tBasePanX = 0;
-      let tBasePanY = 0;
-      let tPinchDist0 = 0;
-      let tPinchZoom0 = 1;
-      let tMoved = false;
-      let lastTapTs = 0;
-      const getTouchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-
-      stage.addEventListener('touchstart', (e) => {
-        if (!e.touches || !e.touches.length) return;
-        if (e.touches.length >= 2) {
-          e.preventDefault();
-          tMode = 'pinch';
-          tMoved = true;
-          tPinchDist0 = Math.max(10, getTouchDist(e.touches[0], e.touches[1]));
-          tPinchZoom0 = moyutaiRuntime.lightboxZoom || 1;
-        } else if (e.touches.length === 1) {
-          tMoved = false;
-          tStartX = e.touches[0].clientX;
-          tStartY = e.touches[0].clientY;
-          tBasePanX = moyutaiRuntime.lightboxPanX || 0;
-          tBasePanY = moyutaiRuntime.lightboxPanY || 0;
-          tMode = (moyutaiRuntime.lightboxZoom || 1) > 1.02 ? 'pan' : 'swipe';
-        }
-      }, { passive: false });
-
-      stage.addEventListener('touchmove', (e) => {
-        if (!e.touches || !e.touches.length) return;
-        if (tMode === 'pinch' && e.touches.length >= 2) {
-          e.preventDefault();
-          const d = getTouchDist(e.touches[0], e.touches[1]);
-          const nextZ = Math.min(4, Math.max(0.5, tPinchZoom0 * (d / tPinchDist0)));
-          moyutaiRuntime.lightboxZoom = Math.round(nextZ * 100) / 100;
-          applyTransform(false);
-        } else if (tMode === 'pan' && e.touches.length === 1) {
-          e.preventDefault();
-          const dx = e.touches[0].clientX - tStartX;
-          const dy = e.touches[0].clientY - tStartY;
-          if (Math.abs(dx) > 5 || Math.abs(dy) > 5) tMoved = true;
-          moyutaiRuntime.lightboxPanX = tBasePanX + dx;
-          moyutaiRuntime.lightboxPanY = tBasePanY + dy;
-          applyTransform(false);
-        } else if (tMode === 'swipe' && e.touches.length === 1) {
-          const dx = e.touches[0].clientX - tStartX;
-          const dy = e.touches[0].clientY - tStartY;
-          if (Math.abs(dx) > 12 || Math.abs(dy) > 12) tMoved = true;
-        }
-      }, { passive: false });
-
-      stage.addEventListener('touchend', (e) => {
-        const endTouch = (e.changedTouches && e.changedTouches[0]) || null;
-        if (tMode === 'swipe' && endTouch && tMoved && !isCustom && hist.length > 1) {
-          const dx = endTouch.clientX - tStartX;
-          const dy = endTouch.clientY - tStartY;
-          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-            switchHistory(dx > 0 ? 1 : -1);
-            tMode = '';
-            return;
-          }
-        }
-        if (!tMoved && e.touches.length === 0) {
-          const now = Date.now();
-          if (now - lastTapTs < 300) {
-            e.preventDefault();
-            lastTapTs = 0;
-            toggleQuickZoom();
-          } else {
-            lastTapTs = now;
-          }
-        }
-        if (e.touches.length === 0) tMode = '';
-      }, { passive: false });
-    }
-
-    if (!isCustom) {
-      lb.querySelector('#fg_lb_prev')?.addEventListener('click', (e) => { e.stopPropagation(); switchHistory(1); });
-      lb.querySelector('#fg_lb_next')?.addEventListener('click', (e) => { e.stopPropagation(); switchHistory(-1); });
-      lb.querySelector('#fg_lb_cover')?.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const thumb = await moyutaiCompressImageToThumb(active.imageData, 260);
-        if (thumb) {
-          moyutaiSaveStyleCover(active.styleName || '默认', thumb);
-          if (typeof showToast === 'function') showToast(`🎨 已设为「${active.styleName || '默认'}」本机封面`);
-          renderMoyutaiTab();
-        }
-      });
-    }
   }
 
   // ==================== 惰性全量图鉴角色 2-gram 倒排桶（零截断突破 45k 上限 + DIY 热更新同步） ====================
@@ -4165,7 +3627,24 @@
 
   // ==================== 主入口渲染 ====================
   function renderMoyutaiTab() {
-    ensureMoyutaiStyles();
+    if (typeof OverlayStack !== 'undefined') {
+      if (moyutaiState.pickerOpen) {
+        OverlayStack.push('moyutai-picker', () => { moyutaiState.pickerOpen = false; moyutaiState.pickerTab = ''; moyutaiSaveState(); renderMoyutaiTab(); }, () => activeTab === 'moyutai' && Boolean(moyutaiState.pickerOpen));
+      } else OverlayStack.remove('moyutai-picker');
+      if (moyutaiRuntime.editingBlockId) {
+        OverlayStack.push('moyutai-block-sheet', () => { moyutaiRuntime.editingBlockId = ''; moyutaiRuntime.editingBlockCgIdx = -1; renderMoyutaiTab(); }, () => activeTab === 'moyutai' && Boolean(moyutaiRuntime.editingBlockId));
+      } else OverlayStack.remove('moyutai-block-sheet');
+      const hasSubModal = Boolean(moyutaiRuntime.aspectSheetOpen || moyutaiRuntime.tagSheetTarget || moyutaiRuntime.promptGuideOpen || moyutaiRuntime.activeEggRuby);
+      if (hasSubModal) {
+        OverlayStack.push('moyutai-submodal', () => {
+          if (moyutaiRuntime.aspectSheetOpen) moyutaiRuntime.aspectSheetOpen = false;
+          else if (moyutaiRuntime.tagSheetTarget) moyutaiRuntime.tagSheetTarget = '';
+          else if (moyutaiRuntime.promptGuideOpen) moyutaiRuntime.promptGuideOpen = false;
+          else if (moyutaiRuntime.activeEggRuby) moyutaiRuntime.activeEggRuby = null;
+          renderMoyutaiTab();
+        }, () => activeTab === 'moyutai' && Boolean(moyutaiRuntime.aspectSheetOpen || moyutaiRuntime.tagSheetTarget || moyutaiRuntime.promptGuideOpen || moyutaiRuntime.activeEggRuby));
+      } else OverlayStack.remove('moyutai-submodal');
+    }
     const pane = topDoc.getElementById('fg_pane_moyutai');
     if (!pane) return;
 
@@ -5018,43 +4497,39 @@
         }
       });
     }
-    pane.querySelectorAll('[data-ab-save]').forEach((btn) => {
-      btn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        const key = btn.dataset.abSave === 'B' ? 'B' : 'A';
-        const res = moyutaiSaveAbSlot(moyutaiState, key);
-        if (res.ok) {
+    for (const abBar of pane.querySelectorAll('[data-ab-bar]')) {
+      DelegatedRouter.bind(abBar, 'click', [
+        ['[data-ab-save]', (btn, ev) => {
+          ev.stopPropagation();
+          const key = btn.dataset.abSave === 'B' ? 'B' : 'A';
+          if (moyutaiSaveAbSlot(moyutaiState, key).ok) {
+            moyutaiSaveState();
+            keepLeftScroll(renderMoyutaiTab);
+            if (typeof showToast === 'function') showToast(`👔 已暂存当前组合到方案 ${key}`);
+          }
+        }],
+        ['[data-ab-apply]', (btn, ev) => {
+          ev.stopPropagation();
+          const key = btn.dataset.abApply === 'B' ? 'B' : 'A';
+          moyutaiPushBlockUndo(`切换方案${key}`);
+          if (moyutaiApplyAbSlot(moyutaiState, key).ok) {
+            moyutaiSaveState();
+            keepLeftScroll(renderMoyutaiTab);
+            if (typeof showToast === 'function') showToast(`👔 已切换到试衣方案 ${key}（可点撤销回退）`);
+          } else {
+            moyutaiRuntime.blockUndoStack.pop();
+          }
+        }],
+        ['[data-ab-clear]', (btn, ev) => {
+          ev.stopPropagation();
+          const key = btn.dataset.abClear === 'B' ? 'B' : 'A';
+          moyutaiClearAbSlot(moyutaiState, key);
           moyutaiSaveState();
           keepLeftScroll(renderMoyutaiTab);
-          if (typeof showToast === 'function') showToast(`👔 已暂存当前组合到方案 ${key}`);
-        }
-      });
-    });
-    pane.querySelectorAll('[data-ab-apply]').forEach((btn) => {
-      btn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        const key = btn.dataset.abApply === 'B' ? 'B' : 'A';
-        moyutaiPushBlockUndo(`切换方案${key}`);
-        const res = moyutaiApplyAbSlot(moyutaiState, key);
-        if (res.ok) {
-          moyutaiSaveState();
-          keepLeftScroll(renderMoyutaiTab);
-          if (typeof showToast === 'function') showToast(`👔 已切换到试衣方案 ${key}（可点撤销回退）`);
-        } else {
-          moyutaiRuntime.blockUndoStack.pop();
-        }
-      });
-    });
-    pane.querySelectorAll('[data-ab-clear]').forEach((btn) => {
-      btn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        const key = btn.dataset.abClear === 'B' ? 'B' : 'A';
-        moyutaiClearAbSlot(moyutaiState, key);
-        moyutaiSaveState();
-        keepLeftScroll(renderMoyutaiTab);
-        if (typeof showToast === 'function') showToast(`已清空试衣方案 ${key}`);
-      });
-    });
+          if (typeof showToast === 'function') showToast(`已清空试衣方案 ${key}`);
+        }],
+      ]);
+    }
     pane.querySelectorAll('[data-sort-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const sc = btn.dataset.sortToggle || '';

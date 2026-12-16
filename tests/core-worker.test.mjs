@@ -49,7 +49,8 @@ function loadFreshAtlas() {
 // 在隔离沙箱中直接加载独立文件 src/worker/scan-worker.js，用于真测 Worker 线程逻辑
 function createStandaloneScanWorkerHarness() {
   const workerPath = path.join(ROOT, 'src', 'worker', 'scan-worker.js');
-  const code = fs.readFileSync(workerPath, 'utf8');
+  const { assembleWorkerSource } = require(path.join(ROOT, 'src', 'assembler.js'));
+  const code = assembleWorkerSource();
   const outbox = [];
   const sandbox = {
     self: {

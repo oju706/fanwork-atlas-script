@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.0.0';
+  const SCRIPT_VERSION = '6.1.0';
   const RELAY_BOOK_NAME = '【同人图鉴_动态绿灯】';
   const DB_NAME = 'ST_Fanwork_Greenlight_DB';
   const DB_VERSION = 2;
@@ -138,6 +138,7 @@
   }
 
   function saveCfg() {
+    if (typeof PersistStore !== 'undefined') return PersistStore.writeJson(CFG_KEY, cfg);
     try {
       topWin.localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
       return true;
@@ -145,6 +146,14 @@
       if (err && err.name === 'SecurityError') return true;
       return false;
     }
+  }
+
+  function saveCfgDebounced(delayMs = 160) {
+    if (typeof PersistStore !== 'undefined') {
+      PersistStore.scheduleJson(CFG_KEY, () => cfg, delayMs);
+      return;
+    }
+    saveCfg();
   }
 
   function clampInt(val, min, max, fallback) {

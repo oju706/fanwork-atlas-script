@@ -99,13 +99,11 @@
     let studioReturn = 'status';
     const offsets = new Map();
     modal.querySelector('#fg_mobile_search').addEventListener('click', () => modal.querySelector('#fg_cmd_jump').click());
-    for (const option of modal.querySelectorAll('[data-swatch]')) {
-      option.addEventListener('click', () => {
-        const select = modal.querySelector('#fg_skin_sel');
-        select.value = option.dataset.swatch;
-        select.dispatchEvent(new topWin.Event('change'));
-      });
-    }
+    DelegatedRouter.bind(modal, 'click', [['[data-swatch]', (option) => {
+      const select = modal.querySelector('#fg_skin_sel');
+      select.value = option.dataset.swatch;
+      select.dispatchEvent(new topWin.Event('change'));
+    }]]);
     const more = topDoc.createElement('button');
     more.type = 'button';
     more.id = 'fg_nav_more';
@@ -119,11 +117,12 @@
     sheet.innerHTML = '<div class="fg-row"><strong>更多功能</strong><button type="button" class="fg-ui-button">关闭</button></div><div class="fg-menu-grid"></div>';
     modal.appendChild(sheet);
     const dismiss = () => {
+      OverlayStack.remove('nav-sheet');
       if (sheet.open && typeof sheet.close === 'function') sheet.close();
       else sheet.removeAttribute('open');
       more.setAttribute('aria-expanded', 'false');
     };
-    sheet.addEventListener('close', () => more.setAttribute('aria-expanded', 'false'));
+    sheet.addEventListener('close', () => { OverlayStack.remove('nav-sheet'); more.setAttribute('aria-expanded', 'false'); });
     sheet.querySelector('button').addEventListener('click', dismiss);
     bindBottomSheetSwipeDismiss(sheet, dismiss);
     modal.addEventListener('focusin', () => { setTimeout(syncViewportBox, 40); });
@@ -153,6 +152,7 @@
       if (typeof sheet.showModal === 'function') sheet.showModal();
       else sheet.setAttribute('open', '');
       more.setAttribute('aria-expanded', 'true');
+      OverlayStack.push('nav-sheet', dismiss, () => Boolean(sheet.open || (typeof sheet.getAttribute === 'function' && sheet.getAttribute('open') !== null)));
     });
     modal.querySelector('#fg_studio_back').addEventListener('click', () => go(studioReturn));
     modal.querySelector('#fg_daynight').addEventListener('click', () => {

@@ -815,6 +815,7 @@
       bd.innerHTML = `<div class="fg-vs-panel" id="fg_variant_sheet" role="dialog" aria-modal="true"><div class="fg-vs-handle"></div><div class="fg-vs-head"><div class="fg-vs-title-wrap"><div class="fg-vs-title" id="fg_vs_title"></div><div class="fg-vs-sub" id="fg_vs_sub"></div></div><div style="display:flex;align-items:center;gap:6px;flex-shrink:0;"><button type="button" class="fg-btn sm sec" id="fg_vs_toggle_all_notes" style="font-size:11px;padding:3px 8px;">展开说明</button><button type="button" class="fg-vs-close" id="fg_vs_close" title="关闭 (ESC)">✕</button></div></div><div class="fg-vs-search-bar" id="fg_vs_search_bar" style="display:none;"><input type="text" class="fg-vs-search" id="fg_vs_search" placeholder="筛选形态名或外观关键词（如：泳装、礼服、觉醒）..."></div><div class="fg-vs-body" id="fg_vs_body"></div></div>`;
       modal.appendChild(bd);
       const closeSheet = () => {
+        OverlayStack.remove('variant-sheet');
         bd.classList.remove('open');
         bd.removeAttribute('data-open-key');
       };
@@ -838,12 +839,7 @@
       if (typeof bindBottomSheetSwipeDismiss === 'function') {
         bindBottomSheetSwipeDismiss(bd.querySelector('#fg_variant_sheet'), closeSheet, '#fg_vs_body');
       }
-      topWin.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Escape' && bd.classList.contains('open')) {
-          ev.stopPropagation();
-          closeSheet();
-        }
-      }, typeof getLifecycleOpts === 'function' ? getLifecycleOpts() : undefined);
+      bd._closeVariantSheet = closeSheet;
       const vsSearchEl = bd.querySelector('#fg_vs_search');
       if (vsSearchEl) {
         let vsComposing = false;
@@ -1043,6 +1039,7 @@
       if (tAll) tAll.textContent = '展开说明';
       renderVariantSheetBody(pk, false);
       bd.classList.add('open');
+      OverlayStack.push('variant-sheet', () => { if (typeof bd._closeVariantSheet === 'function') bd._closeVariantSheet(); }, () => bd.classList.contains('open'));
     };
 
     const htmlParts = new Array(endIdx - startIdx);

@@ -1,6 +1,8 @@
   // ==================== 独立彩蛋引擎：树形目录与双列防社死图片墙 UI (eggs/egg-ui.js) ====================
   // ---------- 官网同款树形目录 + 2列防社死图片墙 UI (Step 2) ----------
   function cleanupEggTabDom() {
+    OverlayStack.remove('egg-detail-modal');
+    OverlayStack.remove('egg-weight-modal');
     try {
       const pane = topDoc.getElementById('fg_pane_eggs');
       if (pane && pane.childNodes.length) {
@@ -780,6 +782,13 @@
             </div>`;
         })()}
       `;
+
+      if (eggWeightModalOpen) {
+        OverlayStack.push('egg-weight-modal', () => { eggWeightModalOpen = false; renderEggTab(); }, () => activeTab === 'eggs' && Boolean(eggWeightModalOpen));
+      } else OverlayStack.remove('egg-weight-modal');
+      if (eggExpandedCardId !== null) {
+        OverlayStack.push('egg-detail-modal', () => { eggExpandedCardId = null; renderEggTab(); }, () => activeTab === 'eggs' && eggExpandedCardId !== null);
+      } else OverlayStack.remove('egg-detail-modal');
 
       // ---- Bind Events ----
       const setProbValue = (ch, val) => {

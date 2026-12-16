@@ -192,9 +192,11 @@ test('v5.6 tagBankHasSrcCode：准确区分 6 列 c/d 新库与旧版 5 列缓�
 });
 
 test('v5.6 UI 静态门禁：积木 2.0 去表面×、统一云端中心与词典来源筛选结构完好', () => {
-  const moyutaiSrc = fs.readFileSync(path.resolve(__dirname, '../src/eggs/moyutai.js'), 'utf8');
-  const styleSrc = fs.readFileSync(path.resolve(__dirname, '../src/eggs/moyutai-style.js'), 'utf8');
-  const modalSrc = fs.readFileSync(path.resolve(__dirname, '../src/ui/modal-mount.js'), 'utf8');
+  const moyutaiSrc = ['moyutai.js', 'moyutai-catalog.js', 'moyutai-lightbox.js']
+    .map((f) => fs.readFileSync(path.resolve(__dirname, '../src/eggs', f), 'utf8')).join('\n');
+  const styleSrc = fs.readFileSync(path.resolve(__dirname, '../src/eggs/moyutai.css'), 'utf8');
+  const modalSrc = ['modal-mount.js', 'diy-editor.js']
+    .map((f) => fs.readFileSync(path.resolve(__dirname, '../src/ui', f), 'utf8')).join('\n');
 
   assert.ok(styleSrc.includes('fg-moyutai-styles-v560'), '应升级至 v560 样式表 ID');
   assert.ok(moyutaiSrc.includes('fg-blk-pill-v2') && moyutaiSrc.includes('fg_m_blk_sheet_mask'), '应含积木 2.0 胶囊与弹出精修层');

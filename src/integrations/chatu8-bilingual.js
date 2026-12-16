@@ -1902,6 +1902,10 @@
         session.undoStack = [];
       }
       session.isOpen = true;
+      if (typeof OverlayStack !== 'undefined') {
+        OverlayStack.bindGlobalKeydown();
+        OverlayStack.push('chatu8-bilingual', closePanel, () => Boolean(session.isOpen));
+      }
       triggerBtn.classList.add('is-open');
       removePanelDom();
       triggerBtn.classList.add('is-open');
@@ -2178,6 +2182,7 @@
     };
 
     const closePanel = () => {
+      if (typeof OverlayStack !== 'undefined') OverlayStack.remove('chatu8-bilingual');
       if (!session.isOpen) return;
       session.isOpen = false;
       session.insertMode = false;
@@ -2223,14 +2228,7 @@
     }
     syncVideoSleep();
 
-    // Esc 优先关闭双语层，不误关智绘姬弹窗
-    topDoc.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && session.isOpen) {
-        e.preventDefault();
-        e.stopPropagation();
-        closePanel();
-      }
-    }, { capture: true, signal });
+    // Esc 由 OverlayStack LIFO 统一接管：优先关闭最顶层双语层，绝不误关下层智绘姬弹窗
 
     topWin.addEventListener('resize', () => {
       if (!session.isOpen || !session.hostEl) return;
@@ -2257,12 +2255,311 @@
     }
   }
 
+  // ==================== 智绘姬 LLM 回复完整全文查看器（零侵入只读监听） ====================
+  let chatu8LastFullReply = null;
+  let chatu8FullReplyUnsubs = [];
+  let chatu8SettingsModalBoundEl = null;
+
+  function extractChatu8FullReplyText(payload) {
+    if (!payload) return '';
+    if (typeof payload === 'string') return payload;
+    if (payload.success === false) return '';
+    const d = payload.data !== undefined ? payload.data : payload;
+    if (typeof d === 'string') return d;
+    if (d && typeof d === 'object') {
+      if (typeof d.reply === 'string' && d.reply) return d.reply;
+      if (typeof d.content === 'string' && d.content) return d.content;
+      if (typeof d.text === 'string' && d.text) return d.text;
+      if (typeof d.result === 'string' && d.result) return d.result;
+      const msg = d.choices && d.choices[0] && d.choices[0].message;
+      if (msg && typeof msg === 'object') {
+        const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content : '';
+        let content = typeof msg.content === 'string' ? msg.content : '';
+        if (!content && Array.isArray(msg.tool_calls) && msg.tool_calls.length) {
+          content = msg.tool_calls
+            .map((tc) => (tc && tc.function && typeof tc.function.arguments === 'string' ? tc.function.arguments : ''))
+            .filter(Boolean)
+            .join('\n\n');
+        }
+        if (reasoning && content) return `${reasoning}\n\n${content}`;
+        return reasoning || content || '';
+      }
+    }
+    if (typeof payload.reply === 'string' && payload.reply) return payload.reply;
+    if (typeof payload.text === 'string' && payload.text) return payload.text;
+    return '';
+  }
+
+  function formatChatu8ReplyTime(ts) {
+    const d = new Date(ts || Date.now());
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  function closeChatu8FullReplyModal() {
+    if (typeof OverlayStack !== 'undefined') OverlayStack.remove('chatu8-full-reply');
+    try { topDoc.getElementById('fg_c8_full_reply_modal')?.remove(); } catch {}
+  }
+
+  async function copyChatu8FullReplyText(text) {
+    const str = String(text || '');
+    if (!str) { showToast('当前还没有可复制的回复内容'); return false; }
+    try {
+      if (topWin.navigator && topWin.navigator.clipboard && typeof topWin.navigator.clipboard.writeText === 'function') {
+        await topWin.navigator.clipboard.writeText(str);
+        showToast(`📋 已复制完整回复（${str.length.toLocaleString()} 字）`);
+        return true;
+      }
+    } catch {}
+    try {
+      const ta = topDoc.createElement('textarea');
+      ta.value = str;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      topDoc.body.appendChild(ta);
+      ta.select();
+      const ok = topDoc.execCommand && topDoc.execCommand('copy');
+      ta.remove();
+      if (ok) {
+        showToast(`📋 已复制完整回复（${str.length.toLocaleString()} 字）`);
+        return true;
+      }
+    } catch {}
+    showToast('当前环境禁止自动复制，请点「看全文」长按全选复制', true);
+    return false;
+  }
+
+  function downloadChatu8FullReplyTxt(text, sourceLabel) {
+    const str = String(text || '');
+    if (!str) { showToast('当前还没有可导出的回复内容'); return false; }
+    try {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+      const blob = new (topWin.Blob || Blob)([str], { type: 'text/plain;charset=utf-8' });
+      const urlApi = topWin.URL || URL;
+      const url = urlApi.createObjectURL(blob);
+      const a = topDoc.createElement('a');
+      a.href = url;
+      a.download = `chatu8_reply_${stamp}.txt`;
+      a.style.display = 'none';
+      topDoc.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        try { a.remove(); } catch {}
+        try { urlApi.revokeObjectURL(url); } catch {}
+      }, 250);
+      showToast(`💾 已导出完整回复（${str.length.toLocaleString()} 字 · ${sourceLabel || 'LLM'}）`);
+      return true;
+    } catch {
+      showToast('导出 TXT 失败，请改用「看全文」复制', true);
+      return false;
+    }
+  }
+
+  function getEffectiveChatu8FullReply() {
+    if (chatu8LastFullReply && chatu8LastFullReply.text) return chatu8LastFullReply;
+    const ta = topDoc && topDoc.getElementById ? topDoc.getElementById('ch-llm_test_result') : null;
+    const fallback = ta && typeof ta.value === 'string' ? ta.value : '';
+    if (!fallback) return null;
+    return { text: fallback, source: '当前文本框', time: Date.now(), chars: fallback.length, fromTextarea: true };
+  }
+
+  function openChatu8FullReplyModal() {
+    const rec = getEffectiveChatu8FullReply();
+    if (!rec || !rec.text) {
+      showToast('暂未捕获到智绘姬完整回复，请先发起一次测试或生图请求');
+      return;
+    }
+    closeChatu8FullReplyModal();
+    const isDark = Boolean(
+      (cfg && cfg.theme === 'dark') ||
+      topDoc.body.classList.contains('dark') ||
+      topDoc.documentElement.getAttribute('data-theme') === 'dark'
+    );
+    const bg = isDark ? '#181820' : '#ffffff';
+    const card = isDark ? '#22222d' : '#f8f9fc';
+    const bd = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.14)';
+    const tx = isDark ? '#f1f5f9' : '#1e293b';
+    const muted = isDark ? '#94a3b8' : '#64748b';
+    const wrap = topDoc.createElement('div');
+    wrap.id = 'fg_c8_full_reply_modal';
+    wrap.style.cssText = `position:fixed;inset:0;z-index:2147483605;background:rgba(15,23,42,0.58);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:max(12px,var(--fg-safe-top,0px)) 12px max(12px,var(--fg-safe-bottom,0px));box-sizing:border-box;`;
+    const btnCss = `padding:5px 10px;border-radius:8px;border:1px solid ${bd};background:${card};color:${tx};font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;`;
+    wrap.innerHTML = `
+      <div style="width:min(880px,100%);height:min(86vh,780px);background:${bg};color:${tx};border:1px solid ${bd};border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 18px 48px rgba(0,0,0,0.35);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid ${bd};background:${card};">
+          <div style="min-width:0;">
+            <div style="font-size:14px;font-weight:800;">📄 智绘姬完整 AI 回复（未截断）</div>
+            <div style="font-size:11px;color:${muted};margin-top:2px;">共 ${rec.chars.toLocaleString()} 字符 · 来源：${esc(rec.source)}${rec.fromTextarea ? '（仅当前框内文本，建议重新发送一次测试以捕获全文）' : ` · ${formatChatu8ReplyTime(rec.time)}`}</div>
+          </div>
+          <button type="button" id="fg_c8_fr_close" style="${btnCss}">✕ 关闭</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid ${bd};">
+          <button type="button" id="fg_c8_fr_top" style="${btnCss}">⬆️ 跳到开头</button>
+          <button type="button" id="fg_c8_fr_bot" style="${btnCss}">⬇️ 跳到末尾</button>
+          <input type="search" id="fg_c8_fr_find" placeholder="搜关键词定位..." style="flex:1 1 130px;min-width:110px;padding:5px 9px;border-radius:8px;border:1px solid ${bd};background:${card};color:${tx};font-size:13px;" />
+          <button type="button" id="fg_c8_fr_next" style="${btnCss}">🔍 下一个</button>
+          <button type="button" id="fg_c8_fr_copy" style="${btnCss};border-color:rgba(244,114,182,0.55);color:#db2777;">📋 复制全文</button>
+          <button type="button" id="fg_c8_fr_txt" style="${btnCss}">💾 存 TXT</button>
+        </div>
+        <textarea id="fg_c8_fr_ta" readonly style="flex:1 1 auto;width:100%;box-sizing:border-box;border:0;outline:none;resize:none;padding:12px 14px;background:${bg};color:${tx};font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word;"></textarea>
+      </div>
+    `;
+    topDoc.body.appendChild(wrap);
+    const ta = wrap.querySelector('#fg_c8_fr_ta');
+    if (ta) {
+      ta.value = rec.text;
+      ta.scrollTop = 0;
+    }
+    let findCursor = 0;
+    const findInp = wrap.querySelector('#fg_c8_fr_find');
+    const doFindNext = () => {
+      if (!ta || !findInp) return;
+      const q = String(findInp.value || '').trim().toLowerCase();
+      if (!q) return;
+      const low = rec.text.toLowerCase();
+      let pos = low.indexOf(q, findCursor);
+      if (pos < 0 && findCursor > 0) pos = low.indexOf(q, 0);
+      if (pos < 0) { showToast(`未找到「${findInp.value.trim()}」`); return; }
+      findCursor = pos + q.length;
+      ta.focus();
+      try { ta.setSelectionRange(pos, pos + q.length); } catch {}
+      const ratio = rec.text.length > 0 ? pos / rec.text.length : 0;
+      ta.scrollTop = Math.max(0, Math.floor(ta.scrollHeight * ratio - ta.clientHeight * 0.3));
+    };
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) closeChatu8FullReplyModal(); });
+    wrap.querySelector('#fg_c8_fr_close')?.addEventListener('click', closeChatu8FullReplyModal);
+    wrap.querySelector('#fg_c8_fr_top')?.addEventListener('click', () => { if (ta) ta.scrollTop = 0; });
+    wrap.querySelector('#fg_c8_fr_bot')?.addEventListener('click', () => { if (ta) ta.scrollTop = ta.scrollHeight; });
+    wrap.querySelector('#fg_c8_fr_next')?.addEventListener('click', doFindNext);
+    findInp?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); doFindNext(); } });
+    wrap.querySelector('#fg_c8_fr_copy')?.addEventListener('click', () => { void copyChatu8FullReplyText(rec.text); });
+    wrap.querySelector('#fg_c8_fr_txt')?.addEventListener('click', () => { downloadChatu8FullReplyTxt(rec.text, rec.source); });
+    if (typeof OverlayStack !== 'undefined') {
+      OverlayStack.push('chatu8-full-reply', closeChatu8FullReplyModal, () => Boolean(topDoc.getElementById('fg_c8_full_reply_modal')));
+    }
+  }
+
+  function updateChatu8FullReplyBarUi(bar) {
+    if (!bar) return;
+    const metaEl = bar.querySelector('#fg_c8_fr_meta');
+    if (!metaEl) return;
+    if (chatu8LastFullReply && chatu8LastFullReply.text) {
+      const overTip = chatu8LastFullReply.chars > 30000 ? ' · 已绕过3万字截断' : '';
+      metaEl.textContent = `完整回复 ${chatu8LastFullReply.chars.toLocaleString()} 字（${chatu8LastFullReply.source}${overTip}）`;
+    } else {
+      metaEl.textContent = '完整回复查看（不改智绘姬）';
+    }
+  }
+
+  function mountChatu8FullReplyBar() {
+    if (!topDoc || !topDoc.getElementById) return null;
+    const ta = topDoc.getElementById('ch-llm_test_result');
+    if (!ta || !ta.parentNode) return null;
+    let bar = topDoc.getElementById('fg_c8_full_reply_bar');
+    if (!bar) {
+      bar = topDoc.createElement('div');
+      bar.id = 'fg_c8_full_reply_bar';
+      bar.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin:4px 0 6px;padding:4px 8px;border-radius:8px;border:1px solid rgba(244,114,182,0.32);background:rgba(244,114,182,0.08);font-size:12px;';
+      const miniBtn = 'padding:3px 8px;border-radius:7px;border:1px solid rgba(244,114,182,0.45);background:rgba(255,255,255,0.85);color:#be185d;font-size:11px;font-weight:700;cursor:pointer;line-height:1.3;';
+      bar.innerHTML = `
+        <span id="fg_c8_fr_meta" style="font-size:11px;opacity:0.86;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+        <span style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0;">
+          <button type="button" data-fg-fr-act="view" style="${miniBtn}">📄 看全文</button>
+          <button type="button" data-fg-fr-act="copy" style="${miniBtn}">📋 复制</button>
+          <button type="button" data-fg-fr-act="txt" style="${miniBtn}">💾 TXT</button>
+        </span>
+      `;
+      bar.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('button[data-fg-fr-act]') : null;
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const act = btn.getAttribute('data-fg-fr-act');
+        if (act === 'view') {
+          openChatu8FullReplyModal();
+        } else if (act === 'copy') {
+          const rec = getEffectiveChatu8FullReply();
+          void copyChatu8FullReplyText(rec ? rec.text : '');
+        } else if (act === 'txt') {
+          const rec = getEffectiveChatu8FullReply();
+          downloadChatu8FullReplyTxt(rec ? rec.text : '', rec ? rec.source : 'LLM');
+        }
+      });
+      ta.parentNode.insertBefore(bar, ta);
+    }
+    updateChatu8FullReplyBarUi(bar);
+    return bar;
+  }
+
+  function bindChatu8SettingsModalClick(modalEl) {
+    if (!modalEl || chatu8SettingsModalBoundEl === modalEl) return;
+    chatu8SettingsModalBoundEl = modalEl;
+    try {
+      modalEl.addEventListener('click', () => {
+        setTimeout(() => { if (!isDestroyed) mountChatu8FullReplyBar(); }, 60);
+      }, getLifecycleOpts());
+    } catch {}
+    mountChatu8FullReplyBar();
+  }
+
+  function startChatu8FullReplyCapture() {
+    if (chatu8FullReplyUnsubs.length) return;
+    try {
+      const ctx = topWin.SillyTavern && typeof topWin.SillyTavern.getContext === 'function'
+        ? topWin.SillyTavern.getContext()
+        : null;
+      const es = ctx && ctx.eventSource;
+      if (es && typeof es.on === 'function') {
+        const channels = [
+          ['ch-llm-test-result', '测试请求'],
+          ['ch-llm-image-gen-response', '正文生图'],
+          ['ch-llm-execute-response', 'LLM执行'],
+          ['ch-llm-char-design-response', '角色/服装设计'],
+        ];
+        for (const [evName, label] of channels) {
+          const handler = (payload) => {
+            if (isDestroyed) return;
+            const full = extractChatu8FullReplyText(payload);
+            if (!full) return;
+            chatu8LastFullReply = { text: full, source: label, time: Date.now(), chars: full.length };
+            mountChatu8FullReplyBar();
+          };
+          es.on(evName, handler);
+          chatu8FullReplyUnsubs.push(() => {
+            try {
+              if (typeof es.removeListener === 'function') es.removeListener(evName, handler);
+              else if (typeof es.off === 'function') es.off(evName, handler);
+            } catch {}
+          });
+        }
+      }
+    } catch {}
+    const existingModal = topDoc && topDoc.getElementById ? topDoc.getElementById('ch-settings-modal') : null;
+    if (existingModal) bindChatu8SettingsModalClick(existingModal);
+    mountChatu8FullReplyBar();
+  }
+
+  function stopChatu8FullReplyCapture() {
+    for (const unsub of chatu8FullReplyUnsubs) {
+      try { unsub(); } catch {}
+    }
+    chatu8FullReplyUnsubs = [];
+    chatu8SettingsModalBoundEl = null;
+    chatu8LastFullReply = null;
+    closeChatu8FullReplyModal();
+    try { topDoc.getElementById('fg_c8_full_reply_bar')?.remove(); } catch {}
+  }
+
   function startChatu8BilingualObserver() {
+    startChatu8FullReplyCapture();
     if (chatu8BiObserver || !topDoc || !topDoc.body || typeof topWin.MutationObserver !== 'function') return;
     const scanNode = (node) => {
       if (!node || node.nodeType !== 1) return;
       if (node.classList && node.classList.contains('st-chatu8-edit-backdrop')) {
         attachChatu8BilingualSession(node);
+      } else if (node.id === 'ch-settings-modal') {
+        bindChatu8SettingsModalClick(node);
       }
     };
     const cleanupNode = (node) => {
@@ -2289,6 +2586,7 @@
   }
 
   function stopChatu8BilingualObserver() {
+    stopChatu8FullReplyCapture();
     if (chatu8BiObserver) {
       try { chatu8BiObserver.disconnect(); } catch {}
       chatu8BiObserver = null;

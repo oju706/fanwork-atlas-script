@@ -12,7 +12,7 @@
   }
 
   function eggSavePersistedBags(bags) {
-    try { topWin.localStorage.setItem(EGG_BAGS_KEY, JSON.stringify(bags)); } catch {}
+    PersistStore.scheduleJson(EGG_BAGS_KEY, () => bags, 120);
   }
 
   function eggClearAllBags() {

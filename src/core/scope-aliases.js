@@ -1,5 +1,5 @@
   // ==================== 作用域限定简称与公平自动派生 (core/scope-aliases.js) ====================
-  const RE_SKIN_PAREN_GLOBAL = /(泳装|比基尼|水着|私服|便服|常服|校服|制服|花嫁|婚纱|新娘|礼服|晚礼服|万圣|圣诞|新年|春节|正月|情人节|女仆|兔女郎|旗袍|浴衣|和服|睡衣|运动服|体操服|舞台|演出|战斗服|装甲|联动|初始|衣装|一破|二破|三破|满破|灵基|再临|夏装|冬装|秋装|春装|日常|打工|客服|面具|形态|变身|觉醒|律者|幼年|成年|五年后|赛车|偶像|乐队|泳池|温泉|校园|女巫|修女|护士|警服|军服|西装|斗篷|cos|ver\.|lv\.)/i;
+  const RE_SKIN_PAREN_GLOBAL = SCAN_CORE_RE_SKIN;
 
   // ★ 仅扫/主场模式限定称呼表已完全迁移至云端数据侧（shards/meta.json.gz -> scopeAliases），脚本零硬编码
   function normalizeScopeAliasesMap(raw) {
@@ -62,7 +62,7 @@
       const wtClean = wt.replace(/_/g, ' ').toLowerCase();
       const isWorkDisambig = Boolean(parenTag && !RE_SKIN_PAREN_GLOBAL.test(parenTag) && (scopeCnSet.has(parenTag) || (wtClean && parenTag === wtClean)));
       if (mParen && !isWorkDisambig) continue; // C-tier skins never get scope extra aliases
-      const midIdxEx = name.indexOf('·'); const midPreEx = midIdxEx > 0 ? name.slice(0, midIdxEx).trim() : ''; const midTailEx = midIdxEx > 0 ? name.slice(midIdxEx + 1) : ''; if (midTailEx && (RE_SKIN_PAREN_GLOBAL.test(midTailEx) || /(?:装|服|礼|裙|形态|模式|皮肤|祭|版|Ver|\d{4})$/i.test(midTailEx) || ((rec[1] || []).includes(midPreEx) && !(rec[1] || []).includes(name)))) continue;
+      if (scanCoreIsMidDotSkin(name, rec[1])) continue;
       const baseName = mParen ? name.slice(0, mParen.index).trim() : name;
       const existingLower = new Set((rec[1] || []).map((k) => String(k).trim().toLowerCase()));
 

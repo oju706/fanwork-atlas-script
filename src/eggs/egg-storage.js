@@ -300,7 +300,7 @@
   })();
 
   function saveEggCfg() {
-    try { topWin.localStorage.setItem(EGG_CFG_KEY, JSON.stringify(eggCfg)); } catch {}
+    PersistStore.writeJson(EGG_CFG_KEY, eggCfg);
   }
 
   let eggLockPromise = Promise.resolve();
@@ -472,7 +472,7 @@
   let eggSendHistory = eggLoadSendHistory();
 
   function eggSaveSendHistory() {
-    try { topWin.localStorage.setItem(EGG_HISTORY_KEY, JSON.stringify(eggSendHistory.slice(0, EGG_HISTORY_MAX))); } catch {}
+    PersistStore.scheduleJson(EGG_HISTORY_KEY, () => eggSendHistory.slice(0, EGG_HISTORY_MAX), 120);
   }
 
   function eggClearSendHistory() {

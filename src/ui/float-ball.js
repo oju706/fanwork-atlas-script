@@ -97,6 +97,8 @@
       'fg_danbooru_confirm_mask',
       'fg-moyutai-styles-v590',
       'fg-chatu8-bilingual-style-v570',
+      'fg_c8_full_reply_bar',
+      'fg_c8_full_reply_modal',
       'fg_egg_extra_css',
       'fg_chatu8_bi_host',
     ]) {
@@ -147,6 +149,7 @@
       else if (activeTab === 'eggs' && typeof renderEggTab === 'function') { renderEggTab(); }
       else if (activeTab === 'moyutai' && typeof moyutaiArmGenerateGuard === 'function') { moyutaiArmGenerateGuard(600); }
       bd.classList.add('open');
+      OverlayStack.push('atlas-modal', closeModal, () => Boolean(topDoc.getElementById(BACKDROP_ID)?.classList.contains('open')));
       const fb = topDoc.getElementById(FLOAT_ID);
       if (fb) fb.classList.add('fg-hidden-by-modal');
       checkScriptRelease();
@@ -155,6 +158,7 @@
   }
 
   function closeModal() {
+    OverlayStack.remove('atlas-modal');
     topDoc.getElementById('fg_nav_sheet')?.close?.();
     if (searchHaystackBuilt) { searchHaystack = []; searchHaystackBuilt = false; }
     outfitHaystack = [];

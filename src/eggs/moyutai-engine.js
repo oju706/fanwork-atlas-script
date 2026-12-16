@@ -1334,7 +1334,7 @@
 
   function moyutaiSaveMyBlocks(list) {
     try {
-      topWin.localStorage.setItem(MOYUTAI_MY_BLOCKS_KEY, JSON.stringify((list || []).slice(0, 120)));
+      PersistStore.writeJson(MOYUTAI_MY_BLOCKS_KEY, (list || []).slice(0, 120));
     } catch {}
   }
 
@@ -1441,7 +1441,7 @@
     const list = moyutaiLoadLocalProfiles().filter((x) => x.name !== cleanName);
     list.unshift({ name: cleanName, sandbox: JSON.parse(JSON.stringify(sandbox)), savedAt: Date.now() });
     try {
-      topWin.localStorage.setItem(MOYUTAI_PROFILES_KEY, JSON.stringify(list.slice(0, 40)));
+      PersistStore.writeJson(MOYUTAI_PROFILES_KEY, list.slice(0, 40));
     } catch {}
     return list;
   }

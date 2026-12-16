@@ -41,7 +41,7 @@ test('安全区变量完备：四向 safe-area 与 TT 软键盘 --tt-ime-bottom 
   const appearanceCss = readRel('src/ui/appearance.css');
   const stylesCss = readRel('src/ui/styles.css');
   const eggUiJs = readRel('src/eggs/egg-ui.js');
-  const moyutaiStyleJs = readRel('src/eggs/moyutai-style.js');
+  const moyutaiStyleJs = readRel('src/eggs/moyutai.css');
 
   for (const v of ['--fg-safe-top:', '--fg-safe-right:', '--fg-safe-bottom:', '--fg-safe-left:', '--tt-ime-bottom']) {
     assert.ok(interfaceCss.includes(v), `interface.css 必须定义并接入 ${v}`);
@@ -73,7 +73,7 @@ test('安全区变量完备：四向 safe-area 与 TT 软键盘 --tt-ime-bottom 
 test('作品→角色页手机端排版修复：面包屑允许换行防叠字 + 角色卡触发词强制左对齐 + 屏蔽解锁按钮右对齐', () => {
   const stylesCss = readRel('src/ui/styles.css');
   const appearanceCss = readRel('src/ui/appearance.css');
-  const modalMountJs = readRel('src/ui/modal-mount.js');
+  const modalMountJs = readRel('src/ui/modal-mount.js') + '\n' + readRel('src/ui/diy-editor.js');
   const drawerJs = readRel('src/ui/works-chars-drawer.js');
 
   assert.ok(modalMountJs.includes('class="fg-bc-left"') && modalMountJs.includes('class="fg-bc-right"'),
@@ -97,7 +97,7 @@ test('作品→角色页手机端排版修复：面包屑允许换行防叠字 +
 test('641–899px 断点统一、抽屉层级抬升、iOS 防放大与悬浮球防穿帮门禁', () => {
   const stylesCss = readRel('src/ui/styles.css');
   const interfaceCss = readRel('src/ui/interface.css');
-  const modalMountJs = readRel('src/ui/modal-mount.js');
+  const modalMountJs = readRel('src/ui/modal-mount.js') + '\n' + readRel('src/ui/diy-editor.js');
   const floatBallJs = readRel('src/ui/float-ball.js');
 
   // 侧栏底抽屉、彩蛋工作台、作品头部切换与形态抽屉均应在 <=899px 触发，而非遗留在 640px/767px

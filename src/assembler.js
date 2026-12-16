@@ -1,6 +1,6 @@
 /**
- * 同人图鉴 · 零依赖模块化装配器 (src/assembler.js)
- * - 统一维护模块加载清单与内联资源（独立 Web Worker 源码 + 独立主样式表 CSS）。
+ * 同人图鉴 · 零依赖模块化装配器与纯安全瘦身管线 (src/assembler.js)
+ * - 统一维护模块加载清单、主线程/Worker 同源扫描内核注入（core/scan-core.js）与四合一纯样式表装配。
  * - 同时供 src/fanwork-atlas.js（Node 单测实时动态加载）与 scripts/build.mjs（生产单文件构建）调用。
  */
 'use strict';
@@ -17,25 +17,288 @@ const BUNDLE_HEADER = [
   ' * 兼容：标准 SillyTavern (1.13.0+) 与 TT酒馆 (TauriTavern 桌面/Android/iOS)',
   ' * 说明：本单文件由 fanwork-atlas-script 模块化源码自动构建生成，保持零外部运行时依赖。',
   ' */',
-  '',
   '(() => {',
-  "  'use strict';",
-  '',
+  "'use strict';",
 ].join('\n');
 
 const BUNDLE_FOOTER = '})();\n';
 
+const SCAN_CORE_REL_PATH = 'core/scan-core.js';
 const WORKER_REL_PATH = 'worker/scan-worker.js';
 const STYLES_REL_PATH = 'ui/styles.css';
-const UI_STYLES = [STYLES_REL_PATH, 'ui/interface.css', 'ui/appearance.css'];
-// 同一提交在 Windows 与 Linux 下必须生成相同的发布摘要。
+const MOYUTAI_CSS_REL_PATH = 'eggs/moyutai.css';
+const UI_STYLES = [STYLES_REL_PATH, 'ui/interface.css', 'ui/appearance.css', MOYUTAI_CSS_REL_PATH];
+
 const readSource = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-const readUiStyles = (dir) => UI_STYLES.map(file => readSource(path.join(dir, file))).join('\n');
+
+function minifyCssSafe(css) {
+  let out = '';
+  const n = css.length;
+  let i = 0;
+  let quote = '';
+  let pendingSpace = false;
+  while (i < n) {
+    const ch = css[i];
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < n) out += css[++i];
+      else if (ch === quote) quote = '';
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      if (pendingSpace) { out += ' '; pendingSpace = false; }
+      quote = ch;
+      out += ch;
+      i++;
+      continue;
+    }
+    if (ch === '/' && css[i + 1] === '*') {
+      i += 2;
+      while (i < n && !(css[i] === '*' && css[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+      if (out.length > 0) pendingSpace = true;
+      i++;
+      continue;
+    }
+    if (ch === '{' || ch === '}' || ch === ';') {
+      pendingSpace = false;
+      if (ch === '}' && out.endsWith(';')) out = out.slice(0, -1);
+      out += ch;
+      i++;
+      while (i < n && (css[i] === ' ' || css[i] === '\t' || css[i] === '\n' || css[i] === '\r')) i++;
+      continue;
+    }
+    if (ch === ',') {
+      pendingSpace = false;
+      out += ',';
+      i++;
+      while (i < n && (css[i] === ' ' || css[i] === '\t' || css[i] === '\n' || css[i] === '\r')) i++;
+      continue;
+    }
+    if (pendingSpace) { out += ' '; pendingSpace = false; }
+    out += ch;
+    i++;
+  }
+  return out.trim();
+}
+
+const REGEX_PRECEDING_KW = new Set([
+  'return', 'throw', 'case', 'delete', 'void', 'typeof',
+  'in', 'of', 'instanceof', 'new', 'yield', 'await', 'else', 'do',
+]);
+const COND_PAREN_KW = new Set(['if', 'while', 'for', 'with']);
+
+function slimJsSafe(src) {
+  const n = src.length;
+  let out = '';
+  let i = 0;
+  let canBeRegex = true;
+  let lastWord = '';
+  let atLineStart = true;
+  const tplBraceStack = [];
+  const parenCondStack = [];
+
+  const isIdStart = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c === '_' || c === '$' || c.charCodeAt(0) > 127;
+  const isIdPart = (c) => isIdStart(c) || (c >= '0' && c <= '9');
+
+  const consumeTemplateBody = () => {
+    while (i < n) {
+      const ch = src[i];
+      if (ch === '\\' && i + 1 < n) { out += ch + src[i + 1]; i += 2; continue; }
+      if (ch === '`') { out += '`'; i++; canBeRegex = false; atLineStart = false; return; }
+      if (ch === '$' && src[i + 1] === '{') {
+        out += '${';
+        i += 2;
+        tplBraceStack.push(0);
+        canBeRegex = true;
+        atLineStart = false;
+        return;
+      }
+      out += ch;
+      i++;
+    }
+  };
+
+  while (i < n) {
+    const ch = src[i];
+    if (ch === '\n') {
+      if (!atLineStart) {
+        out += '\n';
+        atLineStart = true;
+      }
+      i++;
+      continue;
+    }
+    if (ch === ' ' || ch === '\t' || ch === '\r') {
+      if (atLineStart) { i++; continue; }
+      let j = i + 1;
+      while (j < n && (src[j] === ' ' || src[j] === '\t' || src[j] === '\r')) j++;
+      if (j < n && src[j] !== '\n' && !(src[j] === '/' && src[j + 1] === '/')) {
+        out += ' ';
+      }
+      i = j;
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '/') {
+      i += 2;
+      while (i < n && src[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '*') {
+      let hasNl = false;
+      i += 2;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
+        if (src[i] === '\n') hasNl = true;
+        i++;
+      }
+      i += 2;
+      if (hasNl && !atLineStart) { out += '\n'; atLineStart = true; }
+      else if (!atLineStart) out += ' ';
+      continue;
+    }
+    atLineStart = false;
+    if (ch === "'" || ch === '"') {
+      const q = ch;
+      out += q;
+      i++;
+      while (i < n) {
+        const c = src[i];
+        out += c;
+        i++;
+        if (c === '\\' && i < n) { out += src[i++]; continue; }
+        if (c === q) break;
+      }
+      canBeRegex = false;
+      lastWord = '';
+      continue;
+    }
+    if (ch === '`') {
+      out += '`';
+      i++;
+      consumeTemplateBody();
+      lastWord = '';
+      continue;
+    }
+    if (ch === '/' && canBeRegex) {
+      out += '/';
+      i++;
+      let inClass = false;
+      while (i < n) {
+        const c = src[i];
+        out += c;
+        i++;
+        if (c === '\\' && i < n) { out += src[i++]; continue; }
+        if (c === '[') inClass = true;
+        else if (c === ']') inClass = false;
+        else if (c === '/' && !inClass) break;
+      }
+      while (i < n && isIdPart(src[i])) out += src[i++];
+      canBeRegex = false;
+      lastWord = '';
+      continue;
+    }
+    if (ch === '(') {
+      parenCondStack.push(COND_PAREN_KW.has(lastWord));
+      out += '(';
+      i++;
+      canBeRegex = true;
+      lastWord = '';
+      continue;
+    }
+    if (ch === ')') {
+      const wasCond = parenCondStack.length > 0 ? parenCondStack.pop() : false;
+      out += ')';
+      i++;
+      canBeRegex = Boolean(wasCond);
+      lastWord = '';
+      continue;
+    }
+    if (ch === '{' && tplBraceStack.length > 0) {
+      tplBraceStack[tplBraceStack.length - 1]++;
+      out += '{';
+      i++;
+      canBeRegex = true;
+      lastWord = '';
+      continue;
+    }
+    if (ch === '}' && tplBraceStack.length > 0) {
+      if (tplBraceStack[tplBraceStack.length - 1] === 0) {
+        tplBraceStack.pop();
+        out += '}';
+        i++;
+        consumeTemplateBody();
+        lastWord = '';
+        continue;
+      }
+      tplBraceStack[tplBraceStack.length - 1]--;
+      out += '}';
+      i++;
+      canBeRegex = false;
+      lastWord = '';
+      continue;
+    }
+    if (isIdStart(ch)) {
+      let j = i + 1;
+      while (j < n && isIdPart(src[j])) j++;
+      const word = src.slice(i, j);
+      out += word;
+      i = j;
+      lastWord = word;
+      canBeRegex = REGEX_PRECEDING_KW.has(word);
+      continue;
+    }
+    if (ch >= '0' && ch <= '9') {
+      let j = i + 1;
+      while (j < n && (isIdPart(src[j]) || src[j] === '.')) j++;
+      out += src.slice(i, j);
+      i = j;
+      lastWord = '';
+      canBeRegex = false;
+      continue;
+    }
+    if ((ch === '+' || ch === '-') && src[i + 1] === ch) {
+      out += ch + ch;
+      i += 2;
+      lastWord = '';
+      canBeRegex = false;
+      continue;
+    }
+    out += ch;
+    i++;
+    lastWord = '';
+    canBeRegex = ch !== ']';
+  }
+  return out.trim();
+}
+
+const readUiStyles = (dir, { minify = true } = {}) => {
+  const joined = UI_STYLES.map((file) => readSource(path.join(dir, file))).join('\n');
+  return minify ? minifyCssSafe(joined) : joined;
+};
+
+function assembleWorkerSource(srcDir = SRC_ROOT, { slim = true } = {}) {
+  const scanCoreSrc = readSource(path.join(srcDir, SCAN_CORE_REL_PATH));
+  const workerTemplate = readSource(path.join(srcDir, WORKER_REL_PATH));
+  const marker = '/* __INJECTED_SCAN_CORE_SRC__ */';
+  if (!workerTemplate.includes(marker)) {
+    throw new Error(`${WORKER_REL_PATH} 缺少同源扫描内核注入标记: ${marker}`);
+  }
+  const merged = workerTemplate.replace(marker, () => scanCoreSrc);
+  const finalWorker = slim ? slimJsSafe(merged) : merged;
+  new vm.Script(finalWorker, { filename: WORKER_REL_PATH });
+  return finalWorker;
+}
 
 const MODULE_MANIFEST = [
-  // 1. 核心配置、共享状态、作用域简称、分类法、文本清洗、索引与扫描引擎
+  // 1. 同源纯函数扫描内核、配置、共享状态、公共基础设施、作用域简称、分类法、文本清洗、索引与扫描引擎
+  'core/scan-core.js',
   'core/config.js',
   'core/state.js',
+  'core/infra.js',
   'core/scope-aliases.js',
   'core/taxonomy.js',
   'core/text-cleaner.js',
@@ -44,7 +307,7 @@ const MODULE_MANIFEST = [
   'core/pack-merge.js',
   'core/scanner.js',
 
-  // 2. Web Worker 生命周期与异步检索/扫描通信桥（内联 worker/scan-worker.js）
+  // 2. Web Worker 生命周期与异步检索/扫描通信桥（同源内联 core/scan-core.js + worker/scan-worker.js）
   'worker/worker-bridge.js',
 
   // 3. IndexedDB 冷热分片读写、sharded-v1 云端差分同步与本地导入导出
@@ -52,22 +315,24 @@ const MODULE_MANIFEST = [
   'storage/cloud-sync.js',
   'storage/pack-io.js',
 
-  // 4. 现代双主题皮肤、样式注入（内联 ui/styles.css）、悬浮球、主弹窗与抽屉列表
+  // 4. 现代双主题皮肤、样式注入（四合一 CSS）、悬浮球、DIY 编辑器、主弹窗与抽屉列表
   'ui/theme.js',
   'ui/updates.js',
   'ui/interface.js',
   'ui/float-ball.js',
+  'ui/diy-editor.js',
   'ui/modal-mount.js',
   'ui/works-chars-drawer.js',
   'ui/panel-status.js',
 
-  // 5. 独立生图彩蛋引擎、共享中文展示词典、树形目录图片墙 UI 与摸鱼台仿 NAI 积木画室
+  // 5. 独立生图彩蛋引擎、共享中文词典、树形图片墙 UI 与摸鱼台画室（引擎 / 目录同步 / 沙盒灯箱 / 工作台）
   'eggs/egg-storage.js',
   'eggs/egg-engine.js',
   'eggs/tag-zh-dict.js',
   'eggs/egg-ui.js',
   'eggs/moyutai-engine.js',
-  'eggs/moyutai-style.js',
+  'eggs/moyutai-catalog.js',
+  'eggs/moyutai-lightbox.js',
   'eggs/moyutai.js',
 
   // 6. 酒馆世界书写入、智绘姬/DNA 联动、智绘姬双语对照、柏宝绘只读自检、主同步流与扩展总线 API
@@ -83,14 +348,11 @@ const MODULE_MANIFEST = [
 ];
 
 function validateAllModules(srcDir = SRC_ROOT) {
-  const workerPath = path.join(srcDir, WORKER_REL_PATH);
-  const workerCode = fs.readFileSync(workerPath, 'utf8');
-  new vm.Script(workerCode, { filename: WORKER_REL_PATH });
-
-  const stylesCss = readUiStyles(srcDir);
+  const workerCode = assembleWorkerSource(srcDir, { slim: true });
+  const stylesCss = readUiStyles(srcDir, { minify: true });
   for (const token of ['__FLOAT_ID__', '__TOAST_ID__', '__BACKDROP_ID__', '__MODAL_ID__']) {
     if (!stylesCss.includes(token)) {
-      throw new Error(`样式表 ${STYLES_REL_PATH} 缺少挂载节点占位符: ${token}`);
+      throw new Error(`样式表缺少挂载节点占位符: ${token}`);
     }
   }
 
@@ -102,31 +364,34 @@ function validateAllModules(srcDir = SRC_ROOT) {
 
   return {
     moduleCount: MODULE_MANIFEST.length,
+    cssCount: UI_STYLES.length,
     workerBytes: Buffer.byteLength(workerCode, 'utf8'),
     stylesBytes: Buffer.byteLength(stylesCss, 'utf8'),
   };
 }
 
-function assembleAtlasSource(srcDir = SRC_ROOT) {
-  const workerCode = readSource(path.join(srcDir, WORKER_REL_PATH));
-  const stylesCss = readUiStyles(srcDir);
+function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true } = {}) {
+  const workerCode = assembleWorkerSource(srcDir, { slim });
+  const stylesCss = readUiStyles(srcDir, { minify: slim });
 
-  const chunks = [BUNDLE_HEADER];
+  const bodyChunks = [];
   for (const rel of MODULE_MANIFEST) {
     let part = readSource(path.join(srcDir, rel));
     if (part.includes('__INJECTED_SCAN_WORKER_SRC__')) {
-      // 使用函数回调避免 worker 源码中的 $& 等正则替换符被 String.prototype.replace 误解析
       part = part.replace('__INJECTED_SCAN_WORKER_SRC__', () => JSON.stringify(workerCode));
     }
     if (part.includes('__INJECTED_STYLES_CSS__')) {
       part = part.replace('__INJECTED_STYLES_CSS__', () => JSON.stringify(stylesCss));
     }
-    chunks.push(part);
+    bodyChunks.push(slim ? slimJsSafe(part) : part);
   }
-  chunks.push(BUNDLE_FOOTER);
 
-  const assembled = chunks.join('\n');
-  if (assembled.includes('__INJECTED_SCAN_WORKER_SRC__') || assembled.includes('__INJECTED_STYLES_CSS__')) {
+  const assembled = [BUNDLE_HEADER, bodyChunks.join('\n'), BUNDLE_FOOTER].join('\n');
+  if (
+    assembled.includes('__INJECTED_SCAN_WORKER_SRC__') ||
+    assembled.includes('__INJECTED_STYLES_CSS__') ||
+    assembled.includes('__INJECTED_SCAN_CORE_SRC__')
+  ) {
     throw new Error('构建产物仍残留未替换的 __INJECTED_* 占位符');
   }
 
@@ -136,9 +401,15 @@ function assembleAtlasSource(srcDir = SRC_ROOT) {
 
 module.exports = {
   SRC_ROOT,
+  SCAN_CORE_REL_PATH,
   WORKER_REL_PATH,
   STYLES_REL_PATH,
+  MOYUTAI_CSS_REL_PATH,
+  UI_STYLES,
   MODULE_MANIFEST,
+  minifyCssSafe,
+  slimJsSafe,
+  assembleWorkerSource,
   validateAllModules,
   assembleAtlasSource,
 };

@@ -37,7 +37,7 @@
   }
   const DANBOORU_SKIP_WARN_KEY = 'st_fanwork_danbooru_skip_warn_v1';
   function isDanbooruWarnSkipped() {
-    try { return topWin.localStorage.getItem(DANBOORU_SKIP_WARN_KEY) === '1'; } catch { return false; }
+    return PersistStore.readRaw(DANBOORU_SKIP_WARN_KEY, '') === '1';
   }
 
   function openExternalDanbooruUrl(url) {
@@ -85,7 +85,8 @@
         </div>
       </div>`;
     (typeof getOverlayMountRoot === 'function' ? getOverlayMountRoot() : (topDoc.documentElement || topDoc.body)).appendChild(mask);
-    const close = () => { try { mask.remove(); } catch {} };
+    const close = () => { OverlayStack.remove('danbooru-confirm'); try { mask.remove(); } catch {} };
+    OverlayStack.push('danbooru-confirm', close, () => Boolean(topDoc.getElementById('fg_danbooru_confirm_mask')));
     mask.addEventListener('click', (e) => { if (e.target === mask) close(); });
     mask.querySelector('#fg_db_cancel_btn')?.addEventListener('click', close);
     mask.querySelector('#fg_db_copy_btn')?.addEventListener('click', async () => {
@@ -99,7 +100,7 @@
     mask.querySelector('#fg_db_go_link')?.addEventListener('click', (ev) => {
       const chk = mask.querySelector('#fg_db_skip_chk');
       if (chk && chk.checked) {
-        try { topWin.localStorage.setItem(DANBOORU_SKIP_WARN_KEY, '1'); } catch {}
+        PersistStore.writeRaw(DANBOORU_SKIP_WARN_KEY, '1');
       }
       // 在 Tauri / Android WebView 下直接 window.open 更稳；若被拦截则保留 <a> 默认行为
       try {

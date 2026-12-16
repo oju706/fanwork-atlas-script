@@ -312,12 +312,6 @@
   box-shadow: 0 4px 12px rgba(255, 46, 136, 0.38);
 }
 #__MODAL_ID__ .fg-star-icon { width: 16px; height: 16px; }
-#__MODAL_ID__ .fg-title-stack {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  line-height: 1.15;
-}
 #__MODAL_ID__ .fg-title {
   font-weight: 800;
   font-size: 16px;
@@ -527,8 +521,6 @@
 }
 #__MODAL_ID__ .fg-row:last-child { margin-bottom: 0; }
 
-
-
 #__MODAL_ID__ .fg-cat-btn.sel {
   background: var(--fg-brand) !important;
   color: var(--fg-brand-tx) !important;
@@ -573,11 +565,6 @@
   border-color: var(--fg-pin-bd) !important;
   background: var(--fg-pin-bg) !important;
 }
-#__MODAL_ID__ .fg-franchise-tag {
-  display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 5px;
-  border-radius: 5px; background: var(--fg-brand); color: var(--fg-brand-tx);
-  margin-right: 4px; vertical-align: 1px;
-}
 #__MODAL_ID__ .fg-work-card { contain: layout style paint;
   padding: 11px 13px !important;
   border-radius: 10px !important;
@@ -588,7 +575,7 @@
   gap: 0 !important;
   border-top: 1px solid var(--fg-border);
 }
-#__MODAL_ID__ .fg-list > div, #__MODAL_ID__ .fg-char-row {
+#__MODAL_ID__ .fg-list > div {
   border: none !important;
   border-bottom: 1px solid var(--fg-border) !important;
   border-radius: 0 !important;
@@ -832,7 +819,7 @@
   background: transparent !important;
 }
 #__MODAL_ID__ .fg-muted { font-size: calc(11.5px * var(--fg-fs, 1)); }
-#__MODAL_ID__ .fg-work-title, #__MODAL_ID__ .fg-work-card strong { font-size: calc(13px * var(--fg-fs, 1)); }
+#__MODAL_ID__ .fg-work-card strong { font-size: calc(13px * var(--fg-fs, 1)); }
 #__MODAL_ID__ .fg-kw-line { margin-top: 4px; width: 100%; text-align: left; font-size: calc(11.5px * var(--fg-fs, 1)); color: var(--fg-muted); line-height: 1.45; word-break: break-word; }
 #__MODAL_ID__ .fg-char-card { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; box-sizing: border-box; }
 #__MODAL_ID__ .fg-char-head { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; }
@@ -861,10 +848,6 @@
   padding: 2px 7px; border-radius: 999px; background: var(--fg-pin-bg);
   border: 1px solid var(--fg-pin-bd); color: var(--fg-brand); cursor: pointer; flex-shrink: 0;
 }
-#__MODAL_ID__ .fg-skin-children {
-  margin: 4px 0 2px 10px; padding-left: 8px; border-left: 2px solid var(--fg-pin-bd);
-  display: flex; flex-direction: column; gap: 6px;
-}
 #__MODAL_ID__ .fg-char-heat-pill.zero { background:rgba(148,163,184,0.14); color:#94a3b8; font-weight:500; }
 .fg-char-heat-pill { display:inline-flex; align-items:center; gap:2px; font-size:11px; padding:1px 6px; border-radius:999px; background:rgba(249,115,22,0.12); color:#ea580c; font-weight:600; flex-shrink:0; font-variant-numeric:tabular-nums; }
 .fg-char-work-pill { display: inline-block; font-size: calc(10.5px * var(--fg-fs, 1)); color: var(--fg-muted); background: rgba(128,128,128,.09); border: 1px solid var(--fg-border); border-radius: 999px; padding: 1px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -879,7 +862,6 @@
 #__MODAL_ID__ .fg-item-wrap { contain: layout style; padding: 8px 0; border-bottom: 1px solid var(--fg-border); }
 #__MODAL_ID__ .fg-item-wrap:last-child { border-bottom: none; }
 #__MODAL_ID__ .fg-item-wrap > .fg-item { border-bottom: none; padding: 0; }
-#__MODAL_ID__ .fg-item-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
 #__MODAL_ID__ .fg-batch-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 8px; padding: 7px 9px; border-radius: 9px; background: rgba(128,128,128,.08); border: 1px dashed var(--fg-border); }
 #__MODAL_ID__ .fg-batch-bar .fg-btn:disabled { opacity: .45; cursor: not-allowed; }
 #__MODAL_ID__ .fg-chip.selectable { user-select: none; cursor: pointer; }
@@ -1469,8 +1451,7 @@
     gap: 8px;
     align-content: start;
   }
-  #__MODAL_ID__ .fg-list > .fg-muted,
-  #__MODAL_ID__ .fg-list > .fg-empty {
+  #__MODAL_ID__ .fg-list > .fg-muted {
     grid-column: 1 / -1;
   }
   #__MODAL_ID__ .fg-cmd-jump {
@@ -1482,8 +1463,7 @@
     gap: 8px;
     align-content: start;
   }
-  #__MODAL_ID__ .fg-outfit-grid > .fg-muted,
-  #__MODAL_ID__ .fg-outfit-grid > .fg-empty {
+  #__MODAL_ID__ .fg-outfit-grid > .fg-muted {
     grid-column: 1 / -1;
   }
 }
@@ -1745,28 +1725,6 @@
   border-radius: 8px !important;
   padding: 5px 10px !important;
 }
-#__MODAL_ID__ #fg_pane_eggs .fg-egg-sliders {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px 12px;
-  margin: 8px 0;
-  padding: 10px 11px;
-  border-radius: 10px;
-  background: var(--fg-card-soft, #f8fafc);
-  border: 1px solid var(--fg-border, #e2e8f0);
-  font-size: 11.5px;
-  color: var(--fg-text, #334155);
-}
-#__MODAL_ID__ #fg_pane_eggs .fg-egg-sliders > label {
-  display: flex !important;
-  align-items: center !important;
-  gap: 8px !important;
-  min-width: 0;
-}
-#__MODAL_ID__ #fg_pane_eggs .fg-egg-sliders > label > span {
-  min-width: 82px;
-  flex-shrink: 0;
-}
 
 /* 6. 设置页表单双端对齐 */
 #__MODAL_ID__ [data-pane="settings"] .fg-card > .fg-row:has(select) {
@@ -1813,16 +1771,11 @@
     border-radius: 9px !important;
     padding: 7px 9px !important;
   }
-  #__MODAL_ID__ #fg_pane_eggs .fg-egg-sliders {
-    grid-template-columns: 1fr !important;
-    gap: 8px !important;
-  }
   #__MODAL_ID__ [data-pane="settings"] .fg-card > .fg-row:has(select) {
     grid-template-columns: 1fr !important;
     gap: 8px !important;
   }
 }
-
 
 /* ================================================================
    v4.0.0 图鉴级 UI 架构：双非白柔雾皮肤 + PC双栏工作台 + 手机单列/抽屉 + 去套娃边框
@@ -2132,40 +2085,6 @@
   display: none;
 }
 
-/* 彩蛋页可折叠分类目录 */
-#__MODAL_ID__ .fg-egg-cat-fold {
-  border: 1px solid var(--fg-border);
-  border-radius: 10px;
-  background: var(--fg-card-soft);
-  padding: 7px 10px;
-  margin: 6px 0;
-}
-#__MODAL_ID__ .fg-egg-cat-fold-sum {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--fg-text);
-  cursor: pointer;
-  list-style: none;
-}
-#__MODAL_ID__ .fg-egg-cat-fold-sum::-webkit-details-marker { display: none; }
-#__MODAL_ID__ .fg-egg-fold-hint {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--fg-brand);
-  flex-shrink: 0;
-}
-#__MODAL_ID__ .fg-egg-cat-fold .fg-egg-cat-strip {
-  margin: 8px 0 0 !important;
-  padding: 6px 0 0 !important;
-  border: none !important;
-  border-top: 1px solid var(--fg-border) !important;
-  background: transparent !important;
-  border-radius: 0 !important;
-}
-
 /* ================================================================
    手机与小平板端（≤ 899px）：侧栏统一转为底部弹出抽屉（Bottom Sheet），消除 641–899px 断点分裂
    ================================================================ */
@@ -2241,32 +2160,6 @@
     font-size: 11.5px !important;
   }
 }
-
-
-/* v4.0.1 彩蛋页全端统一重构：顶控折叠 + PC左栏分类目录 + 手机磨砂抽屉 + 主题色同步 */
-#__MODAL_ID__ .fg-egg-ctrl-fold {
-  margin-top: 8px;
-  padding: 7px 10px;
-  border-radius: 10px;
-  background: var(--fg-card-soft);
-  border: 1px solid var(--fg-border);
-}
-#__MODAL_ID__ .fg-egg-ctrl-sum {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--fg-text);
-  cursor: pointer;
-  list-style: none;
-}
-#__MODAL_ID__ .fg-egg-ctrl-sum::-webkit-details-marker { display: none; }
-#__MODAL_ID__ .fg-egg-ctrl-fold[open] .fg-egg-ctrl-sum {
-  padding-bottom: 8px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--fg-border);
-}
 #__MODAL_ID__ .fg-eggs-wb {
   grid-template-columns: 244px minmax(0, 1fr) !important;
   margin-bottom: 10px;
@@ -2288,14 +2181,6 @@
   background: var(--fg-card-soft) !important;
   border-color: var(--fg-border) !important;
   color: var(--fg-text) !important;
-}
-#__MODAL_ID__ .fg-eggs-wb .fg-wb-side .fg-egg-cat-chip .fg-ec-lbl {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  flex: 1;
-  text-align: left;
 }
 #__MODAL_ID__ .fg-eggs-wb .fg-wb-side .fg-egg-cat-chip.active,
 #__MODAL_ID__ #fg_pane_eggs .fg-egg-cat-chip.active,
@@ -2341,7 +2226,6 @@
   }
 }
 
-
 /* v4.0.2 精准消除多余留白与双层外框（角色列表 + 彩蛋卡片 + 手机紧致边距） */
 #__MODAL_ID__ #fg_works_char_card {
   background: transparent !important;
@@ -2382,7 +2266,6 @@
 #__MODAL_ID__ #fg_works_char_card .fg-char-foot [data-act="unblock"] {
   margin-left: auto !important;
 }
-#__MODAL_ID__ #fg_works_char_card .fg-faction-bar,
 #__MODAL_ID__ #fg_works_char_card [id*="faction"] {
   flex-wrap: wrap !important;
   overflow-x: visible !important;
@@ -2393,16 +2276,6 @@
   border-radius: 11px !important;
   padding: 10px 11px !important;
   gap: 5px !important;
-}
-#__MODAL_ID__ #fg_pane_eggs .fg-egg-slot-tag {
-  font-size: 10.5px;
-  color: var(--fg-muted);
-  background: var(--fg-card-soft);
-  border: 1px solid var(--fg-border);
-  padding: 2px 7px;
-  border-radius: 6px;
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 #__MODAL_ID__ #fg_pane_eggs .fg-egg-snip {
   font-size: 11.5px;
@@ -2415,13 +2288,6 @@
   border-radius: 8px;
   border: 1px solid var(--fg-border);
 }
-#__MODAL_ID__ #fg_pane_eggs .fg-egg-card-acts {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-top: 2px;
-}
 @media (max-width: 640px) {
   #__MODAL_ID__ .fg-body {
     padding: 8px max(8px, var(--fg-safe-right, 0px)) max(18px, calc(12px + var(--fg-safe-bottom, 0px))) max(8px, var(--fg-safe-left, 0px)) !important;
@@ -2430,7 +2296,6 @@
     gap: 7px !important;
   }
 }
-
 
 /* v4.1.0 柏宝绘（ST-BaiBai-Image）零侵入联动自检样式 */
 #__MODAL_ID__ .fg-bb-badge {
@@ -2478,7 +2343,6 @@
   background: rgba(245, 158, 11, 0.10);
   border-color: rgba(245, 158, 11, 0.42);
 }
-
 
 /* v4.1.1 系列合集 / 独立作品双端分栏（PC左侧栏 + 手机顶栏0增高） */
 #__MODAL_ID__ .fg-work-view-seg {
@@ -2600,7 +2464,6 @@
     display: none !important;
   }
 }
-
 
 /* v4.2.0 作品分类区高级重构（保留全部23细类：单行大类分段条 + 书架目录清单 + 去原生黑箭头下拉框） */
 #__MODAL_ID__ .fg-wb-side .fg-cat-grid {

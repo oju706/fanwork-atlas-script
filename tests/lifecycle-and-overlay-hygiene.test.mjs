@@ -288,12 +288,13 @@ function loadFreshAtlasModule() {
 
 function createStandaloneScanWorker() {
   const workerPath = path.join(ROOT, 'src', 'worker', 'scan-worker.js');
+  const { assembleWorkerSource } = require(path.join(ROOT, 'src', 'assembler.js'));
   const outbox = [];
   const sandbox = {
     self: { onmessage: null, postMessage: (msg) => outbox.push(msg) },
     performance, TextDecoder, Uint8Array, Uint32Array, Int32Array, Map, Set, RegExp, Array, String, Number, Boolean, Math, JSON,
   };
-  vm.runInNewContext(fs.readFileSync(workerPath, 'utf8'), sandbox, { filename: workerPath });
+  vm.runInNewContext(assembleWorkerSource(), sandbox, { filename: workerPath });
   return { send: (data) => { outbox.length = 0; sandbox.self.onmessage({ data }); return JSON.parse(JSON.stringify(outbox)); } };
 }
 

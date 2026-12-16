@@ -242,7 +242,7 @@ test('v5.8.1 moyutaiCanGenerate: 切页保护/陈旧触摸手势/遮罩阻塞/�
 });
 
 test('v5.8.1 结构与样式静态门禁: 浮层宿主位于 .fg-mobile-dock 之后同级 + 安全区变量与顶栏标题保护完好', () => {
-  const moyutaiSrc = fs.readFileSync(path.join(ROOT, 'src', 'eggs', 'moyutai.js'), 'utf8');
+  const moyutaiSrc = ['moyutai.js', 'moyutai-catalog.js', 'moyutai-lightbox.js'].map((f) => fs.readFileSync(path.join(ROOT, 'src', 'eggs', f), 'utf8')).join('\n');
   const shellIdx = moyutaiSrc.indexOf('class="fg-nai-shell');
   const dockIdx = moyutaiSrc.indexOf('class="fg-mobile-dock');
   const hostIdx = moyutaiSrc.indexOf('class="fg-moyu-overlay-host');
@@ -266,7 +266,7 @@ test('v5.8.2 compareAtlasVersion: 准确识别主图鉴新版/同版，绝不将
   assert.equal(atlas.compareAtlasVersion('2026.12.10-v5.37.0', '2026.12.12-v5.40.0'), -1);
   assert.equal(atlas.compareAtlasVersion('2026.12.12-v5.40.0', ''), 1);
 
-  const modalSrc = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'modal-mount.js'), 'utf8');
+  const modalSrc = ['modal-mount.js', 'diy-editor.js'].map((f) => fs.readFileSync(path.join(ROOT, 'src', 'ui', f), 'utf8')).join('\n');
   assert.ok(modalSrc.includes('fetchFreshCloudManifest') && modalSrc.includes('compareAtlasVersion'),
     '主图鉴资源检查必须优先走新鲜源并通过 compareAtlasVersion 做有序比较');
 });

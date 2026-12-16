@@ -1,23 +1,10 @@
-  // ==================== 主线程毫秒级精确扫描与触发解析 (core/scanner.js) ====================
-  // -------------------- 毫秒级精确匹配（支持按作品限定作用域） --------------------
+  // ==================== 主线程毫秒级精确扫描与触发解析 (core/scanner.js · 复用 core/scan-core.js) ====================
   function escapeRegExp(str) {
-    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return scanCoreEscapeRegExp(str);
   }
 
-  const RE_HAS_CJK = /[\u4e00-\u9fff\u3040-\u30ff]/;
   function matchSingleKey(keyword, text, textLower, caseSensitive, matchWholeWords) {
-    if (!keyword) return false;
-    if (matchWholeWords && !RE_HAS_CJK.test(keyword)) {
-      const ck = (caseSensitive ? '1|' : '0|') + keyword;
-      let re = wholeWordReCache.get(ck);
-      if (!re) {
-        if (wholeWordReCache.size > 2048) wholeWordReCache.clear();
-        re = new RegExp(`\\b${escapeRegExp(keyword)}\\b`, caseSensitive ? '' : 'i');
-        wholeWordReCache.set(ck, re);
-      }
-      return re.test(text);
-    }
-    return caseSensitive ? text.includes(keyword) : textLower.includes(keyword.toLowerCase());
+    return scanCoreMatchKey(keyword, text, textLower, caseSensitive, matchWholeWords, wholeWordReCache);
   }
 
   function scanTextForOutfits(text) {
@@ -138,10 +125,7 @@
     }
     const wtCur = recordWorkTag[idx] || '';
     const inScopeNow = Boolean(Array.isArray(cfg.scopeWorks) && cfg.scopeWorks.includes(wtCur));
-    const midIdxD = name.indexOf('·');
-    const midPreD = midIdxD > 0 ? name.slice(0, midIdxD).trim() : '';
-    const midTailD = midIdxD > 0 ? name.slice(midIdxD + 1) : '';
-    const isMidDotSkin = Boolean(midTailD && (RE_SKIN_PAREN_GLOBAL.test(midTailD) || /(?:装|服|礼|裙|形态|模式|皮肤|祭|版|Ver|\d{4})$/i.test(midTailD) || (keys.includes(midPreD) && !keys.includes(name))));
+    const isMidDotSkin = scanCoreIsMidDotSkin(name, keys);
     const inScopeSingle = Boolean(inScopeNow && cfg.scopeSingleTrigger !== false && !isSkin && !isMidDotSkin);
     const scopeExtraKeys = inScopeSingle ? (getScopeExtraMap(cfg.scopeWorks).get(idx) || []) : [];
     if (inScopeSingle && sec.length > 0) {
@@ -267,145 +251,20 @@
     const hits = [];
     for (let c = 0; c < candidates.length; c++) {
       const idx = candidates[c];
-      const inScope = Boolean(scopeSet && scopeSet.has(recordWorkTag[idx]));
-      if (scopeSet && scopeMode === 'only' && !inScope) continue;
-      if (blockedSet && blockedSet.has(recordIds[idx])) continue;
-
       const rec = records[idx];
-      const name = rec[0];
-      const keys = rec[1];
-      const sec = rec[2];
-      const flags = rec[4] || 0;
-      const volIdx = rec[5] || 0;
-      const cs = Boolean(flags & 1);
-      const ww = Boolean(flags & 2);
-
-      const matchedKeys = [];
-      let viaScopeAlias = false;
-      for (let j = 0; j < keys.length; j++) {
-        const k = keys[j];
-        if (matchSingleKey(k, text, textLower, cs, ww)) {
-          matchedKeys.push(k);
-        }
-      }
-      if (scopeExtraMap && inScope) {
-        const exArr = scopeExtraMap.get(idx);
-        if (exArr) {
-          for (let x = 0; x < exArr.length; x++) {
-            const ek = exArr[x];
-            if (matchSingleKey(ek, text, textLower, cs, ww)) {
-              if (!matchedKeys.includes(ek)) matchedKeys.push(ek);
-              viaScopeAlias = true;
-            }
-          }
-        }
-      }
-      if (matchedKeys.length === 0) continue;
-
-      let viaScopeSingle = false;
-      if (Array.isArray(sec) && sec.length > 0) {
-        const isBaseChar = !name.includes('（') && !name.includes('(');
-        let secHit = isBaseChar && matchedKeys.some((mk) => uniqueBaseFullNames.has(String(mk).trim().toLowerCase()));
-        if (!secHit && scopeSingle && inScope) {
-          const mParenS = name.match(/[（(]([^）)]+)[）)]/);
-          const parenTagS = mParenS && mParenS[1] ? mParenS[1].trim().toLowerCase() : '';
-          const wtCleanS = String(recordWorkTag[idx] || '').replace(/_/g, ' ').toLowerCase();
-          const isWorkDisambigS = Boolean(parenTagS && !RE_SKIN_PAREN_GLOBAL.test(parenTagS) && (scopeCnSet.has(parenTagS) || (wtCleanS && parenTagS === wtCleanS)));
-          const midIdxS = name.indexOf('·'); const midPreS = midIdxS > 0 ? name.slice(0, midIdxS).trim() : ''; const midDotTailS = midIdxS > 0 ? name.slice(midIdxS + 1) : ''; const midDotSkinS = Boolean(midDotTailS && (RE_SKIN_PAREN_GLOBAL.test(midDotTailS) || /(?:装|服|礼|裙|形态|模式|皮肤|祭|版|Ver|\d{4})$/i.test(midDotTailS) || (keys.includes(midPreS) && !keys.includes(name))));
-          if (!midDotSkinS && (!mParenS || isWorkDisambigS)) { secHit = true; viaScopeSingle = true; }
-        }
-        if (!secHit) {
-          for (let s = 0; s < sec.length; s++) {
-            if (matchSingleKey(sec[s], text, textLower, cs, ww)) {
-              secHit = true;
-              break;
-            }
-          }
-        }
-        if (!secHit) continue;
-      }
-
-      hits.push({
-        idx,
-        cid: recordIds[idx],
-        inScope,
-        viaScopeSingle: viaScopeSingle || viaScopeAlias,
-        viaScopeAlias,
-        name,
-        matchedKeys,
-        wtag: recordWorkTag[idx] || '',
-        volName: (packMeta && packMeta.volumes[volIdx]) || '',
-        pinned: false,
+      const hit = scanCoreEvaluateCandidate({
+        idx, name: rec[0], keys: rec[1], keysLower: null, sec: rec[2],
+        flags: rec[4] || 0, volName: (packMeta && packMeta.volumes[rec[5] || 0]) || '',
+        cid: recordIds[idx], wtag: recordWorkTag[idx] || '',
+        text, textLower, scopeSet, scopeCnSet, scopeMode, scopeSingle,
+        scopeExtraMap, blockedSet, uniqueBaseSet: uniqueBaseFullNames,
+        seenBg: null, seenChars: null, reCache: wholeWordReCache,
       });
+      if (hit) hits.push(hit);
     }
-
-    // 1) 长词吞噬短子串去重
-    const allMatchedKeys = Array.from(
-      new Set(hits.flatMap((h) => h.matchedKeys.map((k) => k.toLowerCase())))
-    ).sort((a, b) => b.length - a.length);
-
-    const keyHasStandaloneOccurrence = new Map();
-    for (const k of allMatchedKeys) {
-      const longerParents = allMatchedKeys.filter((lk) => lk.length > k.length && lk.includes(k));
-      if (longerParents.length === 0) {
-        keyHasStandaloneOccurrence.set(k, true);
-        continue;
-      }
-      let stripped = textLower;
-      for (const lp of longerParents) {
-        stripped = stripped.split(lp).join(' ');
-      }
-      keyHasStandaloneOccurrence.set(k, stripped.includes(k));
-    }
-
-    const filteredHits = [];
-    for (const h of hits) {
-      const validKeys = h.matchedKeys.filter((k) => keyHasStandaloneOccurrence.get(k.toLowerCase()));
-      if (validKeys.length === 0) continue;
-      const recSec = (records[h.idx] && records[h.idx][2]) || [];
-      const secLowerSet = new Set(recSec.map((s) => String(s).toLowerCase()));
-      const mParen = h.name.match(/[（(]([^）)]+)[）)]/);
-      const parenTag = mParen && mParen[1] ? mParen[1].trim().toLowerCase() : '';
-      const topWorkSec = new Set(recSec.slice(0, 2).map((s) => String(s).toLowerCase()));
-      const isWorkDisambig = Boolean(parenTag && topWorkSec.has(parenTag) && !RE_SKIN_PAREN_GLOBAL.test(parenTag));
-      const isSkin = Boolean(mParen && !isWorkDisambig);
-      let skinExplicit = false;
-      if (isSkin && parenTag.length >= 2 && textLower.includes(parenTag)) {
-        skinExplicit = true;
-      }
-      filteredHits.push({
-        ...h,
-        matchedKeys: validKeys,
-        isSkin,
-        skinExplicit,
-        maxKeyLen: Math.max(...validKeys.map((k) => k.length)),
-      });
-    }
-
-    filteredHits.sort((a, b) => {
-      const pa = a.skinExplicit ? 0 : (!a.isSkin ? 1 : 2);
-      const pb = b.skinExplicit ? 0 : (!b.isSkin ? 1 : 2);
-      const sa = a.inScope ? 0 : 1, sb = b.inScope ? 0 : 1;
-      return sa - sb || pa - pb || b.maxKeyLen - a.maxKeyLen || a.idx - b.idx;
-    });
-
-    if (cfg.smartSkinFilter) {
-      const baseMatchedPrimary = new Set();
-      for (const h of filteredHits) {
-        if (!h.isSkin) {
-          for (const k of h.matchedKeys) baseMatchedPrimary.add(k.toLowerCase());
-        }
-      }
-      const smartOut = filteredHits.filter((h) => {
-        if (!h.isSkin || h.skinExplicit) return true;
-        return !h.matchedKeys.every((k) => baseMatchedPrimary.has(k.toLowerCase()));
-      });
-      perfStats.lastScanMs = Number((performance.now() - __scT0).toFixed(2));
-      return smartOut;
-    }
-
+    const out = scanCoreFinalizeHits(hits, (idx) => (records[idx] && records[idx][2]) || [], textLower, Boolean(cfg.smartSkinFilter));
     perfStats.lastScanMs = Number((performance.now() - __scT0).toFixed(2));
-    return filteredHits;
+    return out;
   }
 
   function scanBlockedHitsInText(text) {
@@ -449,4 +308,3 @@
       desc: desc || '上次操作',
     };
   }
-

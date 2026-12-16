@@ -1,36 +1,15 @@
 /**
  * 同人图鉴 · 独立 Web Worker 后台扫描与检索源码
- * 构建时由 assembler.js / scripts/build.mjs 自动安全内联为 Blob Worker，保持单文件零外部依赖。
+ * 构建时由 assembler.js / scripts/build.mjs 自动将 core/scan-core.js 同源注入并内联为 Blob Worker。
  */
 'use strict';
+
+/* __INJECTED_SCAN_CORE_SRC__ */
 
 let recs = [], wtags = [], cids = [], volNames = [], traitsArr = null;
 let namesLower = [], keysLowerArr = [], recBigrams = [], recChars = [];
 let bigramMap = new Map(), charMap = new Map(), bgFreq = new Map(), baseCjkKeyFreq = new Map(), uniqueBaseFullNames = new Set();
 let scanStamp = new Uint32Array(0), scanEpoch = 0;
-const GENERIC_FULLNAME_BLOCK_W = new Set([
-  '流浪者','开拓者','旅行者','漂泊者','指挥官','管理员','制作人','审神者','魔法少女',
-  '圣骑士','大魔法师','机器人','女主角','男主角','学生会长','大小姐','骑士团长','黑衣人',
-  '神秘人','吸血鬼','堕天使','大天使','美少女','女忍者','小恶魔','召唤师','冒险者',
-  '驯兽师','阴阳师','驱魔师','赏金猎人','雇佣兵','暗杀者','狙击手','炼金术士','占星术士',
-  '司令官','女高中生','小学生','中学生','大学生','上班族','服务员','调酒师','设计师',
-  '漫画家','小说家','科学家','青梅竹马','未婚妻','未婚夫','史莱姆','哥布林','兔女郎',
-  '机械人','外星人','超能力者','时空旅者','守墓人','引路人','守门人','观察者','记录者',
-  '执行官','审判官','仲裁者','老板娘','服务生','快递员','外卖员','程序员','飞行员',
-  '宇航员','潜水员','消防员','救生员','运动员','拳击手','魔术师','占卜师','药剂师',
-  '锻造师','工程师','建筑师','摄影师','吉他手','贝斯手','键盘手','小提琴手','钢琴家',
-  '大提琴手','指挥家','作曲家','作词家','经纪人','主持人','解说员','训练员','饲养员',
-  '甜点师','面包师','咖啡师','茶艺师','花艺师','牧羊人','吟游诗人','死灵法师','狂战士',
-  '弓箭手','飞行兵','装甲兵','特种兵','不良少年','不良少女','天然呆','中二病'
-]);
-function countCjkCharsW(str){
-  let c = 0;
-  for(let i=0;i<str.length;i++){
-    const code = str.charCodeAt(i);
-    if(code >= 0x4e00 && code <= 0x9fff) c++;
-  }
-  return c;
-}
 function insertSortedUnique(arr, idx){
   const len = arr.length;
   if(len === 0 || arr[len - 1] < idx){ arr.push(idx); return; }
@@ -55,36 +34,6 @@ function removeSorted(arr, idx){
   }
 }
 const wholeWordReCache = new Map();
-const RE_SKIN = /(泳装|比基尼|水着|私服|便服|常服|校服|制服|花嫁|婚纱|新娘|礼服|晚礼服|万圣|圣诞|新年|春节|正月|情人节|女仆|兔女郎|旗袍|浴衣|和服|睡衣|运动服|体操服|舞台|演出|战斗服|装甲|联动|初始|衣装|一破|二破|三破|满破|灵基|再临|夏装|冬装|秋装|春装|日常|打工|客服|面具|形态|变身|觉醒|律者|幼年|成年|五年后|赛车|偶像|乐队|泳池|温泉|校园|女巫|修女|护士|警服|军服|西装|斗篷|cos|ver\.|lv\.)/i;
-function escapeRe(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-const RE_HAS_CJK_W = /[一-鿿぀-ヿ]/;
-function matchKeyFast(kw, kl, text, textLower, cs, ww, seenBg, seenChars){
-  if(!kw) return false;
-  const klen = kl.length;
-  if(klen === 1){
-    if(seenChars && !seenChars.has(kl)) return false;
-  } else if(seenBg){
-    if(!seenBg.has(kl.slice(0,2))) return false;
-    if(klen >= 4 && !seenBg.has(kl.slice(klen-2))) return false;
-  }
-  if(ww && !RE_HAS_CJK_W.test(kw)){
-    const ck = (cs?'1|':'0|') + kw;
-    let re = wholeWordReCache.get(ck);
-    if(!re){ if(wholeWordReCache.size>2048) wholeWordReCache.clear(); re = new RegExp('\\b'+escapeRe(kw)+'\\b', cs?'':'i'); wholeWordReCache.set(ck, re); }
-    return re.test(text);
-  }
-  return cs ? text.includes(kw) : textLower.includes(kl);
-}
-function matchKey(kw, text, textLower, cs, ww){
-  if(!kw) return false;
-  if(ww && !RE_HAS_CJK_W.test(kw)){
-    const ck = (cs?'1|':'0|') + kw;
-    let re = wholeWordReCache.get(ck);
-    if(!re){ if(wholeWordReCache.size>2048) wholeWordReCache.clear(); re = new RegExp('\\b'+escapeRe(kw)+'\\b', cs?'':'i'); wholeWordReCache.set(ck, re); }
-    return re.test(text);
-  }
-  return cs ? text.includes(kw) : textLower.includes(kw.toLowerCase());
-}
 function updateBaseFullNameDelta(rec, delta){
   if(!rec) return;
   const rName = String(rec[0] || '');
@@ -94,9 +43,9 @@ function updateBaseFullNameDelta(rec, delta){
   for(let j=0;j<rKeys.length;j++){
     const rawK = rKeys[j];
     if(typeof rawK !== 'string' || rawK.length < 3) continue;
-    if(countCjkCharsW(rawK) < 3) continue;
+    if(scanCoreCountCjkChars(rawK) < 3) continue;
     const kl = rawK.trim().toLowerCase();
-    if(!kl || GENERIC_FULLNAME_BLOCK_W.has(kl)) continue;
+    if(!kl || GENERIC_FULLNAME_BLOCK.has(kl)) continue;
     const nextCnt = (baseCjkKeyFreq.get(kl) || 0) + delta;
     if(nextCnt <= 0){
       baseCjkKeyFreq.delete(kl);
@@ -287,9 +236,9 @@ function buildWorkerBigram(modeLabel, t0, deferReady){
       const k = keys[j];
       const kl = (typeof k === 'string' && k) ? k.toLowerCase() : '';
       kls[j] = kl;
-      if(isBase && typeof k === 'string' && k.length >= 3 && countCjkCharsW(k) >= 3){
+      if(isBase && typeof k === 'string' && k.length >= 3 && scanCoreCountCjkChars(k) >= 3){
         const cjkKey = k.trim().toLowerCase();
-        if(cjkKey && !GENERIC_FULLNAME_BLOCK_W.has(cjkKey)){
+        if(cjkKey && !GENERIC_FULLNAME_BLOCK.has(cjkKey)){
           baseCjkKeyFreq.set(cjkKey, (baseCjkKeyFreq.get(cjkKey) || 0) + 1);
         }
       }
@@ -570,79 +519,16 @@ self.onmessage = function(ev){
     }
     const hits = [];
     for(let c=0;c<candidates.length;c++){
-      const idx = candidates[c];
-      const inScope = Boolean(scopeSet && scopeSet.has(wtags[idx]));
-      if(scopeSet && scopeMode === 'only' && !inScope) continue;
-      if(blockedSet && blockedSet.has(cids[idx])) continue;
-      const r = recs[idx], name = r[0], keys = r[1], sec = r[2], flags = r[3]||0, volIdx = r[4]||0;
-      const kls = keysLowerArr[idx] || [];
-      const cs = Boolean(flags & 1), ww = Boolean(flags & 2);
-      const matchedKeys = [];
-      let viaScopeAlias = false;
-      for(let j=0;j<keys.length;j++) if(matchKeyFast(keys[j], kls[j] || '', text, textLower, cs, ww, seenBg, seenChars)) matchedKeys.push(keys[j]);
-      if(scopeExtraMap && inScope){
-        const exArr = scopeExtraMap.get(idx);
-        if(exArr){
-          for(let x=0;x<exArr.length;x++){
-            const ek = exArr[x];
-            if(matchKey(ek, text, textLower, cs, ww)){
-              if(!matchedKeys.includes(ek)) matchedKeys.push(ek);
-              viaScopeAlias = true;
-            }
-          }
-        }
-      }
-      if(matchedKeys.length === 0) continue;
-      let viaScopeSingle = false;
-      if(Array.isArray(sec) && sec.length > 0){
-        const isBase = name.indexOf('（')===-1 && name.indexOf('(')===-1;
-        let secHit = isBase && matchedKeys.some((mk) => uniqueBaseFullNames.has(String(mk).trim().toLowerCase()));
-        if(!secHit && scopeSingle && inScope){
-          const mParenS = name.match(/[（(]([^）)]+)[）)]/);
-          const parenTagS = mParenS && mParenS[1] ? mParenS[1].trim().toLowerCase() : '';
-          const wtCleanS = String(wtags[idx] || '').replace(/_/g, ' ').toLowerCase();
-          const isWorkDisambigS = Boolean(parenTagS && !RE_SKIN.test(parenTagS) && (scopeCnSet.has(parenTagS) || (wtCleanS && parenTagS === wtCleanS)));
-          const midIdxS = name.indexOf('·'); const midPreS = midIdxS > 0 ? name.slice(0, midIdxS).trim() : ''; const midDotTailS = midIdxS > 0 ? name.slice(midIdxS + 1) : ''; const midDotSkinS = Boolean(midDotTailS && (RE_SKIN.test(midDotTailS) || /(?:装|服|礼|裙|形态|模式|皮肤|祭|版|Ver|\d{4})$/i.test(midDotTailS) || (keys.includes(midPreS) && !keys.includes(name))));
-          if(!midDotSkinS && (!mParenS || isWorkDisambigS)){ secHit = true; viaScopeSingle = true; }
-        }
-        if(!secHit){ for(let s=0;s<sec.length;s++){ if(matchKey(sec[s], text, textLower, cs, ww)){ secHit=true; break; } } }
-        if(!secHit) continue;
-      }
-      hits.push({ idx, cid: cids[idx], name, matchedKeys, wtag: wtags[idx]||'', volName: volNames[volIdx]||'', pinned: false, inScope, viaScopeSingle: viaScopeSingle || viaScopeAlias, viaScopeAlias });
+      const idx = candidates[c], r = recs[idx];
+      const hit = scanCoreEvaluateCandidate({
+        idx, name: r[0], keys: r[1], keysLower: keysLowerArr[idx] || [], sec: r[2],
+        flags: r[3] || 0, volName: volNames[r[4] || 0] || '', cid: cids[idx], wtag: wtags[idx] || '',
+        text, textLower, scopeSet, scopeCnSet, scopeMode, scopeSingle,
+        scopeExtraMap, blockedSet, uniqueBaseSet: uniqueBaseFullNames, seenBg, seenChars, reCache: wholeWordReCache,
+      });
+      if(hit) hits.push(hit);
     }
-    const allKeys = Array.from(new Set(hits.flatMap(h => h.matchedKeys.map(k => k.toLowerCase())))).sort((a,b)=>b.length-a.length);
-    const standalone = new Map();
-    for(const k of allKeys){
-      const parents = allKeys.filter(lk => lk.length > k.length && lk.includes(k));
-      if(parents.length === 0){ standalone.set(k, true); continue; }
-      let stripped = textLower;
-      for(const lp of parents) stripped = stripped.split(lp).join(' ');
-      standalone.set(k, stripped.includes(k));
-    }
-    const filtered = [];
-    for(const h of hits){
-      const validKeys = h.matchedKeys.filter(k => standalone.get(k.toLowerCase()));
-      if(validKeys.length === 0) continue;
-      const recSec = recs[h.idx][2] || [];
-      const mParen = h.name.match(/[（(]([^）)]+)[）)]/);
-      const parenTag = mParen && mParen[1] ? mParen[1].trim().toLowerCase() : '';
-      const topWorkSec = new Set(recSec.slice(0,2).map(s => String(s).toLowerCase()));
-      const isWorkDisambig = Boolean(parenTag && topWorkSec.has(parenTag) && !RE_SKIN.test(parenTag));
-      const isSkin = Boolean(mParen && !isWorkDisambig);
-      const skinExplicit = Boolean(isSkin && parenTag.length >= 2 && textLower.includes(parenTag));
-      filtered.push({ ...h, matchedKeys: validKeys, isSkin, skinExplicit, maxKeyLen: Math.max(...validKeys.map(k => k.length)) });
-    }
-    filtered.sort((a,b) => {
-      const pa = a.skinExplicit?0:(!a.isSkin?1:2), pb = b.skinExplicit?0:(!b.isSkin?1:2);
-      const sa = a.inScope ? 0 : 1, sb = b.inScope ? 0 : 1;
-      return sa - sb || pa - pb || b.maxKeyLen - a.maxKeyLen || a.idx - b.idx;
-    });
-    let out = filtered;
-    if(msg.smartSkinFilter){
-      const baseKeys = new Set();
-      for(const h of filtered) if(!h.isSkin) for(const k of h.matchedKeys) baseKeys.add(k.toLowerCase());
-      out = filtered.filter(h => (!h.isSkin || h.skinExplicit) ? true : !h.matchedKeys.every(k => baseKeys.has(k.toLowerCase())));
-    }
+    const out = scanCoreFinalizeHits(hits, (idx) => (recs[idx] && recs[idx][2]) || [], textLower, Boolean(msg.smartSkinFilter));
     self.postMessage({ type: 'scanRes', id: msg.id, hits: out, candidates: candidates.length, ms: Number((performance.now()-t0).toFixed(2)) });
   }
 };

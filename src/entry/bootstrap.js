@@ -1,5 +1,7 @@
   // ==================== 实例生命周期、Node 测试导出与浏览器启动入口 (entry/bootstrap.js) ====================
   function cleanupUI() {
+    try { if (typeof PersistStore !== 'undefined') { PersistStore.flushAll(); PersistStore.cancelAll(); } } catch {}
+    try { if (typeof OverlayStack !== 'undefined') OverlayStack.clear(); } catch {}
     isDestroyed = true;
     try { lifecycleAbort.abort(); } catch {}
     cancelScriptCheck();
@@ -251,6 +253,19 @@
       purgeStaleDOM,
       getRecordTraits: () => recordTraits,
       getLifecycleSignal: () => lifecycleAbort.signal,
+      OverlayStack,
+      PersistStore,
+      DelegatedRouter,
+      saveCfgDebounced,
+      moyutaiSaveStateDebounced,
+      SCAN_CORE_RE_SKIN,
+      scanCoreEvaluateCandidate,
+      scanCoreFinalizeHits,
+      extractChatu8FullReplyText,
+      getChatu8LastFullReply: () => chatu8LastFullReply,
+      mountChatu8FullReplyBar,
+      openChatu8FullReplyModal,
+      closeChatu8FullReplyModal,
     };
   } else {
 

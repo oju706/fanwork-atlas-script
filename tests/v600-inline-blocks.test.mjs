@@ -386,8 +386,9 @@ test('混排芯片流步进切换 + A/B 试衣快照槽无损对比切换 + 旧�
 
 test('UI 静态与运行时门禁：混排流交互、A/B 试衣槽选择器及双端防误触/安全区结构零破坏', async () => {
   const fs = await import('node:fs');
-  const moyutaiSrc = fs.readFileSync(path.join(ROOT, 'src', 'eggs', 'moyutai.js'), 'utf8');
-  const styleSrc = fs.readFileSync(path.join(ROOT, 'src', 'eggs', 'moyutai-style.js'), 'utf8');
+  const moyutaiSrc = ['moyutai.js', 'moyutai-catalog.js', 'moyutai-lightbox.js']
+    .map((f) => fs.readFileSync(path.join(ROOT, 'src', 'eggs', f), 'utf8')).join('\n');
+  const styleSrc = fs.readFileSync(path.join(ROOT, 'src', 'eggs', 'moyutai.css'), 'utf8');
 
   // 确认混排芯片流、内联位置切换与 A/B 试衣槽控件齐全
   for (const token of [
