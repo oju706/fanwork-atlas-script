@@ -354,7 +354,7 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   assert.match(distContent, /hasLocalScopeAliasesField/);
 });
 
-test('chatu8_full_reply_viewer_readonly_capture: 零侵入只读捕获 43,599 字超长回复且销毁时零残留', () => {
+test('chatu8_full_reply_viewer_readonly_capture: 默认关闭零监听 + 按需开启捕获 43,599 字并成功打开弹窗 + 关闭零残留', () => {
   const listeners = new Map();
   const mockEventSource = {
     on(ev, fn) {
@@ -368,7 +368,7 @@ test('chatu8_full_reply_viewer_readonly_capture: 零侵入只读捕获 43,599 �
       for (const fn of listeners.get(ev) || []) fn(payload);
     },
   };
-  setupTestDom();
+  const env = setupTestDom();
   globalThis.SillyTavern = { getContext: () => ({ eventSource: mockEventSource }) };
   const atlas = loadAtlasFresh();
 
@@ -393,17 +393,32 @@ test('chatu8_full_reply_viewer_readonly_capture: 零侵入只读捕获 43,599 �
   );
   assert.equal(atlas.extractChatu8FullReplyText({ success: false, error: 'boom' }), '');
 
-  // 2. 启动观测器并广播 43,599 字事件，验证完整捕获且停止后监听全清
+  // 2. 默认关闭态：启动观测器不挂任何智绘姬事件监听，也不捕获回复
   atlas.startChatu8BilingualObserver();
+  assert.equal(listeners.size, 0, '默认关闭时不应绑定任何智绘姬事件监听');
+  mockEventSource.emit('ch-llm-test-result', { success: true, data: { reply: longReply, stream: true } });
+  assert.equal(atlas.getChatu8LastFullReply(), null);
+
+  // 3. 手动开启后：捕获 43,599 字并成功打开完整全文弹窗且无 ReferenceError
+  atlas.setChatu8FullReplyViewerEnabled(true);
   mockEventSource.emit('ch-llm-test-result', { success: true, data: { reply: longReply, stream: true } });
   const rec = atlas.getChatu8LastFullReply();
   assert.ok(rec && rec.chars === 43599 && rec.text === longReply && rec.source === '测试请求');
 
-  atlas.stopChatu8BilingualObserver();
+  atlas.openChatu8FullReplyModal();
+  const modalEl = env.doc.getElementById('fg_c8_full_reply_modal');
+  assert.ok(modalEl, '点击看全文后必须成功挂载完整全文弹窗');
+  assert.match(modalEl.innerHTML, /43,599/);
+  assert.match(modalEl.innerHTML, /测试请求/);
+
+  // 4. 关闭开关后彻底销毁弹窗、清空缓存并解绑全部监听
+  atlas.setChatu8FullReplyViewerEnabled(false);
+  assert.equal(env.doc.getElementById('fg_c8_full_reply_modal'), null);
   assert.equal(atlas.getChatu8LastFullReply(), null);
   for (const set of listeners.values()) {
-    assert.equal(set.size, 0, '卸载后所有智绘姬事件监听必须彻底解绑');
+    assert.equal(set.size, 0, '关闭后所有智绘姬事件监听必须彻底解绑');
   }
+  atlas.stopChatu8BilingualObserver();
 });
 
 test('v611_async_lazy_outfit2gram_and_fps_dom_cache: 大库异步启动懒建服装索引、时间切片目录等价且 FPS 监测免全页 DOM 遍历', async () => {

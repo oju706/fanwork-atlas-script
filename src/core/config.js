@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.1.1';
+  const SCRIPT_VERSION = '6.1.2';
   const RELAY_BOOK_NAME = '【同人图鉴_动态绿灯】';
   const DB_NAME = 'ST_Fanwork_Greenlight_DB';
   const DB_VERSION = 2;
@@ -58,6 +58,7 @@
     showToast: true,
     cleanText: true,
     useChatu8Regex: true,  // 优先走智绘姬正则清洗思维链/状态栏
+    chatu8FullReplyViewer: false, // 智绘姬 AI 回复完整全文查看（默认关闭，按需在设置页开启）
     smartSkinFilter: true,
     skipGreeting: true,     // 多楼层时跳过第 0 楼开场白，防止回退误扫第一楼
     cfgVersion: CFG_VERSION,
@@ -104,6 +105,7 @@
         maxOutfits: clampInt(parsed.maxOutfits, 1, 15, DEFAULT_CFG.maxOutfits),
         skin: (typeof parsed.skin === 'string' && parsed.skin) ? parsed.skin : DEFAULT_CFG.skin,
         autoCheckScript: parsed.autoCheckScript !== false,
+        chatu8FullReplyViewer: parsed.chatu8FullReplyViewer === true,
         skipGreeting: parsed.skipGreeting !== false,
         enableOutfits: parsed.enableOutfits !== false,
         outfitAutoTrigger: parsed.outfitAutoTrigger === true,

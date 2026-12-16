@@ -147,6 +147,7 @@
     setChk('#fg_send_chars', cfg.sendChars !== false);
     setChk('#fg_auto_select', cfg.autoSelectBook);
     setChk('#fg_chatu8_regex', cfg.useChatu8Regex !== false);
+    setChk('#fg_chatu8_full_reply', cfg.chatu8FullReplyViewer === true);
     setChk('#fg_clean_text', cfg.cleanText);
     setChk('#fg_skin_filter', cfg.smartSkinFilter);
     setChk('#fg_scope_single', cfg.scopeSingleTrigger !== false);

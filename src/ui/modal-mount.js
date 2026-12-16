@@ -541,6 +541,7 @@
             <label title="关闭后绝不发送任何角色词条，不影响服装与彩蛋正常触发"><input id="fg_send_chars" type="checkbox" /> 发送角色词条（关掉仅留服装与彩蛋）</label>
               <label><input id="fg_auto_select" type="checkbox" /> 自动勾智绘姬白名单</label>
               <label><input id="fg_chatu8_regex" type="checkbox" /> 优先用智绘姬正则洗正文</label>
+              <label title="纯只读监听智绘姬官方事件，绕过测试页 3 万字预览截断（不改智绘姬任何代码与设置，默认关闭）"><input id="fg_chatu8_full_reply" type="checkbox" /> 智绘姬 AI 回复看全文</label>
               <label><input id="fg_clean_text" type="checkbox" /> 清洗思维链/HTML</label>
             </div>
             <div class="fg-row">
@@ -2095,6 +2096,9 @@
     });
     modal.querySelector('#fg_chatu8_regex').addEventListener('change', (e) => {
       cfg.useChatu8Regex = e.target.checked; saveCfg(); if (cfg.useChatu8Regex) resetChatu8RegexCircuit(); runSync(true, '切换智绘姬正则');
+    });
+    modal.querySelector('#fg_chatu8_full_reply')?.addEventListener('change', (e) => {
+      if (typeof setChatu8FullReplyViewerEnabled === 'function') setChatu8FullReplyViewerEnabled(e.target.checked);
     });
     modal.querySelector('#fg_clean_text').addEventListener('change', (e) => {
       cfg.cleanText = e.target.checked; saveCfg(); runSync(true, '切换文本清洗');

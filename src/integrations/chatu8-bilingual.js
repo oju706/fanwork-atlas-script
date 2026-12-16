@@ -2390,7 +2390,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid ${bd};background:${card};">
           <div style="min-width:0;">
             <div style="font-size:14px;font-weight:800;">📄 智绘姬完整 AI 回复（未截断）</div>
-            <div style="font-size:11px;color:${muted};margin-top:2px;">共 ${rec.chars.toLocaleString()} 字符 · 来源：${esc(rec.source)}${rec.fromTextarea ? '（仅当前框内文本，建议重新发送一次测试以捕获全文）' : ` · ${formatChatu8ReplyTime(rec.time)}`}</div>
+            <div style="font-size:11px;color:${muted};margin-top:2px;">共 ${rec.chars.toLocaleString()} 字符 · 来源：${escapeHtml(rec.source)}${rec.fromTextarea ? '（仅当前框内文本，建议重新发送一次测试以捕获全文）' : ` · ${formatChatu8ReplyTime(rec.time)}`}</div>
           </div>
           <button type="button" id="fg_c8_fr_close" style="${btnCss}">✕ 关闭</button>
         </div>
@@ -2453,6 +2453,7 @@
   }
 
   function mountChatu8FullReplyBar() {
+    if (!cfg || cfg.chatu8FullReplyViewer !== true) return null;
     if (!topDoc || !topDoc.getElementById) return null;
     const ta = topDoc.getElementById('ch-llm_test_result');
     if (!ta || !ta.parentNode) return null;
@@ -2493,6 +2494,7 @@
   }
 
   function bindChatu8SettingsModalClick(modalEl) {
+    if (!cfg || cfg.chatu8FullReplyViewer !== true) return;
     if (!modalEl || chatu8SettingsModalBoundEl === modalEl) return;
     chatu8SettingsModalBoundEl = modalEl;
     try {
@@ -2504,22 +2506,23 @@
   }
 
   function startChatu8FullReplyCapture() {
+    if (!cfg || cfg.chatu8FullReplyViewer !== true) return;
     if (chatu8FullReplyUnsubs.length) return;
     try {
       const ctx = topWin.SillyTavern && typeof topWin.SillyTavern.getContext === 'function'
         ? topWin.SillyTavern.getContext()
         : null;
       const es = ctx && ctx.eventSource;
+      const channels = [
+        ['ch-llm-test-result', '测试请求'],
+        ['ch-llm-image-gen-response', '正文生图'],
+        ['ch-llm-execute-response', 'LLM执行'],
+        ['ch-llm-char-design-response', '角色/服装设计'],
+      ];
       if (es && typeof es.on === 'function') {
-        const channels = [
-          ['ch-llm-test-result', '测试请求'],
-          ['ch-llm-image-gen-response', '正文生图'],
-          ['ch-llm-execute-response', 'LLM执行'],
-          ['ch-llm-char-design-response', '角色/服装设计'],
-        ];
         for (const [evName, label] of channels) {
           const handler = (payload) => {
-            if (isDestroyed) return;
+            if (isDestroyed || !cfg || cfg.chatu8FullReplyViewer !== true) return;
             const full = extractChatu8FullReplyText(payload);
             if (!full) return;
             chatu8LastFullReply = { text: full, source: label, time: Date.now(), chars: full.length };
@@ -2533,11 +2536,34 @@
             } catch {}
           });
         }
+      } else if (typeof eventOn === 'function') {
+        for (const [evName, label] of channels) {
+          const st = eventOn(evName, (payload) => {
+            if (isDestroyed || !cfg || cfg.chatu8FullReplyViewer !== true) return;
+            const full = extractChatu8FullReplyText(payload);
+            if (!full) return;
+            chatu8LastFullReply = { text: full, source: label, time: Date.now(), chars: full.length };
+            mountChatu8FullReplyBar();
+          });
+          if (st && typeof st.stop === 'function') chatu8FullReplyUnsubs.push(() => { try { st.stop(); } catch {} });
+        }
       }
     } catch {}
     const existingModal = topDoc && topDoc.getElementById ? topDoc.getElementById('ch-settings-modal') : null;
     if (existingModal) bindChatu8SettingsModalClick(existingModal);
     mountChatu8FullReplyBar();
+  }
+
+  function setChatu8FullReplyViewerEnabled(enabled) {
+    cfg.chatu8FullReplyViewer = Boolean(enabled);
+    saveCfg();
+    if (cfg.chatu8FullReplyViewer) {
+      startChatu8FullReplyCapture();
+      showToast('📄 已开启智绘姬 AI 回复看全文（重新发送测试即可捕获未截断全文）');
+    } else {
+      stopChatu8FullReplyCapture();
+      showToast('已关闭智绘姬 AI 回复看全文');
+    }
   }
 
   function stopChatu8FullReplyCapture() {

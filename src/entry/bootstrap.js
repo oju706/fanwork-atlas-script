@@ -263,6 +263,7 @@
       scanCoreFinalizeHits,
       extractChatu8FullReplyText,
       getChatu8LastFullReply: () => chatu8LastFullReply,
+      setChatu8FullReplyViewerEnabled,
       mountChatu8FullReplyBar,
       openChatu8FullReplyModal,
       closeChatu8FullReplyModal,
