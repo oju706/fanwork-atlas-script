@@ -5,6 +5,8 @@
   --fg-safe-right: max(env(safe-area-inset-right, 0px), var(--tt-inset-right, 0px));
   --fg-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tt-inset-bottom, 0px), var(--tt-ime-bottom, 0px));
   --fg-safe-left: max(env(safe-area-inset-left, 0px), var(--tt-inset-left, 0px));
+  --fg-tx: var(--fg-text);
+  --fg-sub: var(--fg-muted);
   --fg-accent: var(--fg-brand);
   --fg-accent-soft: var(--fg-pin-bg);
   --fg-hit: #08745b;

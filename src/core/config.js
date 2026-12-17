@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.1.4';
+  const SCRIPT_VERSION = '6.1.5';
   const RELAY_BOOK_NAME = '【同人图鉴_动态绿灯】';
   const RELAY_OUTLET_NAME = 'fanwork_atlas';
   const DB_NAME = 'ST_Fanwork_Greenlight_DB';

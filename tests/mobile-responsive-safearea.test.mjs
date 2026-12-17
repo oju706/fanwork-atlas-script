@@ -128,4 +128,15 @@ test('641–899px 断点统一、抽屉层级抬升、iOS 防放大与悬浮球�
   // 云端资源中心副标题允许最多 2 行折行，防止 360px 截断版本状态
   assert.ok(/\.fg-crc-stat\s*\{[^}]*-webkit-line-clamp\s*:\s*2/.test(stylesCss),
     '.fg-crc-stat 应允许最多 2 行折行展示状态信息');
+
+  // 双端 7 级统一字号阶梯、解除 13px 下限死锁、暗色变量映射与防长串溢出
+  const appearanceCss = readRel('src/ui/appearance.css');
+  for (const v of ['--fg-fs-title:', '--fg-fs-kpi:', '--fg-title-size:', '--fg-fs-card:', '--fg-small:', '--fg-fs-meta:', '--fg-fs-pill:']) {
+    assert.ok(appearanceCss.includes(v), `appearance.css 必须定义统一语义字号变量 ${v}`);
+  }
+  assert.equal(/(?:font-size|--fg-small|--fg-fs-[a-z]+)\s*:\s*max\(13px/.test(appearanceCss), false, 'appearance.css 不得再用 max(13px, ...) 锁死小字下限，确保 0.9 紧凑缩放生效');
+  assert.ok(appearanceCss.includes('overflow-wrap:anywhere'), '#fg_diag_preview 必须防超长英文串撑宽容器');
+  assert.ok(interfaceCss.includes('--fg-tx: var(--fg-text)') && interfaceCss.includes('--fg-sub: var(--fg-muted)'),
+    'interface.css 必须映射 --fg-tx 与 --fg-sub，杜绝深色模式下回退为默认黑字');
+  assert.ok(stylesCss.includes('#__MODAL_ID__.dark .fg-bb-badge.warn'), 'styles.css 必须提供 .fg-bb-badge.warn 深色模式高对比字色');
 });

@@ -342,7 +342,7 @@
             head.style.cssText = 'font-weight:600;color:var(--fg-text);margin-bottom:4px;';
             head.textContent = `${ent.name || '未命名条目'}${ent.keys && ent.keys.length ? `（触发词：${ent.keys.slice(0, 4).join(' / ')}）` : ''}`;
             const pre = topDoc.createElement('pre');
-            pre.style.cssText = 'margin:0;white-space:pre-wrap;word-break:break-word;font-family:inherit;color:var(--fg-sub);font-size:11px;';
+            pre.style.cssText = 'margin:0;white-space:pre-wrap;word-break:break-word;font-family:inherit;color:var(--fg-muted);font-size:11px;';
             pre.textContent = ent.content;
             boxItem.appendChild(head);
             boxItem.appendChild(pre);

@@ -197,12 +197,12 @@
               <div id="fg_sub_bar" class="fg-sub-scroll" style="display:none;"></div>
               <div class="fg-side-sec-lbl" style="margin-top:10px;">排序与筛选</div>
               <div id="fg_work_filter_drawer" class="fg-side-filters">
-              <select id="fg_work_sort" class="fg-select" style="flex:1;min-width:86px;">
+              <select id="fg_work_sort" class="fg-select">
                 <option value="year_desc">排序：新→老</option>
                 <option value="year_asc">排序：老→新</option>
                 <option value="count_desc">排序：热门</option>
               </select>
-              <select id="fg_work_region" class="fg-select" style="flex:1;min-width:96px;">
+              <select id="fg_work_region" class="fg-select">
                 <option value="all">全部地区</option>
                 <option value="jp">日本</option>
                 <option value="cn">中国</option>
@@ -210,7 +210,7 @@
                 <option value="kr">韩国</option>
                 <option value="other">其他/企划</option>
               </select>
-              <select id="fg_work_era" class="fg-select" style="flex:1;min-width:96px;">
+              <select id="fg_work_era" class="fg-select">
                 <option value="all">全部年代</option>
                 <option value="2020s">2020s (2020+)</option>
                 <option value="2010s">2010s (2010-19)</option>
