@@ -155,13 +155,15 @@
       const sigEgg = (typeof eggCfg !== 'undefined' && eggCfg.enabled)
         ? `E:${(typeof eggActiveCurrent !== 'undefined' && eggActiveCurrent && eggActiveCurrent.id) ? eggActiveCurrent.id : 'PENDING'}`
         : 'E:OFF';
-      const sig = `${sigChars}||${sigOutfits}||${sigEgg}||EN:${cfg.enabled ? 1 : 0}`;
+      const sigBb = (typeof isBaiBaiInstalled === 'function' && isBaiBaiInstalled() && cfg.baibaiConstantEntries !== false) ? 'BB:1' : 'BB:0';
+      const sig = `${sigChars}||${sigOutfits}||${sigEgg}||EN:${cfg.enabled ? 1 : 0}||${sigBb}`;
       if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
       lastMatched = merged;
       lastMatchedOutfits = mergedOutfits;
       const nowStr = new Date().toLocaleTimeString();
 
       let chatu8SelectionStale = false;
+      let baibaiBindingStale = false;
       try {
         const stCtx = getSTContext();
         const chFound = findChatu8Config(stCtx);
@@ -175,9 +177,13 @@
           const hasLegacyForceInV3 = expectedForceVal === 'always' && entSel && typeof entSel === 'object' && Object.values(entSel).includes('force');
           if ((cfg.autoSelectBook && !hasBook) || !entSel || typeof entSel !== 'object' || (hasExpectedActive && Object.keys(entSel).length === 0) || hasLegacyForceInV3) chatu8SelectionStale = true;
         }
+        if (typeof isBaiBaiInstalled === 'function' && isBaiBaiInstalled() && cfg.enabled && cfg.autoSelectBook && cfg.baibaiAutoBindWorldbook !== false && typeof inspectRelayWorldbookActivation === 'function') {
+          const bbAct = inspectRelayWorldbookActivation(stCtx);
+          if (!bbAct.active && bbAct.canBindGlobal) baibaiBindingStale = true;
+        }
       } catch {}
 
-      if (!force && !chatu8SelectionStale && sig === lastSyncSig) {
+      if (!force && !chatu8SelectionStale && !baibaiBindingStale && sig === lastSyncSig) {
         lastDiag = {
           ...lastDiag,
           trigger: reason,
@@ -303,13 +309,28 @@
       } catch {}
     };
     if (typeof tavern_events !== 'undefined') {
-      listen(tavern_events.MESSAGE_RECEIVED, () => scheduleSync(200, '收到AI回复'));
+      listen(tavern_events.MESSAGE_RECEIVED, () => {
+        if (typeof isBaiBaiInstalled === 'function' && isBaiBaiInstalled()) {
+          if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
+          runSync(false, '收到AI回复');
+        } else {
+          scheduleSync(200, '收到AI回复');
+        }
+      });
       listen(tavern_events.MESSAGE_SENT, () => {
         if (cfg.scanRole === 'all') scheduleSync(200, '发送消息');
         if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('发送消息');
       });
       listen(tavern_events.MESSAGE_EDITED, () => scheduleSync(250, '编辑消息'));
-      listen(tavern_events.MESSAGE_SWIPED, () => { scheduleSync(250, '切换回复'); if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('切换回复'); });
+      listen(tavern_events.MESSAGE_SWIPED, () => {
+        if (typeof isBaiBaiInstalled === 'function' && isBaiBaiInstalled()) {
+          if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
+          runSync(false, '切换回复');
+        } else {
+          scheduleSync(250, '切换回复');
+        }
+        if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('切换回复');
+      });
       if (tavern_events.GENERATION_STARTED) listen(tavern_events.GENERATION_STARTED, () => { if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('开始生成'); });
       listen(tavern_events.MESSAGE_DELETED, () => scheduleSync(250, '删除消息'));
       listen(tavern_events.CHAT_CHANGED, () => {

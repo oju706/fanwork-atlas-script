@@ -170,6 +170,7 @@
   let blkSearchTimer = null;
   let activeTab = 'status';
   let lastWrittenRelayEntries = []; // 'status' | 'works' | 'settings'
+  let hasWrittenRelayThisSession = false;
   let lastMatched = [];
   let lastSyncSig = '';
   let lastSyncedEnabled = Boolean(cfg && cfg.enabled !== false);

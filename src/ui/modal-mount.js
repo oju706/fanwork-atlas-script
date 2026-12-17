@@ -667,14 +667,20 @@
 
         <div class="fg-pane" data-pane="baibai">
           <div id="fg_baibai_card" class="fg-card">
-            <div class="fg-row" style="margin-bottom:6px;">
-              <strong style="font-size:13px;">柏宝绘（ST-BaiBai-Image）联动自检（按需只读）</strong>
-              <div style="display:flex;gap:6px;align-items:center;">
+            <div class="fg-row" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+              <strong style="font-size:13px;">柏宝绘（ST-BaiBai-Image）联动自检</strong>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                 <span id="fg_baibai_backend_badge" class="fg-bb-badge">探测中</span>
+                <button id="fg_baibai_enable_wb" class="fg-btn sm green" type="button" style="display:none;">一键启用世界书</button>
                 <button id="fg_baibai_refresh" class="fg-btn sm sec" type="button">刷新自检</button>
               </div>
             </div>
             <div id="fg_baibai_wb_line" class="fg-muted" style="font-size:12px;line-height:1.5;"></div>
+            <div id="fg_baibai_wb_status" style="margin-top:6px;display:flex;flex-direction:column;gap:5px;"></div>
+            <div class="fg-row" style="margin-top:8px;gap:10px;flex-wrap:wrap;font-size:12px;">
+              <label title="柏宝绘通过酒馆 checkWorldInfo 读取已启用的世界书；开启后检测到柏宝绘时自动将中转世界书启用到全局世界书（未安装柏宝绘时零触发）"><input id="fg_baibai_auto_bind" type="checkbox" /> 自动启用酒馆全局世界书</label>
+              <label title="开启后自动命中的中转条目写为蓝灯常驻，避免柏宝绘裁剪单楼正文时二次关键词漏触发"><input id="fg_baibai_const_entries" type="checkbox" /> 自动命中写蓝灯防裁剪漏发</label>
+            </div>
             <div id="fg_baibai_conflicts" style="margin-top:6px;display:flex;flex-direction:column;gap:5px;"></div>
             <div id="fg_baibai_tips" class="fg-muted" style="margin-top:6px;font-size:11px;line-height:1.45;"></div>
           </div>
@@ -2135,11 +2141,57 @@
     modal.querySelector('#fg_baibai_refresh')?.addEventListener('click', () => {
       updatePanelUI(true);
     });
+    modal.querySelector('#fg_baibai_enable_wb')?.addEventListener('click', async () => {
+      if (!hasWrittenRelayThisSession) {
+        try { await runSync(true, '初始化柏宝绘中转世界书'); } catch (_) {}
+      }
+      const res = await ensureRelayWorldbookGlobalActive();
+      if (res && res.ok) {
+        showToast(res.changed ? `✅ 已将 ${RELAY_BOOK_NAME} 启用到酒馆全局世界书` : `✅ ${RELAY_BOOK_NAME} 已处于启用状态`);
+        renderBaiBaiPanel(modal);
+      } else {
+        showToast('当前环境缺少酒馆助手世界书绑定 API，请在酒馆世界书面板手动勾选启用', true);
+      }
+    });
+    modal.querySelector('#fg_baibai_auto_bind')?.addEventListener('change', (e) => {
+      cfg.baibaiAutoBindWorldbook = Boolean(e.target && e.target.checked);
+      saveCfg();
+      if (cfg.baibaiAutoBindWorldbook) runSync(false, '开启柏宝绘自动启用世界书');
+      else renderBaiBaiPanel(modal);
+    });
+    modal.querySelector('#fg_baibai_const_entries')?.addEventListener('change', (e) => {
+      cfg.baibaiConstantEntries = Boolean(e.target && e.target.checked);
+      saveCfg();
+      runSync(true, cfg.baibaiConstantEntries ? '柏宝绘切换蓝灯防漏发' : '柏宝绘切换绿灯触发');
+    });
     try { delete topWin.__fgBaiBaiReadyBound; } catch (_) {}
     {
-      const onBbReady = () => { if (!isDestroyed) { try { updatePanelUI(true); } catch (_) {} } };
-      try { topWin.addEventListener('st-baibai-image:ready', onBbReady, getLifecycleOpts()); } catch (_) {}
-      try { if (window !== topWin) window.addEventListener('st-baibai-image:ready', onBbReady, getLifecycleOpts()); } catch (_) {}
+      const onBbReady = () => {
+        if (isDestroyed) return;
+        try { updatePanelUI(true); } catch (_) {}
+        try {
+          if (cfg.enabled && cfg.autoSelectBook && cfg.baibaiAutoBindWorldbook !== false && typeof inspectRelayWorldbookActivation === 'function') {
+            const act = inspectRelayWorldbookActivation(getSTContext());
+            if (!act.active && act.canBindGlobal) scheduleSync(0, '柏宝绘就绪同步');
+          }
+        } catch (_) {}
+      };
+      const onBbChanged = () => {
+        if (isDestroyed || activeTab !== 'baibai') return;
+        try { renderBaiBaiPanel(modal); } catch (_) {}
+      };
+      try {
+        topWin.addEventListener('st-baibai-image:ready', onBbReady, getLifecycleOpts());
+        topWin.addEventListener('st-baibai-image:changed', onBbChanged, getLifecycleOpts());
+        topWin.addEventListener('st-baibai-exclude-settings:changed', onBbChanged, getLifecycleOpts());
+      } catch (_) {}
+      try {
+        if (window !== topWin) {
+          window.addEventListener('st-baibai-image:ready', onBbReady, getLifecycleOpts());
+          window.addEventListener('st-baibai-image:changed', onBbChanged, getLifecycleOpts());
+          window.addEventListener('st-baibai-exclude-settings:changed', onBbChanged, getLifecycleOpts());
+        }
+      } catch (_) {}
     }
 
     modal.querySelector('#fg_test_run').addEventListener('click', async () => {

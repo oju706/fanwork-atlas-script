@@ -200,6 +200,7 @@
       },
     ];
 
+    const useBaiBaiConst = Boolean(typeof isBaiBaiInstalled === 'function' && isBaiBaiInstalled() && cfg.baibaiConstantEntries !== false);
     if (cfg.sendChars !== false) items.forEach((item, i) => {
       const rec = records[item.idx];
       if (!rec) return;
@@ -213,7 +214,7 @@
         name: item.pinned ? `[手动] ${item.name}` : item.name,
         enabled: true,
         strategy: {
-          type: item.pinned ? 'constant' : 'selective',
+          type: (item.pinned || useBaiBaiConst) ? 'constant' : 'selective',
           keys: greenKeys,
           keys_secondary: { logic: 'and_any', keys: [] },
           scan_depth: 'same_as_global',
@@ -238,7 +239,7 @@
         name: oItem.pinned ? `[服饰·手动] ${oItem.name}` : `[服饰] ${oItem.name}`,
         enabled: true,
         strategy: {
-          type: oItem.pinned ? 'constant' : 'selective',
+          type: (oItem.pinned || useBaiBaiConst) ? 'constant' : 'selective',
           keys: greenKeys,
           keys_secondary: { logic: 'and_any', keys: [] },
           scan_depth: 'same_as_global',
@@ -278,6 +279,7 @@
   }
 
   async function writeRelayWorldbook(entries) {
+    hasWrittenRelayThisSession = true;
     lastWrittenRelayEntries = Array.isArray(entries)
       ? entries
           .filter((e) => e && e.enabled && !(e.name && e.name.includes('【状态】')))
@@ -290,15 +292,18 @@
       : [];
     if (typeof createOrReplaceWorldbook === 'function') {
       await createOrReplaceWorldbook(RELAY_BOOK_NAME, entries, { render: 'none' });
-      return;
-    }
-    const existing = typeof getWorldbookNames === 'function' ? getWorldbookNames() : [];
-    if (existing.includes(RELAY_BOOK_NAME) && typeof replaceWorldbook === 'function') {
-      await replaceWorldbook(RELAY_BOOK_NAME, entries, { render: 'none' });
-    } else if (typeof createWorldbook === 'function') {
-      await createWorldbook(RELAY_BOOK_NAME, entries);
     } else {
-      throw new Error('未检测到酒馆助手世界书 API');
+      const existing = typeof getWorldbookNames === 'function' ? getWorldbookNames() : [];
+      if (existing.includes(RELAY_BOOK_NAME) && typeof replaceWorldbook === 'function') {
+        await replaceWorldbook(RELAY_BOOK_NAME, entries, { render: 'none' });
+      } else if (typeof createWorldbook === 'function') {
+        await createWorldbook(RELAY_BOOK_NAME, entries);
+      } else {
+        throw new Error('未检测到酒馆助手世界书 API');
+      }
+    }
+    if (typeof isBaiBaiInstalled === 'function' && isBaiBaiInstalled() && cfg.enabled && cfg.autoSelectBook && cfg.baibaiAutoBindWorldbook !== false && typeof ensureRelayWorldbookGlobalActive === 'function') {
+      try { await ensureRelayWorldbookGlobalActive(); } catch {}
     }
   }
 

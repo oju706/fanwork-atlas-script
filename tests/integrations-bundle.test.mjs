@@ -262,6 +262,80 @@ test('integrations/baibai & public-api: 柏宝绘只读入口显隐与扩展总�
   assert.equal(stats.scopeAliasesWorks, 1);
   assert.equal(atlas.atlasPublicApi.searchChars('小孤独').length, 1);
   assert.equal(atlas.atlasPublicApi.getRandomChar('bocchi_the_rock').name, '后藤一里');
+  delete globalThis.STBaiBaiImage;
+});
+
+test('integrations/baibai: 世界书激活检测、自动全局绑定、排除名单拦截、蓝灯防裁剪与 0ms 抢跑门禁', async () => {
+  delete globalThis.STBaiBaiImage;
+  let globalBooks = ['已有主世界书'];
+  globalThis.getGlobalWorldbookNames = () => globalBooks.slice();
+  globalThis.rebindGlobalWorldbooks = async (next) => { globalBooks = next.slice(); };
+
+  const stCtx = {
+    characterId: 0,
+    characters: [{ name: '测试角色卡', data: { extensions: { world: '' } } }],
+    chatMetadata: { world_info: '' },
+    extensionSettings: {
+      baibai_exclude_settings: {
+        excludedWorldNames: ['【同人图鉴_动态绿灯】'],
+        excludedWorldInfoPatterns: ['\\[服饰\\]'],
+        excludedChars: ['测试角色卡'],
+      },
+    },
+  };
+
+  try {
+    const atlas = loadModuleFresh(path.join(ROOT, 'src', 'fanwork-atlas.js'), stCtx);
+    const relayName = atlas.RELAY_BOOK_NAME;
+
+    // 1. 未安装柏宝绘时：自动命中条目保持 selective 绿灯（零影响智绘姬）
+    atlas.buildIndex({
+      version: 'bb-test',
+      volumes: ['蔚蓝档案'],
+      records: [
+        ['砂狼白子', ['砂狼白子'], ['蔚蓝档案'], '砂狼白子正文', 0, 0, 'sunaoookami_shiroko', 'blue_archive'],
+      ],
+      outfits: [],
+    });
+    assert.equal(atlas.isBaiBaiInstalled(), false);
+    const entriesWithoutBb = atlas.buildRelayWorldbookEntries([{ idx: 0, name: '砂狼白子', matchedKeys: ['砂狼白子'], pinned: false }]);
+    assert.equal(entriesWithoutBb[1].strategy.type, 'selective');
+
+    // 2. 安装柏宝绘 API v1 后：自动命中条目升级为 constant 蓝灯防裁剪漏发
+    globalThis.STBaiBaiImage = { apiVersion: 1, getCharacters: () => ({ characters: [] }) };
+    assert.equal(atlas.isBaiBaiInstalled(), true);
+    const entriesWithBb = atlas.buildRelayWorldbookEntries([{ idx: 0, name: '砂狼白子', matchedKeys: ['砂狼白子'], pinned: false }]);
+    assert.equal(entriesWithBb[1].strategy.type, 'constant');
+
+    // 3. 世界书激活检测 + 一键绑定（保留原有全局世界书且幂等）
+    const beforeAct = atlas.inspectRelayWorldbookActivation(stCtx);
+    assert.equal(beforeAct.active, false);
+    assert.equal(beforeAct.canBindGlobal, true);
+    const bindRes1 = await atlas.ensureRelayWorldbookGlobalActive(stCtx);
+    assert.equal(bindRes1.ok, true);
+    assert.equal(bindRes1.changed, true);
+    assert.deepEqual(globalBooks, ['已有主世界书', relayName]);
+    const afterAct = atlas.inspectRelayWorldbookActivation(stCtx);
+    assert.equal(afterAct.active, true);
+    assert.equal(afterAct.scope, 'global');
+    const bindRes2 = await atlas.ensureRelayWorldbookGlobalActive(stCtx);
+    assert.equal(bindRes2.changed, false);
+
+    // 4. 柏宝绘共享排除名单检测（整本排除 + 条目正则命中 + 当前角色排除）
+    const exRes = atlas.inspectBaiBaiExcludes(stCtx, [{ name: '[服饰] 泳装' }]);
+    assert.equal(exRes.bookExcluded, true);
+    assert.deepEqual(exRes.matchedPatterns, ['\\[服饰\\]']);
+    assert.equal(exRes.chatExcluded, true);
+
+    // 5. 静态门禁：收到 AI 回复时检测柏宝绘即 0ms 抢先同步（消除 200ms 竞态）
+    const syncSrc = fs.readFileSync(path.join(ROOT, 'src', 'integrations', 'sync-controller.js'), 'utf8');
+    assert.ok(syncSrc.includes('isBaiBaiInstalled()') && syncSrc.includes("runSync(false, '收到AI回复')"),
+      'sync-controller.js 检测到柏宝绘时必须在 MESSAGE_RECEIVED 上 0ms 抢先同步');
+  } finally {
+    delete globalThis.STBaiBaiImage;
+    delete globalThis.getGlobalWorldbookNames;
+    delete globalThis.rebindGlobalWorldbooks;
+  }
 });
 
 test('assembler & dist 产物等价验收: 模块完整性校验 + dist 单文件 JS 与一键导入 JSON 100% 一致且功能等价', () => {
