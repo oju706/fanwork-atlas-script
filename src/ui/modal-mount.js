@@ -672,15 +672,31 @@
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                 <span id="fg_baibai_backend_badge" class="fg-bb-badge">探测中</span>
                 <button id="fg_baibai_enable_wb" class="fg-btn sm green" type="button" style="display:none;">一键启用世界书</button>
+                <button id="fg_baibai_unbind_wb" class="fg-btn sm sec" type="button" style="display:none;">取消全局挂载</button>
                 <button id="fg_baibai_refresh" class="fg-btn sm sec" type="button">刷新自检</button>
               </div>
             </div>
+            <div style="margin:6px 0 8px;display:flex;flex-direction:column;gap:6px;">
+              <label style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12.5px;font-weight:600;">
+                <span>中转世界书挂载模式（决定主聊是否耗 Token）：</span>
+                <select id="fg_baibai_relay_mode" class="fg-select" style="flex:1 1 210px;min-width:0;">
+                  <option value="off">不自动挂载（默认 · 智绘姬推荐 · 主聊 +0 Token）</option>
+                  <option value="outlet">柏宝绘零消耗模式（推荐 · 主聊 +0 Token · 独立模式即开即用）</option>
+                  <option value="inject">传统注入模式（正文 AI 可见 · ⚠️ 会增加主聊 Token）</option>
+                </select>
+              </label>
+              <div id="fg_baibai_mode_guide" class="fg-bb-item" style="font-size:11.5px;line-height:1.5;"></div>
+              <div id="fg_baibai_macro_row" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 9px;border-radius:8px;background:var(--fg-card-soft);border:1px dashed var(--fg-border);font-size:11.5px;">
+                <span class="fg-muted">柏宝绘「预设模式」专用宏（独立模式无需理会）：</span>
+                <code style="padding:2px 6px;border-radius:6px;background:var(--fg-input);border:1px solid var(--fg-border);user-select:all;">{{outlet::${RELAY_OUTLET_NAME}}}</code>
+                <button id="fg_baibai_copy_macro" class="fg-btn sm sec" type="button">📋 一键复制宏</button>
+              </div>
+              <label id="fg_baibai_const_wrap" style="display:none;align-items:center;gap:6px;font-size:12px;" title="开启后自动命中的中转条目写为蓝灯常驻，避免柏宝绘裁剪单楼正文时二次关键词漏触发">
+                <input id="fg_baibai_const_entries" type="checkbox" /> 自动命中条目写为蓝灯常驻（推荐：防柏宝绘裁剪单楼正文漏发）
+              </label>
+            </div>
             <div id="fg_baibai_wb_line" class="fg-muted" style="font-size:12px;line-height:1.5;"></div>
             <div id="fg_baibai_wb_status" style="margin-top:6px;display:flex;flex-direction:column;gap:5px;"></div>
-            <div class="fg-row" style="margin-top:8px;gap:10px;flex-wrap:wrap;font-size:12px;">
-              <label title="柏宝绘通过酒馆 checkWorldInfo 读取已启用的世界书；开启后检测到柏宝绘时自动将中转世界书启用到全局世界书（未安装柏宝绘时零触发）"><input id="fg_baibai_auto_bind" type="checkbox" /> 自动启用酒馆全局世界书</label>
-              <label title="开启后自动命中的中转条目写为蓝灯常驻，避免柏宝绘裁剪单楼正文时二次关键词漏触发"><input id="fg_baibai_const_entries" type="checkbox" /> 自动命中写蓝灯防裁剪漏发</label>
-            </div>
             <div id="fg_baibai_conflicts" style="margin-top:6px;display:flex;flex-direction:column;gap:5px;"></div>
             <div id="fg_baibai_tips" class="fg-muted" style="margin-top:6px;font-size:11px;line-height:1.45;"></div>
           </div>
@@ -2153,11 +2169,41 @@
         showToast('当前环境缺少酒馆助手世界书绑定 API，请在酒馆世界书面板手动勾选启用', true);
       }
     });
-    modal.querySelector('#fg_baibai_auto_bind')?.addEventListener('change', (e) => {
-      cfg.baibaiAutoBindWorldbook = Boolean(e.target && e.target.checked);
+    modal.querySelector('#fg_baibai_unbind_wb')?.addEventListener('click', async () => {
+      const res = await unbindRelayWorldbookGlobal();
+      if (res && res.ok) {
+        showToast(res.changed ? `✅ 已从酒馆全局世界书移除 ${RELAY_BOOK_NAME}（主聊 +0 Token）` : '当前未挂载到全局世界书');
+        renderBaiBaiPanel(modal);
+      } else {
+        showToast('当前环境缺少酒馆助手世界书解绑 API，请在酒馆世界书面板手动取消勾选', true);
+      }
+    });
+    modal.querySelector('#fg_baibai_copy_macro')?.addEventListener('click', async () => {
+      const m = `{{outlet::${RELAY_OUTLET_NAME}}}`;
+      let ok = false;
+      try { await topWin?.navigator?.clipboard?.writeText?.(m); ok = true; } catch (_) {}
+      if (!ok) {
+        try {
+          const ta = topDoc.createElement('textarea');
+          ta.value = m; ta.style.cssText = 'position:fixed;opacity:0';
+          topDoc.body.appendChild(ta); ta.select(); ok = Boolean(topDoc.execCommand?.('copy')); ta.remove();
+        } catch (_) {}
+      }
+      showToast(ok ? `✅ 已复制 ${m}，贴进柏宝绘生图预设即可 0 Token 生效` : `请手动复制：${m}`, !ok);
+    });
+    modal.querySelector('#fg_baibai_relay_mode')?.addEventListener('change', async (e) => {
+      const v = String(e.target?.value || 'off');
+      cfg.baibaiRelayMode = ['off', 'outlet', 'inject'].includes(v) ? v : 'off';
       saveCfg();
-      if (cfg.baibaiAutoBindWorldbook) runSync(false, '开启柏宝绘自动启用世界书');
-      else renderBaiBaiPanel(modal);
+      if (cfg.baibaiRelayMode === 'off') {
+        try { await unbindRelayWorldbookGlobal(); } catch (_) {}
+        await runSync(true, '关闭柏宝绘挂载');
+        showToast('已关闭自动挂载并解绑全局世界书（主聊 +0 Token）');
+      } else {
+        await runSync(true, cfg.baibaiRelayMode === 'outlet' ? '切换柏宝绘零消耗模式' : '切换柏宝绘传统注入');
+        showToast(cfg.baibaiRelayMode === 'outlet' ? '已开启柏宝绘零消耗模式（主聊 +0 Token）' : '已切换传统注入模式（正文 AI 可见）');
+      }
+      renderBaiBaiPanel(modal);
     });
     modal.querySelector('#fg_baibai_const_entries')?.addEventListener('change', (e) => {
       cfg.baibaiConstantEntries = Boolean(e.target && e.target.checked);
@@ -2170,7 +2216,7 @@
         if (isDestroyed) return;
         try { updatePanelUI(true); } catch (_) {}
         try {
-          if (cfg.enabled && cfg.autoSelectBook && cfg.baibaiAutoBindWorldbook !== false && typeof inspectRelayWorldbookActivation === 'function') {
+          if (typeof getEffectiveBaiBaiRelayMode === 'function' && getEffectiveBaiBaiRelayMode() !== 'off' && cfg.enabled && cfg.autoSelectBook && typeof inspectRelayWorldbookActivation === 'function') {
             const act = inspectRelayWorldbookActivation(getSTContext());
             if (!act.active && act.canBindGlobal) scheduleSync(0, '柏宝绘就绪同步');
           }

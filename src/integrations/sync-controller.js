@@ -155,7 +155,8 @@
       const sigEgg = (typeof eggCfg !== 'undefined' && eggCfg.enabled)
         ? `E:${(typeof eggActiveCurrent !== 'undefined' && eggActiveCurrent && eggActiveCurrent.id) ? eggActiveCurrent.id : 'PENDING'}`
         : 'E:OFF';
-      const sigBb = (typeof isBaiBaiInstalled === 'function' && isBaiBaiInstalled() && cfg.baibaiConstantEntries !== false) ? 'BB:1' : 'BB:0';
+      const bbModeNow = (typeof getEffectiveBaiBaiRelayMode === 'function') ? getEffectiveBaiBaiRelayMode() : 'off';
+      const sigBb = `BB:${bbModeNow}:${(bbModeNow !== 'off' && cfg.baibaiConstantEntries !== false) ? 1 : 0}`;
       const sig = `${sigChars}||${sigOutfits}||${sigEgg}||EN:${cfg.enabled ? 1 : 0}||${sigBb}`;
       if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
       lastMatched = merged;
@@ -177,7 +178,7 @@
           const hasLegacyForceInV3 = expectedForceVal === 'always' && entSel && typeof entSel === 'object' && Object.values(entSel).includes('force');
           if ((cfg.autoSelectBook && !hasBook) || !entSel || typeof entSel !== 'object' || (hasExpectedActive && Object.keys(entSel).length === 0) || hasLegacyForceInV3) chatu8SelectionStale = true;
         }
-        if (typeof isBaiBaiInstalled === 'function' && isBaiBaiInstalled() && cfg.enabled && cfg.autoSelectBook && cfg.baibaiAutoBindWorldbook !== false && typeof inspectRelayWorldbookActivation === 'function') {
+        if (bbModeNow !== 'off' && cfg.enabled && cfg.autoSelectBook && typeof inspectRelayWorldbookActivation === 'function') {
           const bbAct = inspectRelayWorldbookActivation(stCtx);
           if (!bbAct.active && bbAct.canBindGlobal) baibaiBindingStale = true;
         }
@@ -309,8 +310,17 @@
       } catch {}
     };
     if (typeof tavern_events !== 'undefined') {
+      const shouldFastSyncForBaiBai = () => {
+        if (typeof isBaiBaiInstalled !== 'function' || !isBaiBaiInstalled()) return false;
+        if (typeof getEffectiveBaiBaiRelayMode === 'function' && getEffectiveBaiBaiRelayMode() !== 'off') return true;
+        try {
+          return typeof inspectRelayWorldbookActivation === 'function' && inspectRelayWorldbookActivation(getSTContext()).active;
+        } catch {
+          return false;
+        }
+      };
       listen(tavern_events.MESSAGE_RECEIVED, () => {
-        if (typeof isBaiBaiInstalled === 'function' && isBaiBaiInstalled()) {
+        if (shouldFastSyncForBaiBai()) {
           if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
           runSync(false, '收到AI回复');
         } else {
@@ -323,7 +333,7 @@
       });
       listen(tavern_events.MESSAGE_EDITED, () => scheduleSync(250, '编辑消息'));
       listen(tavern_events.MESSAGE_SWIPED, () => {
-        if (typeof isBaiBaiInstalled === 'function' && isBaiBaiInstalled()) {
+        if (shouldFastSyncForBaiBai()) {
           if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
           runSync(false, '切换回复');
         } else {

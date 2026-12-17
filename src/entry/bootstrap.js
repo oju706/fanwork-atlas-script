@@ -79,6 +79,7 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       RELAY_BOOK_NAME,
+      RELAY_OUTLET_NAME,
       cleanTavernText,
       cleanDisplayCharName,
       buildCloudCandidateUrls,
@@ -132,8 +133,11 @@
       setRegionEraFilter: (reg = 'all', era = 'all') => { selectedRegion = reg; selectedEra = era; },
       renderBaiBaiPanel,
       isBaiBaiInstalled,
+      getEffectiveBaiBaiRelayMode,
+      setBaiBaiRelayMode: (mode = 'off') => { cfg.baibaiRelayMode = ['off', 'outlet', 'inject'].includes(mode) ? mode : 'off'; },
       inspectRelayWorldbookActivation,
       ensureRelayWorldbookGlobalActive,
+      unbindRelayWorldbookGlobal,
       inspectBaiBaiExcludes,
       buildRelayWorldbookEntries,
       tagZhLookup,

@@ -200,7 +200,17 @@
       },
     ];
 
-    const useBaiBaiConst = Boolean(typeof isBaiBaiInstalled === 'function' && isBaiBaiInstalled() && cfg.baibaiConstantEntries !== false);
+    const bbRelayMode = (typeof getEffectiveBaiBaiRelayMode === 'function') ? getEffectiveBaiBaiRelayMode() : 'off';
+    const useOutlet = bbRelayMode === 'outlet';
+    const useBaiBaiConst = Boolean(bbRelayMode !== 'off' && cfg.baibaiConstantEntries !== false);
+    const makeEntryPosition = (order) => ({
+      type: useOutlet ? 'outlet' : 'before_character_definition',
+      role: 'system',
+      depth: 4,
+      order,
+    });
+    const extraOutletProps = useOutlet ? { outletName: RELAY_OUTLET_NAME } : {};
+
     if (cfg.sendChars !== false) items.forEach((item, i) => {
       const rec = records[item.idx];
       if (!rec) return;
@@ -219,7 +229,8 @@
           keys_secondary: { logic: 'and_any', keys: [] },
           scan_depth: 'same_as_global',
         },
-        position: { type: 'before_character_definition', role: 'system', depth: 4, order: 100 + uid },
+        position: makeEntryPosition(100 + uid),
+        ...extraOutletProps,
         content: (contentMap && contentMap.get(item.idx)) || rec[3] || '',
         probability: 100,
         recursion: { prevent_incoming: true, prevent_outgoing: true, delay_until: null },
@@ -244,7 +255,8 @@
           keys_secondary: { logic: 'and_any', keys: [] },
           scan_depth: 'same_as_global',
         },
-        position: { type: 'before_character_definition', role: 'system', depth: 4, order: 200 + uid },
+        position: makeEntryPosition(200 + uid),
+        ...extraOutletProps,
         content: (outfitContentMap && outfitContentMap.get(oItem.idx)) || oRec[3] || '',
         probability: 100,
         recursion: { prevent_incoming: true, prevent_outgoing: true, delay_until: null },
@@ -267,7 +279,8 @@
           keys_secondary: { logic: 'and_any', keys: [] },
           scan_depth: 'same_as_global',
         },
-        position: { type: 'before_character_definition', role: 'system', depth: 4, order: 300 + eggUid },
+        position: makeEntryPosition(300 + eggUid),
+        ...extraOutletProps,
         content: buildEggWorldbookContent(eggTarget),
         probability: 100,
         recursion: { prevent_incoming: true, prevent_outgoing: true, delay_until: null },
@@ -302,7 +315,8 @@
         throw new Error('未检测到酒馆助手世界书 API');
       }
     }
-    if (typeof isBaiBaiInstalled === 'function' && isBaiBaiInstalled() && cfg.enabled && cfg.autoSelectBook && cfg.baibaiAutoBindWorldbook !== false && typeof ensureRelayWorldbookGlobalActive === 'function') {
+    const bbModeForBind = (typeof getEffectiveBaiBaiRelayMode === 'function') ? getEffectiveBaiBaiRelayMode() : 'off';
+    if (bbModeForBind !== 'off' && cfg.enabled && cfg.autoSelectBook && typeof ensureRelayWorldbookGlobalActive === 'function') {
       try { await ensureRelayWorldbookGlobalActive(); } catch {}
     }
   }

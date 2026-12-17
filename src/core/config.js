@@ -1,7 +1,8 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.1.3';
+  const SCRIPT_VERSION = '6.1.4';
   const RELAY_BOOK_NAME = '【同人图鉴_动态绿灯】';
+  const RELAY_OUTLET_NAME = 'fanwork_atlas';
   const DB_NAME = 'ST_Fanwork_Greenlight_DB';
   const DB_VERSION = 2;
   const DB_STORE = 'packs';
@@ -49,8 +50,8 @@
     autoSelectBook: true,
     syncKnowledgeBase: true,
     syncDnaSendData: true,  // 自动同步 st-chatu8-dna「发送数据」世界书与条目勾选
-    baibaiAutoBindWorldbook: true, // 检测到柏宝绘时自动将中转世界书启用到酒馆全局世界书（未装柏宝绘时零触发）
-    baibaiConstantEntries: true,   // 检测到柏宝绘时自动命中条目写为蓝灯常驻，防止柏宝绘裁剪单楼正文导致 checkWorldInfo 漏触发
+    baibaiRelayMode: 'off', // 柏宝绘/正文世界书挂载模式：'off'(默认不自动挂载·+0 Token) | 'outlet'(柏宝绘零消耗出口·主聊+0 Token) | 'inject'(传统注入·正文AI可见)
+    baibaiConstantEntries: true,   // 柏宝绘挂载开启时，自动命中条目写为蓝灯常驻防止裁剪漏发
     floatMode: 'edge',      // 'edge' 贴边微条 | 'pill' 扁平胶囊 | 'hidden' 完全隐藏
     floatTopPct: 74,        // 悬浮球纵向位置百分比 (12~88)
     theme: 'light',         // 'light' 浅色 | 'dark' 深色
@@ -108,7 +109,7 @@
         skin: (typeof parsed.skin === 'string' && parsed.skin) ? parsed.skin : DEFAULT_CFG.skin,
         autoCheckScript: parsed.autoCheckScript !== false,
         chatu8FullReplyViewer: parsed.chatu8FullReplyViewer === true,
-        baibaiAutoBindWorldbook: parsed.baibaiAutoBindWorldbook !== false,
+        baibaiRelayMode: ['off', 'outlet', 'inject'].includes(parsed.baibaiRelayMode) ? parsed.baibaiRelayMode : 'off',
         baibaiConstantEntries: parsed.baibaiConstantEntries !== false,
         skipGreeting: parsed.skipGreeting !== false,
         enableOutfits: parsed.enableOutfits !== false,
