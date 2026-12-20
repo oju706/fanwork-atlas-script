@@ -297,7 +297,7 @@
     status.textContent = cache.failed ? '上次检查失败，可手动重试。' :
       (offer ? '发现新版本。' : cache.at ? '上次检查 ' + new Date(cache.at).toLocaleString() : '可随时手动检查正式版。');
     if (typeof isNativeBuild !== 'undefined' && isNativeBuild && typeof setupNativeScriptUpdates === 'function') {
-      setupNativeScriptUpdates({ el, status, revert, cache, save, lock, showOffer, isBusy: () => busy, getOffer: () => offer });
+      setupNativeScriptUpdates({ modal, el, status, revert, cache, save, lock, showOffer, isBusy: () => busy, getOffer: () => offer });
       return;
     }
     async function changeVersion(reverting) {

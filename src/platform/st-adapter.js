@@ -210,9 +210,12 @@
       return Object.entries(entries).map(([uid, raw]) => fromNative(raw, uid));
     }
 
-    async function saveNativeBook(name, items, upsert) {
+    async function saveNativeBook(name, items, upsert, options) {
       if (!Array.isArray(items)) throw new TypeError('世界书条目必须为数组');
-      const optional = upsert ? ['reloadWorldInfoEditor', 'updateWorldInfoList'] : ['reloadWorldInfoEditor'];
+      const skipRender = options?.render === 'none';
+      const optional = upsert
+        ? (skipRender ? ['updateWorldInfoList'] : ['reloadWorldInfoEditor', 'updateWorldInfoList'])
+        : (skipRender ? [] : ['reloadWorldInfoEditor']);
       const api = await ensureWorldInfoModule(['saveWorldInfo'], optional);
       const entries = {};
       for (const [index, item] of items.entries()) {
@@ -224,7 +227,7 @@
       }
       const known = upsert && (await api.getWorldInfoNames?.() ?? worldModule?.world_names);
       await api.saveWorldInfo(name, { ...bookMetadata.get(name), entries }, true);
-      await api.reloadWorldInfoEditor?.(name, true);
+      if (!skipRender) await api.reloadWorldInfoEditor?.(name, false);
       if (upsert && !(Array.isArray(known) ? known.includes(name) : refreshedBooks.has(name))) {
         await api.updateWorldInfoList?.();
         refreshedBooks.add(name);
@@ -233,7 +236,7 @@
     async function replaceWorldbook(name, entries, options) {
       const replace = helper('replaceWorldbook');
       if (replace) return replace(name, entries, options);
-      return saveNativeBook(name, entries, false);
+      return saveNativeBook(name, entries, false, options);
     }
     async function createWorldbook(name, entries = []) {
       const create = helper('createWorldbook');
@@ -253,7 +256,7 @@
       if (helper('createWorldbook')) return createWorldbook(name, entries);
       if (helper('replaceWorldbook')) return replaceWorldbook(name, entries, options);
       // 原生保存可直接建书，首次刷新选择列表即可，无需弹窗或先写空书。
-      return saveNativeBook(name, entries, true);
+      return saveNativeBook(name, entries, true, options);
     }
 
     function getChatMessages(limit, options = {}) {

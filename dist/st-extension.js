@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.4.2';
+const SCRIPT_VERSION = '6.4.3';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -401,9 +401,12 @@ const {entries,...metadata} = data;
 bookMetadata.set(name,metadata);
 return Object.entries(entries).map(([uid,raw]) => fromNative(raw,uid));
 }
-async function saveNativeBook(name,items,upsert) {
+async function saveNativeBook(name,items,upsert,options) {
 if (!Array.isArray(items)) throw new TypeError('世界书条目必须为数组');
-const optional = upsert ? ['reloadWorldInfoEditor','updateWorldInfoList'] :['reloadWorldInfoEditor'];
+const skipRender = options?.render === 'none';
+const optional = upsert
+? (skipRender ? ['updateWorldInfoList'] :['reloadWorldInfoEditor','updateWorldInfoList'])
+:(skipRender ? [] :['reloadWorldInfoEditor']);
 const api = await ensureWorldInfoModule(['saveWorldInfo'],optional);
 const entries = {};
 for (const [index,item] of items.entries()) {
@@ -415,7 +418,7 @@ entries[raw.uid] = raw;
 }
 const known = upsert && (await api.getWorldInfoNames?.() ?? worldModule?.world_names);
 await api.saveWorldInfo(name,{...bookMetadata.get(name),entries},true);
-await api.reloadWorldInfoEditor?.(name,true);
+if (!skipRender) await api.reloadWorldInfoEditor?.(name,false);
 if (upsert && !(Array.isArray(known) ? known.includes(name) :refreshedBooks.has(name))) {
 await api.updateWorldInfoList?.();
 refreshedBooks.add(name);
@@ -424,7 +427,7 @@ refreshedBooks.add(name);
 async function replaceWorldbook(name,entries,options) {
 const replace = helper('replaceWorldbook');
 if (replace) return replace(name,entries,options);
-return saveNativeBook(name,entries,false);
+return saveNativeBook(name,entries,false,options);
 }
 async function createWorldbook(name,entries = []) {
 const create = helper('createWorldbook');
@@ -443,7 +446,7 @@ const names = await helper('getWorldbookNames')?.();
 if (Array.isArray(names) && names.includes(name)) return replaceWorldbook(name,entries,options);
 if (helper('createWorldbook')) return createWorldbook(name,entries);
 if (helper('replaceWorldbook')) return replaceWorldbook(name,entries,options);
-return saveNativeBook(name,entries,true);
+return saveNativeBook(name,entries,true,options);
 }
 function getChatMessages(limit,options = {}) {
 const read = helper('getChatMessages');
@@ -8499,7 +8502,7 @@ showOffer(cache.latest);
 status.textContent = cache.failed ? '上次检查失败，可手动重试。' :
 (offer ? '发现新版本。' :cache.at ? '上次检查 ' + new Date(cache.at).toLocaleString() :'可随时手动检查正式版。');
 if (typeof isNativeBuild !== 'undefined' && isNativeBuild && typeof setupNativeScriptUpdates === 'function') {
-setupNativeScriptUpdates({el,status,revert,cache,save,lock,showOffer,isBusy:() => busy,getOffer:() => offer});
+setupNativeScriptUpdates({modal,el,status,revert,cache,save,lock,showOffer,isBusy:() => busy,getOffer:() => offer});
 return;
 }
 async function changeVersion(reverting) {
@@ -14766,11 +14769,20 @@ if (!eggCfg.enabled || !eggCfg.autoRotateOnImage || eggLocked) return;
 for (const m of muts) {
 for (const node of m.addedNodes) {
 if (!node || node.nodeType !== 1) continue;
-const cls = String(node.className || '');
-const isStartOrImg = /chatu8/i.test(cls)
-|| (node.tagName === 'IMG' && /chatu8|generated|mes_img/i.test(cls))
-|| (node.querySelector && node.querySelector('.chatu8-loading, .chatu8-image-container, img[src*="chatu8"], img[class*="chatu8"]'));
-if (isStartOrImg) {scheduleEggRotateAfterImage('检测到生图任务');return;}
+const cls = typeof node.className === 'string' ? node.className :'';
+if (cls && /chatu8/i.test(cls)) {scheduleEggRotateAfterImage('检测到生图任务');return;}
+if (node.tagName === 'IMG') {
+if (/chatu8|generated|mes_img/i.test(cls) || /chatu8/i.test(String(node.src || ''))) {
+scheduleEggRotateAfterImage('检测到生图任务');
+return;
+}
+continue;
+}
+if (!node.childElementCount) continue;
+if (node.querySelector && node.querySelector('.chatu8-loading, .chatu8-image-container, img[src*="chatu8"], img[class*="chatu8"]')) {
+scheduleEggRotateAfterImage('检测到生图任务');
+return;
+}
 }
 }
 });
@@ -29471,9 +29483,11 @@ toMain:target.toMain,
 shortCommitHash:String(upd.data?.shortCommitHash || '').trim(),
 };
 }
-function setupNativeScriptUpdates({el,status,revert,cache,save,lock,showOffer,isBusy,getOffer}) {
+function setupNativeScriptUpdates({modal,el,status,revert,cache,save,lock,showOffer,isBusy,getOffer}) {
 const reloadBtn = el('reload');
 let nativeRepo = null;
+let repoProbed = false;
+let repoProbing = false;
 function syncRevert(repo) {
 nativeRepo = repo && repo.ok ? repo :null;
 if (!revert) return;
@@ -29483,6 +29497,20 @@ return;
 }
 revert.textContent = isNativeRollbackBranch(nativeRepo.currentBranchName) ? '切回主线 main' :'回退上一稳定版';
 revert.hidden = false;
+}
+function probeRepoLazy() {
+if (repoProbed || repoProbing || isDestroyed) return;
+repoProbing = true;
+detectNativeExtensionRepo().then((repo) => {
+repoProbing = false;
+if (isDestroyed) return;
+repoProbed = Boolean(repo && (repo.ok || repo.status === 403 || repo.status === 404));
+syncRevert(repo);
+if (repo.ok && repo.isGitRepo && isNativeRollbackBranch(repo.currentBranchName) && !getOffer()) {
+const shortHash = repo.currentCommitHash.slice(0,7);
+status.textContent = `当前位于回退分支 ${repo.currentBranchName}${shortHash ? ' (' + shortHash + ')' :''}，随时可切回主线 main。`;
+}
+}).catch(() => {repoProbing = false;});
 }
 reloadBtn?.addEventListener('click',() => {try {topWin.location.reload();} catch {}});
 async function runAction(reverting) {
@@ -29535,23 +29563,22 @@ if (!isDestroyed) lock(false);
 }
 el('install').addEventListener('click',() => runAction(false));
 revert.addEventListener('click',() => runAction(true));
+el('check')?.addEventListener('click',probeRepoLazy);
+modal?.querySelectorAll('.fg-tab[data-tab="settings"], #fg_mobile_settings').forEach((btn) => {
+btn.addEventListener('click',probeRepoLazy);
+});
+let fromHandoff = false;
 try {
 const msg = JSON.parse(topWin.sessionStorage.getItem(RELEASE_HANDOFF));
 if (msg && msg.mode === 'native' && Date.now() - msg.at < 60000) {
 topWin.sessionStorage.removeItem(RELEASE_HANDOFF);
+fromHandoff = true;
 status.textContent = msg.reverting
 ? `已回退到 ${msg.branch || '上一稳定版'}（当前运行 v${SCRIPT_VERSION}）。`
 :`扩展已刷新生效（当前运行 v${SCRIPT_VERSION}）。`;
 }
 } catch {}
-detectNativeExtensionRepo().then((repo) => {
-if (isDestroyed) return;
-syncRevert(repo);
-if (repo.ok && repo.isGitRepo && isNativeRollbackBranch(repo.currentBranchName) && !getOffer()) {
-const shortHash = repo.currentCommitHash.slice(0,7);
-status.textContent = `当前位于回退分支 ${repo.currentBranchName}${shortHash ? ' (' + shortHash + ')' :''}，随时可切回主线 main。`;
-}
-}).catch(() => {});
+if (fromHandoff) probeRepoLazy();
 }
 function syncNativeFloatSwitch() {
 if (cfg.floatMode !== 'hidden') visibleFloatMode = cfg.floatMode;

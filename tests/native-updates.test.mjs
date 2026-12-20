@@ -222,9 +222,17 @@ test('原生扩展内置 24h 更新红点、一键拉取更新、一键回退 pr
   await ready.shift()();
   await flushAsync();
 
-  // 1) 初始化后自动探测到 Git 仓库，显示「回退上一稳定版」按钮
+  // 1) 启动时不主动调用 /api/extensions/version（避免启动期后台 git fetch 卡顿）；切到设置页才懒探测一次
   const revertBtn = doc.getElementById('fg_release_revert');
   const reloadBtn = doc.getElementById('fg_release_reload');
+  assert.equal(apiCalls.filter((c) => c.url === '/api/extensions/version').length, 0);
+  assert.equal(revertBtn.hidden, true);
+  doc.querySelector('.fg-tab[data-tab="settings"]').click();
+  await flushAsync();
+  assert.equal(apiCalls.filter((c) => c.url === '/api/extensions/version').length, 1);
+  doc.querySelector('.fg-tab[data-tab="settings"]').click();
+  await flushAsync();
+  assert.equal(apiCalls.filter((c) => c.url === '/api/extensions/version').length, 1);
   assert.equal(revertBtn.hidden, false);
   assert.equal(revertBtn.textContent, '回退上一稳定版');
   assert.equal(reloadBtn.hidden, true);

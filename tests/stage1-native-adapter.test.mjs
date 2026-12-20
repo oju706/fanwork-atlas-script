@@ -66,11 +66,13 @@ test('原生世界书双向映射保留出口、未知字段、禁用状态和�
   const expected = structuredClone(original);
   expected.entries[0].disable = false;
   Object.assign(expected.entries[12], { disable: true, content: '替换', order: 0, key: ['甲', '丙'], keysecondary: ['丁'] });
-  assert.deepEqual(calls, [['save', '书', expected, true], ['reload', '书', true]]);
+  assert.deepEqual(calls, [['save', '书', expected, true], ['reload', '书', false]]);
+  await st.replaceWorldbook('书', entries, { render: 'none' });
+  assert.deepEqual(calls.slice(2), [['save', '书', expected, true]], 'render:none 静默写入不得触发世界书编辑器 DOM 重绘');
   assert.deepEqual(data, original, '原始缓存不应被就地修改');
   await assert.rejects(st.replaceWorldbook('书', [item, item]), /UID/);
   await assert.rejects(st.replaceWorldbook('书', new Map()), /数组/);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
 
 test('新建空书只落盘和刷新列表，写入柏宝绘中转条目时出口为原生位置 7', async () => {
@@ -93,7 +95,7 @@ test('新建空书只落盘和刷新列表，写入柏宝绘中转条目时出�
   await st.createOrReplaceWorldbook('中转', [entry]);
   const [, name, book, immediate] = calls[2];
   assert.deepEqual([name, immediate], ['中转', true]);
-  assert.deepEqual(calls.slice(3), [['reload', '中转', true], ['list']]);
+  assert.deepEqual(calls.slice(3), [['reload', '中转', false], ['list']]);
   const raw = book.entries[3];
   assert.deepEqual([raw.position, raw.outletName, raw.role, raw.order, raw.depth], [7, 'fanwork_atlas', 0, 104, 4]);
   assert.deepEqual([raw.constant, raw.disable, raw.excludeRecursion, raw.preventRecursion], [true, false, true, true]);
@@ -163,7 +165,7 @@ test('原生优先上下文，缺失方法才动态加载，模块只加载一�
   assert.deepEqual(urls, []);
   await Promise.all([st.ensureWorldInfoModule(), st.replaceWorldbook('书', [])]);
   assert.deepEqual(urls, ['https://example.test/relative/world-info.js', '/scripts/world-info.js']);
-  assert.deepEqual(calls, [['save', '书', { entries: {} }, true], ['reload', '书', true]]);
+  assert.deepEqual(calls, [['save', '书', { entries: {} }, true], ['reload', '书', false]]);
   assert.deepEqual(st.getGlobalWorldbookNames(), ['初选']);
   mod.selected_world_info = ['改选'];
   assert.deepEqual(st.getGlobalWorldbookNames(), ['改选']);
@@ -455,7 +457,7 @@ test('原生产物从原有 IndexedDB 读取角色，收到回复后保存出口
   assert.equal(globalThis.FanworkAtlasAPI.getStats().chars, 1);
   ctx.eventSource.emit('receive');
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls, [['save', relay, true], ['reload', relay, true], ['load', relay], 'settings']);
+  assert.deepEqual(calls, [['save', relay, true], ['load', relay], 'settings']);
   assert.equal(written.entries[0].disable, true);
   const entry = written.entries[1];
   assert.deepEqual([entry.comment, entry.content, entry.disable, entry.constant, entry.position, entry.outletName],

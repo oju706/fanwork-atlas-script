@@ -1,3 +1,9 @@
+# v6.4.3 原生扩展聊天与启动期卡顿彻底修复
+
+- **修复原生扩展后台静默写书强刷世界书 DOM 卡顿**（`src/platform/st-adapter.js`）：原生 `saveNativeBook` 现严格遵守 `{ render: 'none' }`（不再触发 `reloadWorldInfoEditor`），常规写书也将第二参数 `loadIfNotSelected` 从 `true` 修正为 `false`，彻底消除平时每条 AI 回复、切聊天时的全页面世界书编辑器重绘掉帧，也不再强行切换用户当前查看的世界书。
+- **修复原生扩展启动期后台 `git fetch` 卡顿**（`src/entry/native-extension.js`）：`/api/extensions/version` 探测改为进入图鉴「设置」页签时按需懒执行并缓存，酒馆启动和平时聊天 0 次调用后端 Git 进程。
+- **优化彩蛋监听在 AI 流式输出时的 DOM 扫描开销**（`src/eggs/egg-engine.js`）：自动跳过流式输出的叶子纯文本排版节点，减少非生图阶段的无效 `querySelector` 遍历。
+
 # v6.4.2 无侵入 NovelAI V4.5/V5 `Text:` 换行与后缀自动修复
 
 - **零侵入修复智绘姬 NovelAI `Text:` / `teXt:` 吞换行与粘连问题**（`src/director/nai-text.js`，无需修改智绘姬任何文件，兼容 `st-chatu8` v2.8 ~ v3.2.6+）：

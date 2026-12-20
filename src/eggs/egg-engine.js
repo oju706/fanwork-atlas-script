@@ -477,12 +477,21 @@
       for (const m of muts) {
         for (const node of m.addedNodes) {
           if (!node || node.nodeType !== 1) continue;
-          const cls = String(node.className || '');
-          // 既监测生图开始 loading 占位（即使失败也推进），也监测出图节点兜底
-          const isStartOrImg = /chatu8/i.test(cls)
-            || (node.tagName === 'IMG' && /chatu8|generated|mes_img/i.test(cls))
-            || (node.querySelector && node.querySelector('.chatu8-loading, .chatu8-image-container, img[src*="chatu8"], img[class*="chatu8"]'));
-          if (isStartOrImg) { scheduleEggRotateAfterImage('检测到生图任务'); return; }
+          const cls = typeof node.className === 'string' ? node.className : '';
+          if (cls && /chatu8/i.test(cls)) { scheduleEggRotateAfterImage('检测到生图任务'); return; }
+          if (node.tagName === 'IMG') {
+            if (/chatu8|generated|mes_img/i.test(cls) || /chatu8/i.test(String(node.src || ''))) {
+              scheduleEggRotateAfterImage('检测到生图任务');
+              return;
+            }
+            continue;
+          }
+          // AI 流式回复的纯文本叶子排版节点零子元素时直接跳过，避免高频 querySelector 扫描
+          if (!node.childElementCount) continue;
+          if (node.querySelector && node.querySelector('.chatu8-loading, .chatu8-image-container, img[src*="chatu8"], img[class*="chatu8"]')) {
+            scheduleEggRotateAfterImage('检测到生图任务');
+            return;
+          }
         }
       }
     });

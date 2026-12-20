@@ -161,9 +161,11 @@
     };
   }
 
-  function setupNativeScriptUpdates({ el, status, revert, cache, save, lock, showOffer, isBusy, getOffer }) {
+  function setupNativeScriptUpdates({ modal, el, status, revert, cache, save, lock, showOffer, isBusy, getOffer }) {
     const reloadBtn = el('reload');
     let nativeRepo = null;
+    let repoProbed = false;
+    let repoProbing = false;
     function syncRevert(repo) {
       nativeRepo = repo && repo.ok ? repo : null;
       if (!revert) return;
@@ -173,6 +175,20 @@
       }
       revert.textContent = isNativeRollbackBranch(nativeRepo.currentBranchName) ? '切回主线 main' : '回退上一稳定版';
       revert.hidden = false;
+    }
+    function probeRepoLazy() {
+      if (repoProbed || repoProbing || isDestroyed) return;
+      repoProbing = true;
+      detectNativeExtensionRepo().then((repo) => {
+        repoProbing = false;
+        if (isDestroyed) return;
+        repoProbed = Boolean(repo && (repo.ok || repo.status === 403 || repo.status === 404));
+        syncRevert(repo);
+        if (repo.ok && repo.isGitRepo && isNativeRollbackBranch(repo.currentBranchName) && !getOffer()) {
+          const shortHash = repo.currentCommitHash.slice(0, 7);
+          status.textContent = `当前位于回退分支 ${repo.currentBranchName}${shortHash ? ' (' + shortHash + ')' : ''}，随时可切回主线 main。`;
+        }
+      }).catch(() => { repoProbing = false; });
     }
     reloadBtn?.addEventListener('click', () => { try { topWin.location.reload(); } catch {} });
     async function runAction(reverting) {
@@ -225,23 +241,22 @@
     }
     el('install').addEventListener('click', () => runAction(false));
     revert.addEventListener('click', () => runAction(true));
+    el('check')?.addEventListener('click', probeRepoLazy);
+    modal?.querySelectorAll('.fg-tab[data-tab="settings"], #fg_mobile_settings').forEach((btn) => {
+      btn.addEventListener('click', probeRepoLazy);
+    });
+    let fromHandoff = false;
     try {
       const msg = JSON.parse(topWin.sessionStorage.getItem(RELEASE_HANDOFF));
       if (msg && msg.mode === 'native' && Date.now() - msg.at < 60000) {
         topWin.sessionStorage.removeItem(RELEASE_HANDOFF);
+        fromHandoff = true;
         status.textContent = msg.reverting
           ? `已回退到 ${msg.branch || '上一稳定版'}（当前运行 v${SCRIPT_VERSION}）。`
           : `扩展已刷新生效（当前运行 v${SCRIPT_VERSION}）。`;
       }
     } catch {}
-    detectNativeExtensionRepo().then((repo) => {
-      if (isDestroyed) return;
-      syncRevert(repo);
-      if (repo.ok && repo.isGitRepo && isNativeRollbackBranch(repo.currentBranchName) && !getOffer()) {
-        const shortHash = repo.currentCommitHash.slice(0, 7);
-        status.textContent = `当前位于回退分支 ${repo.currentBranchName}${shortHash ? ' (' + shortHash + ')' : ''}，随时可切回主线 main。`;
-      }
-    }).catch(() => {});
+    if (fromHandoff) probeRepoLazy();
   }
 
   function syncNativeFloatSwitch() {
