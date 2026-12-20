@@ -105,10 +105,15 @@ function makeMockJsonResponse(status, body) {
 
 const flushAsync = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-test('原生扩展目录提取、global 回退探测与回退目标分支选择', async () => {
+test('原生扩展目录提取、discover 精确判域零 404 盲猜、旧版回退与回退分支选择', async () => {
   const calls = [];
+  let discoverResp = null;
   const atlas = loadNativeExtensionHelpers({
     fetchImpl: async (url, init) => {
+      if (url === '/api/extensions/discover') {
+        calls.push({ url, method: init.method });
+        return discoverResp || makeMockJsonResponse(404, {});
+      }
       const body = JSON.parse(init.body);
       calls.push({ url, body });
       if (!body.global) return makeMockJsonResponse(404, { error: 'Not found' });
@@ -154,11 +159,32 @@ test('原生扩展目录提取、global 回退探测与回退目标分支选择'
     { branch: 'origin/main', displayName: 'main', toMain: true },
   );
 
-  // global: false 404 时自动回退到 global: true
+  // 1) discover 返回 global 时直接只发 1 次 global:true，绝不盲猜 global:false 触发后端 404 报错弹窗
+  discoverResp = makeMockJsonResponse(200, [{ type: 'global', name: 'third-party/my-atlas' }]);
+  const repoGlobal = await atlas.detectNativeExtensionRepo('http://127.0.0.1:8000/scripts/extensions/third-party/my-atlas/dist/st-extension.js');
+  assert.deepEqual(calls.map((c) => [c.url, c.body?.global ?? null]), [
+    ['/api/extensions/discover', null],
+    ['/api/extensions/version', true],
+  ]);
+  assert.equal(repoGlobal.ok, true);
+  assert.equal(repoGlobal.global, true);
+  assert.equal(repoGlobal.isGitRepo, true);
+
+  // 2) discover 列表非空但不含本扩展时，0 次调用 /api/extensions/version（杜绝 TT 报错弹窗）
+  calls.length = 0;
+  discoverResp = makeMockJsonResponse(200, [{ type: 'local', name: 'third-party/other-ext' }]);
+  const repoMissing = await atlas.detectNativeExtensionRepo('http://127.0.0.1:8000/scripts/extensions/third-party/my-atlas/dist/st-extension.js');
+  assert.deepEqual(calls.map((c) => c.url), ['/api/extensions/discover']);
+  assert.equal(repoMissing.ok, false);
+
+  // 3) 兼容旧环境 discover 不可用时，回退 global:false -> 404 -> global:true
+  calls.length = 0;
+  discoverResp = makeMockJsonResponse(404, {});
   const repo = await atlas.detectNativeExtensionRepo('http://127.0.0.1:8000/scripts/extensions/third-party/my-atlas/dist/st-extension.js');
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].body.global, false);
-  assert.equal(calls[1].body.global, true);
+  const verCalls = calls.filter((c) => c.url === '/api/extensions/version');
+  assert.equal(verCalls.length, 2);
+  assert.equal(verCalls[0].body.global, false);
+  assert.equal(verCalls[1].body.global, true);
   assert.equal(repo.ok, true);
   assert.equal(repo.global, true);
   assert.equal(repo.extensionName, 'my-atlas');
@@ -186,9 +212,13 @@ test('原生扩展内置 24h 更新红点、一键拉取更新、一键回退 pr
     if (String(url).includes('api.github.com/repos/oju706/fanwork-atlas-script/releases/latest')) {
       return makeMockJsonResponse(200, releaseJson);
     }
+    if (url === '/api/extensions/discover') {
+      return makeMockJsonResponse(200, [{ type: 'global', name: 'third-party/fanwork-atlas-script' }]);
+    }
     const body = init.body ? JSON.parse(init.body) : {};
     apiCalls.push({ url: String(url), headers: init.headers, body });
     if (url === '/api/extensions/version') {
+      if (!body.global) return makeMockJsonResponse(404, { error: 'Extension not found in local dir' });
       return makeMockJsonResponse(200, {
         currentBranchName: currentBranch,
         currentCommitHash: '1122334455667788',
@@ -351,6 +381,7 @@ test('原生扩展启动崩溃时自动挂出应急恢复壳，即使已销毁�
   assert.deepEqual(
     apiCalls.map((c) => [c.url, c.body.branch || null]),
     [
+      ['/api/extensions/discover', null],
       ['/api/extensions/version', null],
       ['/api/extensions/branches', null],
       ['/api/extensions/switch', 'origin/prev-stable'],

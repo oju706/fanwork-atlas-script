@@ -1,7 +1,7 @@
 {
-  "version": "6.4.3",
+  "version": "6.4.4",
   "id": "st-fanwork-greenlight-chatu8-v1",
-  "info": "同人图鉴 v6.4.3。彻底修复原生扩展平时聊天与启动期卡顿（严格遵守 render:none 静默写入不再强刷世界书编辑器 DOM、原生扩展版本探测改为进入设置页懒加载、彩蛋监听剪枝流式纯文本节点）；内置 NovelAI V4.5/V5 Text: 换行修复、原生一键更新/回退 prev-stable 与双核/通用预设导演台。",
+  "info": "同人图鉴 v6.4.4。修复 TT 酒馆 / 全局扩展目录中探测版本时盲猜个人目录引发 404 后端报错弹窗（先读取酒馆 extensionTypes / GET /api/extensions/discover 精准判域）；保留无侵入 NovelAI V4.5/V5 Text: 换行修复、静默写书零卡顿与双核/通用预设导演台。",
   "button": {
     "enabled": true,
     "buttons": [

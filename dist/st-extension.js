@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.4.3';
+const SCRIPT_VERSION = '6.4.4';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -29393,11 +29393,59 @@ if (res.status === 404) return '未找到原生扩展目录（请确认扩展安
 const msg = res.data?.error || res.data?.message;
 return msg ? String(msg).slice(0,120) :(res.status ? `${fallback} (HTTP ${res.status})` :fallback);
 }
+async function resolveNativeExtensionScope(extensionName,extUrl = NATIVE_EXT_URL) {
+const lower = String(extensionName || '').toLowerCase();
+const matchName = (id) => {
+const s = String(id || '').toLowerCase();
+return s === lower || s === 'third-party/' + lower;
+};
+if (/^https?:\/\//i.test(String(extUrl || ''))) {
+for (const modUrl of [(() => {try {return new URL('../../../../extensions.js',extUrl).href;} catch {return '';}})(),'/scripts/extensions.js']) {
+if (!modUrl) continue;
+try {
+const mod = await import(modUrl);
+const types = mod?.extensionTypes;
+if (types && typeof types === 'object') {
+const key = Object.keys(types).find(matchName);
+if (key && (types[key] === 'global' || types[key] === 'local')) {
+return {known:true,found:true,global:types[key] === 'global'};
+}
+}
+break;
+} catch {}
+}
+}
+try {
+const headers = getNativeAuthHeaders();
+delete headers['Content-Type'];
+const res = await fetch('/api/extensions/discover',{
+method:'GET',
+headers,
+credentials:'same-origin',
+cache:'no-store',
+});
+if (res.ok) {
+const list = await res.json().catch(() => null);
+if (Array.isArray(list)) {
+const hit = list.find((item) => item && matchName(item.name));
+if (hit && (hit.type === 'global' || hit.type === 'local')) {
+return {known:true,found:true,global:hit.type === 'global'};
+}
+if (list.length > 0) return {known:true,found:false,global:false};
+}
+}
+} catch {}
+return {known:false,found:false,global:false};
+}
 async function detectNativeExtensionRepo(extUrl = NATIVE_EXT_URL) {
 const extensionName = parseNativeExtensionFolder(extUrl);
-let global = false;
-let res = await nativeExtPost('version',{extensionName,global:false},10000);
-if (!res.ok && res.status === 404) {
+const scope = await resolveNativeExtensionScope(extensionName,extUrl);
+if (scope.known && !scope.found) {
+return {ok:false,extensionName,global:false,isGitRepo:false,status:404,error:'当前运行环境未在已安装扩展目录中发现此扩展'};
+}
+let global = scope.known ? scope.global :false;
+let res = await nativeExtPost('version',{extensionName,global},10000);
+if (!scope.known && !res.ok && res.status === 404) {
 const gRes = await nativeExtPost('version',{extensionName,global:true},10000);
 if (gRes.ok || gRes.status !== 404) {res = gRes;global = true;}
 }

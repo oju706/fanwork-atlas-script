@@ -1,3 +1,7 @@
+# v6.4.4 修复全局扩展目录 / TT 酒馆 404 后端误报
+
+- **精准判域消除 `Failed to get extension version: Not found` 误报**（`src/entry/native-extension.js`）：查询扩展版本前，先读取 SillyTavern 前端内存 `extensionTypes` 或调用零报错只读接口 `GET /api/extensions/discover` 确认扩展位于 `global` 还是 `local` 目录再定向请求 `/api/extensions/version`；若当前环境未在已安装目录中发现扩展则不再盲发 `/version`，彻底消灭 TT 酒馆 Android / 全局安装模式下的 404 后端报错弹窗。
+
 # v6.4.3 原生扩展聊天与启动期卡顿彻底修复
 
 - **修复原生扩展后台静默写书强刷世界书 DOM 卡顿**（`src/platform/st-adapter.js`）：原生 `saveNativeBook` 现严格遵守 `{ render: 'none' }`（不再触发 `reloadWorldInfoEditor`），常规写书也将第二参数 `loadIfNotSelected` 从 `true` 修正为 `false`，彻底消除平时每条 AI 回复、切聊天时的全页面世界书编辑器重绘掉帧，也不再强行切换用户当前查看的世界书。
