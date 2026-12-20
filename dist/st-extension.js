@@ -6358,15 +6358,18 @@ return String(raw || '').replace(/^#+\s*/,'').trim();
 }
 function hasOpenCloseSemantics(contents,varName) {
 const key = escapeReg(varName);
-const openRe = new RegExp(`(?:getvar::${key}[^\\r\\n]{0,20}(?:==|!=)\\s*['"]?开['"]?)|(?:==\\s*['"]?开['"]?)`);
-const closeRe = new RegExp(`(?:getvar::${key}[^\\r\\n]{0,20}(?:==|!=)\\s*['"]?关['"]?)|(?:==\\s*['"]?关['"]?)`);
-let hasOpen = false,hasClose = false;
+const zhRe = new RegExp(`getvar::${key}(?:@\\}|\\}\\})?[^\\r\\n]{0,24}(?:==|!=)\\s*['"]?(?:开|关)['"]?|['"]?(?:开|关)['"]?\\s*(?:==|!=)[^\\r\\n]{0,24}getvar::${key}`);
+const nonZhRe = new RegExp(`getvar::${key}(?:@\\}|\\}\\})?[^\\r\\n]{0,24}(?:==|!=)\\s*['"]?(?:true|false|1|0|on|off)['"]?`,'i');
+let hasZh = false;
 for (const c of contents) {
 const masked = maskComments(c);
-if (openRe.test(masked)) hasOpen = true;
-if (closeRe.test(masked)) hasClose = true;
+if (nonZhRe.test(masked)) return false;
+if (zhRe.test(masked)) hasZh = true;
 }
-return hasOpen && hasClose;
+return hasZh;
+}
+function originalKey(presetName,variable) {
+return variable === '生图数量' ? presetName :`${presetName}::${variable}`;
 }
 function resolveEggStateFromControls(controls) {
 for (const c of controls) {
@@ -6428,11 +6431,12 @@ const matches = findSetvarMatches(entry.content,variable);
 if (!matches || matches.length !== 1) {skipped++;continue;}
 const slot = matches[0];
 if (type === 'count') {
-const orig = ctxData.originals?.[ctxData.presetName];
+const origKey = originalKey(ctxData.presetName,variable);
+const orig = ctxData.originals?.[origKey];
 const originalValue = typeof orig === 'string' && orig ? orig :slot.value;
 controls.push({
 id,kind:'count',label:(typeof def.label === 'string' && def.label.trim()) || variable,
-variable,value:slot.value,originalValue,hasProseRuleHint:false,
+variable,value:slot.value,originalValue,origKey,hasProseRuleHint:false,
 entry,slot,isEgg:false,
 });
 watchedItems.push(entry);
@@ -6529,7 +6533,8 @@ if (findGetvarCount(e.content,'生图数量') > 0) hasCountGetvar = true;
 let countHit = null;
 if (countHits.length === 1 && !countHits[0].invalid) {
 countHit = countHits[0];
-const orig = ctxData.originals?.[ctxData.presetName];
+const origKey = originalKey(ctxData.presetName,'生图数量');
+const orig = ctxData.originals?.[origKey];
 const originalValue = typeof orig === 'string' && orig ? orig :countHit.slot.value;
 controls.push({
 id:'gen_count',
@@ -6538,6 +6543,7 @@ label:'生图数量',
 variable:'生图数量',
 value:countHit.slot.value,
 originalValue,
+origKey,
 hasProseRuleHint:!hasCountGetvar,
 entry:countHit.entry,
 slot:countHit.slot,
@@ -6730,7 +6736,7 @@ if (nextVal === ctrl.value) return {changes:[]};
 const nextContent = replaceMacroSpan(ctrl.entry.content,ctrl.slot,nextVal);
 return {
 changes:[{item:ctrl.entry,key:'content',value:nextContent}],
-recordOriginal:{value:ctrl.originalValue},
+recordOriginal:{key:ctrl.origKey,value:ctrl.originalValue},
 undoable:true,
 };
 }
@@ -6977,12 +6983,13 @@ lastUndoMap.delete(current.presetName);
 } else if (undoable && undo.length) {
 lastUndoMap.set(current.presetName,{entries:after.entries,changes:undo});
 }
-if (recordOriginal && current.presetName) {
+if (recordOriginal && (recordOriginal.key || current.presetName)) {
+const origKey = recordOriginal.key || current.presetName;
 if (!cfg.directorOriginals || typeof cfg.directorOriginals !== 'object' || Array.isArray(cfg.directorOriginals)) {
 cfg.directorOriginals = {};
 }
-if (!Object.prototype.hasOwnProperty.call(cfg.directorOriginals,current.presetName)) {
-cfg.directorOriginals[current.presetName] = recordOriginal.value;
+if (!Object.prototype.hasOwnProperty.call(cfg.directorOriginals,origKey)) {
+cfg.directorOriginals[origKey] = recordOriginal.value;
 saveCfgDebounced();
 }
 }
@@ -7655,6 +7662,7 @@ else light = view.schemaWarning ? 'warn' :'ready';
 for (const root of [quick,pane]) root.dataset.dirLight = light;
 quick.hidden = !writable;
 if (collapse) {
+collapse.setAttribute('aria-controls',isDual ? 'fg_dir_quick_bar' :'fg_dir_gen_quick_bar');
 collapse.setAttribute('aria-expanded',String(!collapsed));
 collapse.setAttribute('aria-label',collapsed ? '展开预设快捷卡' :'收起预设快捷卡');
 }
@@ -7767,8 +7775,8 @@ function apply(action) {
 if (!view) return;
 const result = DirectorBridge.commit(view,action);
 if (result.ok) {
-if (action.kind === 'ctrl-count' || action.kind === 'ctrl-restore-original') customCountOpenId = '';
-if (action.kind === 'ctrl-egg-setup') eggSetupOpenId = '';
+if (action.kind === 'ctrl-count' || action.kind === 'ctrl-restore-original' || action.kind === 'ctrl-undo') customCountOpenId = '';
+if (action.kind === 'ctrl-egg-setup' || action.kind === 'ctrl-undo') eggSetupOpenId = '';
 }
 sync(result.view);
 flash(result.message,!result.ok);

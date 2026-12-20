@@ -353,6 +353,7 @@
       for (const root of [quick, pane]) root.dataset.dirLight = light;
       quick.hidden = !writable;
       if (collapse) {
+        collapse.setAttribute('aria-controls', isDual ? 'fg_dir_quick_bar' : 'fg_dir_gen_quick_bar');
         collapse.setAttribute('aria-expanded', String(!collapsed));
         collapse.setAttribute('aria-label', collapsed ? '展开预设快捷卡' : '收起预设快捷卡');
       }
@@ -467,8 +468,8 @@
       if (!view) return;
       const result = DirectorBridge.commit(view, action);
       if (result.ok) {
-        if (action.kind === 'ctrl-count' || action.kind === 'ctrl-restore-original') customCountOpenId = '';
-        if (action.kind === 'ctrl-egg-setup') eggSetupOpenId = '';
+        if (action.kind === 'ctrl-count' || action.kind === 'ctrl-restore-original' || action.kind === 'ctrl-undo') customCountOpenId = '';
+        if (action.kind === 'ctrl-egg-setup' || action.kind === 'ctrl-undo') eggSetupOpenId = '';
       }
       sync(result.view);
       flash(result.message, !result.ok);

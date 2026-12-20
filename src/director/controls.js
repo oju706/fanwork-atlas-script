@@ -143,15 +143,19 @@
 
     function hasOpenCloseSemantics(contents, varName) {
       const key = escapeReg(varName);
-      const openRe = new RegExp(`(?:getvar::${key}[^\\r\\n]{0,20}(?:==|!=)\\s*['"]?开['"]?)|(?:==\\s*['"]?开['"]?)`);
-      const closeRe = new RegExp(`(?:getvar::${key}[^\\r\\n]{0,20}(?:==|!=)\\s*['"]?关['"]?)|(?:==\\s*['"]?关['"]?)`);
-      let hasOpen = false, hasClose = false;
+      const zhRe = new RegExp(`getvar::${key}(?:@\\}|\\}\\})?[^\\r\\n]{0,24}(?:==|!=)\\s*['"]?(?:开|关)['"]?|['"]?(?:开|关)['"]?\\s*(?:==|!=)[^\\r\\n]{0,24}getvar::${key}`);
+      const nonZhRe = new RegExp(`getvar::${key}(?:@\\}|\\}\\})?[^\\r\\n]{0,24}(?:==|!=)\\s*['"]?(?:true|false|1|0|on|off)['"]?`, 'i');
+      let hasZh = false;
       for (const c of contents) {
         const masked = maskComments(c);
-        if (openRe.test(masked)) hasOpen = true;
-        if (closeRe.test(masked)) hasClose = true;
+        if (nonZhRe.test(masked)) return false;
+        if (zhRe.test(masked)) hasZh = true;
       }
-      return hasOpen && hasClose;
+      return hasZh;
+    }
+
+    function originalKey(presetName, variable) {
+      return variable === '生图数量' ? presetName : `${presetName}::${variable}`;
     }
 
     function resolveEggStateFromControls(controls) {
@@ -220,11 +224,12 @@
             if (!matches || matches.length !== 1) { skipped++; continue; }
             const slot = matches[0];
             if (type === 'count') {
-              const orig = ctxData.originals?.[ctxData.presetName];
+              const origKey = originalKey(ctxData.presetName, variable);
+              const orig = ctxData.originals?.[origKey];
               const originalValue = typeof orig === 'string' && orig ? orig : slot.value;
               controls.push({
                 id, kind: 'count', label: (typeof def.label === 'string' && def.label.trim()) || variable,
-                variable, value: slot.value, originalValue, hasProseRuleHint: false,
+                variable, value: slot.value, originalValue, origKey, hasProseRuleHint: false,
                 entry, slot, isEgg: false,
               });
               watchedItems.push(entry);
@@ -327,7 +332,8 @@
         let countHit = null;
         if (countHits.length === 1 && !countHits[0].invalid) {
           countHit = countHits[0];
-          const orig = ctxData.originals?.[ctxData.presetName];
+          const origKey = originalKey(ctxData.presetName, '生图数量');
+          const orig = ctxData.originals?.[origKey];
           const originalValue = typeof orig === 'string' && orig ? orig : countHit.slot.value;
           controls.push({
             id: 'gen_count',
@@ -336,6 +342,7 @@
             variable: '生图数量',
             value: countHit.slot.value,
             originalValue,
+            origKey,
             hasProseRuleHint: !hasCountGetvar,
             entry: countHit.entry,
             slot: countHit.slot,
@@ -541,7 +548,7 @@
         const nextContent = replaceMacroSpan(ctrl.entry.content, ctrl.slot, nextVal);
         return {
           changes: [{ item: ctrl.entry, key: 'content', value: nextContent }],
-          recordOriginal: { value: ctrl.originalValue },
+          recordOriginal: { key: ctrl.origKey, value: ctrl.originalValue },
           undoable: true,
         };
       }

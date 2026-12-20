@@ -246,6 +246,27 @@ test('通用适配边界：注释内变量忽略、多声明冲突拒写、独�
   assert.equal(r2.ok, true);
   assert.equal(commentPreset.entries[1].enabled, true);
 
+  // 孤儿彩蛋若仅比较 true/false，不得误判为开/关补写；仅单边 == 开 则允许安全补写
+  const boolEggPreset = {
+    entries: [
+      { id: 'b0', name: '配置', enabled: true, triggerMode: 'always', content: '{@setvar::生图数量::2@}' },
+      { id: 'b1', name: '规则', enabled: true, triggerMode: 'always', content: '{@if {@getvar::气泡开关@} == 开@}x{@/if@}\n{@if {@getvar::彩蛋开关@} == true@}y{@/if@}' },
+    ],
+  };
+  h.settings.test_context_profiles['布尔彩蛋'] = boolEggPreset;
+  h.settings.llm_request_type_configs.image_gen.context_profile = '布尔彩蛋';
+  assert.equal(capture().controls.some(c => c.isEgg), false, '彩蛋比较 true/false 且仅有无关气泡==开 时绝不误判补写');
+
+  const singleBranchEgg = {
+    entries: [
+      { id: 's0', name: '配置', enabled: true, triggerMode: 'always', content: '{@setvar::生图数量::2@}' },
+      { id: 's1', name: '规则', enabled: true, triggerMode: 'always', content: '{@if {@getvar::彩蛋开关@} == 开@}生成彩蛋{@/if@}' },
+    ],
+  };
+  h.settings.test_context_profiles['单分支开彩蛋'] = singleBranchEgg;
+  h.settings.llm_request_type_configs.image_gen.context_profile = '单分支开彩蛋';
+  assert.equal(capture().controls.some(c => c.kind === 'egg-setup'), true, '仅判断 彩蛋开关==开 也应识别为安全可配置');
+
   // 多重声明冲突拒写
   const dupPreset = {
     entries: [{ id: 'd0', name: '重复', enabled: true, triggerMode: 'always', content: '{@setvar::生图数量::1@}\n{@setvar::生图数量::2@}' }],

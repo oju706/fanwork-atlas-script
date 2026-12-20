@@ -183,12 +183,13 @@
       } else if (undoable && undo.length) {
         lastUndoMap.set(current.presetName, { entries: after.entries, changes: undo });
       }
-      if (recordOriginal && current.presetName) {
+      if (recordOriginal && (recordOriginal.key || current.presetName)) {
+        const origKey = recordOriginal.key || current.presetName;
         if (!cfg.directorOriginals || typeof cfg.directorOriginals !== 'object' || Array.isArray(cfg.directorOriginals)) {
           cfg.directorOriginals = {};
         }
-        if (!Object.prototype.hasOwnProperty.call(cfg.directorOriginals, current.presetName)) {
-          cfg.directorOriginals[current.presetName] = recordOriginal.value;
+        if (!Object.prototype.hasOwnProperty.call(cfg.directorOriginals, origKey)) {
+          cfg.directorOriginals[origKey] = recordOriginal.value;
           saveCfgDebounced();
         }
       }
