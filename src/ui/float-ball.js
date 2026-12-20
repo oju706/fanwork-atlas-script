@@ -143,10 +143,15 @@
     else {
       syncViewportBox();
       updatePanelUI(true);
-      if (activeTab === 'works') { renderWorkChips(); renderCharList(); }
-      else if (activeTab === 'outfits' && typeof renderOutfitTab === 'function') { renderOutfitTab(); }
-      else if (activeTab === 'eggs' && typeof renderEggTab === 'function') { renderEggTab(); }
-      else if (activeTab === 'moyutai' && typeof moyutaiArmGenerateGuard === 'function') { moyutaiArmGenerateGuard(600); }
+      const modal = topDoc.getElementById(MODAL_ID);
+      const target = cfg.rememberLastTab ? cfg.lastActiveTab : 'status';
+      const tab = Array.from(modal.querySelectorAll('.fg-tab')).find(el => el.dataset.tab === target && el.style.display !== 'none');
+      if (activeTab !== (tab?.dataset.tab || 'status')) {
+        (tab || modal.querySelector('.fg-tab[data-tab="status"]'))?.click();
+      } else if (activeTab === 'director' || activeTab === 'status') renderDirectorTab();
+      else if (activeTab === 'works') { renderWorkChips(); renderCharList(); }
+      else if (activeTab === 'eggs') { renderEggTab(); }
+      else if (activeTab === 'moyutai') { moyutaiArmGenerateGuard(600); }
       bd.classList.add('open');
       OverlayStack.push('atlas-modal', closeModal, () => Boolean(topDoc.getElementById(BACKDROP_ID)?.classList.contains('open')));
       const fb = topDoc.getElementById(FLOAT_ID);
@@ -158,7 +163,7 @@
 
   function closeModal() {
     OverlayStack.remove('atlas-modal');
-    topDoc.getElementById('fg_nav_sheet')?.close?.();
+    closeDirectorHelp();
     if (searchHaystackBuilt) { searchHaystack = []; searchHaystackBuilt = false; }
     outfitHaystack = [];
     charFoldCacheKey = ''; charFoldCacheGroups = null;

@@ -2209,25 +2209,6 @@
   }
 }
 @media (max-width: 899px) {
-  /* 手机端顶栏极限瘦身：外层 7 项主导航（状态/作品/服装/彩蛋/摸鱼台/设置/说明）等分一屏全显，零横滑 */
-  #__MODAL_ID__.fg-mode-moyutai .fg-hd {
-    padding: 6px 8px 4px !important;
-  }
-  #__MODAL_ID__.fg-mode-moyutai .fg-tabs {
-    display: grid !important;
-    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
-    overflow-x: visible !important;
-    padding: 3px 3px !important;
-    gap: 2px !important;
-  }
-  #__MODAL_ID__.fg-mode-moyutai .fg-tab {
-    min-width: 0 !important;
-    white-space: nowrap !important;
-    justify-content: center !important;
-    padding: 5px 1px !important;
-    font-size: 11px !important;
-    gap: 2px !important;
-  }
   .fg-nai-badge {
     padding: 2px 6px !important;
     font-size: 10.5px !important;
@@ -2304,11 +2285,6 @@
   }
   #fg_m_char_pos_ta {
     min-height: 190px !important;
-  }
-}
-@media (max-width: 420px) {
-  #__MODAL_ID__.fg-mode-moyutai .fg-tab svg {
-    display: none !important;
   }
 }
 .fg-guide-box {

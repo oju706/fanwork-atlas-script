@@ -331,6 +331,7 @@
 
       pane.innerHTML = `
         <input type="file" id="fg_egg_file_input" multiple style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;"/>
+        ${directorEggLinkHtml()}
         <div class="fg-egg-card">
           <div class="fg-egg-head">
             <strong style="font-size:14px;">生图随机彩蛋（智绘姬绿灯融合）</strong>

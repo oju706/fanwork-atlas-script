@@ -245,7 +245,7 @@
     function showOffer(release) {
       offer = release && newerScriptVersion(release.version, SCRIPT_VERSION) && release.version !== cache.skip ? release : null;
       el('offer').hidden = !offer;
-      modal.querySelectorAll('.fg-tab[data-tab="settings"], #fg_nav_more, [data-section="settings"]').forEach(btn => {
+      modal.querySelectorAll('.fg-tab[data-tab="settings"], #fg_mobile_settings').forEach(btn => {
         btn.classList.toggle('fg-has-update', Boolean(offer));
       });
       if (offer) {

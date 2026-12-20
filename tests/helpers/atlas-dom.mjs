@@ -18,6 +18,7 @@ export function setupTestDom() {
         if (i >= 0) list.splice(i, 1);
       },
       dispatchEvent(ev) {
+        if (!ev.target) ev.target = this;
         for (const it of list.slice()) { if (it.type === ev.type) { it.fn(ev); if (ev._stopImm) break; } }
         return true;
       },
@@ -65,20 +66,21 @@ export function setupTestDom() {
         let m; const re = /<([a-zA-Z0-9]+)\b([^>]*)>/g;
         while ((m = re.exec(htmlStr)) !== null) {
           const idM = m[2].match(/\bid="([^"]+)"/);
-          if (!idM && m[1].toLowerCase() !== 'button') continue;
+          if (!idM && m[1].toLowerCase() !== 'button' && !m[2].includes('data-dir-')) continue;
           const ch = makeEl(m[1]); if (idM) ch.id = idM[1];
-          const dt = m[2].match(/\bdata-tab="([^"]+)"/); if (dt) ch.setAttribute('data-tab', dt[1]);
-          const dp = m[2].match(/\bdata-pane="([^"]+)"/); if (dp) ch.setAttribute('data-pane', dp[1]);
+          for (const [, name, value] of m[2].matchAll(/\b(data-[\w-]+)="([^"]*)"/g)) ch.setAttribute(name, value);
+          if (/\shidden\b/.test(m[2])) ch.hidden = true;
           const cm = m[2].match(/\bclass="([^"]+)"/); if (cm) { ch.className = cm[1]; cm[1].split(/\s+/).filter(Boolean).forEach((c) => ch.classList.add(c)); }
           this.appendChild(ch);
         }
-        for (const cn of ['fg-tabs', 'fg-body', 'fg-menu-grid', 'fg-cast-foot', 'fg-kpi-label', 'fg-cast-empty']) {
+        for (const cn of ['fg-tabs', 'fg-body', 'fg-cast-foot', 'fg-kpi-label', 'fg-cast-empty']) {
           if (htmlStr.includes(cn) && !this.children.some((c) => c.classList.contains(cn))) { const b = makeEl('div'); b.classList.add(cn); this.appendChild(b); }
         }
       },
     };
     const matchS = (n, s) => (s[0] === '#' && !/[\s.\[:]/.test(s)) ? n.id === s.slice(1)
       : (s[0] === '.' && !/[\s#\[:]/.test(s)) ? n.classList.contains(s.slice(1))
+      : /^\[data-[\w-]+\]$/.test(s) ? n.getAttribute(s.slice(1, -1)) !== null
       : s === 'button' ? n.tagName === 'BUTTON'
       : /^\.fg-tab\[data-tab="([^"]+)"\]$/.test(s) ? (n.classList.contains('fg-tab') && n.dataset.tab === s.match(/"([^"]+)"/)[1]) : false;
     const walk = (rn, sel, all = false, acc = []) => {
@@ -88,6 +90,10 @@ export function setupTestDom() {
     };
     el.querySelector = (s) => (s[0] === '#' && !/[\s.\[:]/.test(s)) ? ((byId.get(s.slice(1)) && el.contains(byId.get(s.slice(1)))) ? byId.get(s.slice(1)) : null) : (walk(el, s, false)[0] || null);
     el.querySelectorAll = (s) => walk(el, s, true);
+    el.closest = (s) => {
+      for (let n = el; n; n = n.parentNode) if (matchS(n, s)) return n;
+      return null;
+    };
     return el;
   };
   const doc = {

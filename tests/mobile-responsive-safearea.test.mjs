@@ -62,7 +62,11 @@ test('安全区变量完备：四向 safe-area 与 TT 软键盘 --tt-ime-bottom 
   }
 
   // 所有底部抽屉与导航均应使用安全区变量
-  assert.ok(interfaceCss.includes('#fg_nav_sheet') && /#fg_nav_sheet[\s\S]*?--fg-safe-bottom/.test(interfaceCss));
+  const bottom = extractMediaBlocks(interfaceCss, /@media\s*\(max-width:899px\)/).join('\n');
+  assert.doesNotMatch(interfaceCss, /fg_nav_(?:sheet|more)/);
+  assert.match(bottom, /\.fg-hd \.fg-tabs\s*\{[^}]*grid-auto-flow:\s*column[^}]*grid-auto-columns:\s*minmax\(0,\s*1fr\)[^}]*--fg-safe-bottom/);
+  assert.match(bottom, /\.fg-tabs \.fg-tab\s*\{[^}]*min-height:52px/);
+  assert.match(bottom, /\.fg-kb-open \.fg-hd \.fg-tabs/);
   assert.ok(/\.fg-wb-side\.sheet-open[\s\S]*?--fg-safe-bottom/.test(stylesCss));
   assert.ok(/\.fg-vs-panel[\s\S]*?--fg-safe-bottom/.test(stylesCss));
   assert.ok(/\.fg-egg-detail-sheet[\s\S]*?--fg-safe-bottom/.test(eggUiJs));

@@ -304,6 +304,9 @@
       createOrReplaceWorldbook, getChatMessages, eventOn, destroy,
       getLastMessageId: () => helper('getLastMessageId')?.() ?? ((getContext()?.chat?.length ?? 0) - 1),
       getButtonEvent: (name) => helper('getButtonEvent')?.(name),
+      canSaveSettings(ctx = getContext()) {
+        return typeof ctx?.saveSettingsDebounced === 'function' || typeof helper('builtin')?.saveSettings === 'function';
+      },
       saveSettings(ctx = getContext()) {
         if (typeof ctx?.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced();
         else helper('builtin')?.saveSettings?.();

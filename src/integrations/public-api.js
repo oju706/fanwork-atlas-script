@@ -28,6 +28,7 @@
     },
     list() { return this._reg.slice(); },
   };
+  AtlasTabs.register({ id: 'director', label: '预设', title: '正文生图预设' });
   const CONFIG_SCHEMA = [
     { key: 'enabled', type: 'boolean', default: true, label: '启用自动绿灯扫描' },
     { key: 'enableOutfits', type: 'boolean', default: true, label: '启用独立服装区' },

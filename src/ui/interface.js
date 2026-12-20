@@ -12,7 +12,7 @@
     pulse:'M2 12h4l3-9 5 18 3-9h5',
     pin:'m15 3 6 6-3 1-5 5v4L5 11h4l5-5ZM9 15l-6 6',
     stop:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM6 6l12 12',
-    more:'M4 11h1v1H4ZM11.5 11h1v1h-1ZM19 11h1v1h-1Z',
+    sliders:'M3 5h3m4 0h11M3 12h11m4 0h3M3 19h5m4 0h9M10 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0m8 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0m-6 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
     check:'M4 12l5 5L20 6',
     book:'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14',
     link:'M9 15l6-6m-5-2 3-3a5 5 0 1 1 7 7l-3 3m-3 3-3 3a5 5 0 1 1-7-7l3-3',
@@ -91,11 +91,9 @@
   }
 
   function setupAtlasNavigation(modal) {
-    const tabs = modal.querySelector('.fg-tabs');
     const body = modal.querySelector('.fg-body');
-    const all = Array.from(tabs.querySelectorAll('.fg-tab'));
-    const isExtra = key => ['eggs', 'settings', 'guide', 'baibai'].includes(key);
-    const go = key => all.find(el => el.dataset.tab === key)?.click();
+    const all = Array.from(modal.querySelectorAll('.fg-tab'));
+    const go = key => (all.find(el => el.dataset.tab === key && el.style.display !== 'none') || all[0])?.click();
     let studioReturn = 'status';
     const offsets = new Map();
     modal.querySelector('#fg_mobile_search').addEventListener('click', () => modal.querySelector('#fg_cmd_jump').click());
@@ -104,56 +102,18 @@
       select.value = option.dataset.swatch;
       select.dispatchEvent(new topWin.Event('change'));
     }]]);
-    const more = topDoc.createElement('button');
-    more.type = 'button';
-    more.id = 'fg_nav_more';
-    more.setAttribute('aria-haspopup', 'dialog');
-    more.setAttribute('aria-controls', 'fg_nav_sheet');
-    more.innerHTML = atlasIcon('more') + '<span>更多</span>';
-    tabs.appendChild(more);
-    const sheet = topDoc.createElement('dialog');
-    sheet.id = 'fg_nav_sheet';
-    sheet.setAttribute('aria-label', '更多功能');
-    sheet.innerHTML = '<div class="fg-row"><strong>更多功能</strong><button type="button" class="fg-ui-button">关闭</button></div><div class="fg-menu-grid"></div>';
-    modal.appendChild(sheet);
-    const dismiss = () => {
-      OverlayStack.remove('nav-sheet');
-      if (sheet.open && typeof sheet.close === 'function') sheet.close();
-      else sheet.removeAttribute('open');
-      more.setAttribute('aria-expanded', 'false');
-    };
-    sheet.addEventListener('close', () => { OverlayStack.remove('nav-sheet'); more.setAttribute('aria-expanded', 'false'); });
-    sheet.querySelector('button').addEventListener('click', dismiss);
-    bindBottomSheetSwipeDismiss(sheet, dismiss);
+    modal.querySelector('#fg_mobile_help').addEventListener('click', () => go('guide'));
+    modal.querySelector('#fg_mobile_settings').addEventListener('click', () => go('settings'));
+    modal.querySelector('#fg_settings_guide').addEventListener('click', () => go('guide'));
+    for (const button of modal.querySelectorAll('[data-theme-option]')) {
+      button.addEventListener('click', () => {
+        const select = modal.querySelector('#fg_theme_sel');
+        select.value = button.dataset.themeOption;
+        select.dispatchEvent(new topWin.Event('change'));
+      });
+    }
     modal.addEventListener('focusin', () => { setTimeout(syncViewportBox, 40); });
     modal.addEventListener('focusout', () => { setTimeout(syncViewportBox, 80); });
-    sheet.addEventListener('click', e => {
-      if (e.target !== sheet) return;
-      const r = sheet.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dismiss();
-    });
-    more.addEventListener('click', () => {
-      const grid = sheet.querySelector('.fg-menu-grid');
-      grid.replaceChildren();
-      const choices = all.filter(el => isExtra(el.dataset.tab) && el.style.display !== 'none');
-      for (const target of choices) {
-        const button = topDoc.createElement('button');
-        button.type = 'button';
-        button.className = 'fg-ui-button';
-        button.dataset.section = target.dataset.tab;
-        button.classList.toggle('fg-has-update', target.classList.contains('fg-has-update'));
-        const image = target.querySelector('svg')?.cloneNode(true);
-        if (image) button.appendChild(image);
-        button.append(target.textContent.trim());
-        if (target.classList.contains('active')) button.setAttribute('aria-current', 'page');
-        button.addEventListener('click', () => { dismiss(); target.click(); });
-        grid.appendChild(button);
-      }
-      if (typeof sheet.showModal === 'function') sheet.showModal();
-      else sheet.setAttribute('open', '');
-      more.setAttribute('aria-expanded', 'true');
-      OverlayStack.push('nav-sheet', dismiss, () => Boolean(sheet.open || (typeof sheet.getAttribute === 'function' && sheet.getAttribute('open') !== null)));
-    });
     modal.querySelector('#fg_studio_back').addEventListener('click', () => go(studioReturn));
     modal.querySelector('#fg_daynight').addEventListener('click', () => {
       cfg.theme = cfg.theme === 'dark' ? 'light' : 'dark';
@@ -169,7 +129,16 @@
           if (activeTab === next) body.scrollTop = offsets.get(next) || 0;
         });
       }
-      more.classList.toggle('active', isExtra(next));
+      // 挂载时仅初始化 aria-current，不能用初始状态页覆盖上次保存的入口。
+      if (prev !== next && cfg.rememberLastTab && cfg.lastActiveTab !== next) {
+        cfg.lastActiveTab = next;
+        saveCfgDebounced();
+      }
+      for (const [id, key] of [['fg_mobile_settings', 'settings'], ['fg_mobile_help', 'guide']]) {
+        const el = modal.querySelector('#' + id);
+        if (key === next) el.setAttribute('aria-current', 'page');
+        else el.removeAttribute('aria-current');
+      }
       for (const el of all) {
         if (el.dataset.tab === next) el.setAttribute('aria-current', 'page');
         else el.removeAttribute('aria-current');
@@ -186,6 +155,10 @@
     const night = modal.querySelector('#fg_daynight');
     night.title = cfg.theme === 'dark' ? '切到浅色' : '切到深色';
     night.setAttribute('aria-label', night.title);
+    modal.querySelector('#fg_remember_tab').checked = cfg.rememberLastTab;
+    for (const button of modal.querySelectorAll('[data-theme-option]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.themeOption === cfg.theme));
+    }
     for (const option of modal.querySelectorAll('[data-swatch]')) option.setAttribute('aria-pressed',String(option.dataset.swatch === skin.id));
     const power = modal.querySelector('#fg_power_quick');
     power.textContent = cfg.enabled ? '运行中' : '已暂停';

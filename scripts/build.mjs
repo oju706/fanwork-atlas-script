@@ -72,6 +72,10 @@ for (const [target, source] of [['jsr', content], ['native', nativeContent]]) {
   if (!source.includes(mVer[0]) || !source.includes(`const __FANWORK_ATLAS_BUILD_TARGET__ = '${target}'`)) {
     throw new Error(`${target} 构建目标或版本不一致`);
   }
+  const styles = target === 'native' ? nativeCss : source;
+  if (!styles.includes('.fg-director') || !['DirectorDualCore', 'DirectorBridge', 'DirectorHelp', 'mountDirector'].every(name => source.includes(name))) {
+    throw new Error(`${target} 导演台模块或样式装配不完整`);
+  }
   for (const guard of REDLINE_GUARDS) {
     if (!guard.pattern.test(source)) throw new Error(`${target} 红线防护缺失：${guard.name}`);
   }

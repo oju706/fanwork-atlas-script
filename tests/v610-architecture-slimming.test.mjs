@@ -230,8 +230,16 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   const V600_BASELINE_BYTES = 1626305;
   const distJsPath = path.join(ROOT, 'dist', `同人图鉴_v${meta.version}_绿灯动态联动.js`);
   const distContent = fs.readFileSync(distJsPath, 'utf8');
-  const savedBytes = V600_BASELINE_BYTES - Buffer.byteLength(distContent, 'utf8');
-  assert.ok(savedBytes >= 180 * 1024, `v6.1.0 应较 v6.0.0 至少瘦身 180 KB，实际 ${(savedBytes / 1024).toFixed(1)} KB`);
+  // 对 v6.3 独立新增的导演台单独核算。按实际内联字节扣除，仍严格限制原图鉴体积。
+  const { slimJsSafe, minifyCssSafe, MODULE_MANIFEST } = require('../src/assembler.js');
+  const source = rel => fs.readFileSync(path.join(ROOT, 'src', rel), 'utf8').replace(/\r\n/g, '\n');
+  const director = MODULE_MANIFEST.filter(rel => rel.startsWith('director/')).map(rel => slimJsSafe(source(rel), { compact: true }));
+  director.push(JSON.stringify(minifyCssSafe(source('director/director.css'))).slice(1, -1));
+  for (const chunk of director) assert.ok(chunk.length && distContent.includes(chunk), '只能扣除实际内联的导演台代码');
+  const directorBytes = Buffer.byteLength(director.join(''), 'utf8');
+  const savedBytes = V600_BASELINE_BYTES - (Buffer.byteLength(distContent, 'utf8') - directorBytes);
+  assert.ok(directorBytes <= 80 * 1024, '导演台（含完整说明和样式）预算 80 KB，实际 ' + directorBytes);
+  assert.ok(savedBytes >= 180 * 1024, `原图鉴应较 v6.0.0 至少瘦身 180 KB，实际 ${(savedBytes / 1024).toFixed(1)} KB`);
 
   assert.match(distContent, /const\s+RE_SKIN_PAREN_GLOBAL\s*=/);
   assert.match(distContent, /Object\.prototype\.hasOwnProperty\.call\(wtMap,\s*baseName\)/);

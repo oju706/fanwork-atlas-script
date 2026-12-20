@@ -401,10 +401,9 @@
 }
 #__MODAL_ID__ .fg-close:hover { background: rgba(128, 128, 128, 0.18); }
 
-/* 海报下划线式 4 栏导航（更通透、高级，告别厚重灰盒） */
+/* 导航列数跟随可见页签。 */
 #__MODAL_ID__ .fg-tabs {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 2px;
   position: relative;
   z-index: 1;
@@ -1042,9 +1041,6 @@
   #__MODAL_ID__ .fg-work-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 }
 /* v3.6.0 结构与排版精修：单行导航、去重套框、4pt 呼吸留白、单一滚动与移动端安全区 */
-#__MODAL_ID__ .fg-tabs { flex-wrap: nowrap !important; overflow-x: auto !important; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-#__MODAL_ID__ .fg-tabs::-webkit-scrollbar { display: none; }
-#__MODAL_ID__ .fg-tab { flex: 0 0 auto; white-space: nowrap; }
 #__MODAL_ID__ .fg-work-card { padding: 11px 12px !important; border-radius: 12px !important; gap: 6px !important; }
 #__MODAL_ID__ .fg-wc-name { font-size: 13.5px !important; font-weight: 600 !important; line-height: 1.38 !important; letter-spacing: -0.01em; }
 #__MODAL_ID__ .fg-wc-meta { margin-top: 2px; font-size: 11.5px !important; }
@@ -1324,15 +1320,6 @@
     padding: 12px 12px 10px !important;
     gap: 9px !important;
   }
-  #__MODAL_ID__ .fg-tabs {
-    grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
-    align-items: center;
-    background: var(--fg-card-soft);
-    border: 1px solid var(--fg-border);
-    border-radius: 12px;
-    padding: 3px;
-    gap: 3px;
-  }
   #__MODAL_ID__ .fg-tab {
     border-bottom: none !important;
     border-radius: 9px;
@@ -1355,19 +1342,6 @@
   }
   #__MODAL_ID__[data-skin="prichan-live"].dark .fg-tab.active {
     color: #ffd43b !important;
-  }
-  #__MODAL_ID__ .fg-cmd-jump {
-    display: inline-flex;
-    position: relative;
-    padding: 5px 9px;
-    margin: 0;
-    border-radius: 9px;
-    justify-content: center;
-    flex-shrink: 0;
-  }
-  #__MODAL_ID__ .fg-cmd-jump .fg-cmd-txt,
-  #__MODAL_ID__ .fg-cmd-jump .fg-kbd {
-    display: none;
   }
   #__MODAL_ID__ .fg-kpi-grid {
     gap: 7px;
@@ -1423,15 +1397,6 @@
     -webkit-font-smoothing: auto;
   }
   #__MODAL_ID__ .fg-pane.active { animation: none; }
-  #__MODAL_ID__ .fg-tabs {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  #__MODAL_ID__ .fg-tab {
-    padding: 8px 16px 10px;
-    flex: 0 0 auto;
-  }
   #__MODAL_ID__ .fg-body {
     padding: 16px 22px 22px !important;
   }

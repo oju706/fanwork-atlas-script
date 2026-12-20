@@ -7,6 +7,7 @@
     try { if (typeof PersistStore !== 'undefined') { PersistStore.flushAll(); PersistStore.cancelAll(); } } catch {}
     try { if (typeof OverlayStack !== 'undefined') OverlayStack.clear(); } catch {}
     isDestroyed = true;
+    cleanupDirector();
     try { lifecycleAbort.abort(); } catch {}
     if (!isNativeBuild) cancelScriptCheck();
     try { removeAtlasWindowListeners(); } catch {}
@@ -80,6 +81,7 @@
   if (isAtlasCommonJS) {
     module.exports = {
       stAdapter,
+      DirectorDualCore, DirectorBridge, DirectorHelp, renderDirectorTab, directorEggLinkHtml,
       RELAY_BOOK_NAME,
       RELAY_OUTLET_NAME,
       cleanTavernText,

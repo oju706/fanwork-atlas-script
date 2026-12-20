@@ -28,7 +28,8 @@ const WORKER_REL_PATH = 'worker/scan-worker.js';
 const STYLES_REL_PATH = 'ui/styles.css';
 const MOYUTAI_CSS_REL_PATH = 'eggs/moyutai.css';
 const NATIVE_STYLE = 'ui/native-extension.css';
-const UI_STYLES = [STYLES_REL_PATH, 'ui/interface.css', 'ui/appearance.css', MOYUTAI_CSS_REL_PATH];
+const DIRECTOR_STYLE = 'director/director.css';
+const UI_STYLES = [STYLES_REL_PATH, 'ui/interface.css', 'ui/appearance.css', MOYUTAI_CSS_REL_PATH, DIRECTOR_STYLE];
 
 const readSource = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 
@@ -281,8 +282,10 @@ function slimJsSafe(src, { compact = false } = {}) {
   return out.trim();
 }
 
-const readUiStyles = (dir, { minify = true } = {}) => {
-  const joined = UI_STYLES.map((file) => readSource(path.join(dir, file))).join('\n');
+const readUiStyles = (dir, { minify = true, target = 'jsr' } = {}) => {
+  // 原生扩展通过清单加载导演台样式，助手版将相同源码内联。
+  const files = UI_STYLES.filter(file => target !== 'native' || file !== DIRECTOR_STYLE);
+  const joined = files.map((file) => readSource(path.join(dir, file))).join('\n');
   return minify ? minifyCssSafe(joined) : joined;
 };
 
@@ -322,7 +325,11 @@ const MODULE_MANIFEST = [
   'storage/cloud-sync.js',
   'storage/pack-io.js',
 
-  // 4. 现代双主题皮肤、样式注入（四合一 CSS）、悬浮球、DIY 编辑器、主弹窗与抽屉列表
+  // 4. 导演台与图鉴共用皮肤、悬浮球、主弹窗和导航
+  'director/dual-core.js',
+  'director/bridge.js',
+  'director/help-data.js',
+  'director/panel.js',
   'ui/theme.js',
   'ui/updates.js',
   'ui/interface.js',
@@ -356,7 +363,8 @@ const MODULE_MANIFEST = [
 ];
 
 function assembleNativeStyles(srcDir = SRC_ROOT) {
-  const css = minifyCssSafe(readSource(path.join(srcDir, NATIVE_STYLE)));
+  const director = readSource(path.join(srcDir, DIRECTOR_STYLE)).replace(/__MODAL_ID__/g, 'st_fanwork_greenlight_v1_modal');
+  const css = minifyCssSafe(readSource(path.join(srcDir, NATIVE_STYLE)) + '\n' + director);
   if (!css.includes('#st_fanwork_greenlight_v1_settings')) throw new Error('缺少原生扩展设置作用域');
   return css + '\n';
 }
@@ -389,7 +397,7 @@ function validateAllModules(srcDir = SRC_ROOT) {
 function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true, target = 'jsr' } = {}) {
   if (!['jsr', 'native'].includes(target)) throw new Error('未知构建目标 ' + target);
   const workerCode = assembleWorkerSource(srcDir, { slim });
-  const stylesCss = readUiStyles(srcDir, { minify: slim });
+  const stylesCss = readUiStyles(srcDir, { minify: slim, target });
 
   const bodyChunks = [];
   for (const rel of MODULE_MANIFEST) {

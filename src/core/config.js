@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.2.0';
+  const SCRIPT_VERSION = '6.3.0';
   const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
   const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
   const topWin = (() => {
@@ -87,6 +87,10 @@
     floatMode: 'edge',      // 'edge' 贴边微条 | 'pill' 扁平胶囊 | 'hidden' 完全隐藏
     floatTopPct: 74,        // 悬浮球纵向位置百分比 (12~88)
     theme: 'light',         // 'light' 浅色 | 'dark' 深色
+    rememberLastTab: false,
+    lastActiveTab: 'status',
+    directorQuickCollapsed: false,
+    directorMix: null,
     fontScale: 'auto',      // 字体缩放：'auto'(按屏幕比例) | 0.9 | 1 | 1.12 | 1.25
     skin: 'palette-05',
     autoCheckScript: true,
@@ -133,6 +137,9 @@
         floatMode: ['edge', 'pill', 'hidden'].includes(floatMode) ? floatMode : 'edge',
         floatTopPct: clampInt(parsed.floatTopPct, 12, 88, DEFAULT_CFG.floatTopPct),
         theme: parsed.theme === 'dark' ? 'dark' : 'light',
+        rememberLastTab: parsed.rememberLastTab === true,
+        lastActiveTab: typeof parsed.lastActiveTab === 'string' ? parsed.lastActiveTab : 'status',
+        directorQuickCollapsed: parsed.directorQuickCollapsed === true,
         fontScale: parsed.fontScale === 'auto' ? 'auto' : ([0.9, 1, 1.12, 1.25].includes(Number(parsed.fontScale)) ? Number(parsed.fontScale) : 'auto'),
         scanRole: parsed.scanRole === 'all' ? 'all' : 'assistant',
         scanDepth: clampInt(parsed.scanDepth, 1, 5, DEFAULT_CFG.scanDepth),

@@ -215,7 +215,7 @@ function createHarnessEnvironment(customIdb = null) {
           const sw = m[1].match(/\bdata-swatch="([^"]+)"/); if (sw) { b.dataset.swatch = sw[1]; b.setAttribute('data-swatch', sw[1]); }
           el.appendChild(b);
         }
-        for (const cn of ['fg-tabs', 'fg-body', 'fg-menu-grid', 'fg-cast-foot', 'fg-kpi-label', 'fg-cast-empty']) {
+        for (const cn of ['fg-tabs', 'fg-body', 'fg-cast-foot', 'fg-kpi-label', 'fg-cast-empty']) {
           if (rawHtml.includes(cn) && !el.children.some((c) => c.classList.contains(cn))) {
             const box = makeElement('div'); box.classList.add(cn); el.appendChild(box);
           }

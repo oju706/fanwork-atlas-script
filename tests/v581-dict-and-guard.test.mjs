@@ -254,8 +254,9 @@ test('v5.8.1 结构与样式静态门禁: 浮层宿主位于 .fg-mobile-dock 之
     'interface.css 必须统一定义 --fg-safe-top 与 --fg-safe-bottom');
 
   const appearanceCss = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'appearance.css'), 'utf8');
-  assert.ok(appearanceCss.includes('@media(max-width:440px)'),
-    'appearance.css 必须在 440px 断点优先收起运行中文字，保住「同人图鉴」四字完整不截断');
+  assert.match(appearanceCss, /@media\(max-width:899px\)[\s\S]*?#fg_power_quick\s*\{font-size:0;/,
+    '手机顶栏仅显示状态点，保住「同人图鉴」四字完整不截断');
+  assert.match(appearanceCss, /@media\(max-width:389px\)\s*\{\s*#__MODAL_ID__ \.fg-sign\s*\{display:none/);
 });
 
 test('v5.8.2 compareAtlasVersion: 准确识别主图鉴新版/同版，绝不将落后 CDN 缓存旧版误报为有更新', () => {

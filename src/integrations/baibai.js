@@ -85,13 +85,14 @@
     return { bookExcluded: exWorlds.includes(RELAY_BOOK_NAME), matchedPatterns, chatExcluded: Boolean(chatCharName && exChars.includes(chatCharName)), chatCharName };
   }
 
-    // 柏宝绘（ST-BaiBai-Image）独立隐藏页：未安装隐藏入口，平时浏览零触发，仅切入「柏宝绘」页时按需只读检测 + 全量同名档案去顺序依赖 + 折叠式绿灯世界书只读预览
+  // 已开启挂载时保留入口，API 离线也可以查看并关闭。深度检查仍限于柏宝绘页。
   function renderBaiBaiPanel(modal = topDoc.getElementById(MODAL_ID)) {
       if (!modal) return;
       const tabBtn = modal.querySelector('#fg_tab_baibai');
       const card = modal.querySelector('#fg_baibai_card');
       const bbApi = getBaiBaiApi();
-      const hasBaiBai = Boolean(bbApi);
+      const configured = cfg.baibaiRelayMode === 'outlet' || cfg.baibaiRelayMode === 'inject';
+      const hasBaiBai = Boolean(bbApi) || configured;
       if (tabBtn) tabBtn.style.display = hasBaiBai ? '' : 'none';
       if (!hasBaiBai) {
         if (activeTab === 'baibai') {
@@ -118,7 +119,7 @@
       const sumEl = modal.querySelector('#fg_baibai_wb_preview_sum');
       const listEl = modal.querySelector('#fg_baibai_wb_preview_list');
 
-      const relayMode = getEffectiveBaiBaiRelayMode();
+      const relayMode = configured ? cfg.baibaiRelayMode : 'off';
       if (relayModeSel) relayModeSel.value = relayMode;
       if (constModeChk) constModeChk.checked = cfg.baibaiConstantEntries !== false;
       if (constWrapEl) constWrapEl.style.display = relayMode === 'off' ? 'none' : '';
@@ -135,6 +136,14 @@
         modeGuideEl.textContent = txt;
       }
 
+      if (!bbApi) {
+        if (badgeEl) { badgeEl.textContent = '未检测到柏宝绘 API'; badgeEl.className = 'fg-bb-badge warn'; }
+        if (modeGuideEl) modeGuideEl.textContent = '已保留挂载设置。柏宝绘暂不可用，可在此关闭联动。';
+        for (const el of [enableWbBtn, unbindWbBtn]) if (el) el.style.display = 'none';
+        for (const el of [wbLineEl, wbStatusEl, confEl, tipsEl, listEl]) if (el) el.textContent = '';
+        if (sumEl) sumEl.textContent = '柏宝绘离线，暂无条目预览';
+        return;
+      }
       let st = null;
       try {
         if (typeof bbApi.getBackendStatus === 'function') st = bbApi.getBackendStatus();

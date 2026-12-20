@@ -56,12 +56,14 @@
       <div class="fg-hd">
         <div class="fg-hd-top">
           <button type="button" id="fg_studio_back" class="fg-ui-button">${atlasIcon('back')}返回</button>
-          <div class="fg-brand-wrap">
+          <button type="button" class="fg-brand-wrap" id="fg_mobile_help" aria-label="同人图鉴使用说明">
             <span class="fg-sign" aria-hidden="true"></span>
-            <span id="fg_brand_title" class="fg-title">同人图鉴</span>
-          </div>
+            <span id="fg_brand_title" class="fg-title">同人图鉴</span><span class="fg-brand-help" aria-hidden="true">?</span>
+          </button>
           <div class="fg-hd-actions">
+            <button id="fg_cmd_jump" class="fg-cmd-jump" type="button" title="快速全局搜角色 (Ctrl+K)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="fg-cmd-txt">搜索角色</span><kbd class="fg-kbd">Ctrl K</kbd></button>
             <button type="button" id="fg_mobile_search" class="fg-ui-button" aria-label="搜索角色">${atlasIcon('search')}</button>
+            <button type="button" id="fg_mobile_settings" class="fg-ui-button" aria-label="设置">${UI_ICONS.settings}</button>
             <button type="button" id="fg_daynight" class="fg-ui-button" aria-label="切换明暗主题">${atlasIcon('moon')}${atlasIcon('sun')}</button>
             <button id="fg_power_quick" class="fg-skin-toggle" type="button" title="一键暂停或恢复自动绿灯扫描">● 运行中</button>
             <button id="fg_quick_scan" class="fg-ui-button fg-main-cta" type="button">${atlasIcon('scan')}扫描</button>
@@ -72,12 +74,12 @@
           <button class="fg-tab active" data-tab="status" type="button">${UI_ICONS.status}<span>状态</span></button>
           <button class="fg-tab" data-tab="works" type="button">${UI_ICONS.works}<span>作品</span></button>
           <button class="fg-tab" data-tab="outfits" type="button">${UI_ICONS.outfits}<span>服装</span></button>
+          <button class="fg-tab" data-tab="director" type="button">${atlasIcon('sliders')}<span>预设</span></button>
           <button class="fg-tab" data-tab="eggs" type="button"><svg class="fg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg><span>彩蛋</span></button>
           <button class="fg-tab" data-tab="moyutai" type="button"><svg class="fg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7"/><path d="M17.5 14v7"/></svg><span>摸鱼台</span></button>
+          <button class="fg-tab" data-tab="baibai" id="fg_tab_baibai" type="button" style="display:none;"><svg class="fg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span>柏宝绘</span></button>
           <button class="fg-tab" data-tab="settings" type="button">${UI_ICONS.settings}<span>设置</span></button>
           <button class="fg-tab" data-tab="guide" type="button"><svg class="fg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>说明</span></button>
-          <button class="fg-tab" data-tab="baibai" id="fg_tab_baibai" type="button" style="display:none;"><svg class="fg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span>柏宝绘</span></button>
-          <button id="fg_cmd_jump" class="fg-cmd-jump" type="button" title="快速全局搜角色 (Ctrl+K)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="fg-cmd-txt">搜索角色</span><kbd class="fg-kbd">Ctrl K</kbd></button>
         </div>
       </div>
 
@@ -98,6 +100,8 @@
               <span id="fg_kpi_outfits" class="fg-kpi-val">0 / 0</span>
             </button>
           </div>
+          <section class="fg-director" id="fg_status_director_quick" aria-label="正文生图预设快捷卡" hidden></section>
+          <div class="fg-dir-feedback" id="fg_director_quick_feedback" role="status" hidden></div>
           <div class="fg-status-workbench">
             <div class="fg-status-col-left">
               <div class="fg-card">
@@ -397,9 +401,24 @@
         </div>
 
         <!-- TAB 3: 词库管理与设置 -->
+        <div class="fg-pane fg-director" data-pane="director" id="fg_pane_director"></div>
         <div class="fg-pane" data-pane="eggs" id="fg_pane_eggs"></div>
         <div class="fg-pane" data-pane="moyutai" id="fg_pane_moyutai"></div>
-          <div class="fg-pane" data-pane="settings">
+        <div class="fg-pane" data-pane="settings">
+          <div class="fg-card fg-preferences">
+            <div class="fg-pref-row"><strong>外观</strong>
+              <div class="fg-theme-options" role="group" aria-label="明暗模式">
+                <button type="button" data-theme-option="light">浅色</button>
+                <button type="button" data-theme-option="dark">深色</button>
+              </div>
+                <select id="fg_theme_sel" class="fg-select" aria-label="明暗模式">
+                  <option value="light">浅色</option>
+                  <option value="dark">深色</option>
+                </select>
+            </div>
+            <button type="button" id="fg_settings_guide" class="fg-row"><span>使用说明</span>${atlasIcon('arrow')}</button>
+            <label class="fg-row" for="fg_remember_tab">记住上次页签<input type="checkbox" id="fg_remember_tab" /></label>
+          </div>
           <section class="fg-card fg-release" id="fg_release_card" aria-label="脚本更新">
             <div class="fg-release-row">
               <strong>脚本更新 · v${SCRIPT_VERSION}</strong>
@@ -500,10 +519,6 @@
               <div class="fg-palette-setting">界面配色
                 <select id="fg_skin_sel" hidden style="display:none" aria-label="界面配色">${SKIN_REGISTRY.map((s,i) => `<option value="${s.id}">${i+1}</option>`).join('')}</select>
                 <div class="fg-swatches" role="group" aria-label="选择界面配色">${SKIN_REGISTRY.map((s,i) => `<button type="button" data-swatch="${s.id}" aria-label="${['浅粉与玫红','淡紫与深紫','粉色与天蓝','暖白与炭黑','灰白与莓红'][i]}" aria-pressed="false"><span></span></button>`).join('')}</div>
-                <select id="fg_theme_sel" class="fg-select" aria-label="明暗模式">
-                  <option value="light">浅色</option>
-                  <option value="dark">深色</option>
-                </select>
               </div>
               <label>字体大小
                 <select id="fg_font_scale" class="fg-select">
@@ -747,6 +762,7 @@
     backdrop.appendChild(modal);
     root.appendChild(backdrop);
     const atlasNav = setupAtlasNavigation(modal);
+    mountDirector(modal);
     if (isNativeBuild) modal.querySelector('#fg_release_card')?.remove();
     else setupScriptUpdates(modal);
     vpResizeHandler = () => { if (backdrop.classList.contains('open')) syncViewportBox(); };
@@ -763,7 +779,7 @@
     const cmdBtn = modal.querySelector('#fg_cmd_jump');
     if (cmdBtn) cmdBtn.addEventListener('click', jumpGlobalSearch);
     atlasShortcut = (e) => {
-      if (!backdrop.classList.contains('open')) return;
+      if (!backdrop.classList.contains('open') || OverlayStack.peek()?.id === 'director-help') return;
       if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
         e.preventDefault();
         jumpGlobalSearch();
@@ -795,7 +811,9 @@
         }
         modal.querySelectorAll('.fg-tab').forEach((b) => b.classList.toggle('active', b === tabBtn));
         modal.querySelectorAll('.fg-pane').forEach((p) => p.classList.toggle('active', p.getAttribute('data-pane') === activeTab));
-        if (activeTab === 'works') {
+        if (activeTab === 'director' || activeTab === 'status') {
+          renderDirectorTab();
+        } else if (activeTab === 'works') {
           renderWorkChips();
           renderCharList();
         } else if (activeTab === 'outfits') {
@@ -2082,6 +2100,11 @@
     // 设置项
     modal.querySelector('#fg_float_mode').addEventListener('change', (e) => {
       cfg.floatMode = e.target.value; saveCfg(); updatePanelUI();
+    });
+    modal.querySelector('#fg_remember_tab').addEventListener('change', (e) => {
+      cfg.rememberLastTab = e.target.checked;
+      cfg.lastActiveTab = cfg.rememberLastTab ? activeTab : 'status';
+      saveCfg();
     });
     modal.querySelector('#fg_theme_sel').addEventListener('change', (e) => {
       cfg.theme = e.target.value === 'dark' ? 'dark' : 'light'; saveCfg(); updatePanelUI();
