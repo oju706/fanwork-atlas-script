@@ -81,7 +81,7 @@
   if (isAtlasCommonJS) {
     module.exports = {
       stAdapter,
-      DirectorDualCore, DirectorBridge, DirectorHelp, renderDirectorTab, directorEggLinkHtml,
+      DirectorDualCore, DirectorControls, DirectorBridge, DirectorHelp, renderDirectorTab, directorEggLinkHtml,
       RELAY_BOOK_NAME,
       RELAY_OUTLET_NAME,
       cleanTavernText,

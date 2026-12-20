@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.3.0';
+const SCRIPT_VERSION = '6.4.0';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -91,6 +91,7 @@ rememberLastTab:false,
 lastActiveTab:'status',
 directorQuickCollapsed:false,
 directorMix:null,
+directorOriginals:{},
 fontScale:'auto',
 skin:'palette-05',
 autoCheckScript:true,
@@ -136,6 +137,7 @@ theme:parsed.theme === 'dark' ? 'dark' :'light',
 rememberLastTab:parsed.rememberLastTab === true,
 lastActiveTab:typeof parsed.lastActiveTab === 'string' ? parsed.lastActiveTab :'status',
 directorQuickCollapsed:parsed.directorQuickCollapsed === true,
+directorOriginals:(parsed.directorOriginals && typeof parsed.directorOriginals === 'object' && !Array.isArray(parsed.directorOriginals)) ? parsed.directorOriginals :{},
 fontScale:parsed.fontScale === 'auto' ? 'auto' :([0.9,1,1.12,1.25].includes(Number(parsed.fontScale)) ? Number(parsed.fontScale) :'auto'),
 scanRole:parsed.scanRole === 'all' ? 'all' :'assistant',
 scanDepth:clampInt(parsed.scanDepth,1,5,DEFAULT_CFG.scanDepth),
@@ -6227,10 +6229,591 @@ return {MODES,SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,defaultMixPref,
 buildMixVariablesAndPreview,parseGateMeta,evalGateMeta,detectContainerGen,
 syncContainerGatesFromEntry0,inspect,plan};
 })();
+const DirectorControls = (() => {
+const SCHEMA_KEY = 'zhj_director_schema';
+const MAX_SCHEMA_CONTROLS = 6;
+const PIPELINE_VAR_SET = new Set([
+'think_tag','payload_tag','hidden_tag','ide_workspace','ide_compiler_cmd',
+'terminal_commands','tool_name','buffer_content',
+]);
+const PIPELINE_VAR_RE = /(?:^|_)(?:tag|cmd|commands|workspace|pipe|sink|tool|schema|prompt)$/i;
+const TECH_ENTRY_RE = /ToolCall|引导|协议|模板|强制工具|思维链|管道|\bCOT\b|防截断|配置中心|系统声明|末尾工具返回|占位|示例|词库/i;
+const STANDALONE_EGG_NAME_RE = /^(?:[#*\s🎨✨⚙️📌]*)(?:彩蛋系统|彩蛋模式|末尾彩蛋|彩蛋模块|彩蛋规则|彩蛋)(?:\s*[（(][^）)]*[）)])?$/;
+const EGG_VALUE_PAIRS = [
+['开','关'],
+['开启','关闭'],
+['true','false'],
+['1','0'],
+['on','off'],
+['yes','no'],
+];
+const MACRO_FORBIDDEN_RE = /\{@|@\}|\{\{|\}\}|::|[\r\n]/;
+function isAlwaysEntry(entry) {
+return Boolean(entry && typeof entry === 'object' && (!entry.triggerMode || entry.triggerMode === 'always'));
+}
+function isEnabledAlways(entry) {
+return isAlwaysEntry(entry) && entry.enabled !== false;
+}
+function isPipelineVar(name) {
+const k = String(name || '').trim();
+return !k || PIPELINE_VAR_SET.has(k.toLowerCase()) || PIPELINE_VAR_RE.test(k);
+}
+function isSchemaEntry(entry) {
+if (!entry || typeof entry !== 'object') return false;
+const nm = typeof entry.name === 'string' ? entry.name.trim() :'';
+return entry.id === SCHEMA_KEY || nm === SCHEMA_KEY;
+}
+function isSafeMacroValue(val) {
+if (typeof val !== 'string') return false;
+const t = val.trim();
+return Boolean(t) && t.length <= 240 && !MACRO_FORBIDDEN_RE.test(t);
+}
+function maskComments(content) {
+const src = String(content || '');
+const blank = m => m.replace(/[^\r\n]/g,' ');
+return src
+.replace(/\/\/\*[\s\S]*?\*\/\//g,blank)
+.replace(/<!--[\s\S]*?-->/g,blank)
+.replace(/\/\/\*[^\r\n]*/g,blank);
+}
+function escapeReg(str) {
+return String(str).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+}
+function findSetvarMatches(content,varName) {
+const src = String(content || '');
+const masked = maskComments(src);
+const key = escapeReg(varName);
+const re = new RegExp(`(\\{@setvar::${key}::|\\{\\{setvar::${key}::)([\\s\\S]*?)(@\\}|\\}\\})`,'g');
+const out = [];
+let m;
+while ((m = re.exec(masked)) !== null) {
+const open = m[1];
+const close = m[3];
+const style = open.startsWith('{@') ? 'at' :'curly';
+if ((style === 'at' && close !== '@}') || (style === 'curly' && close !== '}}')) continue;
+const rawStart = m.index + open.length;
+const rawEnd = rawStart + m[2].length;
+const rawVal = src.slice(rawStart,rawEnd);
+if (/\{@|\{\{|[\r\n]/.test(rawVal)) return null;
+const trimmed = rawVal.trim();
+if (!trimmed) return null;
+const lead = rawVal.indexOf(trimmed);
+out.push({
+style,
+macroStart:m.index,
+macroEnd:m.index + m[0].length,
+valStart:rawStart + lead,
+valEnd:rawStart + lead + trimmed.length,
+value:trimmed,
+});
+}
+return out;
+}
+function findGetvarCount(content,varName) {
+const masked = maskComments(content);
+const key = escapeReg(varName);
+const re = new RegExp(`\\{@getvar::${key}@\\}|\\{\\{getvar::${key}\\}\\}`,'g');
+let count = 0;
+while (re.exec(masked)) count++;
+return count;
+}
+function detectMacroStyle(content) {
+const masked = maskComments(content);
+if (masked.includes('{@setvar::')) return 'at';
+if (masked.includes('{{setvar::')) return 'curly';
+return 'at';
+}
+function formatSetvarLine(style,key,value) {
+return style === 'curly' ? `{{setvar::${key}::${value}}}` :`{@setvar::${key}::${value}@}`;
+}
+function inferTogglePair(val) {
+const low = String(val || '').trim().toLowerCase();
+for (const [on,off] of EGG_VALUE_PAIRS) {
+if (low === on.toLowerCase() || low === off.toLowerCase()) return [on,off];
+}
+return null;
+}
+function replaceMacroSpan(content,slot,nextValue) {
+return content.slice(0,slot.valStart) + nextValue + content.slice(slot.valEnd);
+}
+function collectWatched(items) {
+const seen = new Set();
+const watched = [];
+for (const item of items) {
+if (!item || seen.has(item)) continue;
+seen.add(item);
+watched.push({item,id:item.id,content:item.content,enabled:item.enabled !== false});
+}
+return watched;
+}
+function cleanSwitchTitle(raw) {
+return String(raw || '')
+.replace(/^#+\s*/,'')
+.replace(/^条目[^\s：:]*[：:]\s*/,'')
+.replace(/【开关】\s*/g,'')
+.trim();
+}
+function stripHeadingPrefix(raw) {
+return String(raw || '').replace(/^#+\s*/,'').trim();
+}
+function hasOpenCloseSemantics(contents,varName) {
+const key = escapeReg(varName);
+const openRe = new RegExp(`(?:getvar::${key}[^\\r\\n]{0,20}(?:==|!=)\\s*['"]?开['"]?)|(?:==\\s*['"]?开['"]?)`);
+const closeRe = new RegExp(`(?:getvar::${key}[^\\r\\n]{0,20}(?:==|!=)\\s*['"]?关['"]?)|(?:==\\s*['"]?关['"]?)`);
+let hasOpen = false,hasClose = false;
+for (const c of contents) {
+const masked = maskComments(c);
+if (openRe.test(masked)) hasOpen = true;
+if (closeRe.test(masked)) hasClose = true;
+}
+return hasOpen && hasClose;
+}
+function resolveEggStateFromControls(controls) {
+for (const c of controls) {
+if (c.isEgg) {
+if (c.kind === 'egg-setup') return 'unset';
+if (c.kind === 'toggle') return c.value === c.on ? '开' :'关';
+if (c.kind === 'entry') return c.enabled ? '开' :'关';
+}
+}
+return null;
+}
+function buildEntryIndex(entries) {
+const map = new Map();
+const dupes = new Set();
+for (const e of entries) {
+if (!e || typeof e.id !== 'string' || !e.id) continue;
+if (map.has(e.id)) dupes.add(e.id);
+else map.set(e.id,e);
+}
+return {map,dupes};
+}
+const schemaAdapter = {
+id:'schema-v1',
+matches(entries) {
+return Array.isArray(entries) && entries.some(e => isSchemaEntry(e) && e.enabled === false);
+},
+inspect(entries,ctxData = {}) {
+const schemaEntries = entries.filter(e => isSchemaEntry(e));
+if (schemaEntries.length !== 1 || schemaEntries[0].enabled !== false) {
+return {fallback:true,schemaWarning:'检测到重复或未关闭的 zhj_director_schema 条目，已安全回退通用模式。'};
+}
+const schemaEntry = schemaEntries[0];
+let parsed;
+try {
+parsed = JSON.parse(String(schemaEntry.content || ''));
+} catch {
+return {fallback:true,schemaWarning:'zhj_director_schema JSON 格式有误，已安全回退通用模式。'};
+}
+if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.controls)) {
+return {fallback:true,schemaWarning:'zhj_director_schema 版本或结构无效，已安全回退通用模式。'};
+}
+const {map,dupes} = buildEntryIndex(entries);
+const controls = [];
+const watchedItems = [schemaEntry];
+const rawList = parsed.controls.slice(0,MAX_SCHEMA_CONTROLS);
+let skipped = 0;
+for (let i = 0;i < rawList.length;i++) {
+const def = rawList[i];
+if (!def || typeof def !== 'object') {skipped++;continue;}
+const type = def.type;
+const id = `schema_${i}_${type}`;
+if (type === 'count' || type === 'toggle') {
+const entryId = typeof def.entryId === 'string' ? def.entryId :'';
+const variable = typeof def.variable === 'string' ? def.variable.trim() :'';
+if (!entryId || dupes.has(entryId) || isPipelineVar(variable)) {skipped++;continue;}
+const entry = map.get(entryId);
+if (!entry || entry === schemaEntry || !isEnabledAlways(entry)) {skipped++;continue;}
+const matches = findSetvarMatches(entry.content,variable);
+if (!matches || matches.length !== 1) {skipped++;continue;}
+const slot = matches[0];
+if (type === 'count') {
+const orig = ctxData.originals?.[ctxData.presetName];
+const originalValue = typeof orig === 'string' && orig ? orig :slot.value;
+controls.push({
+id,kind:'count',label:(typeof def.label === 'string' && def.label.trim()) || variable,
+variable,value:slot.value,originalValue,hasProseRuleHint:false,
+entry,slot,isEgg:false,
+});
+watchedItems.push(entry);
+} else {
+const on = typeof def.on === 'string' ? def.on.trim() :'';
+const off = typeof def.off === 'string' ? def.off.trim() :'';
+if (!isSafeMacroValue(on) || !isSafeMacroValue(off) || on === off) {skipped++;continue;}
+const label = (typeof def.label === 'string' && def.label.trim()) || variable;
+const isEgg = variable === '彩蛋开关' || /彩蛋/.test(label);
+controls.push({
+id,kind:'toggle',label,variable,on,off,value:slot.value,
+entry,slot,isEgg,
+});
+watchedItems.push(entry);
+}
+} else if (type === 'entry') {
+const entryId = typeof def.entryId === 'string' ? def.entryId :'';
+if (!entryId || dupes.has(entryId)) {skipped++;continue;}
+const entry = map.get(entryId);
+if (!entry || entry === schemaEntry || !isAlwaysEntry(entry)) {skipped++;continue;}
+const label = (typeof def.label === 'string' && def.label.trim()) || cleanSwitchTitle(entry.name) || entryId;
+controls.push({
+id,kind:'entry',label,enabled:entry.enabled !== false,entry,
+isEgg:/彩蛋/.test(label),
+});
+watchedItems.push(entry);
+} else if (type === 'exclusive') {
+const opts = Array.isArray(def.options) ? def.options :[];
+if (opts.length < 2 || opts.length > 6) {skipped++;continue;}
+const resolved = [];
+const usedIds = new Set();
+let ok = true;
+for (const opt of opts) {
+const entryId = typeof opt?.entryId === 'string' ? opt.entryId :'';
+const optLabel = typeof opt?.label === 'string' ? opt.label.trim() :'';
+if (!entryId || !optLabel || usedIds.has(entryId) || dupes.has(entryId)) {ok = false;break;}
+const entry = map.get(entryId);
+if (!entry || entry === schemaEntry || !isAlwaysEntry(entry)) {ok = false;break;}
+usedIds.add(entryId);
+resolved.push({label:optLabel,entryId,entry,enabled:entry.enabled !== false});
+}
+if (!ok) {skipped++;continue;}
+const active = resolved.filter(o => o.enabled);
+controls.push({
+id,kind:'exclusive',
+label:(typeof def.label === 'string' && def.label.trim()) || '模式选择',
+options:resolved,
+activeEntryId:active.length === 1 ? active[0].entryId :null,
+isEgg:false,
+});
+for (const o of resolved) watchedItems.push(o.entry);
+} else {
+skipped++;
+}
+}
+if (!controls.length) {
+return {fallback:true,schemaWarning:'zhj_director_schema 未包含有效控件，已安全回退通用模式。'};
+}
+const watched = collectWatched(watchedItems);
+const publicControls = controls.map(toPublicControl);
+return {
+watched,
+controls,
+schemaEntry,
+state:{
+tierLabel:'Schema 扩展',
+author:typeof parsed.author === 'string' ? parsed.author.trim() :'',
+activeEntries:entries.filter(e => e && e.enabled !== false).length,
+totalEntries:entries.length,
+controls:publicControls,
+eggState:resolveEggStateFromControls(publicControls),
+skippedControls:skipped,
+},
+};
+},
+plan:planControls,
+};
+const genericAdapter = {
+id:'generic',
+matches:entries => Array.isArray(entries),
+inspect(entries,ctxData = {}) {
+const controls = [];
+const watchedItems = [];
+const countHits = [];
+let hasCountGetvar = false;
+for (let i = 0;i < entries.length;i++) {
+const e = entries[i];
+if (!isEnabledAlways(e)) continue;
+const ms = findSetvarMatches(e.content,'生图数量');
+if (ms === null) {countHits.push({invalid:true});break;}
+for (const slot of ms) countHits.push({entry:e,index:i,slot});
+if (findGetvarCount(e.content,'生图数量') > 0) hasCountGetvar = true;
+}
+let countHit = null;
+if (countHits.length === 1 && !countHits[0].invalid) {
+countHit = countHits[0];
+const orig = ctxData.originals?.[ctxData.presetName];
+const originalValue = typeof orig === 'string' && orig ? orig :countHit.slot.value;
+controls.push({
+id:'gen_count',
+kind:'count',
+label:'生图数量',
+variable:'生图数量',
+value:countHit.slot.value,
+originalValue,
+hasProseRuleHint:!hasCountGetvar,
+entry:countHit.entry,
+slot:countHit.slot,
+isEgg:false,
+});
+watchedItems.push(countHit.entry);
+}
+const eggSetHits = [];
+const eggGetEntries = [];
+for (let i = 0;i < entries.length;i++) {
+const e = entries[i];
+if (!isEnabledAlways(e)) continue;
+const ms = findSetvarMatches(e.content,'彩蛋开关');
+if (ms === null) {eggSetHits.push({invalid:true});break;}
+for (const slot of ms) eggSetHits.push({entry:e,index:i,slot});
+if (findGetvarCount(e.content,'彩蛋开关') > 0) eggGetEntries.push({entry:e,index:i});
+}
+if (eggSetHits.length === 1 && !eggSetHits[0].invalid) {
+const hit = eggSetHits[0];
+const pair = inferTogglePair(hit.slot.value);
+if (pair) {
+controls.push({
+id:'gen_egg',
+kind:'toggle',
+label:'预设末尾彩蛋',
+variable:'彩蛋开关',
+on:pair[0],
+off:pair[1],
+value:hit.slot.value,
+entry:hit.entry,
+slot:hit.slot,
+isEgg:true,
+});
+watchedItems.push(hit.entry);
+}
+} else if (eggSetHits.length === 0 && eggGetEntries.length > 0) {
+const earliestRef = eggGetEntries[0].index;
+let configCenter = countHit;
+if (!configCenter) {
+const centers = [];
+for (let i = 0;i < entries.length;i++) {
+const e = entries[i];
+if (!isEnabledAlways(e)) continue;
+const masked = maskComments(e.content);
+if (masked.includes('{@setvar::') || masked.includes('{{setvar::')) centers.push({entry:e,index:i,slot:null});
+}
+if (centers.length === 1) configCenter = centers[0];
+}
+const canSetup = Boolean(
+configCenter &&
+configCenter.index < earliestRef &&
+hasOpenCloseSemantics(eggGetEntries.map(x => x.entry.content),'彩蛋开关')
+);
+if (canSetup) {
+controls.push({
+id:'gen_egg_setup',
+kind:'egg-setup',
+label:'预设末尾彩蛋',
+variable:'彩蛋开关',
+entry:configCenter.entry,
+anchorSlot:configCenter.slot,
+style:detectMacroStyle(configCenter.entry.content),
+refCount:eggGetEntries.reduce((sum,x) => sum + findGetvarCount(x.entry.content,'彩蛋开关'),0),
+isEgg:true,
+});
+watchedItems.push(configCenter.entry);
+}
+} else if (eggSetHits.length === 0 && eggGetEntries.length === 0) {
+const eggEntries = entries.filter(e =>
+isAlwaysEntry(e) &&
+!TECH_ENTRY_RE.test(String(e.name || '')) &&
+STANDALONE_EGG_NAME_RE.test(String(e.name || '').trim())
+);
+if (eggEntries.length === 1) {
+const e = eggEntries[0];
+controls.push({
+id:'gen_egg_entry',
+kind:'entry',
+label:cleanSwitchTitle(e.name) || '彩蛋系统',
+enabled:e.enabled !== false,
+entry:e,
+isEgg:true,
+});
+watchedItems.push(e);
+}
+}
+const maleEntries = entries.filter(e => isAlwaysEntry(e) && stripHeadingPrefix(e.name) === '男性向预设');
+const femaleEntries = entries.filter(e => isAlwaysEntry(e) && stripHeadingPrefix(e.name) === '女性向预设');
+if (maleEntries.length === 1 && femaleEntries.length === 1 && maleEntries[0] !== femaleEntries[0]) {
+const opts = [
+{label:'男性向',entryId:maleEntries[0].id || 'male',entry:maleEntries[0],enabled:maleEntries[0].enabled !== false},
+{label:'女性向',entryId:femaleEntries[0].id || 'female',entry:femaleEntries[0],enabled:femaleEntries[0].enabled !== false},
+];
+const active = opts.filter(o => o.enabled);
+controls.push({
+id:'gen_orientation',
+kind:'exclusive',
+label:'画面倾向',
+options:opts,
+activeEntryId:active.length === 1 ? active[0].entryId :null,
+isEgg:false,
+});
+watchedItems.push(maleEntries[0],femaleEntries[0]);
+}
+const explicitSwitches = entries.filter(e =>
+isAlwaysEntry(e) &&
+typeof e.name === 'string' &&
+e.name.includes('【开关】') &&
+!TECH_ENTRY_RE.test(e.name) &&
+!watchedItems.includes(e)
+).slice(0,2);
+for (let i = 0;i < explicitSwitches.length;i++) {
+const e = explicitSwitches[i];
+const label = cleanSwitchTitle(e.name);
+if (!label) continue;
+controls.push({
+id:`gen_switch_${i}`,
+kind:'entry',
+label,
+enabled:e.enabled !== false,
+entry:e,
+isEgg:false,
+});
+watchedItems.push(e);
+}
+if (!controls.length) {
+return {error:'当前预设没有可识别的快捷配置。'};
+}
+const watched = collectWatched(watchedItems);
+const publicControls = controls.map(toPublicControl);
+return {
+watched,
+controls,
+state:{
+tierLabel:'通用精简',
+activeEntries:entries.filter(e => e && e.enabled !== false).length,
+totalEntries:entries.length,
+controls:publicControls,
+eggState:resolveEggStateFromControls(publicControls),
+},
+};
+},
+plan:planControls,
+};
+function toPublicControl(c) {
+if (c.kind === 'count') {
+return {
+id:c.id,kind:'count',label:c.label,variable:c.variable,
+value:c.value,originalValue:c.originalValue,
+hasProseRuleHint:Boolean(c.hasProseRuleHint),isEgg:false,
+};
+}
+if (c.kind === 'toggle') {
+return {
+id:c.id,kind:'toggle',label:c.label,variable:c.variable,
+on:c.on,off:c.off,value:c.value,enabled:c.value === c.on,isEgg:Boolean(c.isEgg),
+};
+}
+if (c.kind === 'egg-setup') {
+return {
+id:c.id,kind:'egg-setup',label:c.label,variable:c.variable,
+refCount:c.refCount,isEgg:true,
+};
+}
+if (c.kind === 'entry') {
+return {
+id:c.id,kind:'entry',label:c.label,enabled:c.enabled,isEgg:Boolean(c.isEgg),
+};
+}
+if (c.kind === 'exclusive') {
+return {
+id:c.id,kind:'exclusive',label:c.label,activeEntryId:c.activeEntryId,
+options:c.options.map(o => ({label:o.label,entryId:o.entryId,enabled:o.enabled})),
+isEgg:false,
+};
+}
+return {id:c.id,kind:c.kind,label:c.label};
+}
+function planControls(target,action) {
+if (!action || typeof action !== 'object') throw new Error('未知预设操作。');
+const ctrl = target.controls.find(c => c.id === action.id);
+if (!ctrl) throw new Error('目标控件已不存在，请刷新当前预设。');
+if (action.kind === 'ctrl-count') {
+if (ctrl.kind !== 'count') throw new Error('目标控件不是生图数量。');
+const nextVal = String(action.value ?? '').trim();
+if (!isSafeMacroValue(nextVal)) {
+throw new Error('数量文本不能为空，也不能包含换行或宏控制符（{@ @} {{ }} ::）。');
+}
+if (nextVal === ctrl.value) return {changes:[]};
+const nextContent = replaceMacroSpan(ctrl.entry.content,ctrl.slot,nextVal);
+return {
+changes:[{item:ctrl.entry,key:'content',value:nextContent}],
+recordOriginal:{value:ctrl.originalValue},
+undoable:true,
+};
+}
+if (action.kind === 'ctrl-restore-original') {
+if (ctrl.kind !== 'count') throw new Error('目标控件不支持恢复原值。');
+const orig = String(ctrl.originalValue || '').trim();
+if (!isSafeMacroValue(orig)) throw new Error('原始策略不可用。');
+if (orig === ctrl.value) return {changes:[]};
+const nextContent = replaceMacroSpan(ctrl.entry.content,ctrl.slot,orig);
+return {
+changes:[{item:ctrl.entry,key:'content',value:nextContent}],
+undoable:true,
+};
+}
+if (action.kind === 'ctrl-toggle') {
+if (ctrl.kind !== 'toggle') throw new Error('目标控件不是变量开关。');
+const nextVal = ctrl.value === ctrl.on ? ctrl.off :ctrl.on;
+const nextContent = replaceMacroSpan(ctrl.entry.content,ctrl.slot,nextVal);
+return {
+changes:[{item:ctrl.entry,key:'content',value:nextContent}],
+undoable:true,
+};
+}
+if (action.kind === 'ctrl-entry') {
+if (ctrl.kind !== 'entry') throw new Error('目标控件不是条目开关。');
+return {
+changes:[{item:ctrl.entry,key:'enabled',value:!ctrl.enabled}],
+undoable:true,
+};
+}
+if (action.kind === 'ctrl-exclusive') {
+if (ctrl.kind !== 'exclusive') throw new Error('目标控件不是互斥选择。');
+const chosen = ctrl.options.find(o => o.entryId === action.value);
+if (!chosen) throw new Error('未知选项。');
+const changes = [];
+for (const opt of ctrl.options) {
+const want = opt === chosen;
+if ((opt.entry.enabled !== false) !== want) {
+changes.push({item:opt.entry,key:'enabled',value:want});
+}
+}
+return {changes,undoable:true};
+}
+if (action.kind === 'ctrl-egg-setup') {
+if (ctrl.kind !== 'egg-setup') throw new Error('当前预设无需补充彩蛋变量。');
+const val = action.value === '开' ? '开' :(action.value === '关' ? '关' :'');
+if (!val) throw new Error('请明确选择开启或关闭。');
+const raw = String(ctrl.entry.content || '');
+const eol = raw.includes('\r\n') ? '\r\n' :'\n';
+const line = formatSetvarLine(ctrl.style,ctrl.variable,val);
+let nextContent;
+if (ctrl.anchorSlot) {
+const lineEnd = raw.indexOf('\n',ctrl.anchorSlot.macroEnd);
+if (lineEnd >= 0) {
+const insertAt = lineEnd + 1;
+nextContent = raw.slice(0,insertAt) + line + eol + raw.slice(insertAt);
+} else {
+nextContent = raw + eol + line;
+}
+} else {
+nextContent = raw ? (raw + eol + line) :line;
+}
+return {
+changes:[{item:ctrl.entry,key:'content',value:nextContent}],
+undoable:true,
+};
+}
+throw new Error('未知预设操作。');
+}
+return {
+SCHEMA_KEY,
+MAX_SCHEMA_CONTROLS,
+isSafeMacroValue,
+maskComments,
+findSetvarMatches,
+schemaAdapter,
+genericAdapter,
+};
+})();
 const DirectorBridge = (() => {
 const snapshots = new WeakMap();
+const lastUndoMap = new Map();
 const drift = '智绘姬配置已变化，已刷新当前预设';
-const unsupported = '当前为非双核预设（通用精简适配将在下一阶段开放）';
 const own = (obj,key) => obj && Object.prototype.hasOwnProperty.call(obj,key) ? obj[key] :undefined;
 const text = value => typeof value === 'string' ? value :'';
 function editorBusy(settings,presetName) {
@@ -6245,12 +6828,33 @@ return !el.getClientRects || el.getClientRects().length > 0;
 return (!selected || selected === presetName) &&
 [select,get('ch-preset-entries-container'),get('ch-entry-edit-modal')].some(visible);
 }
-const adapters = [{
+const dualCoreAdapter = {
 id:'dual-core',
 matches:entries => entries.some(e => typeof e?.id === 'string' && e.id.startsWith('zhjgate__')),
 inspect:DirectorDualCore.inspect,
 plan:DirectorDualCore.plan,
-}];
+};
+function hasReadOnlyTarget(adapterId,target) {
+if (adapterId === 'dual-core') {
+return !Object.getOwnPropertyDescriptor(target.center,'content')?.writable ||
+target.gates.some(g => !Object.getOwnPropertyDescriptor(g.item,'enabled')?.writable);
+}
+for (const c of target.controls || []) {
+if (c.kind === 'count' || c.kind === 'toggle' || c.kind === 'egg-setup') {
+if (!Object.getOwnPropertyDescriptor(c.entry,'content')?.writable) return true;
+} else if (c.kind === 'entry') {
+if (!Object.getOwnPropertyDescriptor(c.entry,'enabled')?.writable) return true;
+} else if (c.kind === 'exclusive') {
+if (c.options.some(o => !Object.getOwnPropertyDescriptor(o.entry,'enabled')?.writable)) return true;
+}
+}
+return false;
+}
+function canUndoPreset(presetName,entries) {
+const rec = lastUndoMap.get(presetName);
+if (!rec || rec.entries !== entries || !rec.changes.length) return false;
+return rec.changes.every(c => entries.includes(c.item) && c.item[c.key] === c.applied);
+}
 function locate() {
 const ctx = stAdapter.getContext();
 const settings = ctx?.extensionSettings?.['st-chatu8'];
@@ -6259,27 +6863,51 @@ const configs = settings?.llm_request_type_configs;
 const presetName = text(configs?.image_gen?.context_profile);
 const saved = own(settings?.llm_request_type_profiles,profileName)?.image_gen?.context_profile;
 const base = {profileName,presetName,temporary:typeof saved === 'string' && saved !== presetName,
-connected:false,writable:false,adapter:null};
-const locked = reason => ({view:{...base,reason}});
+connected:false,writable:false,adapter:null,schemaWarning:'',canUndo:false};
+const locked = (reason,extra = {}) => ({view:{...base,...extra,reason}});
 if (!settings) return locked('尚未检测到智绘姬。启用后，请在这里刷新。');
 if (!presetName.trim()) return locked('请先在智绘姬为正文生图选择预设。');
 const entries = own(settings.test_context_profiles,presetName)?.entries;
 if (!Array.isArray(entries)) return locked('未找到当前正文生图预设的条目，请检查智绘姬配置。');
-const adapter = adapters.find(a => a.matches(entries));
-if (!adapter) return locked(unsupported);
+let adapter = null;
+let target = null;
+let schemaWarning = '';
+const ctxData = {presetName,originals:cfg.directorOriginals || {}};
+if (dualCoreAdapter.matches(entries)) {
+adapter = dualCoreAdapter;
 const pref = cfg.directorMix?.presetName === presetName ? cfg.directorMix.mix :null;
-const target = adapter.inspect(entries,pref);
+target = adapter.inspect(entries,pref);
 if (target.error) return locked(target.error);
+} else {
+if (DirectorControls.schemaAdapter.matches(entries)) {
+const res = DirectorControls.schemaAdapter.inspect(entries,ctxData);
+if (res.fallback) {
+schemaWarning = res.schemaWarning || '';
+} else if (res.error) {
+return locked(res.error);
+} else {
+adapter = DirectorControls.schemaAdapter;
+target = res;
+}
+}
+if (!adapter) {
+adapter = DirectorControls.genericAdapter;
+target = adapter.inspect(entries,ctxData);
+if (target.error) return locked(target.error,{schemaWarning});
+}
+}
 const shared = Object.keys(configs).filter(key => key !== 'image_gen' && configs[key]?.context_profile === presetName);
 let reason = '';
 if (moyutaiRuntime.sandboxBorrowed) reason = '摸鱼台正在借用智绘姬参数，请等待恢复后刷新。';
 else if (editorBusy(settings,presetName)) reason = '智绘姬正在编辑该预设，请完成编辑并关闭编辑器后刷新。';
 else if (shared.length) reason = '正文生图与 ' + shared.join('、') + ' 共用同一预设。请先在智绘姬为正文生图选择独立预设。';
-else if (!Object.getOwnPropertyDescriptor(target.center,'content')?.writable ||
-target.gates.some(g => !Object.getOwnPropertyDescriptor(g.item,'enabled')?.writable)) {
-reason = '智绘姬预设包含只读字段，未做修改。';
-} else if (!stAdapter.canSaveSettings(ctx)) reason = '酒馆保存接口暂不可用，请稍后刷新。';
-const view = {...base,...target.state,adapter:adapter.id,connected:true,writable:!reason,reason};
+else if (hasReadOnlyTarget(adapter.id,target)) reason = '智绘姬预设包含只读字段，未做修改。';
+else if (!stAdapter.canSaveSettings(ctx)) reason = '酒馆保存接口暂不可用，请稍后刷新。';
+const canUndo = adapter.id !== 'dual-core' && !reason && canUndoPreset(presetName,entries);
+const view = {
+...base,...target.state,adapter:adapter.id,connected:true,
+writable:!reason,reason,schemaWarning,canUndo,
+};
 return {view,ctx,entries,target,adapter};
 }
 function capture() {
@@ -6289,15 +6917,23 @@ const {view} = snapshot;
 if (view.writable) snapshots.set(view,snapshot);
 return view;
 } catch {
-return {profileName:'',presetName:'',connected:false,writable:false,reason:'无法安全读取智绘姬配置，请刷新后重试。'};
+return {profileName:'',presetName:'',connected:false,writable:false,adapter:null,
+schemaWarning:'',canUndo:false,reason:'无法安全读取智绘姬配置，请刷新后重试。'};
 }
 }
 function sameTarget(before,after) {
 const a = before.target,b = after?.target;
-return !!b && before.entries === after.entries && before.adapter === after.adapter &&
-before.view.profileName === after.view.profileName && before.view.presetName === after.view.presetName &&
-a.center === b.center && a.id === b.id && a.content === b.content && a.gates.length === b.gates.length &&
+if (!b || before.entries !== after.entries || before.adapter !== after.adapter ||
+before.view.profileName !== after.view.profileName || before.view.presetName !== after.view.presetName) {
+return false;
+}
+if (before.adapter.id === 'dual-core') {
+return a.center === b.center && a.id === b.id && a.content === b.content && a.gates.length === b.gates.length &&
 a.gates.every((g,i) => g.item === b.gates[i].item && g.id === b.gates[i].id && g.enabled === b.gates[i].enabled);
+}
+const wa = a.watched || [],wb = b.watched || [];
+return wa.length === wb.length && wa.every((w,i) =>
+w.item === wb[i].item && w.id === wb[i].id && w.content === wb[i].content && w.enabled === wb[i].enabled);
 }
 function commit(view,action) {
 const before = snapshots.get(view);
@@ -6309,16 +6945,24 @@ if (view.profileName !== current.profileName || view.presetName !== current.pres
 if (!current.writable) return fail(current.connected ? current.reason :drift);
 if (!sameTarget(before,after)) return fail(drift);
 let plan;
+let isUndoAction = false;
+if (action?.kind === 'ctrl-undo' && after.adapter.id !== 'dual-core') {
+if (!canUndoPreset(current.presetName,after.entries)) return fail(drift);
+const rec = lastUndoMap.get(current.presetName);
+plan = {changes:rec.changes.map(c => ({item:c.item,key:c.key,value:c.old}))};
+isUndoAction = true;
+} else {
 try {plan = after.adapter.plan(after.target,action);}
 catch (err) {return fail(err.message);}
-const {changes,mix} = plan;
+}
+const {changes,mix,recordOriginal,undoable} = plan;
 const undo = [];
 try {
 if (changes.some(({item,key}) => !Object.getOwnPropertyDescriptor(item,key)?.writable)) {
 return fail('智绘姬预设包含只读字段，未做修改。');
 }
 for (const {item,key,value} of changes) {
-undo.push({item,key,old:item[key]});
+undo.push({item,key,old:item[key],applied:value});
 item[key] = value;
 }
 if (changes.length) stAdapter.saveSettings(after.ctx);
@@ -6328,12 +6972,29 @@ try {item[key] = old;} catch {}
 }
 return {ok:false,message:'酒馆未能应用修改，请检查后刷新。',view:capture()};
 }
+if (isUndoAction) {
+lastUndoMap.delete(current.presetName);
+} else if (undoable && undo.length) {
+lastUndoMap.set(current.presetName,{entries:after.entries,changes:undo});
+}
+if (recordOriginal && current.presetName) {
+if (!cfg.directorOriginals || typeof cfg.directorOriginals !== 'object' || Array.isArray(cfg.directorOriginals)) {
+cfg.directorOriginals = {};
+}
+if (!Object.prototype.hasOwnProperty.call(cfg.directorOriginals,current.presetName)) {
+cfg.directorOriginals[current.presetName] = recordOriginal.value;
+saveCfgDebounced();
+}
+}
 if (mix) {
 cfg.directorMix = {presetName:current.presetName,mix};
 saveCfgDebounced();
 }
 snapshots.delete(view);
-return {ok:true,message:changes.length ? '已应用 · 下次生图生效' :'当前配置已就绪',view:capture()};
+const okMsg = isUndoAction
+? '已撤销上次修改 · 下次生图生效'
+:(changes.length ? '已应用 · 下次生图生效' :'当前配置已就绪');
+return {ok:true,message:okMsg,view:capture()};
 }
 return {capture,commit};
 })();
@@ -6661,8 +7322,14 @@ directorPanel = null;
 function directorEggLinkHtml() {
 const view = DirectorBridge.capture();
 if (!view.connected) return '';
+if (view.adapter === 'dual-core') {
 return `<button type="button" class="fg-dir-link" data-dir-action="director">
-      <span>当前预设彩蛋 · ${view.egg === '开' ? '已开启' :'已关闭'}</span><b>前往调整 ›</b></button>`;
+        <span>当前预设彩蛋 · ${view.egg === '开' ? '已开启' :'已关闭'}</span><b>前往调整 ›</b></button>`;
+}
+if (!view.eggState) return '';
+const stateText = view.eggState === '开' ? '已开启' :(view.eggState === '关' ? '已关闭' :'未配置');
+return `<button type="button" class="fg-dir-link" data-dir-action="director">
+      <span>当前预设彩蛋 · ${stateText}</span><b>前往调整 ›</b></button>`;
 }
 function mountDirector(modal) {
 cleanupDirector();
@@ -6671,6 +7338,7 @@ const pane = modal.querySelector('#fg_pane_director');
 const quickFeedback = modal.querySelector('#fg_director_quick_feedback');
 const {MODES,SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,buildMixVariablesAndPreview} = DirectorDualCore;
 const {HELP_CATALOG,HELP_INDEX_MAP,buildLiveHelpHint} = DirectorHelp;
+const GENERIC_COUNT_CHIPS = ['1','2','3','3-4'];
 const button = (action,value,label,attrs = '') =>
 `<button type="button" data-dir-action="${action}" data-dir-value="${value}" ${attrs}>${label}</button>`;
 const question = key => button('help',key,'?',
@@ -6678,7 +7346,7 @@ const question = key => button('help',key,'?',
 const engines = ['单格','多格'];
 const stepper = (what,label,compact = false) => {
 const count = what === 'count';
-return `<div class="fg-dir-step">
+return `<div class="fg-dir-step"${compact ? ' data-dir-show="dualHeadStep"' :''}>
         ${button('step','-1','−',`data-dir-number="${what}" aria-label="减少${label}"`)}
         ${compact ? '<b data-dir-text="count"></b>' :
 `<input type="number" inputmode="numeric" step="1" data-dir-input="${what}" aria-label="${label}" min="${count ? 1 :0}" max="${count ? 30 :15}">`}
@@ -6689,15 +7357,17 @@ const toggles = [['bubble','文字气泡','气泡'],['egg','末尾彩蛋','彩�
 const dot = '<i class="fg-dir-dot" aria-hidden="true"></i>';
 quick.innerHTML = `<div class="fg-dir-row fg-dir-head">
       ${dot}<strong data-dir-text="preset"></strong>${stepper('count','生图数量',true)}
+      <span class="fg-dir-badge" data-dir-show="genCountBadge" data-dir-text="genCountShort" hidden></span>
       ${button('collapse','',atlasIcon('arrow'),'aria-controls="fg_dir_quick_bar"')}
       ${button('director','','完整设置 ›','class="fg-dir-text-btn"')}</div>
-      <div class="fg-dir-rail" id="fg_dir_quick_bar" data-dir-show="expanded">
+      <div class="fg-dir-rail" id="fg_dir_quick_bar" data-dir-show="dualExpanded">
         <div class="fg-dir-segment">${engines.map(engine => button('engine',engine,engine)).join('')}</div>
         ${engines.map(engine => `<div class="fg-dir-row" data-dir-show="${engine}">
           ${MODES.filter(m => m.engine === engine).map(m => button('mode',m.key,m.key.split('_')[1],`title="${m.desc}"`)).join('')}
         </div>`).join('')}
         ${toggles.map(([kind,,short]) => button(kind,'',short)).join('')}
-      </div>`;
+      </div>
+      <div class="fg-dir-rail" id="fg_dir_gen_quick_bar" data-dir-show="genExpanded" hidden></div>`;
 function mixDrawer(scope) {
 const single = scope === 's';
 const catalog = single ? SINGLE_MIX_CATALOG :MANGA_MIX_CATALOG;
@@ -6719,8 +7389,15 @@ return `<section class="fg-dir-mix" data-dir-show="${scope}Mix">
       </section>`;
 }
 pane.innerHTML = `<div class="fg-dir-top">
-        <div class="fg-dir-row"><h2>正文生图预设</h2>${question('overview')}</div>
-        <div class="fg-dir-row">${button('help','directory','📚 目录速查')}${button('refresh','',atlasIcon('refresh') + '刷新')}</div>
+        <div class="fg-dir-row"><h2>正文生图预设</h2>
+          <span data-dir-show="dualOnly">${question('overview')}</span>
+          <span class="fg-dir-tier" data-dir-show="genOnly" data-dir-text="tierBadge" hidden></span>
+        </div>
+        <div class="fg-dir-row">
+          <span data-dir-show="dualOnly">${button('help','directory','📚 目录速查')}</span>
+          ${button('ctrl-undo','',atlasIcon('undo') + '撤销','data-dir-show="canUndo" hidden')}
+          ${button('refresh','',atlasIcon('refresh') + '刷新')}
+        </div>
       </div>
       <div class="fg-dir-info">
         <div class="fg-dir-row">${dot}<strong data-dir-text="preset"></strong><span data-dir-text="profile"></span></div>
@@ -6730,7 +7407,7 @@ pane.innerHTML = `<div class="fg-dir-top">
         <div data-dir-text="status"></div>
         <div class="fg-dir-feedback" id="fg_director_feedback" hidden></div>
       </div>
-      <div class="fg-dir-grid" data-dir-show="connected" hidden>
+      <div class="fg-dir-grid" data-dir-show="dualConnected" hidden>
         <section class="fg-dir-card">
           <div class="fg-dir-row"><h3>创作模式</h3><span data-dir-text="summary"></span></div>
           <div class="fg-dir-engines">${engines.map((engine,i) =>
@@ -6766,13 +7443,16 @@ pane.innerHTML = `<div class="fg-dir-top">
             ${button('repair','','修复门控','title="按当前预设重新核对并修复 17 个互斥组"')}
           </div>
         </div>
-      </div>`;
+      </div>
+      <div class="fg-dir-gen-grid" id="fg_dir_gen_grid" data-dir-show="genConnected" hidden></div>`;
 const help = topDoc.createElement('dialog');
 help.id = 'fg_director_help';
 help.className = 'fg-director';
 help.setAttribute('aria-labelledby','fg_director_help_title');
 modal.appendChild(help);
 const feedback = pane.querySelector('#fg_director_feedback');
+const genGrid = pane.querySelector('#fg_dir_gen_grid');
+const genQuickBar = quick.querySelector('#fg_dir_gen_quick_bar');
 const nodes = selector => [...quick.querySelectorAll(selector),...pane.querySelectorAll(selector)];
 const labels = nodes('[data-dir-text]');
 const sections = nodes('[data-dir-show]');
@@ -6780,6 +7460,7 @@ const buttons = nodes('[data-dir-action]');
 const inputs = nodes('[data-dir-input]');
 const collapse = buttons.find(b => b.dataset.dirAction === 'collapse');
 let view = null,feedbackTimer = null,opener = null,helpKey = '';
+let customCountOpenId = '',eggSetupOpenId = '',lastPresetKey = '';
 function hideFeedback() {
 clearTimeout(feedbackTimer);
 quickFeedback.hidden = feedback.hidden = true;
@@ -6834,36 +7515,195 @@ else help.setAttribute('open','');
 help.querySelector('button')?.focus({preventScroll:true});
 OverlayStack.push('director-help',closeHelp,() => Boolean(help.open || help.getAttribute('open') !== null));
 }
+function shortCountBadge(val) {
+const s = String(val || '').trim();
+if (!s) return '';
+return s.length <= 8 ? s :'动态策略';
+}
+function renderGenericQuickBar(next) {
+const controls = next.controls || [];
+const parts = [];
+const dis = next.writable ? '' :' disabled';
+for (const c of controls) {
+const cid = escapeHtml(c.id);
+if (c.kind === 'count') {
+parts.push(`<div class="fg-dir-row">${GENERIC_COUNT_CHIPS.map(chip =>
+`<button type="button" data-dir-action="ctrl-count" data-dir-ctrl="${cid}" data-dir-value="${chip}" aria-pressed="${c.value === chip}"${dis}>${chip}</button>`
+).join('')}${c.originalValue && c.value !== c.originalValue
+? `<button type="button" data-dir-action="ctrl-restore-original" data-dir-ctrl="${cid}"${dis}>恢复原值</button>` :''}</div>`);
+} else if (c.kind === 'exclusive') {
+parts.push(`<div class="fg-dir-segment">${c.options.map(o =>
+`<button type="button" data-dir-action="ctrl-exclusive" data-dir-ctrl="${cid}" data-dir-value="${escapeHtml(o.entryId)}" aria-pressed="${c.activeEntryId === o.entryId}"${dis}>${escapeHtml(o.label)}</button>`
+).join('')}</div>`);
+} else if (c.kind === 'toggle' || c.kind === 'entry') {
+const shortLbl = c.isEgg ? '彩蛋' :(c.label.length > 6 ? c.label.slice(0,6) + '…' :c.label);
+parts.push(`<button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}" title="${escapeHtml(c.label)}"${dis}>${escapeHtml(shortLbl)}</button>`);
+} else if (c.kind === 'egg-setup') {
+parts.push(`<button type="button" data-dir-action="director" title="前往预设页配置彩蛋开关">彩蛋·未配置</button>`);
+}
+}
+genQuickBar.innerHTML = parts.join('');
+}
+function renderGenericPane(next) {
+const controls = next.controls || [];
+const dis = next.writable ? '' :' disabled';
+const cards = [];
+const featureRows = [];
+for (const c of controls) {
+const cid = escapeHtml(c.id);
+if (c.kind === 'count') {
+const isCustomOpen = customCountOpenId === c.id;
+const isLong = c.value.length > 10;
+const modified = Boolean(c.originalValue && c.value !== c.originalValue);
+const customPressed = isCustomOpen || !GENERIC_COUNT_CHIPS.includes(c.value);
+cards.push(`<section class="fg-dir-card">
+            <div class="fg-dir-top">
+              <h3>${escapeHtml(c.label)}</h3>
+              <span class="fg-dir-val-tag">${escapeHtml(isLong ? '自然语言策略' :'当前 ' + c.value)}</span>
+            </div>
+            ${isLong ? `<div class="fg-dir-caption fg-dir-quote">${escapeHtml(c.value)}</div>` :''}
+            <div class="fg-dir-gen-chips">
+              ${GENERIC_COUNT_CHIPS.map(chip =>
+`<button type="button" data-dir-action="ctrl-count" data-dir-ctrl="${cid}" data-dir-value="${chip}" aria-pressed="${c.value === chip}"${dis}>${chip}</button>`
+).join('')}
+              <button type="button" data-dir-action="ctrl-custom-open" data-dir-ctrl="${cid}" aria-pressed="${customPressed}"${dis}>自定义</button>
+            </div>
+            ${isCustomOpen ? `<div class="fg-dir-custom-box">
+              <input type="text" class="fg-dir-custom-input" data-dir-custom-input="${cid}" value="${escapeHtml(c.value)}" placeholder="输入数量、区间（如 3-4）或文字策略" aria-label="自定义${escapeHtml(c.label)}"${dis} />
+              <div class="fg-dir-row fg-dir-custom-acts">
+                <button type="button" data-dir-action="ctrl-custom-cancel" data-dir-ctrl="${cid}">取消</button>
+                <button type="button" data-dir-action="ctrl-custom-apply" data-dir-ctrl="${cid}" class="fg-dir-primary"${dis}>应用</button>
+              </div>
+            </div>` :''}
+            ${modified ? `<div class="fg-dir-top fg-dir-divider">
+              <span class="fg-dir-note">原值：${escapeHtml(c.originalValue.length > 26 ? c.originalValue.slice(0,26) + '…' :c.originalValue)}</span>
+              <button type="button" data-dir-action="ctrl-restore-original" data-dir-ctrl="${cid}"${dis}>恢复原策略</button>
+            </div>` :''}
+            ${c.hasProseRuleHint ? `<div class="fg-dir-note">ⓘ 该预设另有正文数量规则，修改变量可能无法完全决定最终张数。</div>` :''}
+          </section>`);
+} else if (c.kind === 'egg-setup') {
+const open = eggSetupOpenId === c.id;
+cards.push(`<section class="fg-dir-card">
+            <div class="fg-dir-top">
+              <h3>${escapeHtml(c.label)}</h3>
+              <span class="fg-dir-val-tag">未配置</span>
+            </div>
+            <div class="fg-dir-caption">该预设引用了 ${c.refCount} 次彩蛋开关，但未定义初始值。</div>
+            ${open ? `<div class="fg-dir-setup-box">
+              <div class="fg-dir-caption">将在当前预设的配置中心补充一条彩蛋变量，原有彩蛋规则保持不变。</div>
+              <div class="fg-dir-row fg-dir-custom-acts">
+                <button type="button" data-dir-action="ctrl-egg-setup-cancel" data-dir-ctrl="${cid}">取消</button>
+                <button type="button" data-dir-action="ctrl-egg-setup" data-dir-ctrl="${cid}" data-dir-value="关"${dis}>设置为关</button>
+                <button type="button" data-dir-action="ctrl-egg-setup" data-dir-ctrl="${cid}" data-dir-value="开" class="fg-dir-primary"${dis}>设置为开</button>
+              </div>
+            </div>` :`<div class="fg-dir-row fg-dir-custom-acts">
+              <button type="button" data-dir-action="ctrl-egg-setup-open" data-dir-ctrl="${cid}"${dis}>配置彩蛋开关</button>
+            </div>`}
+            <button type="button" class="fg-dir-link" data-dir-action="eggs"><span>图鉴彩蛋注入 · ${eggCfg.enabled ? '已开启' :'未开启'}</span><b>管理彩蛋 ›</b></button>
+          </section>`);
+} else if (c.isEgg && (c.kind === 'toggle' || c.kind === 'entry')) {
+cards.push(`<section class="fg-dir-card">
+            <div class="fg-dir-top">
+              <h3>${escapeHtml(c.label)}</h3>
+              <button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${c.enabled ? '已开启' :'已关闭'}</button>
+            </div>
+            <button type="button" class="fg-dir-link" data-dir-action="eggs"><span>图鉴彩蛋注入 · ${eggCfg.enabled ? '已开启' :'未开启'}</span><b>管理彩蛋 ›</b></button>
+          </section>`);
+} else if (c.kind === 'exclusive') {
+featureRows.push(`<div class="fg-dir-feat-blk">
+            <div class="fg-dir-top">
+              <h3>${escapeHtml(c.label)}</h3>
+              ${c.activeEntryId === null ? '<span class="fg-dir-val-tag">当前未明确选择</span>' :''}
+            </div>
+            <div class="fg-dir-exclusive">${c.options.map(o =>
+`<button type="button" data-dir-action="ctrl-exclusive" data-dir-ctrl="${cid}" data-dir-value="${escapeHtml(o.entryId)}" aria-pressed="${c.activeEntryId === o.entryId}"${dis}>${escapeHtml(o.label)}</button>`
+).join('')}</div>
+          </div>`);
+} else if (c.kind === 'toggle' || c.kind === 'entry') {
+featureRows.push(`<div class="fg-dir-top${featureRows.length ? ' fg-dir-divider' :''}">
+            <span class="fg-dir-feat-lbl">${escapeHtml(c.label)}</span>
+            <button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${c.enabled ? '已开启' :'已关闭'}</button>
+          </div>`);
+}
+}
+if (featureRows.length) {
+cards.splice(cards.length > 0 ? 1 :0,0,`<section class="fg-dir-card">${featureRows.join('')}</section>`);
+}
+genGrid.classList.toggle('single',cards.length <= 1);
+genGrid.innerHTML = cards.join('');
+}
 function sync(next) {
+const presetKey = `${next.adapter || ''}:${next.presetName || ''}`;
+if (presetKey !== lastPresetKey) {
+customCountOpenId = '';
+eggSetupOpenId = '';
+lastPresetKey = presetKey;
+}
 view = next;
+const isDual = view.adapter === 'dual-core';
+const isGen = view.adapter === 'generic' || view.adapter === 'schema-v1';
 const {connected,writable,engine,count,climax,mode,mix,gen} = view;
-const manga = engine === '多格';
-const meta = MODES.find(m => m.key === mode);
-const max = Math.ceil(count / 2);
+const manga = isDual && engine === '多格';
+const meta = isDual ? MODES.find(m => m.key === mode) :null;
+const max = isDual ? Math.ceil(count / 2) :0;
 const collapsed = cfg.directorQuickCollapsed;
-const light = !writable ? 'off' :(gen < 8 || view.repairs || view.custom.length ? 'warn' :'ready');
+let light = 'off';
+if (writable) {
+if (isDual) light = (gen < 8 || view.repairs || view.custom.length) ? 'warn' :'ready';
+else light = view.schemaWarning ? 'warn' :'ready';
+}
 for (const root of [quick,pane]) root.dataset.dirLight = light;
 quick.hidden = !writable;
 if (collapse) {
 collapse.setAttribute('aria-expanded',String(!collapsed));
 collapse.setAttribute('aria-label',collapsed ? '展开预设快捷卡' :'收起预设快捷卡');
 }
-const show = {connected,expanded:!collapsed,temporary:view.temporary,
-单格:!manga,多格:manga,climax:manga && climax !== null};
-let status = view.reason || (gen < 8 ? '旧版双核 · 当前版本未提供自选轮换池' :'17 个互斥组正常');
+const genCountCtrl = isGen ? (view.controls || []).find(c => c.kind === 'count') :null;
+const show = {
+dualOnly:isDual || !connected,
+genOnly:isGen,
+dualHeadStep:isDual,
+genCountBadge:isGen && Boolean(genCountCtrl),
+dualExpanded:isDual && !collapsed,
+genExpanded:isGen && !collapsed,
+dualConnected:connected && isDual,
+genConnected:connected && isGen,
+canUndo:isGen && Boolean(view.canUndo),
+temporary:view.temporary,
+单格:isDual && !manga,
+多格:isDual && manga,
+climax:isDual && manga && climax !== null,
+};
+let status = view.reason || '';
+if (!status) {
+if (isDual) {
+status = gen < 8 ? '旧版双核 · 当前版本未提供自选轮换池' :'17 个互斥组正常';
 if (writable && view.repairs) status = `发现 ${view.repairs} 条门控与当前模式不符，可一键修复。`;
 else if (writable && view.custom.length) status = '检测到自定义配方，已暂停数量联动。请在对应轮换池检查。';
+} else if (isGen) {
+status = view.schemaWarning || (view.adapter === 'schema-v1'
+? `已加载作者声明的 ${view.controls.length} 项核心配置${view.author ? ' · ' + view.author :''}`
+:`已精简识别 ${view.controls.length} 项核心生图配置，其余条目保持原状`);
+}
+} else if (view.schemaWarning && !status.includes('schema')) {
+status = `${view.schemaWarning} ${status}`;
+}
 const text = {
-preset:view.presetName || '未选择预设',profile:view.profileName ? '档案 · ' + view.profileName :'',
-status,count,countTitle:manga ? '基准页数 · 1–30' :'生图数量 · 1–30',
-summary:connected ? `已启用 ${view.activeEntries} / ${view.totalEntries} 条` :'',
-limit:`0–${max}${climax > max ? ' · 超出上限' :''}`,
+preset:view.presetName || '未选择预设',
+profile:view.profileName ? '档案 · ' + view.profileName :'',
+tierBadge:view.tierLabel || '',
+genCountShort:genCountCtrl ? shortCountBadge(genCountCtrl.value) :'',
+status,
+count:isDual ? count :'',
+countTitle:manga ? '基准页数 · 1–30' :'生图数量 · 1–30',
+summary:connected && isDual ? `已启用 ${view.activeEntries} / ${view.totalEntries} 条` :'',
+limit:isDual ? `0–${max}${climax > max ? ' · 超出上限' :''}` :'',
 description:meta ? meta.short + ' · ' + meta.desc :'',
-bubble:view.bubble === '开' ? '已开启' :'已关闭',
-egg:view.egg === '开' ? '已开启' :'已关闭',
+bubble:isDual ? (view.bubble === '开' ? '已开启' :'已关闭') :'',
+egg:isDual ? (view.egg === '开' ? '已开启' :'已关闭') :'',
 atlasEgg:'图鉴彩蛋注入 · ' + (eggCfg.enabled ? '已开启' :'未开启'),
 };
-if (mix) {
+if (isDual && mix) {
 const preview = buildMixVariablesAndPreview(count,mix);
 for (const s of ['s','m']) {
 const custom = view.custom.includes(s);
@@ -6879,6 +7719,7 @@ const value = String(text[el.dataset.dirText] ?? '');
 if (el.textContent !== value) el.textContent = value;
 if (el.dataset.dirText === 'preset') el.title = value;
 }
+if (isDual) {
 for (const input of inputs) {
 const key = input.dataset.dirInput;
 input.disabled = !writable;
@@ -6888,7 +7729,7 @@ if (input.value !== value) input.value = value;
 }
 for (const b of buttons) {
 const {dirAction:kind,dirValue:value,dirScope:s,dirNumber} = b.dataset;
-if (['help','refresh','collapse','eggs','director'].includes(kind)) continue;
+if (['help','refresh','collapse','eggs','director','ctrl-undo'].includes(kind)) continue;
 let selected;
 b.disabled = !writable;
 if (!connected) continue;
@@ -6908,6 +7749,15 @@ else if (!['all','reset','plain','carriers'].includes(value)) selected = mix[s +
 }
 if (selected !== undefined) b.setAttribute('aria-pressed',String(selected));
 }
+genQuickBar.innerHTML = '';
+genGrid.innerHTML = '';
+} else if (isGen) {
+renderGenericQuickBar(view);
+renderGenericPane(view);
+} else {
+genQuickBar.innerHTML = '';
+genGrid.innerHTML = '';
+}
 }
 function refresh() {
 hideFeedback();
@@ -6916,6 +7766,10 @@ sync(DirectorBridge.capture());
 function apply(action) {
 if (!view) return;
 const result = DirectorBridge.commit(view,action);
+if (result.ok) {
+if (action.kind === 'ctrl-count' || action.kind === 'ctrl-restore-original') customCountOpenId = '';
+if (action.kind === 'ctrl-egg-setup') eggSetupOpenId = '';
+}
 sync(result.view);
 flash(result.message,!result.ok);
 }
@@ -6927,6 +7781,14 @@ sync(view);
 flash('请输入整数。',true);
 } else if (value !== view[kind]) apply({kind,value});
 }
+function findCustomInput(ctrlId) {
+return [...genGrid.querySelectorAll('[data-dir-custom-input]')].find(el => el.dataset.dirCustomInput === ctrlId);
+}
+function commitCustomCount(ctrlId) {
+const inp = findCustomInput(ctrlId);
+if (!inp) return;
+apply({kind:'ctrl-count',id:ctrlId,value:inp.value});
+}
 modal.addEventListener('click',e => {
 if (e.target === help) {e.stopPropagation();closeHelp();return;}
 const b = e.target.closest?.('[data-dir-action]');
@@ -6934,7 +7796,7 @@ if (!b || b.disabled) return;
 if (!quick.contains(b) && !pane.contains(b) && !help.contains(b) &&
 !(b.dataset.dirAction === 'director' && modal.querySelector('#fg_pane_eggs')?.contains(b))) return;
 e.stopPropagation();
-const {dirAction:kind,dirValue:value,dirScope:scope,dirNumber} = b.dataset;
+const {dirAction:kind,dirValue:value,dirScope:scope,dirNumber,dirCtrl:ctrlId} = b.dataset;
 if (kind === 'help') {showHelp(value,b);return;}
 if (kind === 'close-help') {closeHelp();return;}
 if (kind === 'refresh') {refresh();flash(view.reason || '已刷新当前预设',!view.writable);return;}
@@ -6947,6 +7809,25 @@ if (kind === 'collapse') {
 cfg.directorQuickCollapsed = !cfg.directorQuickCollapsed;
 saveCfg();
 sync(view);
+} else if (kind === 'ctrl-custom-open') {
+customCountOpenId = customCountOpenId === ctrlId ? '' :ctrlId;
+sync(view);
+if (customCountOpenId) findCustomInput(ctrlId)?.focus?.();
+} else if (kind === 'ctrl-custom-cancel') {
+customCountOpenId = '';
+sync(view);
+} else if (kind === 'ctrl-custom-apply') {
+commitCustomCount(ctrlId);
+} else if (kind === 'ctrl-egg-setup-open') {
+eggSetupOpenId = eggSetupOpenId === ctrlId ? '' :ctrlId;
+sync(view);
+} else if (kind === 'ctrl-egg-setup-cancel') {
+eggSetupOpenId = '';
+sync(view);
+} else if (kind === 'ctrl-undo') {
+apply({kind:'ctrl-undo'});
+} else if (kind.startsWith('ctrl-')) {
+apply({kind,id:ctrlId,value});
 } else if (kind === 'engine') {
 apply({kind:'mode',value:view.engine === value ? view.mode :value + '_轮换'});
 const rail = quick.querySelector('#fg_dir_quick_bar');
@@ -6964,11 +7845,16 @@ if (e.target.dataset.dirInput) commitNumber(e.target);
 });
 for (const event of ['keydown','keyup','keypress']) {
 pane.addEventListener(event,e => {
-if (!e.target.dataset.dirInput) return;
+if (!e.target.dataset.dirInput && !e.target.dataset.dirCustomInput) return;
 e.stopPropagation();
 if (event === 'keydown' && e.key === 'Enter') {
 e.preventDefault();
-commitNumber(e.target);
+if (e.target.dataset.dirInput) commitNumber(e.target);
+else commitCustomCount(e.target.dataset.dirCustomInput);
+} else if (event === 'keydown' && e.key === 'Escape' && e.target.dataset.dirCustomInput) {
+e.preventDefault();
+customCountOpenId = '';
+sync(view);
 }
 });
 }
@@ -28028,7 +28914,7 @@ updatePanelUI();
 if (isAtlasCommonJS) {
 module.exports = {
 stAdapter,
-DirectorDualCore,DirectorBridge,DirectorHelp,renderDirectorTab,directorEggLinkHtml,
+DirectorDualCore,DirectorControls,DirectorBridge,DirectorHelp,renderDirectorTab,directorEggLinkHtml,
 RELAY_BOOK_NAME,
 RELAY_OUTLET_NAME,
 cleanTavernText,

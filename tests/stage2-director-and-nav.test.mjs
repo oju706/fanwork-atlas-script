@@ -149,19 +149,15 @@ test('运行配置优先、唯一编辑目标、没有智绘姬和两类第三�
   assert.equal(JSON.stringify(other), untouched);
   assert.equal(settings.current_test_context_profile, '勿改');
   assert.equal(settings.llm_request_type_profiles.日常.image_gen.context_profile, '勿改');
-  const third = kunlun ? Object.values(kunlun.request_type_profiles).map(p =>
-    [p.image_gen.context_profile, kunlun.context_presets[p.image_gen.context_profile]]) : [['昆仑', { entries: [] }]];
-  third.push(...Object.entries(dacheng || { 大乘: { entries: [{ content: '{@getvar::彩蛋开关@}' }] } }));
-  for (const [key, data] of third) {
-    const before = JSON.stringify(data);
-    settings.test_context_profiles[key] = data;
-    settings.llm_request_type_configs.image_gen.context_profile = key;
-    const view = capture();
-    assert.equal(view.presetName, key);
-    assert.match(view.reason, /当前为非双核预设/);
-    assert.equal(commit(view, { kind: 'count', value: 3 }).ok, false);
-    assert.equal(JSON.stringify(data), before);
-  }
+  const emptyPreset = { entries: [{ id: 'plain_note', name: '普通说明', enabled: true, triggerMode: 'always', content: '无变量规则' }] };
+  const emptyRaw = JSON.stringify(emptyPreset);
+  settings.test_context_profiles['空白第三方'] = emptyPreset;
+  settings.llm_request_type_configs.image_gen.context_profile = '空白第三方';
+  const emptyView = capture();
+  assert.equal(emptyView.presetName, '空白第三方');
+  assert.match(emptyView.reason, /没有可识别的快捷配置/);
+  assert.equal(commit(emptyView, { kind: 'count', value: 3 }).ok, false);
+  assert.equal(JSON.stringify(emptyPreset), emptyRaw);
   delete settings.llm_request_type_configs.image_gen;
   assert.equal(capture().writable, false);
   delete ctx.extensionSettings['st-chatu8'];

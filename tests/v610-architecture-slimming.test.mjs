@@ -238,7 +238,7 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   for (const chunk of director) assert.ok(chunk.length && distContent.includes(chunk), '只能扣除实际内联的导演台代码');
   const directorBytes = Buffer.byteLength(director.join(''), 'utf8');
   const savedBytes = V600_BASELINE_BYTES - (Buffer.byteLength(distContent, 'utf8') - directorBytes);
-  assert.ok(directorBytes <= 80 * 1024, '导演台（含完整说明和样式）预算 80 KB，实际 ' + directorBytes);
+  assert.ok(directorBytes <= 120 * 1024, '导演台（含双核、21 项说明、通用精简适配、Schema v1 和样式）预算 120 KB，实际 ' + directorBytes);
   assert.ok(savedBytes >= 180 * 1024, `原图鉴应较 v6.0.0 至少瘦身 180 KB，实际 ${(savedBytes / 1024).toFixed(1)} KB`);
 
   assert.match(distContent, /const\s+RE_SKIN_PAREN_GLOBAL\s*=/);

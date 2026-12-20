@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.3.0';
+  const SCRIPT_VERSION = '6.4.0';
   const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
   const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
   const topWin = (() => {
@@ -91,6 +91,7 @@
     lastActiveTab: 'status',
     directorQuickCollapsed: false,
     directorMix: null,
+    directorOriginals: {},
     fontScale: 'auto',      // 字体缩放：'auto'(按屏幕比例) | 0.9 | 1 | 1.12 | 1.25
     skin: 'palette-05',
     autoCheckScript: true,
@@ -140,6 +141,7 @@
         rememberLastTab: parsed.rememberLastTab === true,
         lastActiveTab: typeof parsed.lastActiveTab === 'string' ? parsed.lastActiveTab : 'status',
         directorQuickCollapsed: parsed.directorQuickCollapsed === true,
+        directorOriginals: (parsed.directorOriginals && typeof parsed.directorOriginals === 'object' && !Array.isArray(parsed.directorOriginals)) ? parsed.directorOriginals : {},
         fontScale: parsed.fontScale === 'auto' ? 'auto' : ([0.9, 1, 1.12, 1.25].includes(Number(parsed.fontScale)) ? Number(parsed.fontScale) : 'auto'),
         scanRole: parsed.scanRole === 'all' ? 'all' : 'assistant',
         scanDepth: clampInt(parsed.scanDepth, 1, 5, DEFAULT_CFG.scanDepth),

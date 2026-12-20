@@ -1,8 +1,8 @@
   // 仅定位 image_gen 运行配置。快照保留在桥内，UI 只持有展示值和一次操作所需的凭证。
   const DirectorBridge = (() => {
     const snapshots = new WeakMap();
+    const lastUndoMap = new Map();
     const drift = '智绘姬配置已变化，已刷新当前预设';
-    const unsupported = '当前为非双核预设（通用精简适配将在下一阶段开放）';
     const own = (obj, key) => obj && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
     const text = value => typeof value === 'string' ? value : '';
 
@@ -21,12 +21,35 @@
     }
 
     // 有门控痕迹时由双核适配器负责完整性检查，失败后不得降级套用其它写入规则。
-    const adapters = [{
+    const dualCoreAdapter = {
       id: 'dual-core',
       matches: entries => entries.some(e => typeof e?.id === 'string' && e.id.startsWith('zhjgate__')),
       inspect: DirectorDualCore.inspect,
       plan: DirectorDualCore.plan,
-    }];
+    };
+
+    function hasReadOnlyTarget(adapterId, target) {
+      if (adapterId === 'dual-core') {
+        return !Object.getOwnPropertyDescriptor(target.center, 'content')?.writable ||
+          target.gates.some(g => !Object.getOwnPropertyDescriptor(g.item, 'enabled')?.writable);
+      }
+      for (const c of target.controls || []) {
+        if (c.kind === 'count' || c.kind === 'toggle' || c.kind === 'egg-setup') {
+          if (!Object.getOwnPropertyDescriptor(c.entry, 'content')?.writable) return true;
+        } else if (c.kind === 'entry') {
+          if (!Object.getOwnPropertyDescriptor(c.entry, 'enabled')?.writable) return true;
+        } else if (c.kind === 'exclusive') {
+          if (c.options.some(o => !Object.getOwnPropertyDescriptor(o.entry, 'enabled')?.writable)) return true;
+        }
+      }
+      return false;
+    }
+
+    function canUndoPreset(presetName, entries) {
+      const rec = lastUndoMap.get(presetName);
+      if (!rec || rec.entries !== entries || !rec.changes.length) return false;
+      return rec.changes.every(c => entries.includes(c.item) && c.item[c.key] === c.applied);
+    }
 
     function locate() {
       const ctx = stAdapter.getContext();
@@ -36,27 +59,54 @@
       const presetName = text(configs?.image_gen?.context_profile);
       const saved = own(settings?.llm_request_type_profiles, profileName)?.image_gen?.context_profile;
       const base = { profileName, presetName, temporary: typeof saved === 'string' && saved !== presetName,
-        connected: false, writable: false, adapter: null };
-      const locked = reason => ({ view: { ...base, reason } });
+        connected: false, writable: false, adapter: null, schemaWarning: '', canUndo: false };
+      const locked = (reason, extra = {}) => ({ view: { ...base, ...extra, reason } });
       if (!settings) return locked('尚未检测到智绘姬。启用后，请在这里刷新。');
       if (!presetName.trim()) return locked('请先在智绘姬为正文生图选择预设。');
       const entries = own(settings.test_context_profiles, presetName)?.entries;
       if (!Array.isArray(entries)) return locked('未找到当前正文生图预设的条目，请检查智绘姬配置。');
-      const adapter = adapters.find(a => a.matches(entries));
-      if (!adapter) return locked(unsupported);
-      const pref = cfg.directorMix?.presetName === presetName ? cfg.directorMix.mix : null;
-      const target = adapter.inspect(entries, pref);
-      if (target.error) return locked(target.error);
+
+      let adapter = null;
+      let target = null;
+      let schemaWarning = '';
+      const ctxData = { presetName, originals: cfg.directorOriginals || {} };
+
+      if (dualCoreAdapter.matches(entries)) {
+        adapter = dualCoreAdapter;
+        const pref = cfg.directorMix?.presetName === presetName ? cfg.directorMix.mix : null;
+        target = adapter.inspect(entries, pref);
+        if (target.error) return locked(target.error);
+      } else {
+        if (DirectorControls.schemaAdapter.matches(entries)) {
+          const res = DirectorControls.schemaAdapter.inspect(entries, ctxData);
+          if (res.fallback) {
+            schemaWarning = res.schemaWarning || '';
+          } else if (res.error) {
+            return locked(res.error);
+          } else {
+            adapter = DirectorControls.schemaAdapter;
+            target = res;
+          }
+        }
+        if (!adapter) {
+          adapter = DirectorControls.genericAdapter;
+          target = adapter.inspect(entries, ctxData);
+          if (target.error) return locked(target.error, { schemaWarning });
+        }
+      }
+
       const shared = Object.keys(configs).filter(key => key !== 'image_gen' && configs[key]?.context_profile === presetName);
       let reason = '';
       if (moyutaiRuntime.sandboxBorrowed) reason = '摸鱼台正在借用智绘姬参数，请等待恢复后刷新。';
       else if (editorBusy(settings, presetName)) reason = '智绘姬正在编辑该预设，请完成编辑并关闭编辑器后刷新。';
       else if (shared.length) reason = '正文生图与 ' + shared.join('、') + ' 共用同一预设。请先在智绘姬为正文生图选择独立预设。';
-      else if (!Object.getOwnPropertyDescriptor(target.center, 'content')?.writable ||
-               target.gates.some(g => !Object.getOwnPropertyDescriptor(g.item, 'enabled')?.writable)) {
-        reason = '智绘姬预设包含只读字段，未做修改。';
-      } else if (!stAdapter.canSaveSettings(ctx)) reason = '酒馆保存接口暂不可用，请稍后刷新。';
-      const view = { ...base, ...target.state, adapter: adapter.id, connected: true, writable: !reason, reason };
+      else if (hasReadOnlyTarget(adapter.id, target)) reason = '智绘姬预设包含只读字段，未做修改。';
+      else if (!stAdapter.canSaveSettings(ctx)) reason = '酒馆保存接口暂不可用，请稍后刷新。';
+      const canUndo = adapter.id !== 'dual-core' && !reason && canUndoPreset(presetName, entries);
+      const view = {
+        ...base, ...target.state, adapter: adapter.id, connected: true,
+        writable: !reason, reason, schemaWarning, canUndo,
+      };
       return { view, ctx, entries, target, adapter };
     }
 
@@ -67,16 +117,24 @@
         if (view.writable) snapshots.set(view, snapshot);
         return view;
       } catch {
-        return { profileName: '', presetName: '', connected: false, writable: false, reason: '无法安全读取智绘姬配置，请刷新后重试。' };
+        return { profileName: '', presetName: '', connected: false, writable: false, adapter: null,
+          schemaWarning: '', canUndo: false, reason: '无法安全读取智绘姬配置，请刷新后重试。' };
       }
     }
 
     function sameTarget(before, after) {
       const a = before.target, b = after?.target;
-      return !!b && before.entries === after.entries && before.adapter === after.adapter &&
-        before.view.profileName === after.view.profileName && before.view.presetName === after.view.presetName &&
-        a.center === b.center && a.id === b.id && a.content === b.content && a.gates.length === b.gates.length &&
-        a.gates.every((g, i) => g.item === b.gates[i].item && g.id === b.gates[i].id && g.enabled === b.gates[i].enabled);
+      if (!b || before.entries !== after.entries || before.adapter !== after.adapter ||
+          before.view.profileName !== after.view.profileName || before.view.presetName !== after.view.presetName) {
+        return false;
+      }
+      if (before.adapter.id === 'dual-core') {
+        return a.center === b.center && a.id === b.id && a.content === b.content && a.gates.length === b.gates.length &&
+          a.gates.every((g, i) => g.item === b.gates[i].item && g.id === b.gates[i].id && g.enabled === b.gates[i].enabled);
+      }
+      const wa = a.watched || [], wb = b.watched || [];
+      return wa.length === wb.length && wa.every((w, i) =>
+        w.item === wb[i].item && w.id === wb[i].id && w.content === wb[i].content && w.enabled === wb[i].enabled);
     }
 
     function commit(view, action) {
@@ -88,10 +146,20 @@
       if (view.profileName !== current.profileName || view.presetName !== current.presetName) return fail(drift);
       if (!current.writable) return fail(current.connected ? current.reason : drift);
       if (!sameTarget(before, after)) return fail(drift);
+
       let plan;
-      try { plan = after.adapter.plan(after.target, action); }
-      catch (err) { return fail(err.message); }
-      const { changes, mix } = plan;
+      let isUndoAction = false;
+      if (action?.kind === 'ctrl-undo' && after.adapter.id !== 'dual-core') {
+        if (!canUndoPreset(current.presetName, after.entries)) return fail(drift);
+        const rec = lastUndoMap.get(current.presetName);
+        plan = { changes: rec.changes.map(c => ({ item: c.item, key: c.key, value: c.old })) };
+        isUndoAction = true;
+      } else {
+        try { plan = after.adapter.plan(after.target, action); }
+        catch (err) { return fail(err.message); }
+      }
+
+      const { changes, mix, recordOriginal, undoable } = plan;
       // 在第一次赋值前检查整批字段，异常时按相反顺序撤回，避免出现只改了一半的互斥组。
       const undo = [];
       try {
@@ -99,7 +167,7 @@
           return fail('智绘姬预设包含只读字段，未做修改。');
         }
         for (const { item, key, value } of changes) {
-          undo.push({ item, key, old: item[key] });
+          undo.push({ item, key, old: item[key], applied: value });
           item[key] = value;
         }
         if (changes.length) stAdapter.saveSettings(after.ctx);
@@ -109,12 +177,30 @@
         }
         return { ok: false, message: '酒馆未能应用修改，请检查后刷新。', view: capture() };
       }
+
+      if (isUndoAction) {
+        lastUndoMap.delete(current.presetName);
+      } else if (undoable && undo.length) {
+        lastUndoMap.set(current.presetName, { entries: after.entries, changes: undo });
+      }
+      if (recordOriginal && current.presetName) {
+        if (!cfg.directorOriginals || typeof cfg.directorOriginals !== 'object' || Array.isArray(cfg.directorOriginals)) {
+          cfg.directorOriginals = {};
+        }
+        if (!Object.prototype.hasOwnProperty.call(cfg.directorOriginals, current.presetName)) {
+          cfg.directorOriginals[current.presetName] = recordOriginal.value;
+          saveCfgDebounced();
+        }
+      }
       if (mix) {
         cfg.directorMix = { presetName: current.presetName, mix };
         saveCfgDebounced();
       }
       snapshots.delete(view);
-      return { ok: true, message: changes.length ? '已应用 · 下次生图生效' : '当前配置已就绪', view: capture() };
+      const okMsg = isUndoAction
+        ? '已撤销上次修改 · 下次生图生效'
+        : (changes.length ? '已应用 · 下次生图生效' : '当前配置已就绪');
+      return { ok: true, message: okMsg, view: capture() };
     }
     return { capture, commit };
   })();

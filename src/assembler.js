@@ -327,6 +327,7 @@ const MODULE_MANIFEST = [
 
   // 4. 导演台与图鉴共用皮肤、悬浮球、主弹窗和导航
   'director/dual-core.js',
+  'director/controls.js',
   'director/bridge.js',
   'director/help-data.js',
   'director/panel.js',
