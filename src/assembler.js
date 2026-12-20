@@ -403,12 +403,14 @@ function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true, target = 'jsr' } 
   const bodyChunks = [];
   for (const rel of MODULE_MANIFEST) {
     if (rel === 'entry/native-extension.js' && target !== 'native') continue;
-    if (rel === 'ui/updates.js' && target !== 'jsr') continue;
     let part = readSource(path.join(srcDir, rel));
     if (part.includes('__INJECTED_WORLD_INFO_URL__')) {
       // 酒馆助手以经典脚本执行，不能出现 import.meta 语法。
       part = part.replace('__INJECTED_WORLD_INFO_URL__', target === 'native'
         ? "new URL('../../../world-info.js', import.meta.url).href" : 'null');
+    }
+    if (part.includes('__INJECTED_EXTENSION_URL__')) {
+      part = part.replace('__INJECTED_EXTENSION_URL__', target === 'native' ? 'import.meta.url' : 'null');
     }
     if (part.includes('__INJECTED_SCAN_WORKER_SRC__')) {
       part = part.replace('__INJECTED_SCAN_WORKER_SRC__', () => JSON.stringify(workerCode));
@@ -423,6 +425,7 @@ function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true, target = 'jsr' } 
   const assembled = [BUNDLE_HEADER, buildTarget, bodyChunks.join('\n'), BUNDLE_FOOTER].join('\n');
   if (
     assembled.includes('__INJECTED_WORLD_INFO_URL__') ||
+    assembled.includes('__INJECTED_EXTENSION_URL__') ||
     assembled.includes('__INJECTED_SCAN_WORKER_SRC__') ||
     assembled.includes('__INJECTED_STYLES_CSS__') ||
     assembled.includes('__INJECTED_SCAN_CORE_SRC__')

@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.4.0';
+const SCRIPT_VERSION = '6.4.1';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -8040,6 +8040,348 @@ style.textContent = "#__FLOAT_ID__{position: fixed;right: calc(0px + max(env(saf
 .replace(/__MODAL_ID__/g,MODAL_ID);
 topDoc.head.appendChild(style);
 }
+const RELEASE_REPO = 'oju706/fanwork-atlas-script';
+const RELEASE_CACHE = SCRIPT_ID + '_release_v1';
+const RELEASE_HANDOFF = SCRIPT_ID + '_reload';
+const RELEASE_INTERVAL = 24 * 60 * 60 * 1000;
+const RELEASE_VERSION = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
+let releasePanel = null;
+let releaseRequest = null;
+let releaseHandoffTimer = null;
+function resolveScriptHostWin() {
+return (typeof window !== 'undefined' && typeof window.getScriptId === 'function')
+? window
+:((typeof topWin !== 'undefined' && topWin && typeof topWin.getScriptId === 'function') ? topWin :window);
+}
+function newerScriptVersion(candidate,installed) {
+if (typeof candidate !== 'string' || typeof installed !== 'string') return false;
+if (!RELEASE_VERSION.test(candidate) || !RELEASE_VERSION.test(installed)) return false;
+const a = candidate.split('.').map(Number);
+const b = installed.split('.').map(Number);
+for (let i = 0;i < 3;i++) if (a[i] !== b[i]) return a[i] > b[i];
+return false;
+}
+function parseScriptRelease(data) {
+if (data?.draft !== false || data.prerelease !== false || !data.tag_name?.startsWith('v')) {
+throw new Error('未取得正式版信息');
+}
+const version = data.tag_name.slice(1);
+if (!RELEASE_VERSION.test(version)) throw new Error('正式版版本号无效');
+if (!newerScriptVersion(version,SCRIPT_VERSION)) return {version};
+const name = 'fanwork-atlas-v' + version + '.json';
+const files = (data.assets || []).filter(a => a.name === name && a.state === 'uploaded');
+const file = files[0];
+if (files.length !== 1 || !/^sha256:[0-9a-f]{64}$/.test(file.digest) ||
+!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > 12 * 1024 * 1024) {
+throw new Error('正式版缺少可验证的安装包，请稍后重试');
+}
+return {version,size:file.size,sha:file.digest.slice(7),notes:String(data.body || '').slice(0,1400)};
+}
+async function requestReleaseFile(url,json = false) {
+if (releaseRequest) {try {releaseRequest.abort();} catch {}}
+const controller = new AbortController();
+releaseRequest = controller;
+const timeout = setTimeout(() => controller.abort(),json ? 12000 :30000);
+try {
+const res = await fetch(url,{
+credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',
+redirect:'follow',signal:controller.signal,
+});
+if (!res.ok) throw new Error('HTTP ' + res.status);
+return json ? await res.json() :new Uint8Array(await res.arrayBuffer());
+} finally {
+clearTimeout(timeout);
+if (releaseRequest === controller) releaseRequest = null;
+}
+}
+async function getOfficialRelease() {
+let data;
+try {
+data = await requestReleaseFile('https://api.github.com/repos/' + RELEASE_REPO + '/releases/latest',true);
+} catch {
+throw new Error('暂时无法访问 GitHub，请稍后重试');
+}
+return parseScriptRelease(data);
+}
+function matchesAtlasContent(content,version) {
+return typeof content === 'string' && RELEASE_VERSION.test(version) &&
+content.match(/\bconst\s+SCRIPT_ID\s*=\s*'([^']+)'/)?.[1] === SCRIPT_ID &&
+content.match(/\bconst\s+SCRIPT_VERSION\s*=\s*'([^']+)'/)?.[1] === version &&
+!/<\/script[\s/>]/i.test(content);
+}
+async function verifyScriptPackage(bytes,release) {
+if (bytes.byteLength !== release.size || !release.sha || await sha256HexBytes(bytes) !== release.sha) {
+throw new Error('安装包校验失败');
+}
+const script = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+if (script?.type !== 'script' || script.id !== 'st-fanwork-greenlight-chatu8-v1' ||
+!matchesAtlasContent(script.content,release.version) || typeof script.info !== 'string') {
+throw new Error('安装包身份或版本不符');
+}
+return {content:script.content,info:script.info};
+}
+async function downloadScriptRelease(offer) {
+const live = await getOfficialRelease();
+if (!newerScriptVersion(live.version,SCRIPT_VERSION) || live.version !== offer.version ||
+live.sha !== offer.sha || live.size !== offer.size) {
+throw new Error('发布信息已改变，请重新检查并确认');
+}
+const path = 'v' + live.version + '/update/atlas.json';
+const urls = [
+'https://raw.githubusercontent.com/' + RELEASE_REPO + '/' + path,
+'https://cdn.jsdelivr.net/gh/' + RELEASE_REPO + '@' + path,
+'https://fastly.jsdelivr.net/gh/' + RELEASE_REPO + '@' + path,
+];
+for (const url of urls) {
+if (isDestroyed) break;
+let bytes;
+try {bytes = await requestReleaseFile(url);} catch {continue;}
+return verifyScriptPackage(bytes,live);
+}
+throw new Error('无法下载对应版本的安装包，请稍后重试');
+}
+function scriptMatches(trees,id) {
+return trees.flatMap(t => t.type === 'folder' ? t.scripts :[t])
+.filter(s => s.type === 'script' && s.id === id);
+}
+function currentAtlasScript() {
+const hostWin = resolveScriptHostWin();
+if (!hostWin || typeof hostWin.getScriptId !== 'function' || typeof hostWin.getScriptTrees !== 'function' ||
+typeof hostWin.updateScriptTreesWith !== 'function' || hostWin.getScriptWorldbookName?.() != null) {
+throw new Error('当前脚本环境不支持酒馆助手原地更新');
+}
+const id = hostWin.getScriptId();
+if (!id) throw new Error('无法确定当前脚本');
+const found = [];
+for (const type of ['global','preset','character']) {
+const matches = scriptMatches(hostWin.getScriptTrees({type}) || [],id);
+for (const script of matches) found.push({type,id,script});
+}
+if (found.length !== 1 || !matchesAtlasContent(found[0].script.content,SCRIPT_VERSION)) {
+throw new Error('无法唯一匹配当前图鉴脚本');
+}
+return found[0];
+}
+function scriptHash(content) {
+return sha256HexBytes(new TextEncoder().encode(content));
+}
+async function scriptBackup(target,value,prunePrevious = false) {
+const db = await openDB();
+const prefix = 'script_backup:' + target.type + ':' + target.id + ':';
+const key = prefix + (value?.installed || SCRIPT_VERSION);
+try {
+return await new Promise((resolve,reject) => {
+const tx = db.transaction([DB_STORE],value ? 'readwrite' :'readonly');
+const store = tx.objectStore(DB_STORE);
+if (prunePrevious) store.delete(prefix + value.version);
+else if (value) store.put(value,key);
+const read = store.get(key);
+tx.oncomplete = () => resolve(read.result);
+tx.onabort = tx.onerror = () => reject(new Error('无法访问本机回退备份'));
+});
+} finally {db.close();}
+}
+async function validScriptBackup(target,backup) {
+return Boolean(backup && backup.installed === SCRIPT_VERSION && backup.before && backup.after &&
+newerScriptVersion(SCRIPT_VERSION,backup.version) &&
+matchesAtlasContent(backup.content,backup.version) && typeof backup.info === 'string' &&
+await scriptHash(target.script.content) === backup.after &&
+await scriptHash(backup.content) === backup.before);
+}
+function ensureScriptIdle() {
+if (isDestroyed || syncing || (typeof moyutaiRuntime !== 'undefined' && (moyutaiRuntime.generating || moyutaiRuntime.sandboxBorrowed)) ||
+topDoc.getElementById('fg_crc_sync_btn')?.dataset.busy === '1' || topDoc.getElementById('fg_cloud_dl')?.disabled) {
+throw new Error('请在扫描、生成或资源同步完成后再操作');
+}
+}
+function replaceAtlasScript(target,next,version,reverting) {
+ensureScriptIdle();
+const current = currentAtlasScript();
+const changed = new Error('当前脚本已变化，请重新检查');
+if (current.id !== target.id || current.type !== target.type) throw changed;
+const hostWin = resolveScriptHostWin();
+const updated = hostWin.updateScriptTreesWith(trees => {
+const items = scriptMatches(trees,target.id);
+if (items.length !== 1 || items[0].content !== target.script.content || !items[0].enabled) throw changed;
+const script = items[0];
+const defaultPrefix = '同人图鉴十万级_绿灯动态联动_v';
+if (script.name === defaultPrefix + SCRIPT_VERSION) script.name = defaultPrefix + version;
+script.content = next.content;
+script.info = next.info;
+return trees;
+},{type:target.type});
+if (scriptMatches(updated,target.id)[0]?.content !== next.content) throw new Error('酒馆助手没有保存新版');
+try {
+topWin.sessionStorage.setItem(RELEASE_HANDOFF,JSON.stringify({
+id:target.id,version,reverting,at:Date.now(),
+}));
+} catch {}
+}
+async function installAtlasRelease(offer) {
+ensureScriptIdle();
+const target = currentAtlasScript();
+const next = await downloadScriptRelease(offer);
+const {content,info} = target.script;
+const before = await scriptHash(content);
+const after = await scriptHash(next.content);
+if (!before || !after || isDestroyed) throw new Error('无法验证备份');
+const saved = await scriptBackup(target,{version:SCRIPT_VERSION,installed:offer.version,content,info,before,after});
+if (saved?.content !== content || saved.info !== info || saved.before !== before || saved.after !== after ||
+saved.version !== SCRIPT_VERSION || saved.installed !== offer.version) {
+throw new Error('本机备份校验失败');
+}
+replaceAtlasScript(target,next,offer.version,false);
+}
+function cancelScriptCheck() {
+releaseRequest?.abort();
+releaseRequest = null;
+if (releaseHandoffTimer) {
+clearTimeout(releaseHandoffTimer);
+releaseHandoffTimer = null;
+}
+releasePanel = null;
+}
+function checkScriptRelease() {
+if (cfg.autoCheckScript) releasePanel?.check(false);
+}
+function setupScriptUpdates(modal) {
+const el = key => modal.querySelector('#fg_release_' + key);
+const auto = el('auto');
+const status = el('status');
+const revert = el('revert');
+let busy = false;
+let offer = null;
+let backupVersion = '';
+let cache = {};
+try {cache = JSON.parse(topWin.localStorage.getItem(RELEASE_CACHE)) || {};} catch {}
+if (!cache || typeof cache !== 'object') cache = {};
+const save = () => {
+try {topWin.localStorage.setItem(RELEASE_CACHE,JSON.stringify(cache));} catch {}
+};
+function lock(working) {
+busy = working;
+for (const k of ['check','install','skip','revert','auto']) {const node = el(k);if (node) node.disabled = working;}
+}
+function showOffer(release) {
+offer = release && newerScriptVersion(release.version,SCRIPT_VERSION) && release.version !== cache.skip ? release :null;
+el('offer').hidden = !offer;
+modal.querySelectorAll('.fg-tab[data-tab="settings"], #fg_mobile_settings').forEach(btn => {
+btn.classList.toggle('fg-has-update',Boolean(offer));
+});
+if (offer) {
+el('title').textContent = '发现新版 v' + offer.version;
+el('notes').textContent = offer.notes || '';
+}
+}
+async function check(manual) {
+if (busy || isDestroyed) return;
+const age = Date.now() - Number(cache.at);
+if (!manual && age >= 0 && age < RELEASE_INTERVAL) return;
+lock(true);
+status.textContent = '正在检查 GitHub 正式版…';
+try {
+const release = await getOfficialRelease();
+if (isDestroyed) return;
+cache.at = Date.now();
+cache.latest = release;
+if (manual) cache.skip = '';
+delete cache.failed;
+save();
+showOffer(release);
+status.textContent = offer ? '新版已就绪，等待你确认。' :
+newerScriptVersion(release.version,SCRIPT_VERSION) ? '已跳过此版。' :'当前已是最新正式版。';
+} catch (err) {
+if (isDestroyed) return;
+cache.at = Date.now();
+cache.failed = true;
+save();
+status.textContent = err.message + '。可手动重试。';
+} finally {if (!isDestroyed) lock(false);}
+}
+releasePanel = {check};
+auto.checked = cfg.autoCheckScript;
+auto.addEventListener('change',() => {
+cfg.autoCheckScript = auto.checked;
+if (!saveCfg()) status.textContent = '未能保存自动检查设置。';
+if (auto.checked) check(false);
+});
+el('check').addEventListener('click',() => check(true));
+el('skip').addEventListener('click',() => {
+if (busy || !offer) return;
+cache.skip = offer.version;
+save();
+showOffer(null);
+status.textContent = '已跳过此版，手动检查可重新显示。';
+});
+showOffer(cache.latest);
+status.textContent = cache.failed ? '上次检查失败，可手动重试。' :
+(offer ? '发现新版本。' :cache.at ? '上次检查 ' + new Date(cache.at).toLocaleString() :'可随时手动检查正式版。');
+if (typeof isNativeBuild !== 'undefined' && isNativeBuild && typeof setupNativeScriptUpdates === 'function') {
+setupNativeScriptUpdates({el,status,revert,cache,save,lock,showOffer,isBusy:() => busy,getOffer:() => offer});
+return;
+}
+async function changeVersion(reverting) {
+if (busy || isDestroyed || (reverting ? !backupVersion :!offer)) return;
+if (reverting && !topWin.confirm('回退到 v' + backupVersion + ' 并重载图鉴？现有设置会保留。')) return;
+lock(true);
+status.textContent = reverting ? '正在核验本机备份…' :'正在下载、校验并备份，请勿关闭酒馆…';
+try {
+if (reverting) {
+ensureScriptIdle();
+const target = currentAtlasScript();
+const backup = await scriptBackup(target);
+if (backup?.version !== backupVersion || !await validScriptBackup(target,backup)) {
+throw new Error('本机备份与当前脚本不匹配');
+}
+replaceAtlasScript(target,backup,backup.version,true);
+cache.skip = SCRIPT_VERSION;
+} else {
+await installAtlasRelease(offer);
+cache.skip = '';
+}
+save();
+status.textContent = '已交给酒馆助手重载。若版本未变化，请稍后刷新酒馆。';
+} catch (err) {
+status.textContent = '未完成' + (reverting ? '回退' :'更新') + ' · ' + (err.message || '请检查本机存储后重试');
+lock(false);
+}
+}
+el('install').addEventListener('click',() => changeVersion(false));
+revert.addEventListener('click',() => changeVersion(true));
+try {
+const hostWin = resolveScriptHostWin();
+const msg = JSON.parse(topWin.sessionStorage.getItem(RELEASE_HANDOFF));
+if (msg && msg.version === SCRIPT_VERSION && msg.id === hostWin?.getScriptId?.() && Date.now() - msg.at < 30000) {
+topWin.sessionStorage.removeItem(RELEASE_HANDOFF);
+status.textContent = (msg.reverting ? '已回退到 ' :'已更新到 ') + 'v' + SCRIPT_VERSION + '。';
+releaseHandoffTimer = setTimeout(() => {
+releaseHandoffTimer = null;
+if (isDestroyed) return;
+if (!topDoc.getElementById(BACKDROP_ID)?.classList.contains('open')) toggleModal();
+modal.querySelector('.fg-tab[data-tab="settings"]')?.click();
+el('card')?.scrollIntoView({block:'start'});
+},80);
+}
+} catch {}
+(async () => {
+const hostWin = resolveScriptHostWin();
+if (!hostWin || typeof hostWin.getScriptId !== 'function') return;
+const id = hostWin.getScriptId();
+for (const type of ['global','preset','character']) {
+const backup = await scriptBackup({type,id});
+if (!backup || backup.installed !== SCRIPT_VERSION || isDestroyed) continue;
+let target = null;
+try {target = currentAtlasScript();} catch {continue;}
+if (target.type === type && await validScriptBackup(target,backup)) {
+backupVersion = backup.version;
+revert.textContent = '回退到 v' + backup.version;
+revert.hidden = false;
+await scriptBackup(target,backup,true);
+break;
+}
+}
+})().catch(() => {});
+}
 const ATLAS_LINE_ART = {
 back:'M15 5l-7 7 7 7',
 arrow:'M9 5l7 7-7 7',
@@ -8380,7 +8722,7 @@ bd.classList.add('open');
 OverlayStack.push('atlas-modal',closeModal,() => Boolean(topDoc.getElementById(BACKDROP_ID)?.classList.contains('open')));
 const fb = topDoc.getElementById(FLOAT_ID);
 if (fb) fb.classList.add('fg-hidden-by-modal');
-if (!isNativeBuild) checkScriptRelease();
+checkScriptRelease();
 setTimeout(syncViewportBox,60);
 }
 }
@@ -8988,9 +9330,9 @@ modal.innerHTML = `
             <button type="button" id="fg_settings_guide" class="fg-row"><span>使用说明</span>${atlasIcon('arrow')}</button>
             <label class="fg-row" for="fg_remember_tab">记住上次页签<input type="checkbox" id="fg_remember_tab" /></label>
           </div>
-          <section class="fg-card fg-release" id="fg_release_card" aria-label="脚本更新">
+          <section class="fg-card fg-release" id="fg_release_card" aria-label="版本更新">
             <div class="fg-release-row">
-              <strong>脚本更新 · v${SCRIPT_VERSION}</strong>
+              <strong id="fg_release_heading">${isNativeBuild ? '扩展更新' :'脚本更新'} · v${SCRIPT_VERSION}</strong>
               <button id="fg_release_check" type="button" class="fg-btn sm sec">检查新版</button>
             </div>
             <label class="fg-release-row"><input id="fg_release_auto" type="checkbox" />打开图鉴时自动检查，每 24 小时一次</label>
@@ -8998,13 +9340,16 @@ modal.innerHTML = `
             <div id="fg_release_offer" hidden>
               <strong id="fg_release_title"></strong>
               <div id="fg_release_notes"></div>
-              <div class="fg-muted">来自 GitHub · oju706/fanwork-atlas-script。确认后保存本机备份并重载脚本，保留现有设置。</div>
+              <div id="fg_release_hint" class="fg-muted">${isNativeBuild ? '来自 GitHub · oju706/fanwork-atlas-script。确认后通过酒馆拉取最新扩展代码，保留全部设置与词库。' :'来自 GitHub · oju706/fanwork-atlas-script。确认后保存本机备份并重载脚本，保留现有设置。'}</div>
               <div class="fg-release-row">
                 <button id="fg_release_install" type="button" class="fg-btn">确认更新</button>
                 <button id="fg_release_skip" type="button" class="fg-btn sm sec">跳过此版</button>
               </div>
             </div>
-            <button id="fg_release_revert" type="button" class="fg-btn sm sec" hidden>回退</button>
+            <div class="fg-release-row">
+              <button id="fg_release_revert" type="button" class="fg-btn sm sec" hidden>回退</button>
+              <button id="fg_release_reload" type="button" class="fg-btn sm green" hidden>立即刷新页面</button>
+            </div>
           </section>
           <div class="fg-card fg-crc-card" id="fg_cloud_center_card">
             <div class="fg-row" style="margin-bottom:6px;">
@@ -9331,8 +9676,7 @@ backdrop.appendChild(modal);
 root.appendChild(backdrop);
 const atlasNav = setupAtlasNavigation(modal);
 mountDirector(modal);
-if (isNativeBuild) modal.querySelector('#fg_release_card')?.remove();
-else setupScriptUpdates(modal);
+setupScriptUpdates(modal);
 vpResizeHandler = () => {if (backdrop.classList.contains('open')) syncViewportBox();};
 const jumpGlobalSearch = () => {
 const wtab = modal.querySelector('.fg-tab[data-tab="works"]');
@@ -28786,8 +29130,238 @@ getHistory:() => eggSendHistory.slice(),
 clearHistory:() => {eggClearSendHistory();},
 };
 const NATIVE_DRAWER_ID = SCRIPT_ID + '_settings';
+const NATIVE_RECOVERY_ID = SCRIPT_ID + '_recovery';
+const NATIVE_EXT_URL = (() => {try {return import.meta.url || '';} catch {return '';}})();
 let nativeCommand = null;
 let visibleFloatMode = 'edge';
+function parseNativeExtensionFolder(extUrl = NATIVE_EXT_URL) {
+const raw = String(extUrl || '').split(/[?#]/)[0];
+let folder = '';
+const mThird = raw.match(/\/third-party\/([^/]+)(?:\/|$)/i);
+if (mThird) folder = mThird[1];
+else {
+const mDist = raw.match(/\/([^/]+)\/dist\/st-extension\.js$/i);
+if (mDist) folder = mDist[1];
+}
+try {folder = decodeURIComponent(folder);} catch {}
+folder = folder.replace(/[^a-zA-Z0-9._-]/g,'').trim();
+return (!folder || folder === '.' || folder === '..') ? 'fanwork-atlas-script' :folder;
+}
+function getNativeAuthHeaders() {
+let base = {};
+try {
+const fn = (typeof stAdapter !== 'undefined' && stAdapter?.getContext?.()?.getRequestHeaders)
+|| (typeof topWin !== 'undefined' && (topWin.SillyTavern?.getContext?.()?.getRequestHeaders || topWin.getRequestHeaders));
+if (typeof fn === 'function') base = fn() || {};
+} catch {}
+return {...base,'Content-Type':'application/json'};
+}
+async function nativeExtPost(endpoint,payload,timeoutMs = 25000) {
+const controller = typeof AbortController === 'function' ? new AbortController() :null;
+const timer = controller ? setTimeout(() => controller.abort(),timeoutMs) :null;
+try {
+const res = await fetch('/api/extensions/' + endpoint,{
+method:'POST',
+headers:getNativeAuthHeaders(),
+body:JSON.stringify(payload || {}),
+credentials:'same-origin',
+cache:'no-store',
+signal:controller ? controller.signal :undefined,
+});
+let data = null;
+if (res.status !== 204) {
+const text = await res.text().catch(() => '');
+if (text) {
+try {data = JSON.parse(text);} catch {data = {message:text};}
+}
+}
+return {ok:res.ok,status:res.status,data};
+} catch (err) {
+return {ok:false,status:0,data:null,error:err && err.name === 'AbortError' ? '请求超时，请检查网络连接' :(err?.message || '网络请求失败')};
+} finally {
+if (timer) clearTimeout(timer);
+}
+}
+function formatNativeApiError(res,fallback) {
+if (!res) return fallback;
+if (res.error) return res.error;
+if (res.status === 403) return '当前酒馆账号无权管理扩展，请改用管理员账号或手动切换分支';
+if (res.status === 404) return '未找到原生扩展目录（请确认扩展安装在 SillyTavern third-party 目录）';
+const msg = res.data?.error || res.data?.message;
+return msg ? String(msg).slice(0,120) :(res.status ? `${fallback} (HTTP ${res.status})` :fallback);
+}
+async function detectNativeExtensionRepo(extUrl = NATIVE_EXT_URL) {
+const extensionName = parseNativeExtensionFolder(extUrl);
+let global = false;
+let res = await nativeExtPost('version',{extensionName,global:false},10000);
+if (!res.ok && res.status === 404) {
+const gRes = await nativeExtPost('version',{extensionName,global:true},10000);
+if (gRes.ok || gRes.status !== 404) {res = gRes;global = true;}
+}
+if (!res.ok || !res.data || typeof res.data !== 'object') {
+return {ok:false,extensionName,global,isGitRepo:false,status:res.status,error:formatNativeApiError(res,'无法查询扩展版本')};
+}
+const currentBranchName = String(res.data.currentBranchName || '').trim();
+const currentCommitHash = String(res.data.currentCommitHash || '').trim();
+return {
+ok:true,
+extensionName,
+global,
+currentBranchName,
+currentCommitHash,
+isUpToDate:Boolean(res.data.isUpToDate),
+remoteUrl:String(res.data.remoteUrl || ''),
+isGitRepo:Boolean(currentCommitHash),
+};
+}
+function isNativeRollbackBranch(branchName) {
+const b = String(branchName || '').trim();
+return Boolean(b && b !== 'main' && b !== 'master');
+}
+function pickNativeRollbackTarget(branches,currentBranch) {
+const list = Array.isArray(branches) ? branches.map(b => String(b?.name || b || '').trim()).filter(Boolean) :[];
+const has = (name) => list.includes(name);
+if (isNativeRollbackBranch(currentBranch)) {
+const target = has('origin/main') ? 'origin/main' :(has('main') ? 'main' :(has('origin/master') ? 'origin/master' :'origin/main'));
+return {branch:target,displayName:'main',toMain:true};
+}
+if (has('origin/prev-stable')) return {branch:'origin/prev-stable',displayName:'prev-stable',toMain:false};
+if (has('prev-stable')) return {branch:'prev-stable',displayName:'prev-stable',toMain:false};
+const backups = list
+.map(name => ({name,m:name.match(/^(?:origin\/)?backup\/v(\d+\.\d+\.\d+)$/)}))
+.filter(x => x.m)
+.sort((a,b) => {
+const pa = a.m[1].split('.').map(Number);
+const pb = b.m[1].split('.').map(Number);
+for (let i = 0;i < 3;i++) if (pa[i] !== pb[i]) return pb[i] - pa[i];
+return (b.name.startsWith('origin/') ? 1 :0) - (a.name.startsWith('origin/') ? 1 :0);
+});
+const older = backups.find(x => newerScriptVersion(SCRIPT_VERSION,x.m[1])) || backups[0];
+if (older) return {branch:older.name,displayName:older.name.replace(/^origin\//,''),toMain:false};
+return null;
+}
+async function runNativeUpdate(repoInfo) {
+ensureScriptIdle();
+const repo = repoInfo?.ok ? repoInfo :await detectNativeExtensionRepo();
+if (!repo.ok) throw new Error(repo.error || '无法连接酒馆扩展后端');
+if (!repo.isGitRepo) throw new Error('当前扩展非 Git 克隆安装，请通过酒馆「管理扩展」重新安装或手动覆盖');
+if (isNativeRollbackBranch(repo.currentBranchName)) {
+await nativeExtPost('branches',{extensionName:repo.extensionName,global:repo.global});
+const sw = await nativeExtPost('switch',{extensionName:repo.extensionName,branch:'origin/main',global:repo.global});
+if (!sw.ok) throw new Error(formatNativeApiError(sw,'切回主线 main 失败'));
+}
+const upd = await nativeExtPost('update',{extensionName:repo.extensionName,global:repo.global});
+if (!upd.ok) throw new Error(formatNativeApiError(upd,'拉取更新失败'));
+return {
+shortCommitHash:String(upd.data?.shortCommitHash || '').trim(),
+isUpToDate:Boolean(upd.data?.isUpToDate),
+};
+}
+async function runNativeSwitchBranch(repoInfo,forceBranch = '',{allowDestroyed = false} = {}) {
+if (!allowDestroyed) ensureScriptIdle();
+const repo = repoInfo?.ok ? repoInfo :await detectNativeExtensionRepo();
+if (!repo.ok) throw new Error(repo.error || '无法连接酒馆扩展后端');
+if (!repo.isGitRepo) throw new Error('当前扩展非 Git 克隆安装，无法切换分支');
+const brRes = await nativeExtPost('branches',{extensionName:repo.extensionName,global:repo.global});
+if (!brRes.ok) throw new Error(formatNativeApiError(brRes,'获取远端分支列表失败'));
+const target = forceBranch === '__prev__'
+? pickNativeRollbackTarget(brRes.data,'main')
+:(forceBranch
+? {branch:forceBranch,displayName:forceBranch.replace(/^origin\//,''),toMain:/(?:^|\/)(?:main|master)$/.test(forceBranch)}
+:pickNativeRollbackTarget(brRes.data,repo.currentBranchName));
+if (!target) throw new Error('远端未找到 prev-stable 或备份分支，请在酒馆「管理扩展」手动切换');
+const sw = await nativeExtPost('switch',{extensionName:repo.extensionName,branch:target.branch,global:repo.global});
+if (!sw.ok) throw new Error(formatNativeApiError(sw,'切换分支失败'));
+const upd = await nativeExtPost('update',{extensionName:repo.extensionName,global:repo.global});
+return {
+branch:target.branch,
+displayName:target.displayName,
+toMain:target.toMain,
+shortCommitHash:String(upd.data?.shortCommitHash || '').trim(),
+};
+}
+function setupNativeScriptUpdates({el,status,revert,cache,save,lock,showOffer,isBusy,getOffer}) {
+const reloadBtn = el('reload');
+let nativeRepo = null;
+function syncRevert(repo) {
+nativeRepo = repo && repo.ok ? repo :null;
+if (!revert) return;
+if (!nativeRepo || !nativeRepo.isGitRepo) {
+revert.hidden = true;
+return;
+}
+revert.textContent = isNativeRollbackBranch(nativeRepo.currentBranchName) ? '切回主线 main' :'回退上一稳定版';
+revert.hidden = false;
+}
+reloadBtn?.addEventListener('click',() => {try {topWin.location.reload();} catch {}});
+async function runAction(reverting) {
+if (isBusy() || isDestroyed) return;
+const offer = getOffer();
+if (!reverting && !offer) return;
+const onRollback = isNativeRollbackBranch(nativeRepo?.currentBranchName);
+const confirmMsg = reverting
+? (onRollback
+? '切回主线 main 分支并拉取最新代码？完成后需刷新页面生效，现有设置与词库会保留。'
+:'回退到上一稳定版分支（prev-stable）？完成后需刷新页面生效，现有设置与词库会保留。')
+:('通过酒馆后端拉取最新扩展代码（v' + offer.version + '）？完成后需刷新页面生效，现有设置与词库会保留。');
+if (typeof topWin.confirm === 'function' && !topWin.confirm(confirmMsg)) return;
+lock(true);
+status.textContent = reverting
+? (onRollback ? '正在切回主线 main 分支…' :'正在拉取分支并切换到上一稳定版…')
+:'正在通过酒馆后端拉取最新扩展代码…';
+try {
+if (reverting) {
+const res = await runNativeSwitchBranch(nativeRepo);
+cache.skip = res.toMain ? '' :SCRIPT_VERSION;
+save();
+try {
+topWin.sessionStorage.setItem(RELEASE_HANDOFF,JSON.stringify({
+mode:'native',reverting:!res.toMain,branch:res.displayName,at:Date.now(),
+}));
+} catch {}
+status.textContent = `已切换到 ${res.displayName} 分支${res.shortCommitHash ? ' (' + res.shortCommitHash + ')' :''}，请点击「立即刷新页面」生效。`;
+if (reloadBtn) reloadBtn.hidden = false;
+const refreshed = await detectNativeExtensionRepo().catch(() => null);
+if (!isDestroyed && refreshed) syncRevert(refreshed);
+} else {
+const res = await runNativeUpdate(nativeRepo);
+cache.skip = '';
+save();
+showOffer(null);
+try {
+topWin.sessionStorage.setItem(RELEASE_HANDOFF,JSON.stringify({
+mode:'native',reverting:false,version:offer?.version || '',at:Date.now(),
+}));
+} catch {}
+status.textContent = `扩展代码已更新${res.shortCommitHash ? ' (' + res.shortCommitHash + ')' :''}，请点击「立即刷新页面」生效。`;
+if (reloadBtn) reloadBtn.hidden = false;
+}
+} catch (err) {
+status.textContent = '未完成' + (reverting ? '切换' :'更新') + ' · ' + (err.message || '请检查酒馆后端日志后重试');
+} finally {
+if (!isDestroyed) lock(false);
+}
+}
+el('install').addEventListener('click',() => runAction(false));
+revert.addEventListener('click',() => runAction(true));
+try {
+const msg = JSON.parse(topWin.sessionStorage.getItem(RELEASE_HANDOFF));
+if (msg && msg.mode === 'native' && Date.now() - msg.at < 60000) {
+topWin.sessionStorage.removeItem(RELEASE_HANDOFF);
+status.textContent = msg.reverting
+? `已回退到 ${msg.branch || '上一稳定版'}（当前运行 v${SCRIPT_VERSION}）。`
+:`扩展已刷新生效（当前运行 v${SCRIPT_VERSION}）。`;
+}
+} catch {}
+detectNativeExtensionRepo().then((repo) => {
+if (isDestroyed) return;
+syncRevert(repo);
+if (repo.ok && repo.isGitRepo && isNativeRollbackBranch(repo.currentBranchName) && !getOffer()) {
+const shortHash = repo.currentCommitHash.slice(0,7);
+status.textContent = `当前位于回退分支 ${repo.currentBranchName}${shortHash ? ' (' + shortHash + ')' :''}，随时可切回主线 main。`;
+}
+}).catch(() => {});
+}
 function syncNativeFloatSwitch() {
 if (cfg.floatMode !== 'hidden') visibleFloatMode = cfg.floatMode;
 const toggle = topDoc.getElementById('fg_native_float');
@@ -28795,6 +29369,7 @@ if (toggle) toggle.checked = cfg.floatMode !== 'hidden';
 }
 function mountNativeExtension() {
 if (isDestroyed) return;
+topDoc.getElementById(NATIVE_RECOVERY_ID)?.remove();
 mountExtensionsMenuItem();
 const settings = topDoc.getElementById('extensions_settings2');
 if (settings && !topDoc.getElementById(NATIVE_DRAWER_ID)) {
@@ -28835,6 +29410,58 @@ parser.addCommandObject(definition);
 nativeCommand = {parser,definition};
 } catch (err) {console.warn('同人图鉴 /atlas 注册失败',err);}
 }
+function mountNativeEmergencyRecovery(err) {
+try {
+topDoc.getElementById(NATIVE_DRAWER_ID)?.remove();
+topDoc.getElementById(NATIVE_RECOVERY_ID)?.remove();
+const host = topDoc.getElementById('extensions_settings2') || topDoc.body;
+if (!host) return null;
+const box = topDoc.createElement('div');
+box.id = NATIVE_RECOVERY_ID;
+box.className = 'inline-drawer';
+box.innerHTML = `
+        <div class="inline-drawer-toggle inline-drawer-header">
+          <b>⚠️ 同人图鉴 v${SCRIPT_VERSION} 启动异常（应急恢复）</b>
+        </div>
+        <div class="inline-drawer-content" style="display:block;padding:8px 0;">
+          <div id="fg_recovery_err" style="font-size:12px;opacity:.85;margin-bottom:8px;word-break:break-all;"></div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <button type="button" class="menu_button" id="fg_recovery_rollback">一键回退上一稳定版</button>
+            <button type="button" class="menu_button" id="fg_recovery_main">切回主线 main</button>
+            <button type="button" class="menu_button" id="fg_recovery_reload" hidden>立即刷新页面</button>
+          </div>
+          <div id="fg_recovery_status" style="font-size:12px;margin-top:8px;">若按钮无法操作，可在酒馆「扩展 → 管理扩展 → 同人图鉴」手动切换至 prev-stable 分支后刷新。</div>
+        </div>`;
+host.appendChild(box);
+const errText = err && err.message ? err.message :String(err || '未知初始化错误');
+const errEl = box.querySelector('#fg_recovery_err');
+if (errEl) errEl.textContent = '启动失败原因：' + errText.slice(0,180);
+const statusEl = box.querySelector('#fg_recovery_status');
+const rollbackBtn = box.querySelector('#fg_recovery_rollback');
+const mainBtn = box.querySelector('#fg_recovery_main');
+const reloadBtn = box.querySelector('#fg_recovery_reload');
+const runSwitch = async (forceBranch,label) => {
+if (rollbackBtn) rollbackBtn.disabled = true;
+if (mainBtn) mainBtn.disabled = true;
+if (statusEl) statusEl.textContent = `正在${label}…`;
+try {
+const res = await runNativeSwitchBranch(null,forceBranch,{allowDestroyed:true});
+if (statusEl) statusEl.textContent = `已切换到 ${res.displayName} 分支${res.shortCommitHash ? ' (' + res.shortCommitHash + ')' :''}，请点击「立即刷新页面」恢复。`;
+if (reloadBtn) reloadBtn.hidden = false;
+} catch (switchErr) {
+if (statusEl) statusEl.textContent = `${label}失败：${switchErr && switchErr.message ? switchErr.message :String(switchErr)}。可在「扩展 → 管理扩展 → 同人图鉴」手动切换分支。`;
+if (rollbackBtn) rollbackBtn.disabled = false;
+if (mainBtn) mainBtn.disabled = false;
+}
+};
+rollbackBtn?.addEventListener('click',() => {void runSwitch('__prev__','回退上一稳定版');});
+mainBtn?.addEventListener('click',() => {void runSwitch('origin/main','切回主线 main');});
+reloadBtn?.addEventListener('click',() => {try {topWin.location.reload();} catch {}});
+return box;
+} catch {
+return null;
+}
+}
 function unmountNativeExtension() {
 topDoc.getElementById(NATIVE_DRAWER_ID)?.remove();
 if (!nativeCommand) return;
@@ -28854,7 +29481,7 @@ try {if (typeof OverlayStack !== 'undefined') OverlayStack.clear();} catch {}
 isDestroyed = true;
 cleanupDirector();
 try {lifecycleAbort.abort();} catch {}
-if (!isNativeBuild) cancelScriptCheck();
+cancelScriptCheck();
 try {removeAtlasWindowListeners();} catch {}
 try {if (typeof stopEggImageObserver === 'function') stopEggImageObserver();} catch {}
 try {if (typeof stopChatu8BilingualObserver === 'function') stopChatu8BilingualObserver();} catch {}
@@ -29128,6 +29755,9 @@ try {topWin.FanworkAtlasAPI = atlasPublicApi;} catch {}
 try {window.addEventListener('pagehide',cleanupUI,getLifecycleOpts());} catch {}
 const start = () => init().catch((err) => {
 cleanupUI();
+if (isNativeBuild && typeof mountNativeEmergencyRecovery === 'function') {
+try {mountNativeEmergencyRecovery(err);} catch {}
+}
 console.error('同人图鉴初始化失败',err);
 });
 if (typeof $ === 'function') $(start);

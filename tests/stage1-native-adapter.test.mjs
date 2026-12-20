@@ -350,7 +350,9 @@ test('实际原生入口、双装退让、三种打开方式、重复挂载、�
   assert.equal(settings.children.length, 1);
   assert.ok(settings.children[0].innerHTML.includes('v' + pkg.version));
   assert.equal(parser.registrations, 1);
-  assert.equal(doc.getElementById('fg_release_card'), null);
+  assert.ok(doc.getElementById('fg_release_card'));
+  assert.ok(doc.getElementById('st_fanwork_greenlight_v1_modal').innerHTML.includes('扩展更新'));
+  assert.ok(doc.getElementById('fg_release_reload'));
   const backdrop = doc.getElementById('st_fanwork_greenlight_v1_backdrop');
   menu.children[0].click();
   assert.ok(backdrop.classList.contains('open'));
@@ -512,7 +514,8 @@ test('标准 manifest、双端装配与语法、内联 Worker、IndexedDB 和原
   assert.ok(esm.includes("new URL('../../../world-info.js',import.meta.url).href"));
   assert.ok(!jsr.includes('import.meta'));
   assert.ok(!/<\/script[\s/>]/i.test(jsr));
-  assert.ok(!esm.includes('updateScriptTreesWith'));
+  assert.ok(esm.includes('/api/extensions/'));
+  assert.ok(esm.includes('mountNativeEmergencyRecovery'));
   assert.equal(read(manifest.css), assembleNativeStyles());
   assert.match(read(manifest.css), /#st_fanwork_greenlight_v1_settings/);
   const json = read(jsrBase + '_酒馆助手一键导入.json');

@@ -419,9 +419,9 @@
             <button type="button" id="fg_settings_guide" class="fg-row"><span>使用说明</span>${atlasIcon('arrow')}</button>
             <label class="fg-row" for="fg_remember_tab">记住上次页签<input type="checkbox" id="fg_remember_tab" /></label>
           </div>
-          <section class="fg-card fg-release" id="fg_release_card" aria-label="脚本更新">
+          <section class="fg-card fg-release" id="fg_release_card" aria-label="版本更新">
             <div class="fg-release-row">
-              <strong>脚本更新 · v${SCRIPT_VERSION}</strong>
+              <strong id="fg_release_heading">${isNativeBuild ? '扩展更新' : '脚本更新'} · v${SCRIPT_VERSION}</strong>
               <button id="fg_release_check" type="button" class="fg-btn sm sec">检查新版</button>
             </div>
             <label class="fg-release-row"><input id="fg_release_auto" type="checkbox" />打开图鉴时自动检查，每 24 小时一次</label>
@@ -429,13 +429,16 @@
             <div id="fg_release_offer" hidden>
               <strong id="fg_release_title"></strong>
               <div id="fg_release_notes"></div>
-              <div class="fg-muted">来自 GitHub · oju706/fanwork-atlas-script。确认后保存本机备份并重载脚本，保留现有设置。</div>
+              <div id="fg_release_hint" class="fg-muted">${isNativeBuild ? '来自 GitHub · oju706/fanwork-atlas-script。确认后通过酒馆拉取最新扩展代码，保留全部设置与词库。' : '来自 GitHub · oju706/fanwork-atlas-script。确认后保存本机备份并重载脚本，保留现有设置。'}</div>
               <div class="fg-release-row">
                 <button id="fg_release_install" type="button" class="fg-btn">确认更新</button>
                 <button id="fg_release_skip" type="button" class="fg-btn sm sec">跳过此版</button>
               </div>
             </div>
-            <button id="fg_release_revert" type="button" class="fg-btn sm sec" hidden>回退</button>
+            <div class="fg-release-row">
+              <button id="fg_release_revert" type="button" class="fg-btn sm sec" hidden>回退</button>
+              <button id="fg_release_reload" type="button" class="fg-btn sm green" hidden>立即刷新页面</button>
+            </div>
           </section>
           <div class="fg-card fg-crc-card" id="fg_cloud_center_card">
             <div class="fg-row" style="margin-bottom:6px;">
@@ -763,8 +766,7 @@
     root.appendChild(backdrop);
     const atlasNav = setupAtlasNavigation(modal);
     mountDirector(modal);
-    if (isNativeBuild) modal.querySelector('#fg_release_card')?.remove();
-    else setupScriptUpdates(modal);
+    setupScriptUpdates(modal);
     vpResizeHandler = () => { if (backdrop.classList.contains('open')) syncViewportBox(); };
     const jumpGlobalSearch = () => {
       const wtab = modal.querySelector('.fg-tab[data-tab="works"]');

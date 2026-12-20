@@ -9,7 +9,7 @@
     isDestroyed = true;
     cleanupDirector();
     try { lifecycleAbort.abort(); } catch {}
-    if (!isNativeBuild) cancelScriptCheck();
+    cancelScriptCheck();
     try { removeAtlasWindowListeners(); } catch {}
     try { if (typeof stopEggImageObserver === 'function') stopEggImageObserver(); } catch {}
     try { if (typeof stopChatu8BilingualObserver === 'function') stopChatu8BilingualObserver(); } catch {}
@@ -287,6 +287,9 @@
     try { window.addEventListener('pagehide', cleanupUI, getLifecycleOpts()); } catch {}
     const start = () => init().catch((err) => {
       cleanupUI();
+      if (isNativeBuild && typeof mountNativeEmergencyRecovery === 'function') {
+        try { mountNativeEmergencyRecovery(err); } catch {}
+      }
       console.error('同人图鉴初始化失败', err);
     });
     if (typeof $ === 'function') $(start);

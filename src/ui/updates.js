@@ -293,6 +293,13 @@
       showOffer(null);
       status.textContent = '已跳过此版，手动检查可重新显示。';
     });
+    showOffer(cache.latest);
+    status.textContent = cache.failed ? '上次检查失败，可手动重试。' :
+      (offer ? '发现新版本。' : cache.at ? '上次检查 ' + new Date(cache.at).toLocaleString() : '可随时手动检查正式版。');
+    if (typeof isNativeBuild !== 'undefined' && isNativeBuild && typeof setupNativeScriptUpdates === 'function') {
+      setupNativeScriptUpdates({ el, status, revert, cache, save, lock, showOffer, isBusy: () => busy, getOffer: () => offer });
+      return;
+    }
     async function changeVersion(reverting) {
       if (busy || isDestroyed || (reverting ? !backupVersion : !offer)) return;
       if (reverting && !topWin.confirm('回退到 v' + backupVersion + ' 并重载图鉴？现有设置会保留。')) return;
@@ -321,9 +328,6 @@
     }
     el('install').addEventListener('click', () => changeVersion(false));
     revert.addEventListener('click', () => changeVersion(true));
-    showOffer(cache.latest);
-    status.textContent = cache.failed ? '上次检查失败，可手动重试。' :
-      (offer ? '发现新版本。' : cache.at ? '上次检查 ' + new Date(cache.at).toLocaleString() : '可随时手动检查正式版。');
     try {
       const hostWin = resolveScriptHostWin();
       const msg = JSON.parse(topWin.sessionStorage.getItem(RELEASE_HANDOFF));

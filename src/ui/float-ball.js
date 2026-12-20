@@ -156,7 +156,7 @@
       OverlayStack.push('atlas-modal', closeModal, () => Boolean(topDoc.getElementById(BACKDROP_ID)?.classList.contains('open')));
       const fb = topDoc.getElementById(FLOAT_ID);
       if (fb) fb.classList.add('fg-hidden-by-modal');
-      if (!isNativeBuild) checkScriptRelease();
+      checkScriptRelease();
       setTimeout(syncViewportBox, 60);
     }
   }
