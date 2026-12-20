@@ -1638,14 +1638,7 @@
   // ==================== 智绘姬全配置深度探测（支持读取全部未激活后端、全部配置档位、全部画风预设） ====================
   function moyutaiDetectChatu8Raw() {
     try {
-      let ctx = null;
-      if (typeof getSTContext === 'function') ctx = getSTContext();
-      if (!ctx && topWin && topWin.SillyTavern && typeof topWin.SillyTavern.getContext === 'function') {
-        ctx = topWin.SillyTavern.getContext();
-      }
-      if (!ctx && typeof window !== 'undefined' && window.SillyTavern && typeof window.SillyTavern.getContext === 'function') {
-        ctx = window.SillyTavern.getContext();
-      }
+      const ctx = stAdapter.getContext();
       const ext = ctx && ctx.extensionSettings;
       if (!ext || typeof ext !== 'object') {
         return { available: false, conf: null, ctx: ctx || null };
@@ -2128,11 +2121,7 @@
         moyutaiRuntime.sandboxBorrowed = false;
         if (moyutaiRuntime.deferredSaveSettings) {
           moyutaiRuntime.deferredSaveSettings = false;
-          try {
-            const stCtx = typeof getSTContext === 'function' ? getSTContext() : null;
-            if (stCtx && typeof stCtx.saveSettingsDebounced === 'function') stCtx.saveSettingsDebounced();
-            else if (typeof builtin !== 'undefined' && typeof builtin.saveSettings === 'function') builtin.saveSettings();
-          } catch {}
+          try { stAdapter.saveSettings(); } catch {}
         }
       }
     };
@@ -2148,7 +2137,7 @@
     if (!raw) return { recovered: false };
     try {
       const guard = JSON.parse(raw);
-      const ctx = ctxOverride || (typeof getSTContext === 'function' ? getSTContext() : null);
+      const ctx = ctxOverride || stAdapter.getContext();
       const found = typeof findChatu8Config === 'function' ? findChatu8Config(ctx) : null;
       const ext = ctx && ctx.extensionSettings ? ctx.extensionSettings : null;
       const conf = (found && found.conf)
@@ -2176,10 +2165,7 @@
         moyutaiRuntime.sandboxBorrowed = false;
         moyutaiRuntime.deferredSaveSettings = false;
       }
-      try {
-        if (ctx && typeof ctx.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced();
-        else if (typeof builtin !== 'undefined' && typeof builtin.saveSettings === 'function') builtin.saveSettings();
-      } catch {}
+      try { stAdapter.saveSettings(ctx); } catch {}
       return { recovered: true };
     } catch {
       try { ss.removeItem(MOYUTAI_CRASH_GUARD_KEY); } catch {}

@@ -1309,15 +1309,13 @@
     let finished = false;
     let timer;
     let eventSource;
-    let onResponse;
+    let responseSubscription;
     let transaction;
     const cleanup = () => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      if (onResponse) {
-        try { eventSource.removeListener('generate-image-response', onResponse); } catch {}
-      }
+      try { responseSubscription?.stop(); } catch {}
       topWin.removeEventListener('beforeunload', cleanup);
       transaction?.restore();
       moyutaiRuntime.pendingCancelRestore = null;
@@ -1368,7 +1366,7 @@
       const stateSnapshot = JSON.parse(JSON.stringify(moyutaiStripRawForStorage(moyutaiState)));
       const activeAspect = moyutaiGetActiveAspect(stateSnapshot);
       transaction = moyutaiApplyChatu8SandboxOverrides(chatu8.conf, stateSnapshot.sandbox, effBackend, { aspect: activeAspect });
-      onResponse = (resp) => {
+      const onResponse = (resp) => {
         if (finished || !resp || String(resp.id) !== reqId) return;
         if (!resp.success || !resp.imageData) {
           fail('生图失败 · ' + (resp.error || '智绘姬未返回图片'));
@@ -1395,7 +1393,7 @@
         showToast('摸鱼台出图完成，点击图片可放大');
         renderMoyutaiTab();
       };
-      eventSource.on('generate-image-response', onResponse);
+      responseSubscription = stAdapter.eventOn('generate-image-response', onResponse, eventSource);
       topWin.addEventListener('beforeunload', cleanup, typeof getLifecycleOpts === 'function' ? getLifecycleOpts() : undefined);
       timer = setTimeout(() => fail('等待出图超过 180 秒，已恢复智绘姬原配置。'), 180000);
       const payload = { id: reqId, prompt: inspector.rawBlocksPrompt };

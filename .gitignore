@@ -1,5 +1,7 @@
 node_modules/
-dist/
+/dist/*
+!/dist/st-extension.js
+!/dist/st-extension.css
 *.log
 .DS_Store
 Thumbs.db

@@ -44,6 +44,7 @@
   }
 
   function updatePanelUI(forceFull = false) {
+    if (isNativeBuild) syncNativeFloatSwitch();
     const floatBtn = topDoc.getElementById(FLOAT_ID);
     if (floatBtn) {
       const cnt = lastMatched.length;

@@ -1,6 +1,46 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.1.5';
+  const SCRIPT_VERSION = '6.2.0';
+  const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
+  const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
+  const topWin = (() => {
+    try {
+      const host = window.top || window.parent || window;
+      // 读取跨域 WindowProxy 的自定义属性会抛出 SecurityError。
+      void host.__FANWORK_ATLAS_LOCK__;
+      return host;
+    } catch { return window; }
+  })();
+  const CTRL_KEY = '__ST_FANWORK_GREENLIGHT_CTRL__';
+  const atlasLock = { mode: __FANWORK_ATLAS_BUILD_TARGET__, version: SCRIPT_VERSION, ts: Date.now() };
+  function claimAtlasLock() {
+    const previous = topWin.__FANWORK_ATLAS_LOCK__;
+    if (previous === atlasLock) return true;
+    if (!isNativeBuild && previous?.mode === 'native') {
+      const message = '检测到已安装同人图鉴原生扩展，酒馆助手旧脚本已自动停用避免冲突';
+      const toast = topWin.toastr || globalThis.toastr;
+      if (typeof toast?.warning === 'function') toast.warning(message);
+      else console.warn(message);
+      return false;
+    }
+    // 兼容尚未引入锁、只公开控制器的旧版脚本。
+    const controller = topWin[CTRL_KEY];
+    try {
+      if (typeof controller?.destroy === 'function') controller.destroy();
+      else previous?.destroy?.();
+    } catch (err) { console.warn('同人图鉴旧实例清理失败', err); }
+    topWin.__FANWORK_ATLAS_LOCK__ = atlasLock;
+    return true;
+  }
+  // 在配置读取、公开 API、DOM ready 回调及数据库访问之前退让。Node 测试仅在显式 init 时占锁。
+  if (!isAtlasCommonJS && !claimAtlasLock()) return;
+
+  const topDoc = topWin.document;
+  const stAdapter = createSTAdapter({
+    target: __FANWORK_ATLAS_BUILD_TARGET__,
+    host: topWin,
+    worldInfoUrl: () => __INJECTED_WORLD_INFO_URL__,
+  });
   const RELAY_BOOK_NAME = '【同人图鉴_动态绿灯】';
   const RELAY_OUTLET_NAME = 'fanwork_atlas';
   const DB_NAME = 'ST_Fanwork_Greenlight_DB';
@@ -21,14 +61,6 @@
   // ★ 作者发 DC 前只需把下面改成你的 GitHub manifest.json 链接（支持 raw.githubusercontent.com 或 jsDelivr 直链）
   const DEFAULT_MANIFEST_URL = 'https://raw.githubusercontent.com/oju706/fanwork-atlas/main/manifest.json';
 
-  const topWin = (() => {
-    try {
-      return window.parent && window.parent.document ? window.parent : window;
-    } catch {
-      return window;
-    }
-  })();
-  const topDoc = topWin.document;
   const isTauriTavern = Boolean(topWin.__TAURITAVERN__);
   const MOYUTAI_CRASH_GUARD_KEY = 'fg_moyutai_crash_guard_v1';
   function getSafeSessionStorage() {

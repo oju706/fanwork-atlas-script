@@ -6,10 +6,9 @@
     item.id = MENU_ITEM_ID;
     item.className = 'list-group-item flex-container flexGap5 interactable';
     item.style.cursor = 'pointer';
-    item.innerHTML = `<i class="fa-solid fa-book-open" style="color:#16a34a;"></i><span>同人图鉴 · 绿灯联动</span>`;
-    item.addEventListener('click', () => {
-      toggleModal();
-    });
+    if (isNativeBuild) item.textContent = '🎨 同人图鉴';
+    else item.innerHTML = `<i class="fa-solid fa-book-open" style="color:#16a34a;"></i><span>同人图鉴 · 绿灯联动</span>`;
+    item.addEventListener('click', () => toggleModal(), getLifecycleOpts());
     menu.appendChild(item);
   }
 
@@ -152,7 +151,7 @@
       OverlayStack.push('atlas-modal', closeModal, () => Boolean(topDoc.getElementById(BACKDROP_ID)?.classList.contains('open')));
       const fb = topDoc.getElementById(FLOAT_ID);
       if (fb) fb.classList.add('fg-hidden-by-modal');
-      checkScriptRelease();
+      if (!isNativeBuild) checkScriptRelease();
       setTimeout(syncViewportBox, 60);
     }
   }

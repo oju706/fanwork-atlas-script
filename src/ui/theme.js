@@ -141,7 +141,6 @@
     `;
   }
 
-  const CTRL_KEY = '__ST_FANWORK_GREENLIGHT_CTRL__';
   const INSTANCE_ID = `${SCRIPT_VERSION}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
   // -------------------- 现代扁平双主题 UI + 三态悬浮入口 + 魔棒菜单入口 --------------------

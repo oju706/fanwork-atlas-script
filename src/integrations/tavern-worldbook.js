@@ -17,16 +17,14 @@
       return `[${floorHint} · ${tag}]\n${text}`;
     };
 
-    const ctx = getSTContext();
+    const ctx = stAdapter.getContext();
     const ctxChat = (ctx && Array.isArray(ctx.chat)) ? ctx.chat : null;
     const ctxLastId = (ctxChat && ctxChat.length > 0) ? (ctxChat.length - 1) : -1;
 
     let apiLastId = -1;
     try {
-      if (typeof getLastMessageId === 'function') {
-        const lid = Number(getLastMessageId());
-        if (Number.isInteger(lid) && lid >= 0) apiLastId = lid;
-      }
+      const lid = Number(stAdapter.getLastMessageId());
+      if (Number.isInteger(lid) && lid >= 0) apiLastId = lid;
     } catch {}
 
     // 永远取 getLastMessageId() 与 ctx.chat 末尾的最大值，避免过期 0 值把扫描钉死在第一楼
@@ -34,9 +32,9 @@
     const shouldSkipZero = Boolean(skipGreeting && lastId > 0);
     let skippedGreeting = false;
 
-    // 尝试 1：酒馆助手 getChatMessages（严格按 message_id 升序排列后再取末尾）
+    // 尝试 1：分页读取楼层，严格按 message_id 升序排列后再取末尾。
     try {
-      if (typeof getChatMessages === 'function') {
+      if (lastId >= 0 || !isNativeBuild) {
         let msgs = [];
         if (lastId >= 0) {
           const minStart = shouldSkipZero ? 1 : 0;
@@ -45,7 +43,7 @@
           const collected = [];
           for (let round = 0; round < 6 && endId >= minStart; round++) {
             const startId = Math.max(minStart, endId - step + 1);
-            const batch = await getChatMessages(`${startId}-${endId}`, {
+            const batch = await stAdapter.getChatMessages(`${startId}-${endId}`, {
               role: wantRole,
               hide_state: 'unhidden',
             });
@@ -65,7 +63,7 @@
           }
           msgs = collected;
         } else {
-          msgs = await getChatMessages(-1, { role: wantRole, hide_state: 'unhidden' });
+          msgs = await stAdapter.getChatMessages(-1, { role: wantRole, hide_state: 'unhidden' });
         }
 
         if (Array.isArray(msgs) && msgs.length > 0) {
@@ -157,25 +155,11 @@
     };
   }
 
-  function getSTContext() {
-    try {
-      if (typeof SillyTavern !== 'undefined' && typeof SillyTavern.getContext === 'function') {
-        return SillyTavern.getContext();
-      }
-    } catch {}
-    try {
-      if (topWin.SillyTavern && typeof topWin.SillyTavern.getContext === 'function') {
-        return topWin.SillyTavern.getContext();
-      }
-    } catch {}
-    return null;
-  }
-
   // -------------------- 写入固定绿灯中转世界书 --------------------
   function buildRelayWorldbookEntries(items, outfitItems = [], contentMap = null, outfitContentMap = null, eggOverride = undefined) {
     const nowStr = new Date().toLocaleTimeString();
     const statusText = [
-      `【同人图鉴·动态绿灯中转书 ${SCRIPT_VERSION}】由酒馆助手脚本自动维护。`,
+      `【同人图鉴·动态绿灯中转书 ${SCRIPT_VERSION}】由${isNativeBuild ? '同人图鉴原生扩展' : '酒馆助手脚本'}自动维护。`,
       `环境：${isTauriTavern ? 'TT酒馆' : '标准酒馆'} | 词库：${records.length} 人 / ${workCatalog.length} 部作品 / ${outfits.length} 件服饰 | 最近同步：${nowStr}`,
       `当前生效绿灯角色（${items.length} 人）：${items.map((x) => x.name).join('、') || '无'}`,
       `当前生效服装区（${outfitItems.length} 件）：${outfitItems.map((x) => x.name).join('、') || '无'}`,
@@ -292,6 +276,8 @@
   }
 
   async function writeRelayWorldbook(entries) {
+    await stAdapter.createOrReplaceWorldbook(RELAY_BOOK_NAME, entries, { render: 'none' });
+    if (isDestroyed) return;
     hasWrittenRelayThisSession = true;
     lastWrittenRelayEntries = Array.isArray(entries)
       ? entries
@@ -303,18 +289,6 @@
             content: String(e.content || ''),
           }))
       : [];
-    if (typeof createOrReplaceWorldbook === 'function') {
-      await createOrReplaceWorldbook(RELAY_BOOK_NAME, entries, { render: 'none' });
-    } else {
-      const existing = typeof getWorldbookNames === 'function' ? getWorldbookNames() : [];
-      if (existing.includes(RELAY_BOOK_NAME) && typeof replaceWorldbook === 'function') {
-        await replaceWorldbook(RELAY_BOOK_NAME, entries, { render: 'none' });
-      } else if (typeof createWorldbook === 'function') {
-        await createWorldbook(RELAY_BOOK_NAME, entries);
-      } else {
-        throw new Error('未检测到酒馆助手世界书 API');
-      }
-    }
     const bbModeForBind = (typeof getEffectiveBaiBaiRelayMode === 'function') ? getEffectiveBaiBaiRelayMode() : 'off';
     if (bbModeForBind !== 'off' && cfg.enabled && cfg.autoSelectBook && typeof ensureRelayWorldbookGlobalActive === 'function') {
       try { await ensureRelayWorldbookGlobalActive(); } catch {}

@@ -1,0 +1,16 @@
+/* 主面板沿用双端共享的挂载样式。这里只影响原生扩展抽屉。 */
+#st_fanwork_greenlight_v1_settings .fg-native-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0;
+}
+#st_fanwork_greenlight_v1_settings .menu_button {
+  width: auto;
+  margin: 0;
+}
+#st_fanwork_greenlight_v1_settings small {
+  margin-inline-start: auto;
+  opacity: 0.8;
+}

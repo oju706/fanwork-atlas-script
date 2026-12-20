@@ -1,6 +1,6 @@
 # 同人图鉴 · 绿灯动态联动脚本（`fanwork-atlas-script`）
 
-SillyTavern（酒馆助手）与 TT酒馆（TauriTavern）动态绿灯联动脚本的独立工程仓库，与云端数据包仓库 [`oju706/fanwork-atlas`](https://github.com/oju706/fanwork-atlas) 分离维护。
+本仓库构建 SillyTavern 原生扩展和酒馆助手脚本，后者也用于 TT酒馆（TauriTavern）。云端数据包由 [`oju706/fanwork-atlas`](https://github.com/oju706/fanwork-atlas) 单独维护。
 
 ## 协作分工
 
@@ -9,11 +9,17 @@ SillyTavern（酒馆助手）与 TT酒馆（TauriTavern）动态绿灯联动脚�
 
 ## 安装与摸鱼台使用说明
 
-1. 首次安装或从 v5.7.1 及更早版本升级，请从 [Releases 发布页](https://github.com/oju706/fanwork-atlas-script/releases/latest) 下载 `fanwork-atlas-v版本号.json`，在酒馆助手的全局脚本管理中导入并启用。已有旧版请先停用旧脚本，避免两份图鉴同时运行。沿用同一浏览器和酒馆地址可继续使用原来的图鉴设置与本地资源。
-2. 确认智绘姬已经配置生图引擎。点「图鉴绿灯 → 摸鱼台」，在「正面」写画面（或点 `🎲盲盒` / `📦素材` 5 合 1 抽屉原地拼装），在「负面」写排除项，在「角色」编辑每位角色的专属词。
-3. 打开「实发透视镜」检查正负面，再点「生成」。手机端可在底部打开「实发」或切到画布与最高层无遮挡缩放灯箱。
+两种安装方式任选一种。沿用同一浏览器和酒馆地址可继续使用原来的设置与本地资源。
 
-### 更新和回退
+- **SillyTavern 原生扩展**　手动安装时，将 `manifest.json`、`dist/st-extension.js` 和 `dist/st-extension.css` 放入同一个扩展目录，保留 `dist/` 子目录。重载酒馆后，从魔棒菜单的「🎨 同人图鉴」或扩展设置抽屉打开面板。支持斜杠命令的宿主还可输入 `/atlas` 切换面板。原生版由酒馆管理扩展更新。
+- **酒馆助手脚本**　从 [Releases 发布页](https://github.com/oju706/fanwork-atlas-script/releases/latest) 下载 `fanwork-atlas-v版本号.json`，或使用本地构建的「酒馆助手一键导入」JSON。在全局脚本管理中导入并启用，点击「图鉴绿灯」打开面板。
+
+从 v6.2.0 起，两端同时加载时优先运行原生扩展。更早的助手脚本无法识别新锁，迁移前建议先停用旧脚本。
+
+1. 确认智绘姬已配置生图引擎。在图鉴中打开「摸鱼台」，在「正面」写画面（或点 `🎲盲盒` / `📦素材` 5 合 1 抽屉原地拼装），在「负面」写排除项，在「角色」编辑每位角色的专属词。
+2. 打开「实发透视镜」检查正负面，再点「生成」。手机端可在底部打开「实发」或切到画布与最高层无遮挡缩放灯箱。
+
+### 酒馆助手版更新和回退
 
 - 电脑进入「设置」，手机进入「更多 → 设置」。打开图鉴时默认每 24 小时检查一次 GitHub 最新正式版，可以关闭自动检查，也可以点「检查新版」。检查时不下载安装包。
 - 查看更新说明后，点一次「确认更新」。图鉴会再次核对版本，下载并校验安装包，保存本机备份，然后通过酒馆助手更新当前脚本。等待重载和酒馆保存完成再离开。点「跳过此版」可停止提醒，手动检查会重新显示。
@@ -51,7 +57,9 @@ SillyTavern（酒馆助手）与 TT酒馆（TauriTavern）动态绿灯联动脚�
 
 ```text
 fanwork-atlas-script/
+├── manifest.json          # SillyTavern 原生扩展清单
 ├── src/                   # 模块化源码（零外部依赖装配）
+│   ├── platform/          # SillyTavern 与酒馆助手的宿主 API 适配
 │   ├── core/              # 配置、状态、scopeAliases 派生、分类法、文本清洗、索引与扫描引擎
 │   ├── worker/            # 独立 Web Worker 扫描源码（scan-worker.js）与主线程通信桥
 │   ├── storage/           # IndexedDB 冷热分片读写、云端 sharded-v1 差分同步与导入导出
@@ -64,26 +72,29 @@ fanwork-atlas-script/
 ├── scripts/               # 自动化构建脚本（逐模块语法校验 + 红线审计 + 输出单文件 JS 与酒馆助手 JSON）
 ├── tests/                 # 自动化单元测试、Worker 主从一致性测试与摸鱼台沙盒校验
 ├── update/atlas.json      # 版本标签下的更新文件，与正式版 JSON 附件保持相同字节
-└── dist/                  # 构建产出目录（含酒馆助手一键导入 JSON 与单文件 JS）
+└── dist/                  # 原生扩展 JS/CSS、酒馆助手一键导入 JSON 与单文件 JS
 ```
 
 ## 常用命令
 
 ```bash
 # 全模块独立语法检查
-node scripts/build.mjs --check-only
+npm run check
 
-# 构建单文件 JS、酒馆助手一键导入 JSON 和更新包
-node scripts/build.mjs --update
+# 同时构建原生扩展与酒馆助手脚本
+npm run build
+
+# 发布前重新构建，并同步生成 update/atlas.json
+npm run release:prepare
 
 # 构建完成后运行自动化测试
-node --test "tests/*.test.mjs"
+npm test
 ```
 
 ### 发布可原地安装的正式版
 
-1. 同步修改 `package.json`、`src/script-meta.json` 和 `src/core/config.js` 中的版本，运行上面的构建与测试命令。
-2. 把生成的 `update/atlas.json` 与对应源码一起提交。在该提交创建 `v主版本.次版本.修订号` 标签。
+1. 同步修改 `package.json`、`manifest.json`、`src/script-meta.json` 和 `src/core/config.js` 中的版本，运行上面的构建与测试命令。
+2. 把生成的 `dist/st-extension.js`、`dist/st-extension.css`、`update/atlas.json` 与对应源码一起提交。在该提交创建 `v主版本.次版本.修订号` 标签。
 3. 发布 GitHub 正式版，将同一份 `update/atlas.json` 作为 `fanwork-atlas-v主版本.次版本.修订号.json` 附件上传，设为最新正式版。上传前后核对 SHA-256。不要改动已发布的标签或安装包。
 
 客户端仅通过本仓库的 GitHub Releases 接口获取正式版和附件摘要。下载地址固定为该版本标签的 GitHub Raw，连接失败时尝试同标签的 jsDelivr。自定义资源地址不会影响脚本更新。脚本接口参考酒馆助手的 [脚本树接口](https://github.com/N0VI028/JS-Slash-Runner/blob/49d19ce4d63118a8dc77de104063bc6ccd83ae05/src/function/script.ts) 与 [脚本加载实现](https://github.com/N0VI028/JS-Slash-Runner/blob/49d19ce4d63118a8dc77de104063bc6ccd83ae05/src/panel/script/Iframe.vue)。

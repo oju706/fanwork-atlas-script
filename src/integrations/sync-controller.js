@@ -166,7 +166,7 @@
       let chatu8SelectionStale = false;
       let baibaiBindingStale = false;
       try {
-        const stCtx = getSTContext();
+        const stCtx = stAdapter.getContext();
         const chFound = findChatu8Config(stCtx);
         if (chFound && chFound.conf && chFound.conf.worldBookConfig) {
           const wbc = chFound.conf.worldBookConfig;
@@ -228,10 +228,8 @@
       } catch {}
       let realEntries = entries;
       try {
-        if (typeof getWorldbook === 'function') {
-          const fetched = await getWorldbook(RELAY_BOOK_NAME);
-          if (Array.isArray(fetched) && fetched.length > 0) realEntries = fetched;
-        }
+        const fetched = await stAdapter.getWorldbook(RELAY_BOOK_NAME);
+        if (Array.isArray(fetched) && fetched.length > 0) realEntries = fetched;
       } catch {}
       if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
       const chatu8Msg = syncChatu8Whitelist(realEntries);
@@ -301,25 +299,22 @@
 
   function bindEvents() {
     installChatu8PreGenGate();
-    if (typeof eventOn !== 'function') return;
     const listen = (ev, fn) => {
       if (!ev) return;
-      try {
-        const res = eventOn(ev, fn);
-        if (res && typeof res.stop === 'function') eventStops.push(res);
-      } catch {}
+      try { stAdapter.eventOn(ev, fn); } catch {}
     };
-    if (typeof tavern_events !== 'undefined') {
+    const events = stAdapter.events;
+    if (events) {
       const shouldFastSyncForBaiBai = () => {
         if (typeof isBaiBaiInstalled !== 'function' || !isBaiBaiInstalled()) return false;
         if (typeof getEffectiveBaiBaiRelayMode === 'function' && getEffectiveBaiBaiRelayMode() !== 'off') return true;
         try {
-          return typeof inspectRelayWorldbookActivation === 'function' && inspectRelayWorldbookActivation(getSTContext()).active;
+          return typeof inspectRelayWorldbookActivation === 'function' && inspectRelayWorldbookActivation(stAdapter.getContext()).active;
         } catch {
           return false;
         }
       };
-      listen(tavern_events.MESSAGE_RECEIVED, () => {
+      listen(events.MESSAGE_RECEIVED, () => {
         if (shouldFastSyncForBaiBai()) {
           if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
           runSync(false, '收到AI回复');
@@ -327,12 +322,12 @@
           scheduleSync(200, '收到AI回复');
         }
       });
-      listen(tavern_events.MESSAGE_SENT, () => {
+      listen(events.MESSAGE_SENT, () => {
         if (cfg.scanRole === 'all') scheduleSync(200, '发送消息');
         if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('发送消息');
       });
-      listen(tavern_events.MESSAGE_EDITED, () => scheduleSync(250, '编辑消息'));
-      listen(tavern_events.MESSAGE_SWIPED, () => {
+      listen(events.MESSAGE_EDITED, () => scheduleSync(250, '编辑消息'));
+      listen(events.MESSAGE_SWIPED, () => {
         if (shouldFastSyncForBaiBai()) {
           if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
           runSync(false, '切换回复');
@@ -341,9 +336,9 @@
         }
         if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('切换回复');
       });
-      if (tavern_events.GENERATION_STARTED) listen(tavern_events.GENERATION_STARTED, () => { if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('开始生成'); });
-      listen(tavern_events.MESSAGE_DELETED, () => scheduleSync(250, '删除消息'));
-      listen(tavern_events.CHAT_CHANGED, () => {
+      listen(events.GENERATION_STARTED, () => { if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('开始生成'); });
+      listen(events.MESSAGE_DELETED, () => scheduleSync(250, '删除消息'));
+      listen(events.CHAT_CHANGED, () => {
         chatSessionEpoch++;
         lastSyncSig = '';
         activeBatchMode = false;
@@ -353,8 +348,7 @@
         scheduleSync(400, '切换聊天');
       });
     }
-    if (typeof getButtonEvent === 'function') {
-      listen(getButtonEvent(BUTTON_NAME), toggleModal);
-    }
+    if (isNativeBuild) listen(events.APP_READY, mountNativeExtension);
+    else listen(stAdapter.getButtonEvent(BUTTON_NAME), toggleModal);
   }
 

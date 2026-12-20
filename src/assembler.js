@@ -27,6 +27,7 @@ const SCAN_CORE_REL_PATH = 'core/scan-core.js';
 const WORKER_REL_PATH = 'worker/scan-worker.js';
 const STYLES_REL_PATH = 'ui/styles.css';
 const MOYUTAI_CSS_REL_PATH = 'eggs/moyutai.css';
+const NATIVE_STYLE = 'ui/native-extension.css';
 const UI_STYLES = [STYLES_REL_PATH, 'ui/interface.css', 'ui/appearance.css', MOYUTAI_CSS_REL_PATH];
 
 const readSource = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
@@ -92,7 +93,7 @@ const REGEX_PRECEDING_KW = new Set([
 ]);
 const COND_PAREN_KW = new Set(['if', 'while', 'for', 'with']);
 
-function slimJsSafe(src) {
+function slimJsSafe(src, { compact = false } = {}) {
   const n = src.length;
   let out = '';
   let i = 0;
@@ -137,6 +138,11 @@ function slimJsSafe(src) {
       if (atLineStart) { i++; continue; }
       let j = i + 1;
       while (j < n && (src[j] === ' ' || src[j] === '\t' || src[j] === '\r')) j++;
+      // 只移除代码标点旁的横向空白，模板、字符串、正则和 ASI 换行保持原样。
+      if (compact && (',;:([{'.includes(src[i - 1]) || ')]}'.includes(src[j]))) {
+        i = j;
+        continue;
+      }
       if (j < n && src[j] !== '\n' && !(src[j] === '/' && src[j + 1] === '/')) {
         out += ' ';
       }
@@ -294,9 +300,10 @@ function assembleWorkerSource(srcDir = SRC_ROOT, { slim = true } = {}) {
 }
 
 const MODULE_MANIFEST = [
-  // 1. 同源纯函数扫描内核、配置、共享状态、公共基础设施、作用域简称、分类法、文本清洗、索引与扫描引擎
-  'core/scan-core.js',
+  // 1. 先完成双装互斥，再初始化宿主适配、扫描内核、共享状态与索引。
   'core/config.js',
+  'platform/st-adapter.js',
+  'core/scan-core.js',
   'core/state.js',
   'core/infra.js',
   'core/scope-aliases.js',
@@ -344,12 +351,20 @@ const MODULE_MANIFEST = [
   'integrations/public-api.js',
 
   // 7. 实例生命周期、CommonJS 测试导出与浏览器启动入口
+  'entry/native-extension.js',
   'entry/bootstrap.js',
 ];
+
+function assembleNativeStyles(srcDir = SRC_ROOT) {
+  const css = minifyCssSafe(readSource(path.join(srcDir, NATIVE_STYLE)));
+  if (!css.includes('#st_fanwork_greenlight_v1_settings')) throw new Error('缺少原生扩展设置作用域');
+  return css + '\n';
+}
 
 function validateAllModules(srcDir = SRC_ROOT) {
   const workerCode = assembleWorkerSource(srcDir, { slim: true });
   const stylesCss = readUiStyles(srcDir, { minify: true });
+  const nativeCss = assembleNativeStyles(srcDir);
   for (const token of ['__FLOAT_ID__', '__TOAST_ID__', '__BACKDROP_ID__', '__MODAL_ID__']) {
     if (!stylesCss.includes(token)) {
       throw new Error(`样式表缺少挂载节点占位符: ${token}`);
@@ -359,35 +374,46 @@ function validateAllModules(srcDir = SRC_ROOT) {
   for (const rel of MODULE_MANIFEST) {
     const full = path.join(srcDir, rel);
     const raw = fs.readFileSync(full, 'utf8');
-    new vm.Script(raw, { filename: rel });
+    // 子模块在同一个 IIFE 中运行，入口允许提前 return。
+    new vm.Script([BUNDLE_HEADER, raw, BUNDLE_FOOTER].join('\n'), { filename: rel });
   }
 
   return {
     moduleCount: MODULE_MANIFEST.length,
-    cssCount: UI_STYLES.length,
+    cssCount: UI_STYLES.length + 1,
     workerBytes: Buffer.byteLength(workerCode, 'utf8'),
-    stylesBytes: Buffer.byteLength(stylesCss, 'utf8'),
+    stylesBytes: Buffer.byteLength(stylesCss + nativeCss, 'utf8'),
   };
 }
 
-function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true } = {}) {
+function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true, target = 'jsr' } = {}) {
+  if (!['jsr', 'native'].includes(target)) throw new Error('未知构建目标 ' + target);
   const workerCode = assembleWorkerSource(srcDir, { slim });
   const stylesCss = readUiStyles(srcDir, { minify: slim });
 
   const bodyChunks = [];
   for (const rel of MODULE_MANIFEST) {
+    if (rel === 'entry/native-extension.js' && target !== 'native') continue;
+    if (rel === 'ui/updates.js' && target !== 'jsr') continue;
     let part = readSource(path.join(srcDir, rel));
+    if (part.includes('__INJECTED_WORLD_INFO_URL__')) {
+      // 酒馆助手以经典脚本执行，不能出现 import.meta 语法。
+      part = part.replace('__INJECTED_WORLD_INFO_URL__', target === 'native'
+        ? "new URL('../../../world-info.js', import.meta.url).href" : 'null');
+    }
     if (part.includes('__INJECTED_SCAN_WORKER_SRC__')) {
       part = part.replace('__INJECTED_SCAN_WORKER_SRC__', () => JSON.stringify(workerCode));
     }
     if (part.includes('__INJECTED_STYLES_CSS__')) {
       part = part.replace('__INJECTED_STYLES_CSS__', () => JSON.stringify(stylesCss));
     }
-    bodyChunks.push(slim ? slimJsSafe(part) : part);
+    bodyChunks.push(slim ? slimJsSafe(part, { compact: true }) : part);
   }
 
-  const assembled = [BUNDLE_HEADER, bodyChunks.join('\n'), BUNDLE_FOOTER].join('\n');
+  const buildTarget = `const __FANWORK_ATLAS_BUILD_TARGET__ = '${target}';`;
+  const assembled = [BUNDLE_HEADER, buildTarget, bodyChunks.join('\n'), BUNDLE_FOOTER].join('\n');
   if (
+    assembled.includes('__INJECTED_WORLD_INFO_URL__') ||
     assembled.includes('__INJECTED_SCAN_WORKER_SRC__') ||
     assembled.includes('__INJECTED_STYLES_CSS__') ||
     assembled.includes('__INJECTED_SCAN_CORE_SRC__')
@@ -395,7 +421,8 @@ function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true } = {}) {
     throw new Error('构建产物仍残留未替换的 __INJECTED_* 占位符');
   }
 
-  new vm.Script(assembled, { filename: 'fanwork-atlas.bundle.js' });
+  // 原生入口为 ES 模块，由构建器使用 node --check 验证。
+  if (target === 'jsr') new vm.Script(assembled, { filename: 'fanwork-atlas.bundle.js' });
   return assembled;
 }
 
@@ -410,6 +437,7 @@ module.exports = {
   minifyCssSafe,
   slimJsSafe,
   assembleWorkerSource,
+  assembleNativeStyles,
   validateAllModules,
   assembleAtlasSource,
 };

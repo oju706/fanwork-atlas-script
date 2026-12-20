@@ -372,8 +372,10 @@ test('assembler & dist 产物等价验收: 模块完整性校验 + dist 单文�
 
   // 1. 校验全部子模块、双端交互、皮肤样式与独立 Worker
   const check = validateAllModules();
-  assert.equal(check.moduleCount, 38);
-  assert.equal(MODULE_MANIFEST.length, 38);
+  assert.equal(check.moduleCount, MODULE_MANIFEST.length);
+  assert.equal(MODULE_MANIFEST.length, 40);
+  assert.ok(MODULE_MANIFEST.includes('platform/st-adapter.js'));
+  assert.ok(MODULE_MANIFEST.includes('entry/native-extension.js'));
   assert.ok(MODULE_MANIFEST.includes('core/scan-core.js'));
   assert.ok(MODULE_MANIFEST.includes('core/infra.js'));
   assert.ok(MODULE_MANIFEST.includes('ui/diy-editor.js'));

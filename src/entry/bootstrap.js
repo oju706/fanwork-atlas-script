@@ -1,10 +1,14 @@
   // ==================== 实例生命周期、Node 测试导出与浏览器启动入口 (entry/bootstrap.js) ====================
+  const atlasController = { version: SCRIPT_VERSION, instanceId: INSTANCE_ID, destroy: cleanupUI };
+  let started = false;
   function cleanupUI() {
+    if (isDestroyed) return;
+    started = false;
     try { if (typeof PersistStore !== 'undefined') { PersistStore.flushAll(); PersistStore.cancelAll(); } } catch {}
     try { if (typeof OverlayStack !== 'undefined') OverlayStack.clear(); } catch {}
     isDestroyed = true;
     try { lifecycleAbort.abort(); } catch {}
-    cancelScriptCheck();
+    if (!isNativeBuild) cancelScriptCheck();
     try { removeAtlasWindowListeners(); } catch {}
     try { if (typeof stopEggImageObserver === 'function') stopEggImageObserver(); } catch {}
     try { if (typeof stopChatu8BilingualObserver === 'function') stopChatu8BilingualObserver(); } catch {}
@@ -19,38 +23,35 @@
     if (charSearchTimer) clearTimeout(charSearchTimer);
     if (blkSearchTimer) clearTimeout(blkSearchTimer);
     if (outfitSearchTimer) clearTimeout(outfitSearchTimer);
-    for (const st of eventStops) {
-      try { if (st && typeof st.stop === 'function') st.stop(); } catch {}
-    }
-    eventStops = [];
-    try {
-      const cur = topWin[CTRL_KEY];
+    stAdapter.destroy();
+    try { if (isNativeBuild) unmountNativeExtension(); } catch {}
     try { if (restoreChatu8Emit) restoreChatu8Emit(); } catch {}
     try { if (perfLongTaskObs) { perfLongTaskObs.disconnect(); perfLongTaskObs = null; } } catch {}
     try { if (typeof AtlasBus !== "undefined" && AtlasBus.clear) AtlasBus.clear(); } catch {}
     try { if (typeof atlasPublicApi !== "undefined" && topWin.FanworkAtlasAPI === atlasPublicApi) delete topWin.FanworkAtlasAPI; } catch {}
-      if (!cur || cur.instanceId === INSTANCE_ID) purgeStaleDOM();
-    } catch { purgeStaleDOM(); }
     try {
-      if (topWin[CTRL_KEY] && topWin[CTRL_KEY].instanceId === INSTANCE_ID) {
+      if (topWin[CTRL_KEY] === atlasController) {
         delete topWin[CTRL_KEY];
+        purgeStaleDOM();
       }
-    } catch {}
+    } finally {
+      if (topWin.__FANWORK_ATLAS_LOCK__ === atlasLock) delete topWin.__FANWORK_ATLAS_LOCK__;
+    }
   }
 
 
   async function init() {
-    try {
-      const prev = topWin[CTRL_KEY];
-      if (prev && prev.instanceId !== INSTANCE_ID && typeof prev.destroy === 'function') {
-        prev.destroy();
-      }
-      resetLifecycleAbortIfNeeded();
-      topWin[CTRL_KEY] = { version: SCRIPT_VERSION, instanceId: INSTANCE_ID, destroy: cleanupUI };
-    } catch { resetLifecycleAbortIfNeeded(); }
+    if (started) return;
+    // 已排队的 ready 回调不能在原生接管或 pagehide 后重新抢锁。
+    if (isAtlasCommonJS && !claimAtlasLock()) return;
+    if (topWin.__FANWORK_ATLAS_LOCK__ !== atlasLock) return;
+    started = true;
+    resetLifecycleAbortIfNeeded();
+    topWin[CTRL_KEY] = atlasController;
     try { if (typeof moyutaiRecoverCrashGuard === 'function') moyutaiRecoverCrashGuard(); } catch {}
     mountUI();
     bindEvents();
+    if (isNativeBuild) mountNativeExtension();
     if (eggCfg.enabled) startEggImageObserver();
     try { if (typeof startChatu8BilingualObserver === 'function') startChatu8BilingualObserver(); } catch {}
     try {
@@ -76,8 +77,9 @@
     }
   }
 
-  if (typeof module !== 'undefined' && module.exports) {
+  if (isAtlasCommonJS) {
     module.exports = {
+      stAdapter,
       RELAY_BOOK_NAME,
       RELAY_OUTLET_NAME,
       cleanTavernText,
@@ -278,13 +280,14 @@
       closeChatu8FullReplyModal,
     };
   } else {
-
+    topWin[CTRL_KEY] = atlasController;
     try { topWin.FanworkAtlasAPI = atlasPublicApi; } catch {}
     try { window.addEventListener('pagehide', cleanupUI, getLifecycleOpts()); } catch {}
-
-    if (typeof $ === 'function') {
-      $(() => { init(); });
-    } else {
-      setTimeout(init, 300);
-    }
+    const start = () => init().catch((err) => {
+      cleanupUI();
+      console.error('同人图鉴初始化失败', err);
+    });
+    if (typeof $ === 'function') $(start);
+    else if (topDoc.readyState === 'loading') topDoc.addEventListener('DOMContentLoaded', start, { once: true, ...getLifecycleOpts() });
+    else void start();
   }

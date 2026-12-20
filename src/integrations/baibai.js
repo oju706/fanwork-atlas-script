@@ -16,51 +16,35 @@
 
   function readGlobalBooks(ctx) {
     try {
-      if (typeof getGlobalWorldbookNames === 'function') {
-        const list = getGlobalWorldbookNames();
-        if (Array.isArray(list)) return { books: list.map((x) => String(x || '').trim()).filter(Boolean), canBind: typeof rebindGlobalWorldbooks === 'function' };
-      }
-    } catch (_) {}
-    try {
-      const raw = (ctx && ctx.world_info && Array.isArray(ctx.world_info.selected_world_info))
-        ? ctx.world_info.selected_world_info
-        : (topWin && Array.isArray(topWin.selected_world_info) ? topWin.selected_world_info : null);
-      if (Array.isArray(raw)) return { books: raw.map((x) => String(x || '').trim()).filter(Boolean), canBind: false };
+      const books = stAdapter.getGlobalWorldbookNames(ctx).map((x) => String(x || '').trim()).filter(Boolean);
+      return { books, canBind: stAdapter.canRebindGlobalWorldbooks() };
     } catch (_) {}
     return { books: [], canBind: false };
   }
 
-  function inspectRelayWorldbookActivation(ctx = getSTContext()) {
+  function inspectRelayWorldbookActivation(ctx = stAdapter.getContext()) {
     const { books: globalBooks, canBind: canBindGlobal } = readGlobalBooks(ctx);
     if (globalBooks.includes(RELAY_BOOK_NAME)) return { active: true, scope: 'global', canBindGlobal, globalBooks };
     try {
-      const chatBook = (typeof getChatWorldbookName === 'function' ? getChatWorldbookName('current') : '')
-        || (ctx && ctx.chatMetadata && typeof ctx.chatMetadata.world_info === 'string' ? ctx.chatMetadata.world_info : '');
+      const chatBook = stAdapter.getChatWorldbookName(ctx);
       if (String(chatBook || '').trim() === RELAY_BOOK_NAME) return { active: true, scope: 'chat', canBindGlobal, globalBooks };
     } catch (_) {}
     try {
-      const charBooks = [];
-      if (typeof getCharWorldbookNames === 'function') {
-        const cb = getCharWorldbookNames('current');
-        if (cb && cb.primary) charBooks.push(String(cb.primary).trim());
-        if (cb && Array.isArray(cb.additional)) cb.additional.forEach((b) => b && charBooks.push(String(b).trim()));
-      } else if (ctx && Array.isArray(ctx.characters) && ctx.characterId != null) {
-        const p = ctx.characters[Number(ctx.characterId)]?.data?.extensions?.world;
-        if (typeof p === 'string' && p.trim()) charBooks.push(p.trim());
-      }
+      const cb = stAdapter.getCharWorldbookNames(ctx);
+      const charBooks = [cb?.primary, ...(cb?.additional || [])].map((b) => String(b || '').trim());
       if (charBooks.includes(RELAY_BOOK_NAME)) return { active: true, scope: 'char', canBindGlobal, globalBooks };
     } catch (_) {}
     return { active: false, scope: 'none', canBindGlobal, globalBooks };
   }
 
-  async function ensureRelayWorldbookGlobalActive(ctx = getSTContext()) {
+  async function ensureRelayWorldbookGlobalActive(ctx = stAdapter.getContext()) {
     const info = inspectRelayWorldbookActivation(ctx);
     if (info.active) return { ok: true, changed: false, scope: info.scope };
     if (!info.canBindGlobal) return { ok: false, changed: false, scope: 'none', reason: 'no_api' };
     try {
       const cur = readGlobalBooks(ctx).books;
       if (cur.includes(RELAY_BOOK_NAME)) return { ok: true, changed: false, scope: 'global' };
-      await rebindGlobalWorldbooks([...cur, RELAY_BOOK_NAME]);
+      await stAdapter.rebindGlobalWorldbooks([...cur, RELAY_BOOK_NAME]);
       return { ok: true, changed: true, scope: 'global' };
     } catch (err) {
       return { ok: false, changed: false, scope: 'none', reason: err?.message || String(err) };
@@ -68,18 +52,18 @@
   }
 
   async function unbindRelayWorldbookGlobal() {
-    const { books: cur, canBind } = readGlobalBooks(getSTContext());
+    const { books: cur, canBind } = readGlobalBooks(stAdapter.getContext());
     if (!canBind) return { ok: false, changed: false, reason: 'no_api' };
     if (!cur.includes(RELAY_BOOK_NAME)) return { ok: true, changed: false };
     try {
-      await rebindGlobalWorldbooks(cur.filter((n) => n !== RELAY_BOOK_NAME));
+      await stAdapter.rebindGlobalWorldbooks(cur.filter((n) => n !== RELAY_BOOK_NAME));
       return { ok: true, changed: true };
     } catch (err) {
       return { ok: false, changed: false, reason: err?.message || String(err) };
     }
   }
 
-  function inspectBaiBaiExcludes(ctx = getSTContext(), entries = lastWrittenRelayEntries) {
+  function inspectBaiBaiExcludes(ctx = stAdapter.getContext(), entries = lastWrittenRelayEntries) {
     const ext = ctx && ctx.extensionSettings;
     const shared = (ext && ext.baibai_exclude_settings) || (ext && ext.baibai_image && ext.baibai_image.excludes) || null;
     const toList = (arr) => Array.isArray(arr) ? arr.map((x) => String(x || '').trim()).filter(Boolean) : [];
@@ -182,7 +166,7 @@
         readErr = String((e && e.code) || (e && e.message) || '读取失败');
       }
 
-      const stCtx = getSTContext();
+      const stCtx = stAdapter.getContext();
       const wbAct = inspectRelayWorldbookActivation(stCtx);
       const exCheck = inspectBaiBaiExcludes(stCtx, lastWrittenRelayEntries);
 
@@ -308,9 +292,9 @@
       if (listEl) {
         listEl.innerHTML = '';
         if (activeEntries.length === 0) {
-          if (!hasWrittenRelayThisSession && typeof getWorldbook === 'function' && !listEl.getAttribute('data-wb-fallback-loading')) {
+          if (!hasWrittenRelayThisSession && !listEl.getAttribute('data-wb-fallback-loading')) {
             listEl.setAttribute('data-wb-fallback-loading', '1');
-            Promise.resolve(getWorldbook(RELAY_BOOK_NAME)).then((wbList) => {
+            stAdapter.getWorldbook(RELAY_BOOK_NAME).then((wbList) => {
               listEl.removeAttribute('data-wb-fallback-loading');
               if (hasWrittenRelayThisSession) return;
               if (Array.isArray(wbList)) {

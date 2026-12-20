@@ -1,2 +1,4 @@
 # Preserve the bytes of the release asset, including on Windows checkouts.
 update/atlas.json binary
+dist/st-extension.js text eol=lf
+dist/st-extension.css text eol=lf

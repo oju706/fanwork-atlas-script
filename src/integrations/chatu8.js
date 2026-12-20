@@ -116,8 +116,7 @@
     if (isChatu8RegexInputFocused()) {
       return { text: cfg.cleanText ? cleanTavernText(text) : text, used: false, skippedFocus: true };
     }
-    let stCtx = null;
-    try { stCtx = getSTContext(); } catch { stCtx = null; }
+    const stCtx = stAdapter.getContext();
     const es = stCtx && stCtx.eventSource;
     const ext = stCtx && stCtx.extensionSettings;
     const chKey = ext ? Object.keys(ext).find((k) => k === 'st-chatu8' || k === 'chatu8' || k === 'st_chatu8') : '';
@@ -144,10 +143,11 @@
           const RES = 'regex-st-chatu8-result-message';
           const rid = 'fg-rx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
           let done = false;
+          let subscription;
           const finish = (val, timedOut) => {
             if (done) return;
             done = true;
-            try { es.removeListener && es.removeListener(RES, onRes); } catch {}
+            try { subscription?.stop(); } catch {}
             clearTimeout(timer);
             if (timedOut) {
               chatu8RegexCooldownUntil = Date.now() + CHATU8_REGEX_COOLDOWN_MS;
@@ -160,7 +160,7 @@
           const onRes = (d) => { if (d && d.id === rid) finish(d.message, false); };
           const timer = setTimeout(() => finish(text, true), 800);
           try {
-            es.on(RES, onRes);
+            subscription = stAdapter.eventOn(RES, onRes, es);
             es.emit(REQ, { message: text, id: rid });
           } catch {
             finish(text, true);
@@ -247,11 +247,14 @@
     // 追加中转世界书前必须把角色卡/聊天主世界书及已有勾选条目所属世界书一并纳入 books，防止 DNA 停止读取角色卡主世界书！
     if (!books.length) {
       try {
-        const chatWb = ctx && ctx.chatMetadata && typeof ctx.chatMetadata.world_info === 'string' ? ctx.chatMetadata.world_info.trim() : '';
-        const ch = (ctx && Array.isArray(ctx.characters)) ? ctx.characters[ctx.characterId] : null;
-        const cardWb = ch && ch.data && ch.data.extensions && typeof ch.data.extensions.world === 'string' ? ch.data.extensions.world.trim() : '';
-        const primaryWb = chatWb || cardWb;
-        if (primaryWb && !books.includes(primaryWb)) books.push(primaryWb);
+        const chatWb = stAdapter.getChatWorldbookName(ctx);
+        const card = stAdapter.getCharWorldbookNames(ctx);
+        const defaults = ctx?.groupId != null && ctx.characterId === undefined
+          ? [card?.primary, ...(card?.additional || []), chatWb]
+          : [chatWb || card?.primary];
+        for (const book of defaults) {
+          if (typeof book === 'string' && book.trim() && !books.includes(book.trim())) books.push(book.trim());
+        }
       } catch {}
       for (const ent of keptOther) {
         const cut = ent.indexOf('::');
@@ -275,7 +278,7 @@
   }
 
   function syncChatu8Whitelist(entries) {
-    const ctx = getSTContext();
+    const ctx = stAdapter.getContext();
     const found = findChatu8Config(ctx);
     const activeEntries = entries.filter((e) => e && e.enabled && !(e.name && e.name.includes('【状态】')));
     const activeUids = activeEntries.map((e) => e.uid);
@@ -361,10 +364,7 @@
     if (typeof moyutaiRuntime !== 'undefined' && moyutaiRuntime && moyutaiRuntime.sandboxBorrowed) {
       moyutaiRuntime.deferredSaveSettings = true;
     } else {
-      try {
-        if (ctx && typeof ctx.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced();
-        else if (typeof builtin !== 'undefined' && typeof builtin.saveSettings === 'function') builtin.saveSettings();
-      } catch {}
+      try { stAdapter.saveSettings(ctx); } catch {}
     }
     return msgs.join(' + ');
   }
@@ -374,7 +374,7 @@
   function installChatu8PreGenGate() {
     if (restoreChatu8Emit) return;
     try {
-      const ctx = getSTContext();
+      const ctx = stAdapter.getContext();
       const es = ctx && ctx.eventSource;
       if (!es || typeof es.emit !== 'function') return;
       if (es.emit.__fgPreGenWrapped) return;

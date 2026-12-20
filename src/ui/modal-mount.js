@@ -747,7 +747,8 @@
     backdrop.appendChild(modal);
     root.appendChild(backdrop);
     const atlasNav = setupAtlasNavigation(modal);
-    setupScriptUpdates(modal);
+    if (isNativeBuild) modal.querySelector('#fg_release_card')?.remove();
+    else setupScriptUpdates(modal);
     vpResizeHandler = () => { if (backdrop.classList.contains('open')) syncViewportBox(); };
     const jumpGlobalSearch = () => {
       const wtab = modal.querySelector('.fg-tab[data-tab="works"]');
@@ -1606,14 +1607,12 @@
 
     modal.querySelector('#fg_chatu8_diag_btn').addEventListener('click', async () => {
       const msgEl = modal.querySelector('#fg_import_msg');
-      const ctx = getSTContext();
+      const ctx = stAdapter.getContext();
       const found = findChatu8Config(ctx);
       let realUids = [];
       try {
-        if (typeof getWorldbook === 'function') {
-          const wb = await getWorldbook(RELAY_BOOK_NAME);
-          realUids = (wb || []).slice(0, 6).map((e) => ({ uid: e.uid, en: e.enabled, n: (e.name || '').slice(0, 10) }));
-        }
+        const wb = await stAdapter.getWorldbook(RELAY_BOOK_NAME);
+        realUids = (wb || []).slice(0, 6).map((e) => ({ uid: e.uid, en: e.enabled, n: (e.name || '').slice(0, 10) }));
       } catch (e) { realUids = [String(e)]; }
 
       const wbc = found && found.conf ? found.conf.worldBookConfig : null;
@@ -2166,7 +2165,7 @@
         showToast(res.changed ? `✅ 已将 ${RELAY_BOOK_NAME} 启用到酒馆全局世界书` : `✅ ${RELAY_BOOK_NAME} 已处于启用状态`);
         renderBaiBaiPanel(modal);
       } else {
-        showToast('当前环境缺少酒馆助手世界书绑定 API，请在酒馆世界书面板手动勾选启用', true);
+        showToast('自动绑定失败，请在酒馆世界书面板手动勾选启用', true);
       }
     });
     modal.querySelector('#fg_baibai_unbind_wb')?.addEventListener('click', async () => {
@@ -2175,7 +2174,7 @@
         showToast(res.changed ? `✅ 已从酒馆全局世界书移除 ${RELAY_BOOK_NAME}（主聊 +0 Token）` : '当前未挂载到全局世界书');
         renderBaiBaiPanel(modal);
       } else {
-        showToast('当前环境缺少酒馆助手世界书解绑 API，请在酒馆世界书面板手动取消勾选', true);
+        showToast('自动解绑失败，请在酒馆世界书面板手动取消勾选', true);
       }
     });
     modal.querySelector('#fg_baibai_copy_macro')?.addEventListener('click', async () => {
@@ -2217,7 +2216,7 @@
         try { updatePanelUI(true); } catch (_) {}
         try {
           if (typeof getEffectiveBaiBaiRelayMode === 'function' && getEffectiveBaiBaiRelayMode() !== 'off' && cfg.enabled && cfg.autoSelectBook && typeof inspectRelayWorldbookActivation === 'function') {
-            const act = inspectRelayWorldbookActivation(getSTContext());
+            const act = inspectRelayWorldbookActivation(stAdapter.getContext());
             if (!act.active && act.canBindGlobal) scheduleSync(0, '柏宝绘就绪同步');
           }
         } catch (_) {}

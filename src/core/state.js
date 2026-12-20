@@ -195,7 +195,6 @@
   let pendingForce = false;
   let scheduledForce = false;
   let pendingReason = '自动更新';
-  let eventStops = [];
 
   const outfitContentCache = new Map(); // LRU: outfitIdx -> full outfit prompt (max 64)
   let isOutfitHotSplitMode = false;

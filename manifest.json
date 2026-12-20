@@ -1,0 +1,12 @@
+{
+  "display_name": "同人图鉴 (Fanwork Atlas)",
+  "loading_order": 100,
+  "requires": [],
+  "optional": [],
+  "js": "dist/st-extension.js",
+  "css": "dist/st-extension.css",
+  "author": "oju706",
+  "version": "6.2.0",
+  "homePage": "https://github.com/oju706/fanwork-atlas-script",
+  "auto_update": true
+}

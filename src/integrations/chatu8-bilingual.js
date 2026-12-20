@@ -2509,44 +2509,22 @@
     if (!cfg || cfg.chatu8FullReplyViewer !== true) return;
     if (chatu8FullReplyUnsubs.length) return;
     try {
-      const ctx = topWin.SillyTavern && typeof topWin.SillyTavern.getContext === 'function'
-        ? topWin.SillyTavern.getContext()
-        : null;
-      const es = ctx && ctx.eventSource;
       const channels = [
         ['ch-llm-test-result', '测试请求'],
         ['ch-llm-image-gen-response', '正文生图'],
         ['ch-llm-execute-response', 'LLM执行'],
         ['ch-llm-char-design-response', '角色/服装设计'],
       ];
-      if (es && typeof es.on === 'function') {
-        for (const [evName, label] of channels) {
-          const handler = (payload) => {
-            if (isDestroyed || !cfg || cfg.chatu8FullReplyViewer !== true) return;
-            const full = extractChatu8FullReplyText(payload);
-            if (!full) return;
-            chatu8LastFullReply = { text: full, source: label, time: Date.now(), chars: full.length };
-            mountChatu8FullReplyBar();
-          };
-          es.on(evName, handler);
-          chatu8FullReplyUnsubs.push(() => {
-            try {
-              if (typeof es.removeListener === 'function') es.removeListener(evName, handler);
-              else if (typeof es.off === 'function') es.off(evName, handler);
-            } catch {}
-          });
-        }
-      } else if (typeof eventOn === 'function') {
-        for (const [evName, label] of channels) {
-          const st = eventOn(evName, (payload) => {
-            if (isDestroyed || !cfg || cfg.chatu8FullReplyViewer !== true) return;
-            const full = extractChatu8FullReplyText(payload);
-            if (!full) return;
-            chatu8LastFullReply = { text: full, source: label, time: Date.now(), chars: full.length };
-            mountChatu8FullReplyBar();
-          });
-          if (st && typeof st.stop === 'function') chatu8FullReplyUnsubs.push(() => { try { st.stop(); } catch {} });
-        }
+      const source = stAdapter.getContext()?.eventSource;
+      for (const [evName, label] of channels) {
+        const subscription = stAdapter.eventOn(evName, (payload) => {
+          if (isDestroyed || cfg.chatu8FullReplyViewer !== true) return;
+          const full = extractChatu8FullReplyText(payload);
+          if (!full) return;
+          chatu8LastFullReply = { text: full, source: label, time: Date.now(), chars: full.length };
+          mountChatu8FullReplyBar();
+        }, source?.on ? source : undefined);
+        if (subscription) chatu8FullReplyUnsubs.push(subscription.stop);
       }
     } catch {}
     const existingModal = topDoc && topDoc.getElementById ? topDoc.getElementById('ch-settings-modal') : null;
