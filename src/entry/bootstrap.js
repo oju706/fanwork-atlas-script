@@ -27,6 +27,7 @@
     stAdapter.destroy();
     try { if (isNativeBuild) unmountNativeExtension(); } catch {}
     try { if (restoreChatu8Emit) restoreChatu8Emit(); } catch {}
+    try { if (restoreNaiTextFetch) restoreNaiTextFetch(); } catch {}
     try { if (perfLongTaskObs) { perfLongTaskObs.disconnect(); perfLongTaskObs = null; } } catch {}
     try { if (typeof AtlasBus !== "undefined" && AtlasBus.clear) AtlasBus.clear(); } catch {}
     try { if (typeof atlasPublicApi !== "undefined" && topWin.FanworkAtlasAPI === atlasPublicApi) delete topWin.FanworkAtlasAPI; } catch {}
@@ -208,6 +209,12 @@
       runSync,
       scheduleSync,
       installChatu8PreGenGate,
+      splitNovelAITextBlock,
+      normalizeNovelAIPrompt,
+      captureChatu8RawTextSnapshots,
+      repairNovelAICaption,
+      repairNovelAIFetchBody,
+      installNaiTextFetchFixer,
       setEnabled: (v) => { cfg.enabled = Boolean(v); },
       setOutfitAutoTrigger: (v) => { cfg.outfitAutoTrigger = Boolean(v); },
       getLastMatched: () => lastMatched,

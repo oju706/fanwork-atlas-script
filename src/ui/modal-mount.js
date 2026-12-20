@@ -560,6 +560,7 @@
               <label><input id="fg_auto_select" type="checkbox" /> 自动勾智绘姬白名单</label>
               <label><input id="fg_chatu8_regex" type="checkbox" /> 优先用智绘姬正则洗正文</label>
               <label title="纯只读监听智绘姬官方事件，绕过测试页 3 万字预览截断（不改智绘姬任何代码与设置，默认关闭）"><input id="fg_chatu8_full_reply" type="checkbox" /> 智绘姬 AI 回复看全文</label>
+              <label title="不改智绘姬源码：在 NovelAI 发图出口自动恢复 Text:/teXt: 后的双换行空行、修复 .Text: 粘连，并将误拼在 Text: 后的画风/质量后缀移回 Text: 之前"><input id="fg_fix_nai_text" type="checkbox" /> NAI Text: 换行修复</label>
               <label><input id="fg_clean_text" type="checkbox" /> 清洗思维链/HTML</label>
             </div>
             <div class="fg-row">
@@ -2145,6 +2146,9 @@
     });
     modal.querySelector('#fg_chatu8_full_reply')?.addEventListener('change', (e) => {
       if (typeof setChatu8FullReplyViewerEnabled === 'function') setChatu8FullReplyViewerEnabled(e.target.checked);
+    });
+    modal.querySelector('#fg_fix_nai_text')?.addEventListener('change', (e) => {
+      cfg.fixNaiTextNewlines = e.target.checked; saveCfg();
     });
     modal.querySelector('#fg_clean_text').addEventListener('change', (e) => {
       cfg.cleanText = e.target.checked; saveCfg(); runSync(true, '切换文本清洗');

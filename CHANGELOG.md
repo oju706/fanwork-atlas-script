@@ -1,3 +1,10 @@
+# v6.4.2 无侵入 NovelAI V4.5/V5 `Text:` 换行与后缀自动修复
+
+- **零侵入修复智绘姬 NovelAI `Text:` / `teXt:` 吞换行与粘连问题**（`src/director/nai-text.js`，无需修改智绘姬任何文件，兼容 `st-chatu8` v2.8 ~ v3.2.6+）：
+  - 在生图瞬间捕获聊天楼层原文 / `extra.images` / 编辑弹窗 `change` 中的原始多行快照，并于 NovelAI 生图 `fetch` 出口（浏览器直连 `/ai/generate-image` 及酒馆代理 `/api/novelai/generate-image`，含分角色 `char_captions`、`characterPrompts`、` | ` 拼接与局部重绘 `infill`）自动恢复标准双换行空行 `\n\n`，并将紧贴句号的 `.Text:` 规范为 `. Text: `，同时救回被转半角或误删的全角标点与中文括号；
+  - 仅在同时满足「开启开关 + NovelAI 后端 + 含 `Text:`/`teXt:` + 尾巴为已知后置固定词/质量词/后置替换规则」4 项条件时，才将误拼在 `Text:` 后的后缀无损搬回 `Text:` 之前，严格防止短文本跨图串台与误搬正常台词；
+  - 非 NovelAI 请求、普通无 `Text:` 提示词与负面提示词 100% 原样透传；设置页提供「NAI Text: 换行修复」开关（默认开启），关闭或热卸载即恢复原生 `fetch`。
+
 # v6.4.1 原生扩展内置更新、一键分支回退与启动崩溃应急恢复壳
 
 - **原生扩展内置正式版更新检测与红点提醒**：在 SillyTavern 原生扩展模式重新启用 24 小时自动检测 GitHub 正式版与设置按钮红点提醒，支持查看更新说明、一键拉取更新（调用酒馆官方 `/api/extensions/update`）与「立即刷新页面」生效。

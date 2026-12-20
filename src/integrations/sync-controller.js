@@ -299,6 +299,7 @@
 
   function bindEvents() {
     installChatu8PreGenGate();
+    installNaiTextFetchFixer();
     const listen = (ev, fn) => {
       if (!ev) return;
       try { stAdapter.eventOn(ev, fn); } catch {}

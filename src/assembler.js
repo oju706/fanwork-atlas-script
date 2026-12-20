@@ -331,6 +331,7 @@ const MODULE_MANIFEST = [
   'director/bridge.js',
   'director/help-data.js',
   'director/panel.js',
+  'director/nai-text.js',
   'ui/theme.js',
   'ui/updates.js',
   'ui/interface.js',

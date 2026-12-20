@@ -380,6 +380,9 @@
       if (es.emit.__fgPreGenWrapped) return;
       const origEmit = es.emit;
       const wrappedEmit = function (eventName, ...args) {
+        if (eventName === 'generate-image-request' && !isDestroyed && cfg.fixNaiTextNewlines !== false && args[0] && typeof args[0] === 'object') {
+          captureChatu8RawTextSnapshots(args[0]);
+        }
         if (
           eventName === 'generate-image-request' &&
           !isDestroyed &&
