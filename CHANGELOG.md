@@ -1,3 +1,8 @@
+# v6.6.1 完善三页手札与图文相册横竖图全端自适应
+
+- **修复手机端横图（如 `1216×832`）撑高裁边问题**（`src/integrations/chatu8-folio.css` / `chatu8-folio.js`）：移除 `.zhj-folio-sizer` 固定 `min-height: 300px`，并将第 2 页原画设为 `object-fit: contain`，确保桌面端（竖 `430px` / 横 `560px`）与手机端（`100%` 全宽）横竖图均严格按自然宽高比 0 裁边完整展示。
+- **横图专属紧凑排版 & 真实尺寸自动校准**：Shadow DOM 内同步 `.is-landscape` 状态（支持图片 `load` 后按真实 `naturalWidth/naturalHeight` 自动校准），收紧横图封面内边距与第 3 页行高（内部平滑滚动不撑破高度），古风 `talisman` 横图自动切横排题签防挤压；极简图文绑定相册内查看横图卡片同步放宽至 `560px`。
+
 # v6.6.0 全预设通用三页掀页手札（7 套皮肤）、极简图文绑定相册、全预设通用彩蛋数量联动与双核 15 全面适配
 
 - **全预设通用三页真掀页手札（`<folio_note>`）与 7 套纯 CSS 皮肤**（`src/integrations/chatu8-folio.js` / `chatu8-folio.css` / `chatu8-sns-protocol.js`）：

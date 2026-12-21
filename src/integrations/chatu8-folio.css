@@ -70,7 +70,6 @@
   display: block;
   visibility: hidden;
   pointer-events: none;
-  min-height: 300px;
 }
 .zhj-folio-sheet {
   grid-row: 1;
@@ -460,8 +459,31 @@
 .skin-lavender .deco-stamp span { color: #80faff; }
 .skin-velvet .deco-stamp i { font: italic 700 12px/1.35 Georgia, serif; color: #eab676; }
 
-/* 第2页 原画 */
-.art-img-full { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* 第2页 原画（0 裁边完整保留原画构图） */
+.art-img-full { width: 100%; height: 100%; object-fit: contain; display: block; background: #141418; }
+.is-deco .art-img-full { background: var(--night); }
+
+/* 横图 (1216x832 等) 紧凑自适应：防手机小屏横图撑破或文字挤出 */
+.is-landscape .cov-classic { padding: 13px 16px 11px 23px; }
+.is-landscape .cov-frame { inset: 8px 10px 8px 18px; }
+.is-landscape .cov-mid { padding: 6px 2px; gap: 6px; }
+.is-landscape .cov-title { font-size: clamp(16px, 3.8vw, 20px); line-height: 1.32; }
+.is-landscape .cov-author { font-size: 11.5px; }
+.is-landscape .cov-foot { padding-top: 6px; }
+.is-landscape.skin-talisman .cov-mid { align-items: stretch; padding-right: 2px; }
+.is-landscape.skin-talisman .cov-title {
+  writing-mode: horizontal-tb;
+  max-height: none;
+  padding: 7px 11px;
+  font-size: 16px;
+  align-self: flex-start;
+}
+.is-landscape.is-deco .print { padding: 22px 11px 8px 19px; }
+.is-landscape.is-deco .view.cover { padding: 11px 13px; }
+.is-landscape.is-deco .deco-stamp { padding-top: 6px; font-size: 11px; }
+.is-landscape .zhj-sheet-essay { padding: 8px 0 7px; overscroll-behavior: contain; }
+.is-landscape .essay-leaf { padding: 7px 13px 7px 20px; font-size: 12.5px; line-height: 1.66; }
+.is-landscape .essay-foot { padding: 6px 13px 0 20px; }
 .art-pill {
   position: absolute;
   right: 10px;

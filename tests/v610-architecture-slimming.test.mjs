@@ -269,7 +269,7 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   const savedBytes = V600_BASELINE_BYTES - (distBytes - directorBytes - snsBytes - folioBytes - updatesBytes);
   assert.ok(directorBytes <= 156 * 1024, '导演台（含双核 15、25 项说明、通用彩蛋数量适配、Schema v1 和样式）预算 156 KB，实际 ' + directorBytes);
   assert.ok(snsBytes <= 66 * 1024, 'SNS+手札协议与存储模块预算 66 KB，实际 ' + snsBytes);
-  assert.ok(folioBytes <= 48 * 1024, '三页手札 7 皮肤 + 极简图文绑定相册预算 48 KB，实际 ' + folioBytes);
+  assert.ok(folioBytes <= 54 * 1024, '三页手札 7 皮肤横竖自适应 + 极简图文绑定相册预算 54 KB，实际 ' + folioBytes);
   assert.ok(updatesBytes <= 16 * 1024, '更新检查与主动提醒模块预算 16 KB，实际 ' + updatesBytes);
   assert.ok(savedBytes >= 180 * 1024, `原图鉴应较 v6.0.0 至少瘦身 180 KB，实际 ${(savedBytes / 1024).toFixed(1)} KB`);
 

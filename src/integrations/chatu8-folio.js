@@ -80,16 +80,22 @@
 
       let curSkin = SKIN_MAP.has(opts.skinOverride) ? opts.skinOverride : (SKIN_MAP.has(folioData.skin) ? folioData.skin : 'note');
       let curTime = opts.timeOverride != null && opts.timeOverride !== '' ? String(opts.timeOverride) : String(folioData.time || '');
+      let isLandscape = opts.orient ? (opts.orient === 'landscape') : (Chatu8SnsProtocol.parseOrientFromSize(sizeStr) === 'landscape');
       let page = 1;
       let savedRecId = '';
 
       const wrap = doc.createElement('div');
       wrap.className = 'zhj-folio-wrap';
 
+      function syncWrapClasses() {
+        const isDeco = DECO_SKINS.has(curSkin);
+        wrap.className = `zhj-folio-wrap skin-${curSkin}${isDeco ? ' is-deco' : ''}${isLandscape ? ' is-landscape' : ''}`;
+      }
+
       function renderInner() {
         const meta = SKIN_MAP.get(curSkin) || SKIN_META[0];
         const isDeco = DECO_SKINS.has(curSkin);
-        wrap.className = `zhj-folio-wrap skin-${curSkin}${isDeco ? ' is-deco' : ''}`;
+        syncWrapClasses();
         const timeText = curTime.trim();
         const codeHtml = folioData.code ? `<span class="cov-code">${escHtml(folioData.code)}</span>` : '<span></span>';
         const timeHtml = `<span class="cov-time" data-editable-time="1" title="点击修改情境时间"${timeText ? '' : ' hidden'}>${escHtml(timeText)}</span>`;
@@ -176,6 +182,20 @@
       }
 
       function bindEvents() {
+        const sizer = wrap.querySelector('.zhj-folio-sizer');
+        if (sizer) {
+          const syncOrientFromSizer = () => {
+            if (!sizer.naturalWidth || !sizer.naturalHeight) return;
+            const nextLand = sizer.naturalWidth > sizer.naturalHeight;
+            if (nextLand !== isLandscape) {
+              isLandscape = nextLand;
+              syncWrapClasses();
+              if (typeof opts.onOrientDetected === 'function') opts.onOrientDetected(nextLand ? 'landscape' : 'portrait');
+            }
+          };
+          if (sizer.complete && sizer.naturalWidth) syncOrientFromSizer();
+          else sizer.addEventListener('load', syncOrientFromSizer, { once: true });
+        }
         const stage = wrap.querySelector('.zhj-folio-stage');
         if (stage) {
           let downX = 0, downY = 0, downValid = false;
@@ -333,8 +353,12 @@
 
       const hostEl = buildFolioCardElement(doc, imgSrc, card.size, card.folio, {
         cardId: card.id,
+        orient,
         skinOverride: card.skinOverride || '',
         timeOverride: card.timeOverride || '',
+        onOrientDetected(nextOrient) {
+          container.setAttribute('data-orient', nextOrient);
+        },
         onSkinChange(nextSkin) {
           card.skinOverride = nextSkin;
           if (ctx && mesId >= 0) Chatu8SnsStore.updateMessageCardFolioMeta(ctx, mesId, card.id, { skinOverride: nextSkin });
@@ -445,14 +469,17 @@
           stage.appendChild(topBar);
 
           const wrap = topDoc.createElement('div');
-          wrap.style.cssText = 'width:100%;max-width:440px;';
+          const viewIsLand = Chatu8SnsProtocol.parseOrientFromSize(viewing.size) === 'landscape';
+          wrap.style.cssText = `width:100%;max-width:${viewIsLand ? 560 : 430}px;`;
           if (viewing.carrierType === 'folio') {
             const parsed = Chatu8SnsProtocol.parseFolioNoteFromXml(viewing.rawFrontendXml);
             if (parsed) {
               wrap.appendChild(buildFolioCardElement(topDoc, viewing.imgUrl, viewing.size, parsed, {
                 inAlbum: true,
+                orient: viewIsLand ? 'landscape' : 'portrait',
                 skinOverride: viewing.skinOverride || parsed.skin,
                 timeOverride: viewing.timeOverride ?? parsed.time,
+                onOrientDetected: (nextO) => { wrap.style.maxWidth = nextO === 'landscape' ? '560px' : '430px'; },
                 onSkinChange: (nextSkin) => {
                   viewing.skinOverride = nextSkin;
                   Chatu8BoundVault.saveCard(viewing);
