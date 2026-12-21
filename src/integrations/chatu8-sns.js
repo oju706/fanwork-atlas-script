@@ -13,6 +13,9 @@
     let snsAbort = null;
     let unsubs = [];
     let retryTimers = [];
+    let hydrateTimers = [];
+    let spanReplaceObserver = null;
+    const watchedSpans = new Set();
     let rafHandle = 0;
     let pendingImgQueue = new Set();
     let sampleCanvas = null;
@@ -324,12 +327,40 @@
       const threadEl = buildThreadElement(doc, card);
       container.appendChild(threadEl);
       boundContainers.set(container, { cardId: card.id, boundSrc: imgSrc, threadEl, imgEl: img, mesId });
+      watchBoundSpan(container.closest?.('.st-chatu8-image-span'));
       stats.mounts++;
 
       if (img.complete && img.naturalWidth > 0) {
         applyVisualCalibration(img, container, card, ctx, mesId);
       }
       return true;
+    }
+
+    function watchBoundSpan(span) {
+      if (!span || watchedSpans.has(span) || typeof topWin?.MutationObserver !== 'function') return;
+      try {
+        if (!spanReplaceObserver) {
+          spanReplaceObserver = new topWin.MutationObserver((muts) => {
+            if (!active || !isEnabled()) return;
+            for (const m of muts) {
+              const targetSpan = m.target;
+              if (!targetSpan || !targetSpan.isConnected) continue;
+              const newImg = targetSpan.querySelector?.('.st-chatu8-image-container > img');
+              if (newImg) scheduleImgMount(newImg);
+            }
+          });
+        }
+        // 仅浅层监听已绑定推文卡的单个 span（绝不碰 #chat，绝不设 subtree: true）
+        spanReplaceObserver.observe(span, { childList: true });
+        watchedSpans.add(span);
+      } catch {}
+    }
+
+    function clearWatchedSpans() {
+      if (spanReplaceObserver) {
+        try { spanReplaceObserver.disconnect(); } catch {}
+      }
+      watchedSpans.clear();
     }
 
     function extractButtonAndMes(img, container) {
@@ -352,25 +383,87 @@
       return { span, btn, mesEl, mesId, rawLink };
     }
 
+    function matchCardInList(cards, digests) {
+      if (!Array.isArray(cards) || !cards.length) return null;
+      const exact = cards.find(c =>
+        (digests.tagDigest && c.tagDigest === digests.tagDigest) ||
+        (digests.normDigest && c.normDigest === digests.normDigest) ||
+        (digests.looseDigest && c.looseDigest === digests.looseDigest)
+      );
+      if (exact) return exact;
+      if (digests.sceneDigest) {
+        const sceneHits = cards.filter(c => c.sceneDigest && c.sceneDigest === digests.sceneDigest);
+        if (sceneHits.length === 1) return sceneHits[0];
+      }
+      return null;
+    }
+
     function matchPendingBlock(digests, chatKey, epoch) {
-      if (!digests.normDigest && !digests.tagDigest) return { block: null, ambiguous: false };
-      const candidates = [];
+      if (!digests.normDigest && !digests.looseDigest && !digests.tagDigest) return { block: null, ambiguous: false };
+      const exactCandidates = [];
+      const sceneCandidates = [];
       for (const batch of pendingBatches.values()) {
         if (batch.epoch !== epoch) continue;
         if (batch.chatKey && chatKey && batch.chatKey !== chatKey) continue;
         for (const b of batch.blocks) {
           if (b.bound) continue;
-          const hit = (digests.tagDigest && b.tagDigest === digests.tagDigest) ||
-                      (digests.normDigest && b.normDigest === digests.normDigest);
-          if (hit) candidates.push({ batch, block: b });
+          const exactHit = (digests.tagDigest && b.tagDigest === digests.tagDigest) ||
+                           (digests.normDigest && b.normDigest === digests.normDigest) ||
+                           (digests.looseDigest && b.looseDigest === digests.looseDigest);
+          if (exactHit) exactCandidates.push({ batch, block: b });
+          else if (digests.sceneDigest && b.sceneDigest && b.sceneDigest === digests.sceneDigest) {
+            sceneCandidates.push({ batch, block: b });
+          }
         }
       }
+      const candidates = exactCandidates.length ? exactCandidates : sceneCandidates;
       if (!candidates.length) return { block: null, ambiguous: false };
       if (candidates.some(c => c.block.ambiguous)) return { block: null, ambiguous: true };
       const sigs = new Set(candidates.map(c => c.block.snsSig));
       if (sigs.size > 1) return { block: null, ambiguous: true };
       const chosen = candidates.find(c => c.block.sns);
       return { block: chosen ? chosen.block : null, batch: chosen ? chosen.batch : null, ambiguous: false };
+    }
+
+    function createCardFromBlock(b) {
+      return {
+        id: 'c_' + (b.looseDigest || b.normDigest || b.tagDigest).slice(0, 12),
+        tagDigest: b.tagDigest,
+        normDigest: b.normDigest,
+        looseDigest: b.looseDigest || '',
+        sceneDigest: b.sceneDigest || '',
+        anchorDigest: b.anchorDigest,
+        size: b.size,
+        theme: '',
+        sns: b.sns,
+      };
+    }
+
+    // 按钮落地即提前将待绑定批次持久化进 extra + IDB（不等漫长生图完成，防止刷屏/切聊天/手动稍后点击丢评）
+    function prebindButtonsInElement(mesEl, mesId, ctx, chatKey) {
+      if (!mesEl || mesId < 0 || pendingBatches.size === 0) return 0;
+      const msg = ctx?.chat?.[mesId];
+      if (!msg) return 0;
+      const btns = mesEl.querySelectorAll?.('.image-tag-button') || [];
+      let boundNow = 0;
+      for (const btn of btns) {
+        const rawLink = btn?.dataset?.link || '';
+        if (!rawLink) continue;
+        const digests = Chatu8SnsProtocol.digestChatu8ButtonLink(rawLink);
+        if (!digests.looseDigest && !digests.normDigest) continue;
+        const persisted = Chatu8SnsStore.readMessageCards(msg);
+        if (matchCardInList(persisted, digests)) continue;
+        const matched = matchPendingBlock(digests, chatKey, snsEpoch);
+        if (matched.ambiguous) { stats.ignoredAmbiguous++; continue; }
+        if (matched.block && matched.block.sns) {
+          const card = createCardFromBlock(matched.block);
+          matched.block.bound = true;
+          Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, epoch: snsEpoch, persist: true });
+          boundNow++;
+        }
+      }
+      if (boundNow > 0) pruneStaleBatches();
+      return boundNow;
     }
 
     function resolveAndMountImg(img) {
@@ -383,17 +476,14 @@
       if (!rawLink) return false;
 
       const digests = Chatu8SnsProtocol.digestChatu8ButtonLink(rawLink);
-      if (!digests.normDigest) return false;
+      if (!digests.normDigest && !digests.looseDigest) return false;
       const msg = (ctx?.chat && mesId >= 0) ? ctx.chat[mesId] : null;
       const swipeId = Chatu8SnsStore.getSwipeId(msg);
 
       // 优先级 S：当前消息 + 当前 swipe 已持久化的 extra.fg_sns_replies
       if (msg) {
         const persisted = Chatu8SnsStore.readMessageCards(msg);
-        const found = persisted.find(c =>
-          (digests.tagDigest && c.tagDigest === digests.tagDigest) ||
-          (digests.normDigest && c.normDigest === digests.normDigest)
-        );
+        const found = matchCardInList(persisted, digests);
         if (found) {
           return mountCardOnContainer(img, container, found, ctx, mesId);
         }
@@ -406,17 +496,8 @@
         return false;
       }
       if (matched.block && matched.block.sns) {
-        const b = matched.block;
-        const card = {
-          id: 'c_' + (b.normDigest || b.tagDigest).slice(0, 12),
-          tagDigest: b.tagDigest,
-          normDigest: b.normDigest,
-          anchorDigest: b.anchorDigest,
-          size: b.size,
-          theme: '',
-          sns: b.sns,
-        };
-        b.bound = true;
+        const card = createCardFromBlock(matched.block);
+        matched.block.bound = true;
         if (msg && mesId >= 0) {
           Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, epoch: snsEpoch, persist: true });
         }
@@ -425,12 +506,12 @@
       }
 
       // 优先级 B：本机内存/IDB 兜底（防止其他插件清掉 extra 时丢失）
-      const memHit = Chatu8SnsStore.getMemCard(chatKey, swipeId, digests.normDigest, digests.tagDigest);
+      const memHit = Chatu8SnsStore.getMemCard(chatKey, swipeId, digests);
       if (memHit) {
         return mountCardOnContainer(img, container, memHit, ctx, mesId);
       }
       const captureEpoch = snsEpoch;
-      Chatu8SnsStore.getIdbCard(chatKey, swipeId, digests.normDigest, digests.tagDigest).then((idbCard) => {
+      Chatu8SnsStore.getIdbCard(chatKey, swipeId, digests).then((idbCard) => {
         if (!idbCard || !active || !isEnabled() || captureEpoch !== snsEpoch || !img.isConnected) return;
         mountCardOnContainer(img, container, idbCard, stAdapter.getContext(), mesId);
       }).catch(() => {});
@@ -477,32 +558,47 @@
     }
 
     function sweepKnownSnsFloors() {
-      if (!active || !isEnabled()) return;
+      if (!active || !isEnabled()) return { pendingFloors: 0 };
       const ctx = stAdapter.getContext();
       const chat = ctx?.chat;
-      if (!Array.isArray(chat) || !topDoc?.querySelector) return;
+      if (!Array.isArray(chat) || !topDoc?.querySelector) return { pendingFloors: 0 };
+      const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx);
 
-      // 1. 仅扫描已知含 extra.fg_sns_replies 的楼层
       const targetMesIds = new Set();
       for (let i = 0; i < chat.length; i++) {
         if (Chatu8SnsStore.readMessageCards(chat[i]).length > 0) targetMesIds.add(i);
       }
 
-      // 2. 若仍有待绑定批次，检查末尾最多 4 条可见楼层
+      // 若存在待绑定批次，检查所有当前可见 .mes 里的按钮提前落盘（兼容较早楼层补图）
       if (pendingBatches.size > 0) {
-        for (let i = Math.max(0, chat.length - 4); i < chat.length; i++) targetMesIds.add(i);
+        const chatRoot = topDoc.getElementById?.('chat') || topDoc;
+        const visibleMes = chatRoot.querySelectorAll?.('.mes') || [];
+        for (const el of visibleMes) {
+          const id = Number(el?.getAttribute?.('mesid'));
+          if (Number.isInteger(id) && id >= 0) {
+            prebindButtonsInElement(el, id, ctx, chatKey);
+            targetMesIds.add(id);
+          }
+        }
       }
 
-      if (!targetMesIds.size) return;
+      if (!targetMesIds.size) return { pendingFloors: 0 };
+      let unmountedExpected = 0;
       for (const mesId of targetMesIds) {
         const mesEl = topDoc.querySelector(`.mes[mesid="${mesId}"]`);
-        if (mesEl) scanFloorElement(mesEl);
+        if (!mesEl) continue;
+        if (pendingBatches.size > 0) prebindButtonsInElement(mesEl, mesId, ctx, chatKey);
+        scanFloorElement(mesEl);
+        const expected = Chatu8SnsStore.readMessageCards(chat[mesId]).length;
+        const mounted = (mesEl.querySelectorAll?.('.fg-sns-thread') || []).length;
+        if (expected > mounted) unmountedExpected += (expected - mounted);
       }
+      return { pendingFloors: unmountedExpected };
     }
 
     function scheduleBoundedBatchChecks() {
       clearRetryTimers();
-      for (const delay of [0, 80, 300, 1000]) {
+      for (const delay of [0, 80, 300, 1000, 2500]) {
         const t = setTimeout(() => {
           if (!active || !isEnabled() || pendingBatches.size === 0) {
             clearRetryTimers();
@@ -516,9 +612,28 @@
       }
     }
 
+    // 刷新/切聊天后，仅对含已存推文记录但智绘姬仍在异步读 IDB 的楼层做有限次水合补扫（全部挂齐立刻停表）
+    function scheduleHydrationSweep() {
+      clearHydrateTimers();
+      if (!active || !isEnabled() || !hasWork) return;
+      for (const delay of [50, 250, 700, 1500, 3000]) {
+        const t = setTimeout(() => {
+          if (!active || !isEnabled() || !hasWork) { clearHydrateTimers(); return; }
+          const res = sweepKnownSnsFloors();
+          if (res.pendingFloors === 0 && pendingBatches.size === 0) clearHydrateTimers();
+        }, delay);
+        hydrateTimers.push(t);
+      }
+    }
+
     function clearRetryTimers() {
       for (const t of retryTimers) clearTimeout(t);
       retryTimers = [];
+    }
+
+    function clearHydrateTimers() {
+      for (const t of hydrateTimers) clearTimeout(t);
+      hydrateTimers = [];
     }
 
     function onLlmRequest(payload) {
@@ -599,15 +714,14 @@
     function onChatChanged() {
       snsEpoch++;
       clearRetryTimers();
+      clearHydrateTimers();
+      clearWatchedSpans();
       pendingBatches.clear();
       // 故意保留 reqMetaMap（由 TTL/上限清理），以便识别切聊天后才迟到的旧 llmRequestId 响应并丢弃！
       pendingImgQueue.clear();
       activeChatKey = Chatu8SnsStore.getCurrentChatKey();
       refreshHasWorkFlag();
-      if (hasWork) {
-        const raf = topWin?.requestAnimationFrame || ((fn) => setTimeout(fn, 16));
-        raf(() => { if (active && isEnabled()) sweepKnownSnsFloors(); });
-      }
+      if (hasWork) scheduleHydrationSweep();
     }
 
     function onMessageRendered(mesId) {
@@ -620,19 +734,39 @@
           const ctx = stAdapter.getContext();
           const msg = ctx?.chat?.[Number(mesId)];
           if (pendingBatches.size > 0 || Chatu8SnsStore.readMessageCards(msg).length > 0) {
+            if (pendingBatches.size > 0) prebindButtonsInElement(mesEl, Number(mesId), ctx, Chatu8SnsStore.getCurrentChatKey(ctx));
             scanFloorElement(mesEl);
+            scheduleHydrationSweep();
           }
         }
       } else {
         sweepKnownSnsFloors();
+        scheduleHydrationSweep();
       }
     }
 
     function onGenerateImageResponse(payload) {
       if (!active || !isEnabled() || !hasWork) return;
       if (payload && payload.success === false) return;
-      const raf = topWin?.requestAnimationFrame || ((fn) => setTimeout(fn, 30));
-      raf(() => { if (active && isEnabled()) sweepKnownSnsFloors(); });
+      const reqId = payload?.id ? String(payload.id) : '';
+      const capturedEpoch = snsEpoch;
+      let done = false;
+      for (const delay of [30, 180, 500, 1200]) {
+        const t = setTimeout(() => {
+          if (done || !active || !isEnabled() || capturedEpoch !== snsEpoch) return;
+          if (reqId && topDoc?.querySelectorAll) {
+            const esc = typeof topWin?.CSS?.escape === 'function' ? topWin.CSS.escape(reqId) : reqId.replace(/"/g, '\\"');
+            const imgs = topDoc.querySelectorAll(`span[data-request-id="${esc}"] .st-chatu8-image-container > img`);
+            if (imgs.length > 0) {
+              for (const img of imgs) resolveAndMountImg(img);
+              done = true;
+              return;
+            }
+          }
+          sweepKnownSnsFloors();
+        }, delay);
+        hydrateTimers.push(t);
+      }
     }
 
     function unmountAllCards() {
@@ -662,12 +796,17 @@
       ensureDocListeners(topDoc);
       if (typeof installChatu8PreGenGate === 'function') installChatu8PreGenGate();
       refreshHasWorkFlag();
-      if (hasWork) sweepKnownSnsFloors();
+      if (hasWork) {
+        sweepKnownSnsFloors();
+        scheduleHydrationSweep();
+      }
     }
 
     function stop({ restoreDom = true } = {}) {
       active = false;
       clearRetryTimers();
+      clearHydrateTimers();
+      clearWatchedSpans();
       if (rafHandle) {
         try { (topWin?.cancelAnimationFrame || clearTimeout)(rafHandle); } catch {}
         rafHandle = 0;

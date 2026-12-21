@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.5.0';
+const SCRIPT_VERSION = '6.5.1';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -26276,9 +26276,9 @@ if (!isDestroyed && args[0] && typeof args[0] === 'object') {
 if (eventName === 'generate-image-request') {
 if (cfg.fixNaiTextNewlines !== false) captureChatu8RawTextSnapshots(args[0]);
 if (typeof onEggChatu8ImageGenRequest === 'function') onEggChatu8ImageGenRequest(args[0]);
-} else if (eventName === 'ch-llm-image-gen-request') {
+} else if (eventName === 'ch-llm-image-gen-request' || eventName === 'ch-llm-execute-request') {
 if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmRequest(args[0]);
-} else if (eventName === 'ch-llm-image-gen-response') {
+} else if (eventName === 'ch-llm-image-gen-response' || eventName === 'ch-llm-execute-response') {
 if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(args[0]);
 } else if (eventName === 'generate-image-response') {
 if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(args[0]);
@@ -28786,7 +28786,7 @@ const MAX_REPLIES = 30;
 const MAX_TEXT_LEN = 400;
 const MAX_FIELD_LEN = 120;
 const MAX_CARD_BYTES = 16 * 1024;
-const FULLWIDTH_MAP = {'；':';','：':':','，':',','（':'(','）':')','！':'!','？':'?'};
+const LOOSE_FW_MAP = {'；':';','：':':','，':',','（':'(','）':')','！':'!','？':'?','《':'<','》':'>'};
 function fnv1aHex(str) {
 const s = String(str || '');
 let h1 = 0x811c9dc5;
@@ -28823,16 +28823,13 @@ let s = String(tag || '');
 const hashM = s.match(/###([\s\S]*?)###/);
 if (hashM) s = hashM[1];
 return s
+.trim()
 .replace(/[\r\n]+/g,'')
-.replace(/[《》]/g,'')
-.replace(/[；：，（）！？]/g,ch => FULLWIDTH_MAP[ch] || ch)
-.replace(/,\s+/g,', ')
-.replace(/\s+,/g,',')
-.replace(/;\s+/g,';')
-.replace(/\s+;/g,';')
-.replace(/:\s+/g,':')
-.replace(/[ \t]{2,}/g,' ')
-.trim();
+.replace(/《/g,'<')
+.replace(/》/g,'>')
+.replace(/，/g,',')
+.replace(/；/g,';')
+.replace(/：/g,':');
 }
 function compactPromptForDigest(normTag) {
 return String(normTag || '')
@@ -28841,15 +28838,39 @@ return String(normTag || '')
 .replace(/,+$/g,'')
 .replace(/;+$/g,'');
 }
+function loosePromptForDigest(normTag) {
+return String(normTag || '')
+.replace(/\|centers:[^;]*/gi,'')
+.replace(/[；：，（）！？《》]/g,ch => LOOSE_FW_MAP[ch] || ch)
+.toLowerCase()
+.replace(/\s+/g,'')
+.replace(/,{2,}/g,',')
+.replace(/,;/g,';')
+.replace(/,+$/g,'')
+.replace(/;+$/g,'');
+}
+function extractSceneCoreDigest(normTag) {
+const s = String(normTag || '');
+const m = s.match(/scene\s*composition\s*:([^;]+)/i);
+if (!m) return '';
+const core = m[1]
+.replace(/,?\s*\d{3,4}\s*[xX×]\s*\d{3,4}\s*$/i,'')
+.replace(/[；：，（）！？《》]/g,ch => LOOSE_FW_MAP[ch] || ch)
+.toLowerCase()
+.replace(/\s+/g,'')
+.replace(/,{2,}/g,',')
+.replace(/^,+|,+$/g,'');
+return core.length >= 12 ? fnv1aHex(core) :'';
+}
 function parseOrientFromSize(sizeStr) {
 const m = String(sizeStr || '').match(/(\d+)\s*[xX×]\s*(\d+)/);
 if (!m) return 'portrait';
 return parseInt(m[1],10) > parseInt(m[2],10) ? 'landscape' :'portrait';
 }
 function extractLastSizeSegment(sizeRaw) {
-const s = String(sizeRaw || '').trim();
+const s = String(sizeRaw || '').trim().replace(/，/g,',');
 if (!s) return '';
-const parts = s.split(/[,，]/).map(x => x.trim()).filter(Boolean);
+const parts = s.split(',').map(x => x.trim()).filter(Boolean);
 return parts.length ? parts[parts.length - 1] :'';
 }
 function projectChatu8ImageBlock(imageInnerXml) {
@@ -28859,26 +28880,27 @@ const sizeLast = extractLastSizeSegment(sizeRaw);
 const orient = parseOrientFromSize(sizeLast || sizeRaw);
 const promptsRaw = (xml.match(/<prompts>([\s\S]*?)<\/prompts>/i)?.[1] || '').trim();
 if (!promptsRaw) {
-return {canonicalTag:'',tagDigest:'',normDigest:'',size:sizeLast || sizeRaw,orient};
+return {canonicalTag:'',tagDigest:'',normDigest:'',looseDigest:'',sceneDigest:'',size:sizeLast || sizeRaw,orient};
 }
 const sceneM = promptsRaw.match(/<scene_composition>([\s\S]*?)<\/scene_composition>/i);
-const segments = [];
-if (sceneM) {
-let scene = sceneM[1].trim();
-if (sizeLast && !scene.includes(sizeLast)) {
-scene = scene ? `${scene}, ${sizeLast}` :sizeLast;
-}
-segments.push(`Scene Composition:${scene};`);
 const charRe = /<character_(\d+)>([\s\S]*?)<\/character_\1>/gi;
-let cm;
-while ((cm = charRe.exec(promptsRaw)) !== null) {
+const charMatches = [...promptsRaw.matchAll(charRe)];
+const segments = [];
+if (sceneM || charMatches.length > 0) {
+let scene = sceneM ? sceneM[1].trim() :'';
+if (sizeLast) {
+if (scene && !scene.endsWith(',')) scene += ',';
+scene += sizeLast;
+}
+if (scene) segments.push(`Scene Composition:${scene};`);
+for (const cm of charMatches) {
 const idx = cm[1];
 const body = cm[2];
 const p = (body.match(/<prompt>([\s\S]*?)<\/prompt>/i)?.[1] || '').trim();
 const c = (body.match(/<centers>([\s\S]*?)<\/centers>/i)?.[1] || '').trim();
 const uc = (body.match(/<uc>([\s\S]*?)<\/uc>/i)?.[1] || '').trim();
-if (p) {
-segments.push(`Character ${idx} Prompt:${p}${c ? `|centers:${c}` :''};`);
+if (p || c) {
+segments.push(`Character ${idx} Prompt:${p}|centers:${c};`);
 }
 if (uc) {
 segments.push(`Character ${idx} UC:${uc};`);
@@ -28886,14 +28908,19 @@ segments.push(`Character ${idx} UC:${uc};`);
 }
 } else {
 let plain = promptsRaw;
-if (sizeLast && !plain.includes(sizeLast)) plain = `${plain}, ${sizeLast}`;
-segments.push(plain);
+if (sizeLast) {
+if (plain && !plain.endsWith(',')) plain += ',';
+plain += sizeLast;
 }
-const canonicalTag = normalizeChatu8PromptTag(segments.join(''));
+if (plain) segments.push(plain);
+}
+const canonicalTag = normalizeChatu8PromptTag(segments.join('\n'));
 return {
 canonicalTag,
 tagDigest:canonicalTag ? fnv1aHex(canonicalTag) :'',
 normDigest:canonicalTag ? fnv1aHex(compactPromptForDigest(canonicalTag)) :'',
+looseDigest:canonicalTag ? fnv1aHex(loosePromptForDigest(canonicalTag)) :'',
+sceneDigest:canonicalTag ? extractSceneCoreDigest(canonicalTag) :'',
 size:sizeLast || sizeRaw,
 orient,
 };
@@ -28936,7 +28963,7 @@ approxBytes += 120;
 } else if (kind === '@reply' && parts.length >= 4) {
 if (replies.length >= MAX_REPLIES) break;
 const hasFullCols = parts.length >= 7;
-const hasLikesCol = parts.length >= 8 && (/[♡♥赞]|^\d+$/.test(parts[parts.length - 1]) || parts.length >= 8);
+const hasLikesCol = parts.length >= 8;
 const rawText = hasFullCols
 ? parts.slice(6,hasLikesCol ? parts.length - 1 :parts.length).join(' | ')
 :(parts[parts.length - 1] || '');
@@ -28997,6 +29024,8 @@ orient:proj.orient,
 canonicalTag:proj.canonicalTag,
 tagDigest:proj.tagDigest,
 normDigest:proj.normDigest,
+looseDigest:proj.looseDigest,
+sceneDigest:proj.sceneDigest,
 sns,
 snsSig:sns ? snsSignature(sns) :'',
 ambiguous:false,
@@ -29005,9 +29034,10 @@ sourceIndex++;
 }
 const byDigest = new Map();
 for (const b of blocks) {
-if (!b.normDigest) continue;
-if (!byDigest.has(b.normDigest)) byDigest.set(b.normDigest,[]);
-byDigest.get(b.normDigest).push(b);
+const k = b.looseDigest || b.normDigest;
+if (!k) continue;
+if (!byDigest.has(k)) byDigest.set(k,[]);
+byDigest.get(k).push(b);
 }
 for (const group of byDigest.values()) {
 if (group.length <= 1) continue;
@@ -29020,17 +29050,20 @@ return blocks;
 }
 function digestChatu8ButtonLink(linkStr) {
 const canonical = normalizeChatu8PromptTag(linkStr);
-if (!canonical) return {canonical:'',tagDigest:'',normDigest:''};
+if (!canonical) return {canonical:'',tagDigest:'',normDigest:'',looseDigest:'',sceneDigest:''};
 return {
 canonical,
 tagDigest:fnv1aHex(canonical),
 normDigest:fnv1aHex(compactPromptForDigest(canonical)),
+looseDigest:fnv1aHex(loosePromptForDigest(canonical)),
+sceneDigest:extractSceneCoreDigest(canonical),
 };
 }
 return {
 fnv1aHex,
 normalizeChatu8PromptTag,
 compactPromptForDigest,
+loosePromptForDigest,
 parseOrientFromSize,
 projectChatu8ImageBlock,
 parseSnsRepliesFromXml,
@@ -29081,6 +29114,8 @@ return {
 id:card.id,
 td:card.tagDigest,
 nd:card.normDigest,
+ld:card.looseDigest || '',
+sd:card.sceneDigest || '',
 ad:card.anchorDigest || '',
 sz:card.size || '',
 th:card.theme || '',
@@ -29089,7 +29124,7 @@ r:replies,
 };
 }
 function decodeCardFromExtra(raw) {
-if (!raw || typeof raw !== 'object' || (!raw.td && !raw.nd)) return null;
+if (!raw || typeof raw !== 'object' || (!raw.td && !raw.nd && !raw.ld)) return null;
 const poster = Array.isArray(raw.p) ? {
 name:String(raw.p[0] || '匿名用户'),
 handle:String(raw.p[1] || ''),
@@ -29108,9 +29143,11 @@ likesNum:Number.isFinite(Number(x[6])) ? Number(x[6]) :16,
 })) :[];
 if (!poster && !replies.length) return null;
 return {
-id:String(raw.id || ('c_' + (raw.td || raw.nd).slice(0,10))),
+id:String(raw.id || ('c_' + (raw.ld || raw.nd || raw.td).slice(0,10))),
 tagDigest:String(raw.td || ''),
 normDigest:String(raw.nd || ''),
+looseDigest:String(raw.ld || ''),
+sceneDigest:String(raw.sd || ''),
 anchorDigest:String(raw.ad || ''),
 size:String(raw.sz || ''),
 theme:raw.th === 'dark' || raw.th === 'light' ? raw.th :'',
@@ -29146,7 +29183,7 @@ const prevCards = (existingBox && existingBox.swipeId === swipeId && Array.isArr
 ? existingBox.cards.slice()
 :[];
 const encoded = encodeCardForExtra(card);
-const idx = prevCards.findIndex(c => c && (c.id === encoded.id || (encoded.nd && c.nd === encoded.nd)));
+const idx = prevCards.findIndex(c => c && (c.id === encoded.id || (encoded.ld && c.ld === encoded.ld) || (encoded.nd && c.nd === encoded.nd)));
 if (idx >= 0) prevCards[idx] = encoded;
 else {
 prevCards.push(encoded);
@@ -29192,19 +29229,26 @@ function memKey(chatKey,swipeId,digest) {
 return `${chatKey}|s${swipeId}|${digest}`;
 }
 function putMemCard(chatKey,swipeId,card) {
-if (!card || (!card.normDigest && !card.tagDigest)) return;
-const k = memKey(chatKey || '',swipeId || 0,card.normDigest || card.tagDigest);
+if (!card) return;
+const keys = [...new Set([card.looseDigest,card.normDigest,card.tagDigest].filter(Boolean))];
+for (const d of keys) {
+const k = memKey(chatKey || '',swipeId || 0,d);
 if (memCardMap.has(k)) memCardMap.delete(k);
 memCardMap.set(k,card);
-if (memCardMap.size > 256) {
+}
+while (memCardMap.size > 256) {
 const first = memCardMap.keys().next().value;
 memCardMap.delete(first);
 }
 }
-function getMemCard(chatKey,swipeId,normDigest,tagDigest) {
-const k1 = normDigest ? memKey(chatKey || '',swipeId || 0,normDigest) :'';
-const k2 = tagDigest ? memKey(chatKey || '',swipeId || 0,tagDigest) :'';
-return (k1 && memCardMap.get(k1)) || (k2 && memCardMap.get(k2)) || null;
+function getMemCard(chatKey,swipeId,digests) {
+const d = typeof digests === 'string' ? {normDigest:digests} :(digests || {});
+for (const key of [d.tagDigest,d.normDigest,d.looseDigest]) {
+if (!key) continue;
+const hit = memCardMap.get(memKey(chatKey || '',swipeId || 0,key));
+if (hit) return hit;
+}
+return null;
 }
 function openSnsDb() {
 if (snsDbFailed || typeof topWin?.indexedDB === 'undefined') return Promise.resolve(null);
@@ -29241,7 +29285,7 @@ if (!db) return;
 const now = Date.now();
 const encoded = encodeCardForExtra(card);
 const record = {
-key:`${chatKey || '_'}::s${swipeId || 0}::${card.normDigest || card.tagDigest}`,
+key:`${chatKey || '_'}::s${swipeId || 0}::${card.looseDigest || card.normDigest || card.tagDigest}`,
 chatKey:chatKey || '_',
 uid:uid || '',
 swipeId:swipeId || 0,
@@ -29262,12 +29306,12 @@ idbPruneChecked = true;
 pruneIdbCards(db).catch(() => {});
 }
 }
-async function getIdbCard(chatKey,swipeId,normDigest,tagDigest) {
+async function getIdbCard(chatKey,swipeId,digests) {
 const db = await openSnsDb();
 if (!db) return null;
-const keys = [];
-if (normDigest) keys.push(`${chatKey || '_'}::s${swipeId || 0}::${normDigest}`);
-if (tagDigest && tagDigest !== normDigest) keys.push(`${chatKey || '_'}::s${swipeId || 0}::${tagDigest}`);
+const d = typeof digests === 'string' ? {normDigest:digests} :(digests || {});
+const keys = [...new Set([d.looseDigest,d.normDigest,d.tagDigest].filter(Boolean))]
+.map(x => `${chatKey || '_'}::s${swipeId || 0}::${x}`);
 for (const key of keys) {
 const rec = await new Promise((resolve) => {
 try {
@@ -29422,6 +29466,9 @@ let snsEpoch = 0;
 let snsAbort = null;
 let unsubs = [];
 let retryTimers = [];
+let hydrateTimers = [];
+let spanReplaceObserver = null;
+const watchedSpans = new Set();
 let rafHandle = 0;
 let pendingImgQueue = new Set();
 let sampleCanvas = null;
@@ -29700,11 +29747,36 @@ if (collapseWrap) collapseWrap.classList.add('fg-sns-collapse');
 const threadEl = buildThreadElement(doc,card);
 container.appendChild(threadEl);
 boundContainers.set(container,{cardId:card.id,boundSrc:imgSrc,threadEl,imgEl:img,mesId});
+watchBoundSpan(container.closest?.('.st-chatu8-image-span'));
 stats.mounts++;
 if (img.complete && img.naturalWidth > 0) {
 applyVisualCalibration(img,container,card,ctx,mesId);
 }
 return true;
+}
+function watchBoundSpan(span) {
+if (!span || watchedSpans.has(span) || typeof topWin?.MutationObserver !== 'function') return;
+try {
+if (!spanReplaceObserver) {
+spanReplaceObserver = new topWin.MutationObserver((muts) => {
+if (!active || !isEnabled()) return;
+for (const m of muts) {
+const targetSpan = m.target;
+if (!targetSpan || !targetSpan.isConnected) continue;
+const newImg = targetSpan.querySelector?.('.st-chatu8-image-container > img');
+if (newImg) scheduleImgMount(newImg);
+}
+});
+}
+spanReplaceObserver.observe(span,{childList:true});
+watchedSpans.add(span);
+} catch {}
+}
+function clearWatchedSpans() {
+if (spanReplaceObserver) {
+try {spanReplaceObserver.disconnect();} catch {}
+}
+watchedSpans.clear();
 }
 function extractButtonAndMes(img,container) {
 const span = container.closest?.('.st-chatu8-image-span') || img.closest?.('.st-chatu8-image-span') || null;
@@ -29725,25 +29797,83 @@ const mesId = rawMesId != null && rawMesId !== '' && Number.isInteger(Number(raw
 const rawLink = btn?.dataset?.link || '';
 return {span,btn,mesEl,mesId,rawLink};
 }
+function matchCardInList(cards,digests) {
+if (!Array.isArray(cards) || !cards.length) return null;
+const exact = cards.find(c =>
+(digests.tagDigest && c.tagDigest === digests.tagDigest) ||
+(digests.normDigest && c.normDigest === digests.normDigest) ||
+(digests.looseDigest && c.looseDigest === digests.looseDigest)
+);
+if (exact) return exact;
+if (digests.sceneDigest) {
+const sceneHits = cards.filter(c => c.sceneDigest && c.sceneDigest === digests.sceneDigest);
+if (sceneHits.length === 1) return sceneHits[0];
+}
+return null;
+}
 function matchPendingBlock(digests,chatKey,epoch) {
-if (!digests.normDigest && !digests.tagDigest) return {block:null,ambiguous:false};
-const candidates = [];
+if (!digests.normDigest && !digests.looseDigest && !digests.tagDigest) return {block:null,ambiguous:false};
+const exactCandidates = [];
+const sceneCandidates = [];
 for (const batch of pendingBatches.values()) {
 if (batch.epoch !== epoch) continue;
 if (batch.chatKey && chatKey && batch.chatKey !== chatKey) continue;
 for (const b of batch.blocks) {
 if (b.bound) continue;
-const hit = (digests.tagDigest && b.tagDigest === digests.tagDigest) ||
-(digests.normDigest && b.normDigest === digests.normDigest);
-if (hit) candidates.push({batch,block:b});
+const exactHit = (digests.tagDigest && b.tagDigest === digests.tagDigest) ||
+(digests.normDigest && b.normDigest === digests.normDigest) ||
+(digests.looseDigest && b.looseDigest === digests.looseDigest);
+if (exactHit) exactCandidates.push({batch,block:b});
+else if (digests.sceneDigest && b.sceneDigest && b.sceneDigest === digests.sceneDigest) {
+sceneCandidates.push({batch,block:b});
 }
 }
+}
+const candidates = exactCandidates.length ? exactCandidates :sceneCandidates;
 if (!candidates.length) return {block:null,ambiguous:false};
 if (candidates.some(c => c.block.ambiguous)) return {block:null,ambiguous:true};
 const sigs = new Set(candidates.map(c => c.block.snsSig));
 if (sigs.size > 1) return {block:null,ambiguous:true};
 const chosen = candidates.find(c => c.block.sns);
 return {block:chosen ? chosen.block :null,batch:chosen ? chosen.batch :null,ambiguous:false};
+}
+function createCardFromBlock(b) {
+return {
+id:'c_' + (b.looseDigest || b.normDigest || b.tagDigest).slice(0,12),
+tagDigest:b.tagDigest,
+normDigest:b.normDigest,
+looseDigest:b.looseDigest || '',
+sceneDigest:b.sceneDigest || '',
+anchorDigest:b.anchorDigest,
+size:b.size,
+theme:'',
+sns:b.sns,
+};
+}
+function prebindButtonsInElement(mesEl,mesId,ctx,chatKey) {
+if (!mesEl || mesId < 0 || pendingBatches.size === 0) return 0;
+const msg = ctx?.chat?.[mesId];
+if (!msg) return 0;
+const btns = mesEl.querySelectorAll?.('.image-tag-button') || [];
+let boundNow = 0;
+for (const btn of btns) {
+const rawLink = btn?.dataset?.link || '';
+if (!rawLink) continue;
+const digests = Chatu8SnsProtocol.digestChatu8ButtonLink(rawLink);
+if (!digests.looseDigest && !digests.normDigest) continue;
+const persisted = Chatu8SnsStore.readMessageCards(msg);
+if (matchCardInList(persisted,digests)) continue;
+const matched = matchPendingBlock(digests,chatKey,snsEpoch);
+if (matched.ambiguous) {stats.ignoredAmbiguous++;continue;}
+if (matched.block && matched.block.sns) {
+const card = createCardFromBlock(matched.block);
+matched.block.bound = true;
+Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,epoch:snsEpoch,persist:true});
+boundNow++;
+}
+}
+if (boundNow > 0) pruneStaleBatches();
+return boundNow;
 }
 function resolveAndMountImg(img) {
 if (!active || !isEnabled() || !img || !img.isConnected) return false;
@@ -29754,15 +29884,12 @@ const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx);
 const {mesId,rawLink} = extractButtonAndMes(img,container);
 if (!rawLink) return false;
 const digests = Chatu8SnsProtocol.digestChatu8ButtonLink(rawLink);
-if (!digests.normDigest) return false;
+if (!digests.normDigest && !digests.looseDigest) return false;
 const msg = (ctx?.chat && mesId >= 0) ? ctx.chat[mesId] :null;
 const swipeId = Chatu8SnsStore.getSwipeId(msg);
 if (msg) {
 const persisted = Chatu8SnsStore.readMessageCards(msg);
-const found = persisted.find(c =>
-(digests.tagDigest && c.tagDigest === digests.tagDigest) ||
-(digests.normDigest && c.normDigest === digests.normDigest)
-);
+const found = matchCardInList(persisted,digests);
 if (found) {
 return mountCardOnContainer(img,container,found,ctx,mesId);
 }
@@ -29773,29 +29900,20 @@ stats.ignoredAmbiguous++;
 return false;
 }
 if (matched.block && matched.block.sns) {
-const b = matched.block;
-const card = {
-id:'c_' + (b.normDigest || b.tagDigest).slice(0,12),
-tagDigest:b.tagDigest,
-normDigest:b.normDigest,
-anchorDigest:b.anchorDigest,
-size:b.size,
-theme:'',
-sns:b.sns,
-};
-b.bound = true;
+const card = createCardFromBlock(matched.block);
+matched.block.bound = true;
 if (msg && mesId >= 0) {
 Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,epoch:snsEpoch,persist:true});
 }
 pruneStaleBatches();
 return mountCardOnContainer(img,container,card,ctx,mesId);
 }
-const memHit = Chatu8SnsStore.getMemCard(chatKey,swipeId,digests.normDigest,digests.tagDigest);
+const memHit = Chatu8SnsStore.getMemCard(chatKey,swipeId,digests);
 if (memHit) {
 return mountCardOnContainer(img,container,memHit,ctx,mesId);
 }
 const captureEpoch = snsEpoch;
-Chatu8SnsStore.getIdbCard(chatKey,swipeId,digests.normDigest,digests.tagDigest).then((idbCard) => {
+Chatu8SnsStore.getIdbCard(chatKey,swipeId,digests).then((idbCard) => {
 if (!idbCard || !active || !isEnabled() || captureEpoch !== snsEpoch || !img.isConnected) return;
 mountCardOnContainer(img,container,idbCard,stAdapter.getContext(),mesId);
 }).catch(() => {});
@@ -29837,26 +29955,42 @@ for (const fImg of fImgs) resolveAndMountImg(fImg);
 }
 }
 function sweepKnownSnsFloors() {
-if (!active || !isEnabled()) return;
+if (!active || !isEnabled()) return {pendingFloors:0};
 const ctx = stAdapter.getContext();
 const chat = ctx?.chat;
-if (!Array.isArray(chat) || !topDoc?.querySelector) return;
+if (!Array.isArray(chat) || !topDoc?.querySelector) return {pendingFloors:0};
+const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx);
 const targetMesIds = new Set();
 for (let i = 0;i < chat.length;i++) {
 if (Chatu8SnsStore.readMessageCards(chat[i]).length > 0) targetMesIds.add(i);
 }
 if (pendingBatches.size > 0) {
-for (let i = Math.max(0,chat.length - 4);i < chat.length;i++) targetMesIds.add(i);
+const chatRoot = topDoc.getElementById?.('chat') || topDoc;
+const visibleMes = chatRoot.querySelectorAll?.('.mes') || [];
+for (const el of visibleMes) {
+const id = Number(el?.getAttribute?.('mesid'));
+if (Number.isInteger(id) && id >= 0) {
+prebindButtonsInElement(el,id,ctx,chatKey);
+targetMesIds.add(id);
 }
-if (!targetMesIds.size) return;
+}
+}
+if (!targetMesIds.size) return {pendingFloors:0};
+let unmountedExpected = 0;
 for (const mesId of targetMesIds) {
 const mesEl = topDoc.querySelector(`.mes[mesid="${mesId}"]`);
-if (mesEl) scanFloorElement(mesEl);
+if (!mesEl) continue;
+if (pendingBatches.size > 0) prebindButtonsInElement(mesEl,mesId,ctx,chatKey);
+scanFloorElement(mesEl);
+const expected = Chatu8SnsStore.readMessageCards(chat[mesId]).length;
+const mounted = (mesEl.querySelectorAll?.('.fg-sns-thread') || []).length;
+if (expected > mounted) unmountedExpected += (expected - mounted);
 }
+return {pendingFloors:unmountedExpected};
 }
 function scheduleBoundedBatchChecks() {
 clearRetryTimers();
-for (const delay of [0,80,300,1000]) {
+for (const delay of [0,80,300,1000,2500]) {
 const t = setTimeout(() => {
 if (!active || !isEnabled() || pendingBatches.size === 0) {
 clearRetryTimers();
@@ -29869,9 +30003,25 @@ if (pendingBatches.size === 0) clearRetryTimers();
 retryTimers.push(t);
 }
 }
+function scheduleHydrationSweep() {
+clearHydrateTimers();
+if (!active || !isEnabled() || !hasWork) return;
+for (const delay of [50,250,700,1500,3000]) {
+const t = setTimeout(() => {
+if (!active || !isEnabled() || !hasWork) {clearHydrateTimers();return;}
+const res = sweepKnownSnsFloors();
+if (res.pendingFloors === 0 && pendingBatches.size === 0) clearHydrateTimers();
+},delay);
+hydrateTimers.push(t);
+}
+}
 function clearRetryTimers() {
 for (const t of retryTimers) clearTimeout(t);
 retryTimers = [];
+}
+function clearHydrateTimers() {
+for (const t of hydrateTimers) clearTimeout(t);
+hydrateTimers = [];
 }
 function onLlmRequest(payload) {
 if (!active || !isEnabled() || !payload || typeof payload !== 'object') return;
@@ -29943,14 +30093,13 @@ attachedDocs.add(doc);
 function onChatChanged() {
 snsEpoch++;
 clearRetryTimers();
+clearHydrateTimers();
+clearWatchedSpans();
 pendingBatches.clear();
 pendingImgQueue.clear();
 activeChatKey = Chatu8SnsStore.getCurrentChatKey();
 refreshHasWorkFlag();
-if (hasWork) {
-const raf = topWin?.requestAnimationFrame || ((fn) => setTimeout(fn,16));
-raf(() => {if (active && isEnabled()) sweepKnownSnsFloors();});
-}
+if (hasWork) scheduleHydrationSweep();
 }
 function onMessageRendered(mesId) {
 if (!active || !isEnabled()) return;
@@ -29962,18 +30111,38 @@ if (mesEl) {
 const ctx = stAdapter.getContext();
 const msg = ctx?.chat?.[Number(mesId)];
 if (pendingBatches.size > 0 || Chatu8SnsStore.readMessageCards(msg).length > 0) {
+if (pendingBatches.size > 0) prebindButtonsInElement(mesEl,Number(mesId),ctx,Chatu8SnsStore.getCurrentChatKey(ctx));
 scanFloorElement(mesEl);
+scheduleHydrationSweep();
 }
 }
 } else {
 sweepKnownSnsFloors();
+scheduleHydrationSweep();
 }
 }
 function onGenerateImageResponse(payload) {
 if (!active || !isEnabled() || !hasWork) return;
 if (payload && payload.success === false) return;
-const raf = topWin?.requestAnimationFrame || ((fn) => setTimeout(fn,30));
-raf(() => {if (active && isEnabled()) sweepKnownSnsFloors();});
+const reqId = payload?.id ? String(payload.id) :'';
+const capturedEpoch = snsEpoch;
+let done = false;
+for (const delay of [30,180,500,1200]) {
+const t = setTimeout(() => {
+if (done || !active || !isEnabled() || capturedEpoch !== snsEpoch) return;
+if (reqId && topDoc?.querySelectorAll) {
+const esc = typeof topWin?.CSS?.escape === 'function' ? topWin.CSS.escape(reqId) :reqId.replace(/"/g,'\\"');
+const imgs = topDoc.querySelectorAll(`span[data-request-id="${esc}"] .st-chatu8-image-container > img`);
+if (imgs.length > 0) {
+for (const img of imgs) resolveAndMountImg(img);
+done = true;
+return;
+}
+}
+sweepKnownSnsFloors();
+},delay);
+hydrateTimers.push(t);
+}
 }
 function unmountAllCards() {
 for (const doc of [...attachedDocs,...styledDocs]) {
@@ -30001,11 +30170,16 @@ activeChatKey = Chatu8SnsStore.getCurrentChatKey();
 ensureDocListeners(topDoc);
 if (typeof installChatu8PreGenGate === 'function') installChatu8PreGenGate();
 refreshHasWorkFlag();
-if (hasWork) sweepKnownSnsFloors();
+if (hasWork) {
+sweepKnownSnsFloors();
+scheduleHydrationSweep();
+}
 }
 function stop({restoreDom = true} = {}) {
 active = false;
 clearRetryTimers();
+clearHydrateTimers();
+clearWatchedSpans();
 if (rafHandle) {
 try {(topWin?.cancelAnimationFrame || clearTimeout)(rafHandle);} catch {}
 rafHandle = 0;

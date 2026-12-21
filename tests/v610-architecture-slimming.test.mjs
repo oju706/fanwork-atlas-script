@@ -252,7 +252,7 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   const distBytes = Buffer.byteLength(distContent, 'utf8');
   const savedBytes = V600_BASELINE_BYTES - (distBytes - directorBytes - snsBytes);
   assert.ok(directorBytes <= 136 * 1024, '导演台（含双核 14、23 项说明、通用精简适配、Schema v1 和样式）预算 136 KB，实际 ' + directorBytes);
-  assert.ok(snsBytes <= 52 * 1024, 'SNS 完整模块（含协议、双写存储、运行时与懒注入 CSS）预算 52 KB，实际 ' + snsBytes);
+  assert.ok(snsBytes <= 56 * 1024, 'SNS 完整模块（含协议、双写存储、运行时与懒注入 CSS）预算 56 KB，实际 ' + snsBytes);
   assert.ok(savedBytes >= 180 * 1024, `原图鉴应较 v6.0.0 至少瘦身 180 KB，实际 ${(savedBytes / 1024).toFixed(1)} KB`);
 
   assert.match(distContent, /const\s+RE_SKIN_PAREN_GLOBAL\s*=/);

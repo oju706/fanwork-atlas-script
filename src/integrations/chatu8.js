@@ -384,9 +384,9 @@
           if (eventName === 'generate-image-request') {
             if (cfg.fixNaiTextNewlines !== false) captureChatu8RawTextSnapshots(args[0]);
             if (typeof onEggChatu8ImageGenRequest === 'function') onEggChatu8ImageGenRequest(args[0]);
-          } else if (eventName === 'ch-llm-image-gen-request') {
+          } else if (eventName === 'ch-llm-image-gen-request' || eventName === 'ch-llm-execute-request') {
             if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmRequest(args[0]);
-          } else if (eventName === 'ch-llm-image-gen-response') {
+          } else if (eventName === 'ch-llm-image-gen-response' || eventName === 'ch-llm-execute-response') {
             if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(args[0]);
           } else if (eventName === 'generate-image-response') {
             if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(args[0]);

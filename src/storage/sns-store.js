@@ -47,6 +47,8 @@
         id: card.id,
         td: card.tagDigest,
         nd: card.normDigest,
+        ld: card.looseDigest || '',
+        sd: card.sceneDigest || '',
         ad: card.anchorDigest || '',
         sz: card.size || '',
         th: card.theme || '',
@@ -56,7 +58,7 @@
     }
 
     function decodeCardFromExtra(raw) {
-      if (!raw || typeof raw !== 'object' || (!raw.td && !raw.nd)) return null;
+      if (!raw || typeof raw !== 'object' || (!raw.td && !raw.nd && !raw.ld)) return null;
       const poster = Array.isArray(raw.p) ? {
         name: String(raw.p[0] || '匿名用户'),
         handle: String(raw.p[1] || ''),
@@ -75,9 +77,11 @@
       })) : [];
       if (!poster && !replies.length) return null;
       return {
-        id: String(raw.id || ('c_' + (raw.td || raw.nd).slice(0, 10))),
+        id: String(raw.id || ('c_' + (raw.ld || raw.nd || raw.td).slice(0, 10))),
         tagDigest: String(raw.td || ''),
         normDigest: String(raw.nd || ''),
+        looseDigest: String(raw.ld || ''),
+        sceneDigest: String(raw.sd || ''),
         anchorDigest: String(raw.ad || ''),
         size: String(raw.sz || ''),
         theme: raw.th === 'dark' || raw.th === 'light' ? raw.th : '',
@@ -116,7 +120,7 @@
         : [];
 
       const encoded = encodeCardForExtra(card);
-      const idx = prevCards.findIndex(c => c && (c.id === encoded.id || (encoded.nd && c.nd === encoded.nd)));
+      const idx = prevCards.findIndex(c => c && (c.id === encoded.id || (encoded.ld && c.ld === encoded.ld) || (encoded.nd && c.nd === encoded.nd)));
       if (idx >= 0) prevCards[idx] = encoded;
       else {
         prevCards.push(encoded);
@@ -168,20 +172,27 @@
     }
 
     function putMemCard(chatKey, swipeId, card) {
-      if (!card || (!card.normDigest && !card.tagDigest)) return;
-      const k = memKey(chatKey || '', swipeId || 0, card.normDigest || card.tagDigest);
-      if (memCardMap.has(k)) memCardMap.delete(k);
-      memCardMap.set(k, card);
-      if (memCardMap.size > 256) {
+      if (!card) return;
+      const keys = [...new Set([card.looseDigest, card.normDigest, card.tagDigest].filter(Boolean))];
+      for (const d of keys) {
+        const k = memKey(chatKey || '', swipeId || 0, d);
+        if (memCardMap.has(k)) memCardMap.delete(k);
+        memCardMap.set(k, card);
+      }
+      while (memCardMap.size > 256) {
         const first = memCardMap.keys().next().value;
         memCardMap.delete(first);
       }
     }
 
-    function getMemCard(chatKey, swipeId, normDigest, tagDigest) {
-      const k1 = normDigest ? memKey(chatKey || '', swipeId || 0, normDigest) : '';
-      const k2 = tagDigest ? memKey(chatKey || '', swipeId || 0, tagDigest) : '';
-      return (k1 && memCardMap.get(k1)) || (k2 && memCardMap.get(k2)) || null;
+    function getMemCard(chatKey, swipeId, digests) {
+      const d = typeof digests === 'string' ? { normDigest: digests } : (digests || {});
+      for (const key of [d.tagDigest, d.normDigest, d.looseDigest]) {
+        if (!key) continue;
+        const hit = memCardMap.get(memKey(chatKey || '', swipeId || 0, key));
+        if (hit) return hit;
+      }
+      return null;
     }
 
     function openSnsDb() {
@@ -220,7 +231,7 @@
       const now = Date.now();
       const encoded = encodeCardForExtra(card);
       const record = {
-        key: `${chatKey || '_'}::s${swipeId || 0}::${card.normDigest || card.tagDigest}`,
+        key: `${chatKey || '_'}::s${swipeId || 0}::${card.looseDigest || card.normDigest || card.tagDigest}`,
         chatKey: chatKey || '_',
         uid: uid || '',
         swipeId: swipeId || 0,
@@ -242,12 +253,12 @@
       }
     }
 
-    async function getIdbCard(chatKey, swipeId, normDigest, tagDigest) {
+    async function getIdbCard(chatKey, swipeId, digests) {
       const db = await openSnsDb();
       if (!db) return null;
-      const keys = [];
-      if (normDigest) keys.push(`${chatKey || '_'}::s${swipeId || 0}::${normDigest}`);
-      if (tagDigest && tagDigest !== normDigest) keys.push(`${chatKey || '_'}::s${swipeId || 0}::${tagDigest}`);
+      const d = typeof digests === 'string' ? { normDigest: digests } : (digests || {});
+      const keys = [...new Set([d.looseDigest, d.normDigest, d.tagDigest].filter(Boolean))]
+        .map(x => `${chatKey || '_'}::s${swipeId || 0}::${x}`);
       for (const key of keys) {
         const rec = await new Promise((resolve) => {
           try {

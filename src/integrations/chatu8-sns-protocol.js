@@ -4,7 +4,7 @@
     const MAX_TEXT_LEN = 400;
     const MAX_FIELD_LEN = 120;
     const MAX_CARD_BYTES = 16 * 1024;
-    const FULLWIDTH_MAP = { '；': ';', '：': ':', '，': ',', '（': '(', '）': ')', '！': '!', '？': '?' };
+    const LOOSE_FW_MAP = { '；': ';', '：': ':', '，': ',', '（': '(', '）': ')', '！': '!', '？': '?', '《': '<', '》': '>' };
 
     function fnv1aHex(str) {
       const s = String(str || '');
@@ -42,22 +42,19 @@
         .replace(/<(director_thinking|thinking|think|reasoning|thought)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
     }
 
+    // 100% 对齐 chatu8.js L10269 normalizePromptTag() 规则
     function normalizeChatu8PromptTag(tag) {
       let s = String(tag || '');
-      // 剥离自定义前后缀（如 image###...###）
       const hashM = s.match(/###([\s\S]*?)###/);
       if (hashM) s = hashM[1];
       return s
+        .trim()
         .replace(/[\r\n]+/g, '')
-        .replace(/[《》]/g, '')
-        .replace(/[；：，（）！？]/g, ch => FULLWIDTH_MAP[ch] || ch)
-        .replace(/,\s+/g, ', ')
-        .replace(/\s+,/g, ',')
-        .replace(/;\s+/g, ';')
-        .replace(/\s+;/g, ';')
-        .replace(/:\s+/g, ':')
-        .replace(/[ \t]{2,}/g, ' ')
-        .trim();
+        .replace(/《/g, '<')
+        .replace(/》/g, '>')
+        .replace(/，/g, ',')
+        .replace(/；/g, ';')
+        .replace(/：/g, ':');
     }
 
     function compactPromptForDigest(normTag) {
@@ -68,6 +65,33 @@
         .replace(/;+$/g, '');
     }
 
+    // 宽松归一化：容忍 |centers: 缺失/差异、全角标点、重复逗号与空白差异
+    function loosePromptForDigest(normTag) {
+      return String(normTag || '')
+        .replace(/\|centers:[^;]*/gi, '')
+        .replace(/[；：，（）！？《》]/g, ch => LOOSE_FW_MAP[ch] || ch)
+        .toLowerCase()
+        .replace(/\s+/g, '')
+        .replace(/,{2,}/g, ',')
+        .replace(/,;/g, ';')
+        .replace(/,+$/g, '')
+        .replace(/;+$/g, '');
+    }
+
+    function extractSceneCoreDigest(normTag) {
+      const s = String(normTag || '');
+      const m = s.match(/scene\s*composition\s*:([^;]+)/i);
+      if (!m) return '';
+      const core = m[1]
+        .replace(/,?\s*\d{3,4}\s*[xX×]\s*\d{3,4}\s*$/i, '')
+        .replace(/[；：，（）！？《》]/g, ch => LOOSE_FW_MAP[ch] || ch)
+        .toLowerCase()
+        .replace(/\s+/g, '')
+        .replace(/,{2,}/g, ',')
+        .replace(/^,+|,+$/g, '');
+      return core.length >= 12 ? fnv1aHex(core) : '';
+    }
+
     function parseOrientFromSize(sizeStr) {
       const m = String(sizeStr || '').match(/(\d+)\s*[xX×]\s*(\d+)/);
       if (!m) return 'portrait';
@@ -75,12 +99,13 @@
     }
 
     function extractLastSizeSegment(sizeRaw) {
-      const s = String(sizeRaw || '').trim();
+      const s = String(sizeRaw || '').trim().replace(/，/g, ',');
       if (!s) return '';
-      const parts = s.split(/[,，]/).map(x => x.trim()).filter(Boolean);
+      const parts = s.split(',').map(x => x.trim()).filter(Boolean);
       return parts.length ? parts[parts.length - 1] : '';
     }
 
+    // 100% 对齐 chatu8.js L18380-L18439 convertNewXmlFormatToOld()
     function projectChatu8ImageBlock(imageInnerXml) {
       const xml = String(imageInnerXml || '');
       const sizeRaw = (xml.match(/<size>([\s\S]*?)<\/size>/i)?.[1] || '').trim();
@@ -88,27 +113,29 @@
       const orient = parseOrientFromSize(sizeLast || sizeRaw);
       const promptsRaw = (xml.match(/<prompts>([\s\S]*?)<\/prompts>/i)?.[1] || '').trim();
       if (!promptsRaw) {
-        return { canonicalTag: '', tagDigest: '', normDigest: '', size: sizeLast || sizeRaw, orient };
+        return { canonicalTag: '', tagDigest: '', normDigest: '', looseDigest: '', sceneDigest: '', size: sizeLast || sizeRaw, orient };
       }
 
       const sceneM = promptsRaw.match(/<scene_composition>([\s\S]*?)<\/scene_composition>/i);
+      const charRe = /<character_(\d+)>([\s\S]*?)<\/character_\1>/gi;
+      const charMatches = [...promptsRaw.matchAll(charRe)];
       const segments = [];
-      if (sceneM) {
-        let scene = sceneM[1].trim();
-        if (sizeLast && !scene.includes(sizeLast)) {
-          scene = scene ? `${scene}, ${sizeLast}` : sizeLast;
+
+      if (sceneM || charMatches.length > 0) {
+        let scene = sceneM ? sceneM[1].trim() : '';
+        if (sizeLast) {
+          if (scene && !scene.endsWith(',')) scene += ',';
+          scene += sizeLast;
         }
-        segments.push(`Scene Composition:${scene};`);
-        const charRe = /<character_(\d+)>([\s\S]*?)<\/character_\1>/gi;
-        let cm;
-        while ((cm = charRe.exec(promptsRaw)) !== null) {
+        if (scene) segments.push(`Scene Composition:${scene};`);
+        for (const cm of charMatches) {
           const idx = cm[1];
           const body = cm[2];
           const p = (body.match(/<prompt>([\s\S]*?)<\/prompt>/i)?.[1] || '').trim();
           const c = (body.match(/<centers>([\s\S]*?)<\/centers>/i)?.[1] || '').trim();
           const uc = (body.match(/<uc>([\s\S]*?)<\/uc>/i)?.[1] || '').trim();
-          if (p) {
-            segments.push(`Character ${idx} Prompt:${p}${c ? `|centers:${c}` : ''};`);
+          if (p || c) {
+            segments.push(`Character ${idx} Prompt:${p}|centers:${c};`);
           }
           if (uc) {
             segments.push(`Character ${idx} UC:${uc};`);
@@ -116,15 +143,20 @@
         }
       } else {
         let plain = promptsRaw;
-        if (sizeLast && !plain.includes(sizeLast)) plain = `${plain}, ${sizeLast}`;
-        segments.push(plain);
+        if (sizeLast) {
+          if (plain && !plain.endsWith(',')) plain += ',';
+          plain += sizeLast;
+        }
+        if (plain) segments.push(plain);
       }
 
-      const canonicalTag = normalizeChatu8PromptTag(segments.join(''));
+      const canonicalTag = normalizeChatu8PromptTag(segments.join('\n'));
       return {
         canonicalTag,
         tagDigest: canonicalTag ? fnv1aHex(canonicalTag) : '',
         normDigest: canonicalTag ? fnv1aHex(compactPromptForDigest(canonicalTag)) : '',
+        looseDigest: canonicalTag ? fnv1aHex(loosePromptForDigest(canonicalTag)) : '',
+        sceneDigest: canonicalTag ? extractSceneCoreDigest(canonicalTag) : '',
         size: sizeLast || sizeRaw,
         orient,
       };
@@ -159,7 +191,6 @@
         if (kind === '@poster' && parts.length >= 3) {
           const name = trimCap(parts[1], MAX_FIELD_LEN) || '匿名用户';
           const handle = normalizeHandle(parts[2]);
-          // 拒绝明显协议占位符
           if (name === '发帖角色显示名' && handle === '@趣味账号ID') continue;
           poster = {
             name,
@@ -172,7 +203,7 @@
         } else if (kind === '@reply' && parts.length >= 4) {
           if (replies.length >= MAX_REPLIES) break;
           const hasFullCols = parts.length >= 7;
-          const hasLikesCol = parts.length >= 8 && (/[♡♥赞]|^\d+$/.test(parts[parts.length - 1]) || parts.length >= 8);
+          const hasLikesCol = parts.length >= 8;
           const rawText = hasFullCols
             ? parts.slice(6, hasLikesCol ? parts.length - 1 : parts.length).join(' | ')
             : (parts[parts.length - 1] || '');
@@ -211,7 +242,6 @@
     function extractChatu8ImageBlocks(rawLlmText) {
       if (typeof rawLlmText !== 'string' || !/<sns_replies>/i.test(rawLlmText)) return [];
       const cleaned = stripCommentsAndThinking(rawLlmText);
-      // 仅取最后一个完整的 <images> 容器（与 chatu8.js convertNewXmlFormatToOld 对齐）
       let targetText = cleaned;
       const containerMatches = [...cleaned.matchAll(/<images\b[^>]*>([\s\S]*?)<\/images>/gi)];
       if (containerMatches.length > 0) {
@@ -237,6 +267,8 @@
           canonicalTag: proj.canonicalTag,
           tagDigest: proj.tagDigest,
           normDigest: proj.normDigest,
+          looseDigest: proj.looseDigest,
+          sceneDigest: proj.sceneDigest,
           sns,
           snsSig: sns ? snsSignature(sns) : '',
           ambiguous: false,
@@ -244,12 +276,12 @@
         sourceIndex++;
       }
 
-      // 标记同批内相同规范化标签但不同评论（或同标签混有推文+非推文）的不可消除歧义块
       const byDigest = new Map();
       for (const b of blocks) {
-        if (!b.normDigest) continue;
-        if (!byDigest.has(b.normDigest)) byDigest.set(b.normDigest, []);
-        byDigest.get(b.normDigest).push(b);
+        const k = b.looseDigest || b.normDigest;
+        if (!k) continue;
+        if (!byDigest.has(k)) byDigest.set(k, []);
+        byDigest.get(k).push(b);
       }
       for (const group of byDigest.values()) {
         if (group.length <= 1) continue;
@@ -263,11 +295,13 @@
 
     function digestChatu8ButtonLink(linkStr) {
       const canonical = normalizeChatu8PromptTag(linkStr);
-      if (!canonical) return { canonical: '', tagDigest: '', normDigest: '' };
+      if (!canonical) return { canonical: '', tagDigest: '', normDigest: '', looseDigest: '', sceneDigest: '' };
       return {
         canonical,
         tagDigest: fnv1aHex(canonical),
         normDigest: fnv1aHex(compactPromptForDigest(canonical)),
+        looseDigest: fnv1aHex(loosePromptForDigest(canonical)),
+        sceneDigest: extractSceneCoreDigest(canonical),
       };
     }
 
@@ -275,6 +309,7 @@
       fnv1aHex,
       normalizeChatu8PromptTag,
       compactPromptForDigest,
+      loosePromptForDigest,
       parseOrientFromSize,
       projectChatu8ImageBlock,
       parseSnsRepliesFromXml,

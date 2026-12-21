@@ -1,7 +1,7 @@
 {
-  "version": "6.5.0",
+  "version": "6.5.1",
   "id": "st-fanwork-greenlight-chatu8-v1",
-  "info": "同人图鉴 v6.5.0。内置导演台全面升级适配 pri双核全体验14（新增单格_推文、拍立得三档款式、推文双拼限流锁，向下兼容双核 4–9）；新增无侵入智绘姬 <sns_replies> 推特评论区无缝拼接（Shadow DOM 隔绝误扫、3×1 底边昼夜吸色、桌面横竖锁宽、extra+IDB Swipe 隔离持久化与常态零开销捕获阶段 load 挂载）；并移除彩蛋模块残留的 #chat 深层 MutationObserver 彻底消除卡顿与交叉误触发。",
+  "info": "同人图鉴 v6.5.1。修复推文评论偶发丢失的 6 项根因（精确对齐智绘姬空 |centers:; 与尾逗号/中文标点投影、新增宽松指纹与 Scene 唯一兜底、补齐 ch-llm-execute-response 通道、按钮落地提前落盘、刷新/异步出图有限次水合补扫，以及仅对已绑定推文 span 挂浅层观察器防止重绘/切历史图冲掉评论区）。",
   "button": {
     "enabled": true,
     "buttons": [

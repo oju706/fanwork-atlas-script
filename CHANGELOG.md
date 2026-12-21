@@ -1,3 +1,15 @@
+# v6.5.1 修复推文评论偶发丢失与重绘/刷新漏挂问题
+
+- **修复标签投影与智绘姬实产 `dataset.link` 差异导致的丢评**（`src/integrations/chatu8-sns-protocol.js`）：
+  - 100% 精确对齐智绘姬 `convertNewXmlFormatToOld()` 与 `normalizePromptTag()`：无 `<centers>` 时同步输出 `|centers:;`、`<scene_composition>` 尾逗号不重复拼双逗号、`《》` 转 `<>`；
+  - 新增 `looseDigest`（容忍 `|centers:` 差异、全角标点与空白/重复逗号）及 `sceneDigest`（`Scene Composition` 唯一兜底，兼容 `{{user}}` 宏或词替换修改角色词）。
+- **按钮落地提前绑定 + 全通道覆盖**（`src/integrations/chatu8-sns.js` / `chatu8.js`）：
+  - 补齐 `ch-llm-execute-request` / `ch-llm-execute-response` 通道；
+  - 只要智绘姬把 `<button class="image-tag-button">` 插进 DOM 就立刻把对应 `<sns_replies>` 持久化进 `extra.fg_sns_replies` + IDB，不等漫长生图完成，彻底解决手动稍后点生图、生图耗时长或给较早楼层补图时掉评论的问题。
+- **修复异步读图 / 离屏解码 / 重绘替换容器漏挂**（`src/integrations/chatu8-sns.js`）：
+  - `generate-image-response` 按 `requestId` 做 `[30, 180, 500, 1200]ms` 精准复查；刷新/切聊天仅对含未挂齐推文的楼层做有限次水合补扫（全部挂齐立刻停表，无推文聊天 0 定时器 0 扫描）；
+  - 仅对已绑定的单个 `.st-chatu8-image-span` 挂浅层 `{ childList: true }`（`subtree: false`、绝不碰 `#chat`）监听，双击重绘或预览切换历史图触发 `span.replaceChildren` 时瞬间重挂评论并重算昼夜主题色。
+
 # v6.5.0 双核 14 导演台全适配、无侵入推文评论区无缝拼接与零深层监听性能优化
 
 - **内置导演台全面升级适配 `pri双核全体验14`（对齐脚本 v2.4，100% 向下兼容双核 4–9）**（`src/director/dual-core.js` / `panel.js` / `help-data.js` / `bridge.js`）：

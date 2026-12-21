@@ -187,6 +187,37 @@ test('v650_sns_lifecycle_independent_zero_overhead_and_swipe: 看全文关闭时
   es.emit('ch-llm-image-gen-response', { id: 'llm_old_chat', success: true, result: rawXml });
   assert.equal(atlas.Chatu8SnsRuntime.getStats().pendingBatches, 0, '切聊天后旧批次必须丢弃');
 
+  // 7. v6.5.1 回归：ch-llm-execute-response + 按钮先落地（尚无 <img>）即提前持久化，后续出图直接从 extra 恢复
+  const chatEl = env.doc.getElementById('chat');
+  const mes1 = env.makeEl('div');
+  mes1.classList.add('mes');
+  mes1.setAttribute('mesid', '1');
+  chat.push({ name: 'Char', mes: '第二楼', swipe_id: 0, extra: {}, swipe_info: [{ extra: {} }] });
+  const btn1 = env.makeEl('button');
+  btn1.classList.add('image-tag-button');
+  btn1.dataset.link = 'image###Scene Composition:late_img_tweet,832x1216;Character 1 Prompt:1girl|centers:;###';
+  btn1.dataset.requestId = 'req_late';
+  const span1 = env.makeEl('span');
+  span1.classList.add('st-chatu8-image-span');
+  span1.dataset.requestId = 'req_late';
+  mes1.appendChild(btn1);
+  mes1.appendChild(span1);
+  chatEl.appendChild(mes1);
+
+  const lateXml = `<images><image><size>832x1216</size><prompts><scene_composition>late_img_tweet,</scene_composition><character_1><prompt>1girl</prompt></character_1></prompts><sns_replies>@poster|晚图|@late|V|刚刚|♡ 7</sns_replies></image></images>`;
+  es.emit('ch-llm-execute-request', { id: 'exec_1' });
+  es.emit('ch-llm-execute-response', { id: 'exec_1', success: true, result: lateXml });
+  atlas.Chatu8SnsRuntime.sweepKnownSnsFloors();
+  assert.equal(chat[1].extra.fg_sns_replies?.cards?.length, 1, '按钮落地但图片尚未生成时必须提前持久化评论');
+  assert.equal(atlas.Chatu8SnsRuntime.getStats().pendingBatches, 0, '提前绑定后应立即释放待绑定批次');
+
+  // 模拟 30 秒后图片才画出来
+  const c1 = env.makeEl('div'); c1.classList.add('st-chatu8-image-container');
+  const i1 = env.makeEl('img'); i1.src = 'data:image/png;base64,BBB'; i1.complete = true; i1.naturalWidth = 832; i1.naturalHeight = 1216;
+  c1.appendChild(i1); span1.appendChild(c1);
+  assert.equal(atlas.Chatu8SnsRuntime.resolveAndMountImg(i1), true);
+  assert.ok(c1.querySelector('.fg-sns-thread'));
+
   atlas.Chatu8SnsRuntime.stop({ restoreDom: true });
   atlas.Chatu8SnsStore.closeSnsDb();
 });

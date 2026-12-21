@@ -78,10 +78,11 @@ test('v650_sns_protocol_parse_and_projection: 解析多角色/UC/centers/尺寸�
   assert.equal(b0.sns.replies[1].text, '<img src=x onerror=alert(1)>快删掉！！');
 
   // 与智绘姬 button.dataset.link 投影完全一致
-  const chatu8Link = 'image###Scene Composition:night market, neon lights, social media post, 832x1216;Character 1 Prompt:1girl, smiling, holding bubble tea|centers:{0.5, 0.5};Character 1 UC:lowres, bad anatomy;###';
+  const chatu8Link = 'image###Scene Composition:night market, neon lights, social media post,832x1216;Character 1 Prompt:1girl, smiling, holding bubble tea|centers:{0.5, 0.5};Character 1 UC:lowres, bad anatomy;###';
   const linkDigest = P.digestChatu8ButtonLink(chatu8Link);
   assert.equal(linkDigest.tagDigest, b0.tagDigest);
   assert.equal(linkDigest.normDigest, b0.normDigest);
+  assert.equal(linkDigest.looseDigest, b0.looseDigest);
 
   // 第二张：普通图（无 sns_replies）
   const b1 = blocks[1];
@@ -119,4 +120,23 @@ test('v650_sns_protocol_ambiguity_and_guard: 相同prompts不同评论标记歧�
 
   // 无 <sns_replies> 瞬间返回空数组
   assert.deepEqual(P.extractChatu8ImageBlocks('<images><image><prompts>1girl</prompts></image></images>'), []);
+
+  // v6.5.1 回归：无 <centers> + 尾逗号 + 《》/全角标点，与 chatu8.js 实产 link 100% 对齐
+  const realStyleXml = `<images><image>
+    <size>竖图，832x1216</size>
+    <prompts>
+      <scene_composition>cafe, social media post, Text: 《今日限定》太甜啦！,</scene_composition>
+      <character_1><prompt>1girl, smiling（开心）</prompt></character_1>
+    </prompts>
+    <sns_replies>@poster|女主|@heroine|V|刚刚|♡ 99</sns_replies>
+  </image></images>`;
+  const [rb] = P.extractChatu8ImageBlocks(realStyleXml);
+  const realChatu8Link = 'image###Scene Composition:cafe, social media post, Text: <今日限定>太甜啦！,832x1216;Character 1 Prompt:1girl, smiling（开心）|centers:;###';
+  const ld = P.digestChatu8ButtonLink(realChatu8Link);
+  assert.equal(ld.tagDigest, rb.tagDigest, '无 centers + 尾逗号 + 《》 必须与 chatu8.js 实产完全一致');
+  assert.equal(ld.looseDigest, rb.looseDigest);
+  // 即使未来版本省去 |centers:; 或词替换改了角色词，looseDigest / sceneDigest 仍能兜底命中
+  const altLink = 'image###Scene Composition:cafe, social media post, Text: 《今日限定》太甜啦!, 832x1216;Character 1 Prompt:1girl, replaced_tag;###';
+  const ald = P.digestChatu8ButtonLink(altLink);
+  assert.equal(ald.sceneDigest, rb.sceneDigest);
 });
