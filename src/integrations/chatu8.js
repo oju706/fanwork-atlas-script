@@ -380,8 +380,17 @@
       if (es.emit.__fgPreGenWrapped) return;
       const origEmit = es.emit;
       const wrappedEmit = function (eventName, ...args) {
-        if (eventName === 'generate-image-request' && !isDestroyed && cfg.fixNaiTextNewlines !== false && args[0] && typeof args[0] === 'object') {
-          captureChatu8RawTextSnapshots(args[0]);
+        if (!isDestroyed && args[0] && typeof args[0] === 'object') {
+          if (eventName === 'generate-image-request') {
+            if (cfg.fixNaiTextNewlines !== false) captureChatu8RawTextSnapshots(args[0]);
+            if (typeof onEggChatu8ImageGenRequest === 'function') onEggChatu8ImageGenRequest(args[0]);
+          } else if (eventName === 'ch-llm-image-gen-request') {
+            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmRequest(args[0]);
+          } else if (eventName === 'ch-llm-image-gen-response') {
+            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(args[0]);
+          } else if (eventName === 'generate-image-response') {
+            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(args[0]);
+          }
         }
         if (
           eventName === 'generate-image-request' &&

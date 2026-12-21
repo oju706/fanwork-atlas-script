@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.4.4';
+const SCRIPT_VERSION = '6.5.0';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -119,6 +119,7 @@ diyCustomChars:[],
 moyutaiConfirmBeforeGen:true,
 moyutaiConfirmGenUserSet:false,
 fixNaiTextNewlines:true,
+enableSnsReplies:true,
 };
 function loadCfg() {
 try {
@@ -148,6 +149,7 @@ skin:(typeof parsed.skin === 'string' && parsed.skin) ? parsed.skin :DEFAULT_CFG
 autoCheckScript:parsed.autoCheckScript !== false,
 chatu8FullReplyViewer:parsed.chatu8FullReplyViewer === true,
 fixNaiTextNewlines:parsed.fixNaiTextNewlines !== false,
+enableSnsReplies:parsed.enableSnsReplies !== false,
 baibaiRelayMode:['off','outlet','inject'].includes(parsed.baibaiRelayMode) ? parsed.baibaiRelayMode :'off',
 baibaiConstantEntries:parsed.baibaiConstantEntries !== false,
 skipGreeting:parsed.skipGreeting !== false,
@@ -500,6 +502,14 @@ return typeof ctx?.saveSettingsDebounced === 'function' || typeof helper('builti
 saveSettings(ctx = getContext()) {
 if (typeof ctx?.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced();
 else helper('builtin')?.saveSettings?.();
+},
+canSaveChat(ctx = getContext()) {
+return typeof ctx?.saveChat === 'function' || typeof ctx?.saveChatDebounced === 'function' || typeof helper('saveChat') === 'function';
+},
+async saveChat(ctx = getContext()) {
+if (typeof ctx?.saveChat === 'function') return ctx.saveChat();
+if (typeof ctx?.saveChatDebounced === 'function') return ctx.saveChatDebounced();
+return helper('saveChat')?.();
 },
 get events() {
 const ctx = getContext();
@@ -5861,26 +5871,43 @@ const DirectorDualCore = (() => {
 const SV_OPEN = '{@' + 'setvar::';
 const SV_CLOSE = '@}';
 const REQUIRED_DUAL_VARS = ['引擎','创作模式','生图数量','气泡开关','彩蛋开关'];
+const POLAROID_FIELDS = ['拍立得风味档位','拍立得导演风味说明','拍立得正向风味Tag','拍立得轮换文字指令','拍立得负面追加Tag'];
 const MODES = [
 {key:'单格_轮换',engine:'单格',group:'单格',icon:'🎲',short:'单格·定制轮换',label:'定制轮换 (可勾选种类)',desc:'自由勾选下方想参与轮换的载体种类！脚本按 4:3 等配比自动算好精确张数并封杀未勾选项'},
-{key:'单格_纯插图',engine:'单格',group:'单格',icon:'🖼️',short:'单格·纯插图',label:'纯插图',desc:'100% 纯净无外框单格插画/单格彩漫，关闭一切相卡、刊头与黑边 UI（约 5:2 竖主横辅）'},
+{key:'单格_推文',engine:'单格',group:'单格',icon:'🐦',short:'单格·动态推文帖',label:'动态推文帖',desc:'把剧情画面做成动态推文卡片：80%高清大图 + 极简头像红心栏 + 本人营业/损友偷拍/吃瓜号三视角配文与底部互动评论流'},
+{key:'单格_纯插图',engine:'单格',group:'单格',icon:'🖼️',short:'单格·纯插图',label:'纯插图',desc:'100% 纯净无外框单格插画/单格彩漫，关闭一切相卡、推文、刊头与黑边 UI（约 5:2 竖主横辅）'},
 {key:'单格_ADV',engine:'单格',group:'单格',icon:'🎮',short:'单格·ADV',label:'ADV台词栏',desc:'Galgame 视觉小说底部半透明台词栏专场，无圆气泡（约 5:2 端游横CG + 手游竖屏ADV双栖）'},
-{key:'单格_拍立得',engine:'单格',group:'单格',icon:'📸',short:'单格·拍立得',label:'拍立得',desc:'三窄一宽白边荧光涂鸦拍立得专场，底边手写字（约 5:2 经典竖チェキ + 宽幅横卡混排）'},
+{key:'单格_拍立得',engine:'单格',group:'单格',icon:'📸',short:'单格·拍立得',label:'拍立得',desc:'三窄一宽白边荧光涂鸦拍立得专场，双核 14 支持一键切换轻小表情 / 浓Emo / 纯无字三档款式'},
 {key:'单格_明信片',engine:'单格',group:'单格',icon:'✉️',short:'单格·明信片',label:'明信片',desc:'四边窄白卡纪念明信片专场，角落邮戳/奇幻纹章 + 下角清晰适中字号手写寄语（约 5:2 横竖混排）'},
 {key:'单格_剧场版',engine:'单格',group:'单格',icon:'🎬',short:'单格·剧场版',label:'剧场版黑边',desc:'letterboxed 上下电影黑遮幅 + 居中白字电影台词字幕专场（宽银幕为主穿插竖特写）'},
 {key:'单格_杂志',engine:'单格',group:'单格',icon:'📕',short:'单格·杂志特刊',label:'风味杂志特刊',desc:'单格专属全题材真杂志：随剧情起八卦拱火/暧昧/燃系风味大标题 + 动态配色特色艺术字体（5:2 竖封面+横跨页）'},
 {key:'多格_轮换',engine:'多格',group:'多格',icon:'🎲',short:'漫画·定制轮换',label:'定制轮换 (可勾选)',desc:'自由勾选下方想穿插的多格载体页！默认按 4:3 配比在漫画中穿插所选载体页，未勾选项严禁出现'},
 {key:'多格_纯漫画',engine:'多格',group:'多格',icon:'📖',short:'漫画·纯漫画',label:'纯漫画',desc:'100% 纯正黑白沟槽漫画分格与气泡，彻底关闭拍立得、明信片等外置载体'},
-{key:'多格_拍立得',engine:'多格',group:'多格',icon:'📸',short:'漫画·拍立得集',label:'拍立得集',desc:'整话每页均为 2~3 张白边拍立得相卡叠放连拍拼贴 + 底边荧光手写字专场'},
+{key:'多格_拍立得',engine:'多格',group:'多格',icon:'📸',short:'漫画·拍立得集',label:'拍立得集',desc:'整话每页均为 2~3 张白边拍立得相卡叠放连拍拼贴 + 底边手写字专场（双核 14 同步联动拍立得三档）'},
 {key:'多格_明信片',engine:'多格',group:'多格',icon:'✉️',short:'漫画·明信片集',label:'明信片集',desc:'整话每页均为 2~3 张四边窄白卡明信片错落陈列 + 清晰适中字号手写寄语专场'},
 ];
-const SINGLE_MIX_CATALOG = [
-{id:'polaroid',icon:'📸',short:'拍立得',wl:'①拍立得荧光涂鸦相卡(polaroid photo)',bl:'①拍立得相卡(polaroid photo)'},
+const POLAROID_TIERS = [
+{key:'轻小表情',label:'✨ 轻小表情',toast:'✨轻小表情+字（清爽默认）'},
+{key:'浓Emo贴纸',label:'💖 浓Emo',toast:'💖浓JK·Emo多表情贴纸+字'},
+{key:'纯净无字',label:'🤍 纯无字',toast:'🤍纯净无字无涂鸦白框'},
+];
+const POLAROID_TIER_KEYS = POLAROID_TIERS.map(t => t.key);
+const CLASSIC_SINGLE_IDS = ['polaroid','postcard','movie','adv','magazine','funframe'];
+const SINGLE_MIX_COMMON_TAIL = [
 {id:'postcard',icon:'✉️',short:'明信片',wl:'②特典纪念明信片(postcard)',bl:'②纪念明信片(postcard)'},
 {id:'movie',icon:'🎬',short:'电影黑边',wl:'③剧场版电影黑遮幅(letterboxed)',bl:'③电影黑遮幅(letterboxed)'},
 {id:'adv',icon:'🎮',short:'ADV底栏',wl:'④视觉小说事件CG底部台词栏(visual novel cg, dialogue box)',bl:'④视觉小说ADV台词栏(dialogue box)'},
 {id:'magazine',icon:'📕',short:'风味杂志',wl:'⑤全题材主编风味杂志封面/宽幅画报(fake magazine cover)',bl:'⑤杂志封面刊头(magazine cover)'},
 {id:'funframe',icon:'✨',short:'大头贴/雾面',wl:'⑥大头贴贴纸框(purikura)或取景框/起雾玻璃划字',bl:'⑥大头贴/取景框/雾面划字(purikura/viewfinder)'},
+];
+const SINGLE_MIX_CATALOG_V8 = [
+{id:'polaroid',icon:'📸',short:'拍立得',wl:'①拍立得荧光涂鸦相卡(polaroid photo)',bl:'①拍立得相卡(polaroid photo)'},
+...SINGLE_MIX_COMMON_TAIL,
+];
+const SINGLE_MIX_CATALOG = [
+{id:'polaroid',icon:'📸',short:'拍立得',wl:'①拍立得相卡(polaroid photo)',bl:'①拍立得相卡(polaroid photo)'},
+...SINGLE_MIX_COMMON_TAIL,
+{id:'tweet',icon:'🐦',short:'动态推文帖',wl:'⑦动态推文社交帖卡片(fake phone screenshot, social media post)',bl:'⑦动态推文社交帖卡片(social media post)'},
 ];
 const MANGA_MIX_CATALOG = [
 {id:'m_polaroid',icon:'📸',short:'拍立得拼贴页',wl:'①整页多格拍立得连拍拼贴页(或单幅拍立得高潮页)',bl:'①拍立得相卡页(polaroid photo)'},
@@ -5894,21 +5921,81 @@ const RATIO_TIERS = [
 ];
 const MODE_MAP = new Map(MODES.map(m => [m.key,m]));
 const gateRuleWeakCache = new WeakMap();
+function capabilities(gen) {
+return {
+magazine:gen >= 5,
+mix:gen >= 8,
+polaroidStyle:gen === 14,
+tweet:gen === 14,
+};
+}
+function getSingleCatalog(gen) {
+return gen === 14 ? SINGLE_MIX_CATALOG :SINGLE_MIX_CATALOG_V8;
+}
+function buildPolaroidFlavorVars(tierKey) {
+if (tierKey === '浓Emo贴纸') {
+return {
+'拍立得风味档位':'浓Emo贴纸',
+'拍立得导演风味说明':'【当前拍立得款式：💖浓JK·Emo满贴纸落书】启用日系JKチェキ直闪与微暖角漏光氛围，边框与角落大胆布置丰富的彩色丙烯马克笔落书涂鸦（猫耳胡须/小翅膀/闪星涂鸦框线）、多个俏皮emoji表情贴纸与颜文字点缀（避开遮挡瞳孔）；开启文字时底边手写字走日系JK私密手账落书感（略带青春emo余韵、傲娇口嫌体正直碎碎念或心动打卡句）',
+'拍立得正向风味Tag':'Japanese JK deco cheki style, direct camera flash, subtle nostalgic warm corner light leak, abundant colorful acrylic marker doodles, playful emoji stickers, kaomoji, drawn cat ears, drawn whiskers, tiny hearts and sparkles,',
+'拍立得轮换文字指令':'开启文字时在主串尾写 `, chinese text, text. Text: 6~14字JK落书手写短句`，焦点 1 槽尾接纯英文零引号句 `. Colorful acrylic marker handwritten deco script surrounded by playful emoji stickers and cute doodles on the wide bottom white polaroid margin. Text: 6~14字JK落书手写短句`',
+'拍立得负面追加Tag':'barcode',
+};
+}
+if (tierKey === '纯净无字') {
+return {
+'拍立得风味档位':'纯净无字',
+'拍立得导演风味说明':'【当前拍立得款式：🤍纯净无字纯白框】100% 保持极简干净的三窄一宽纯白拍立得相纸外框与清透原画，严禁添加任何荧光涂鸦、小表情贴纸、猫耳胡须，且拍立得底边 100% 严禁写任何文字或 Text:',
+'拍立得正向风味Tag':'clean minimalist plain white polaroid border without any doodles or stickers,',
+'拍立得轮换文字指令':'⚠️当前拍立得已锁定【纯净无字版】！即使本轮其他载体有文字，凡抽中拍立得相卡时 100% 严禁写 `chinese text / Text:`，且该图全员 `<uc>` 必加 `text, chinese text, english text`',
+'拍立得负面追加Tag':'doodles, stickers, emoji, drawn heart, drawn cat ears, drawn whiskers, neon doodles, text, chinese text, english text',
+};
+}
+return {
+'拍立得风味档位':'轻小表情',
+'拍立得导演风味说明':'【当前拍立得款式：✨轻小表情+手写字（现款清爽默认）】画面主体保持 100% 清透干净原画质感（严禁加胶片颗粒、严禁往人物脸上涂猫胡须或贴满屏贴纸！），仅在底边宽白框或右下角空隙处轻巧点缀 1~2 个发光荧光小简笔图案（如发光小兔线稿、双闪小星✧或小爱心）+ 底边发光手写短句',
+'拍立得正向风味Tag':'subtle minimal glowing neon marker doodle accent in the lower corner margin, tiny drawn sparkles,',
+'拍立得轮换文字指令':'开启文字时在主串尾写 `, chinese text, text. Text: 6~14字手写短句`，焦点 1 槽尾接纯英文零引号句 `. Glowing neon handwritten script with a tiny cute corner doodle accent on the wide bottom white polaroid margin. Text: 6~14字手写短句`',
+'拍立得负面追加Tag':'cluttered stickers, heavy film grain, drawn whiskers on face',
+};
+}
+function enforceTweetDualMixRule(mixObj,gen = 14) {
+if (!mixObj || !Array.isArray(mixObj.sCarriers)) return mixObj;
+const allowed = new Set(getSingleCatalog(gen).map(c => c.id));
+mixObj.sCarriers = [...new Set(mixObj.sCarriers.filter(id => allowed.has(id)))];
+if (mixObj.sCarriers.includes('tweet')) {
+if (gen !== 14 || mixObj.sBase || mixObj.sCarriers.length !== 2) {
+mixObj.sCarriers = mixObj.sCarriers.filter(id => id !== 'tweet');
+if (!mixObj.sBase && mixObj.sCarriers.length === 0) mixObj.sBase = true;
+}
+}
+return mixObj;
+}
+function isValidTweetMix(mixObj,gen = 14) {
+if (!mixObj || !Array.isArray(mixObj.sCarriers)) return false;
+const allowed = new Set(getSingleCatalog(gen).map(c => c.id));
+const ids = [...new Set(mixObj.sCarriers)];
+if (ids.length !== mixObj.sCarriers.length || ids.some(id => !allowed.has(id))) return false;
+if (!mixObj.sBase && ids.length === 0) return false;
+if (!ids.includes('tweet')) return true;
+return gen === 14 && !mixObj.sBase && ids.length === 2;
+}
 function defaultMixPref() {
 return {
 sBase:true,
-sCarriers:['polaroid','postcard','movie','adv','magazine','funframe'],
+sCarriers:CLASSIC_SINGLE_IDS.slice(),
 sRatio:'4:3',
 mBase:true,
 mCarriers:['m_polaroid','m_postcard','m_movie'],
 mRatio:'4:3',
 };
 }
-function buildMixVariablesAndPreview(totalCountNum,mix) {
+function buildMixVariablesAndPreview(totalCountNum,mix,gen = 8) {
 const N = clampInt(totalCountNum,1,30,7);
+const sCatalog = getSingleCatalog(gen);
 const sTier = RATIO_TIERS.find(r => r.key === mix.sRatio) || RATIO_TIERS[1];
-const sPicked = SINGLE_MIX_CATALOG.filter(c => mix.sCarriers.includes(c.id));
-const sBanned = SINGLE_MIX_CATALOG.filter(c => !mix.sCarriers.includes(c.id));
+const sPicked = sCatalog.filter(c => mix.sCarriers.includes(c.id));
+const sBanned = sCatalog.filter(c => !mix.sCarriers.includes(c.id));
 let sPlainCnt = 0;
 let sCarrierCnt = 0;
 let sQuotaText = '';
@@ -6003,6 +6090,10 @@ meta = {id,isGate:true,rule,tMode,tBub};
 gateRuleWeakCache.set(item,meta);
 return meta;
 }
+function effectiveBubble(st,targetMode = st?.mode) {
+const style = st?.polaroidStyle ?? st?.polStyle;
+return (targetMode === '单格_拍立得' && style === '纯净无字') ? '关' :st.bubble;
+}
 function evalGateMeta(meta,currentEnabled,st) {
 if (!meta.isGate) return currentEnabled;
 const r = meta.rule;
@@ -6017,12 +6108,20 @@ if (r === 'sbub_on') return st.engine === '单格' && st.bubble === '开' && st.
 if (r === 'sbub_off') return st.engine === '单格' && st.bubble === '关' && st.mode !== '单格_ADV';
 if (r === 'egg_on') return st.egg === '开';
 if (r === 'egg_off') return st.egg === '关';
-if (meta.tBub) return st.mode === meta.tMode && st.bubble === meta.tBub;
+if (meta.tBub) {
+const effBub = effectiveBubble(st,meta.tMode);
+return st.mode === meta.tMode && effBub === meta.tBub;
+}
 if (meta.tMode) return st.mode === meta.tMode;
 return currentEnabled;
 }
 function detectContainerGen(entriesArr,entry0Content) {
 if (!Array.isArray(entriesArr)) return 0;
+const hasTweetGate = entriesArr.some(x => x && typeof x.id === 'string' && x.id.startsWith('zhjgate__smode_bub_单格_推文_'));
+const hasPolVar = typeof entry0Content === 'string' && POLAROID_FIELDS.some(k => entry0Content.includes(SV_OPEN + k + '::'));
+if (hasTweetGate || hasPolVar || (typeof entry0Content === 'string' && /pri双核全体验\s*14\b/.test(entry0Content))) {
+return 14;
+}
 if (typeof entry0Content === 'string' && entry0Content.indexOf(SV_OPEN + '单格允许载体白名单::') !== -1) {
 return /pri双核全体验\s*9\b/.test(entry0Content) ? 9 :8;
 }
@@ -6032,13 +6131,13 @@ if (entriesArr.some(x => x && typeof x.id === 'string' && x.id.startsWith('zhjga
 return 2;
 }
 const engines = {s:'单格',m:'多格'};
-const catalogs = {s:SINGLE_MIX_CATALOG,m:MANGA_MIX_CATALOG};
 const mixKeys = scope => ['轮换配比说明','允许载体白名单','禁用载体黑名单'].map(suffix => engines[scope] + suffix);
-const fields = [...REQUIRED_DUAL_VARS,'高潮页数量',...mixKeys('s'),...mixKeys('m')];
+const MIX_FIELDS = [...mixKeys('s'),...mixKeys('m')];
+const ALL_FIELDS = [...REQUIRED_DUAL_VARS,'高潮页数量',...MIX_FIELDS,...POLAROID_FIELDS];
 const invalid = '双核配置或互斥组不完整，已暂停写入。请在智绘姬检查后刷新。';
 function readFields(content) {
 const slots = new Map();
-for (const key of fields) {
+for (const key of ALL_FIELDS) {
 const prefix = SV_OPEN + key + '::';
 const pos = content.indexOf(prefix);
 if (pos < 0) continue;
@@ -6068,7 +6167,11 @@ return content;
 }
 function validGroups(groups,gen) {
 if (groups.size !== 17) return false;
-const modes = MODES.filter(m => gen >= 5 || m.key !== '单格_杂志').flatMap(m =>
+const cap = capabilities(gen);
+const modes = MODES.filter(m =>
+(cap.magazine || m.key !== '单格_杂志') &&
+(cap.tweet || m.key !== '单格_推文')
+).flatMap(m =>
 m.engine === '多格' || m.key === '单格_ADV' ? ['mode_' + m.key] :
 ['smode_bub_' + m.key + '_开','smode_bub_' + m.key + '_关']);
 const pair = ['eng_单格','eng_多格'];
@@ -6097,9 +6200,15 @@ if (enabled !== gate.enabled) changes.push({item:gate.item,key:'enabled',value:e
 if (selected.size !== 17) throw new Error(invalid);
 return changes;
 }
-function readMix(slots,count,pref) {
+const ORIG_V14_S_WHITE = '①拍立得相卡(polaroid photo)、②特典纪念明信片(postcard)、③剧场版电影黑遮幅(letterboxed)、④视觉小说事件CG底部台词栏(visual novel cg, dialogue box)、⑤全题材主编风味杂志封面/宽幅画报(fake magazine cover)、⑥大头贴贴纸框(purikura)或取景框/起雾玻璃划字（仅限从这 6 种经典装帧载体中选取！）';
+const ORIG_V14_S_BLACK = '⑦动态推文社交帖卡片(social media post / social network)，以及烫金闪卡框(ornate border)（推文帖不进常规原画轮换与≥3载体混拼，当前本轮 100% 严禁出现！）';
+const ORIG_V14_M_WHITE = '①整页多格拍立得连拍拼贴页(或单幅拍立得高潮页)、②整页多格明信片旅途集锦页(或单幅明信片高潮页)、③电影上下黑遮幅(letterboxed)宽银幕高潮页（仅限从这 3 种载体页中选取！）';
+const ORIG_V14_M_BLACK = '无未勾选多格载体（永久禁用烫金闪卡框 ornate border 与杂志刊头）';
+function readMix(slots,count,pref,gen = 8) {
 const mix = defaultMixPref();
 const custom = [];
+const sCatalog = getSingleCatalog(gen);
+const catalogs = {s:sCatalog,m:MANGA_MIX_CATALOG};
 for (const scope of ['s','m']) {
 const [q,w,b] = mixKeys(scope);
 const quota = slots.get(q).value;
@@ -6111,13 +6220,22 @@ mix[scope + 'Carriers'] = ids;
 mix[scope + 'Base'] = !quota.startsWith('本轮已关闭');
 mix[ratio] = RATIO_TIERS.find(t => quota.includes(t.key))?.key ||
 RATIO_TIERS.find(t => t.key === pref?.[ratio])?.key || '4:3';
-const vars = buildMixVariablesAndPreview(count,mix).vars;
-const initialList = ids.length === catalogs[scope].length && black.startsWith('无（当前已勾选全部');
-const original = initialList &&
-(scope === 's' ? /^本轮共 \d+ 张图，严格按 4:3 黄金炫技比输出：\d+ 张【纯净无框原画】主力底盘 \+ \d+ 张从下方【单格允许载体白名单】中轮换穿插（所选载体尽量互不重样、打散穿插不连刷！）$/ :
-/^以基准 \d+ 页计，严格按 4:3 黄金炫技比输出：\d+ 页【常规黑白沟槽漫画切法】主力底盘 \+ \d+ 页从下方【多格允许载体白名单】中轮换穿插（若长文阶梯扩页则同比例分配，载体页打散不连刷！）$/).test(quota);
-const generated = quota === vars[q] && (initialList || (white === vars[w] && black === vars[b]));
-if (!original && !generated) custom.push(scope);
+const vars = buildMixVariablesAndPreview(count,mix,gen).vars;
+const origQuotaRe = scope === 's'
+? /^本轮共 \d+ 张图，严格按 4:3 黄金炫技比输出：\d+ 张【纯净无框原画】主力底盘 \+ \d+ 张从下方【单格允许载体白名单】中轮换穿插（所选载体尽量互不重样、打散穿插不连刷！）$/
+:/^以基准 \d+ 页计，严格按 4:3 黄金炫技比输出：\d+ 页【常规黑白沟槽漫画切法】主力底盘 \+ \d+ 页从下方【多格允许载体白名单】中轮换穿插（若长文阶梯扩页则同比例分配，载体页打散不连刷！）$/;
+const quotaStandard = quota === vars[q] || origQuotaRe.test(quota);
+const v8InitialList = gen < 14 && ids.length === catalogs[scope].length && black.startsWith('无（当前已勾选全部');
+const v14InitialList = gen === 14 && (
+scope === 's'
+? (white === ORIG_V14_S_WHITE && black === ORIG_V14_S_BLACK)
+:(white === ORIG_V14_M_WHITE && black === ORIG_V14_M_BLACK)
+);
+const exactGenerated = white === vars[w] && black === vars[b];
+const validMix = scope === 's' ? isValidTweetMix(mix,gen) :(mix.mBase || ids.length > 0);
+if (!validMix || !quotaStandard || !(v8InitialList || v14InitialList || exactGenerated)) {
+custom.push(scope);
+}
 }
 return {mix,custom};
 }
@@ -6150,6 +6268,7 @@ if (!center || center.enabled !== true || (center.triggerMode != null && center.
 const content = center.content;
 const slots = readFields(content);
 const gen = detectContainerGen(entries,content);
+const cap = capabilities(gen);
 if (!slots || gen < 4 || !validGroups(groups,gen) || !REQUIRED_DUAL_VARS.every(k => slots.has(k))) return {error:invalid};
 const value = k => slots.get(k)?.value;
 const engine = value('引擎');
@@ -6158,40 +6277,96 @@ const egg = value('彩蛋开关');
 const bubble = value('气泡开关');
 const count = Number(value('生图数量'));
 const climax = slots.has('高潮页数量') ? Number(value('高潮页数量')) :null;
-if (!MODE_MAP.has(mode) || MODE_MAP.get(mode).engine !== engine || (gen < 5 && mode === '单格_杂志') ||
+if (!MODE_MAP.has(mode) || MODE_MAP.get(mode).engine !== engine ||
+(!cap.magazine && mode === '单格_杂志') ||
+(!cap.tweet && mode === '单格_推文') ||
 !['开','关'].includes(egg) || !['开','关'].includes(bubble) ||
 !Number.isInteger(count) || count < 1 || count > 30 ||
 (climax !== null && (!Number.isInteger(climax) || climax < 0))) return {error:invalid};
-const mixCount = fields.slice(6).filter(k => slots.has(k)).length;
-if ((gen >= 8 && (mixCount !== 6 || climax === null)) || (gen < 8 && mixCount)) return {error:invalid};
-const state = {gen,engine,mode,bubble,egg,count,climax,activeEntries,totalEntries:entries.length,
-...(gen >= 8 ? readMix(slots,count,pref) :{mix:null,custom:[]})};
+const mixCount = MIX_FIELDS.filter(k => slots.has(k)).length;
+const polCount = POLAROID_FIELDS.filter(k => slots.has(k)).length;
+if ((cap.mix && (mixCount !== 6 || climax === null)) || (!cap.mix && mixCount)) return {error:invalid};
+if ((cap.polaroidStyle && polCount !== 5) || (!cap.polaroidStyle && polCount)) return {error:invalid};
+let polaroidStyle = null;
+let polaroidCustom = false;
+if (cap.polaroidStyle) {
+polaroidStyle = value('拍立得风味档位');
+if (!POLAROID_TIER_KEYS.includes(polaroidStyle)) return {error:invalid};
+const expectedPol = buildPolaroidFlavorVars(polaroidStyle);
+polaroidCustom = POLAROID_FIELDS.some(k => value(k) !== expectedPol[k]);
+}
+const state = {
+gen,engine,mode,bubble,egg,count,climax,activeEntries,totalEntries:entries.length,
+polaroidStyle,polaroidCustom,
+...(cap.mix ? readMix(slots,count,pref,gen) :{mix:null,custom:[]}),
+};
 state.repairs = syncContainerGatesFromEntry0(gates,state).length;
 return {center,id:center.id,content,slots,gates,state};
 }
-function changeMix(mix,scope,value) {
-const pool = catalogs[scope].map(c => c.id);
+function changeMix(mix,scope,value,gen = 8) {
+const cap = capabilities(gen);
+const sCatalog = getSingleCatalog(gen);
+const pool = scope === 's' ? sCatalog.map(c => c.id) :MANGA_MIX_CATALOG.map(c => c.id);
+const classicSingle = CLASSIC_SINGLE_IDS.slice();
 const base = scope + 'Base',list = scope + 'Carriers',ratio = scope + 'Ratio';
-const ids = mix[list];
-if (value === 'base') mix[base] = !mix[base];
-else if (value === 'all' || value === 'reset') {
+const ids = mix[list].slice();
+if (scope === 's' && value === 'tweet_dual') {
+if (!cap.tweet) throw new Error('当前预设不含推文双拼能力，请导入并选中「pri双核全体验14」。');
+const partner = ids.find(id => id !== 'tweet' && classicSingle.includes(id)) || 'polaroid';
+mix.sBase = false;
+mix.sCarriers = [partner,'tweet'];
+} else if (value === 'base') {
+mix[base] = !mix[base];
+if (scope === 's' && mix.sBase) enforceTweetDualMixRule(mix,gen);
+} else if (value === 'all' || value === 'reset') {
 mix[base] = true;
-mix[list] = pool;
+mix[list] = scope === 's' ? classicSingle :pool.slice();
 if (value === 'reset') mix[ratio] = '4:3';
 } else if (value === 'plain') {
 mix[base] = true;
 mix[list] = [];
 } else if (value === 'carriers') {
 mix[base] = false;
-if (!ids.length) mix[list] = scope === 's' ? ['polaroid','magazine','postcard'] :['m_polaroid','m_postcard'];
+if (scope === 's') {
+const clean = ids.filter(id => id !== 'tweet' && classicSingle.includes(id));
+mix.sCarriers = clean.length ? clean :['polaroid','magazine','postcard'];
+} else if (!ids.length) {
+mix[list] = ['m_polaroid','m_postcard'];
+}
+} else if (scope === 's' && value === 'tweet') {
+if (!cap.tweet) throw new Error('当前预设不含动态推文帖载体，请导入并选中「pri双核全体验14」。');
+if (ids.includes('tweet')) {
+mix.sCarriers = ids.filter(id => id !== 'tweet');
+} else {
+const partner = ids.find(id => id !== 'tweet' && classicSingle.includes(id)) || 'polaroid';
+mix.sBase = false;
+mix.sCarriers = [partner,'tweet'];
+}
 } else if (pool.includes(value)) {
+if (scope === 's' && ids.includes('tweet')) {
+if (ids.includes(value)) {
+throw new Error('推文双拼必须保留 1 个搭档载体；若要单看推文请切换「单格·动态推文帖」。');
+}
+mix.sBase = false;
+mix.sCarriers = [value,'tweet'];
+} else {
 mix[list] = ids.includes(value) ? ids.filter(id => id !== value) :[...ids,value];
-} else if (RATIO_TIERS.some(t => t.key === value)) mix[ratio] = value;
-else throw new Error('无法识别该轮换选项。');
-if (!mix[base] && !mix[list].length) throw new Error('至少需保留 1 种画面类型开启，请先选择底图或载体。');
+}
+} else if (RATIO_TIERS.some(t => t.key === value)) {
+mix[ratio] = value;
+} else {
+throw new Error('无法识别该轮换选项。');
+}
+if (scope === 's') {
+enforceTweetDualMixRule(mix,gen);
+if (!isValidTweetMix(mix,gen)) throw new Error('至少需保留 1 种画面类型开启，请先选择底图或载体。');
+} else if (!mix[base] && !mix[list].length) {
+throw new Error('至少需保留 1 种画面类型开启，请先选择底图或载体。');
+}
 }
 function plan(target,{kind,value,scope}) {
 const {state,slots,content,center,gates} = target;
+const cap = capabilities(state.gen);
 const next = {...state};
 const patch = {};
 const maxClimax = count => Math.ceil(count / 2);
@@ -6201,20 +6376,28 @@ return Math.max(min,Math.min(max,value));
 };
 if (kind === 'mode') {
 if (!MODE_MAP.has(value)) throw new Error(invalid);
-if (value === '单格_杂志' && state.gen < 5) throw new Error('当前预设不含杂志条目，请导入并选中「pri双核全体验9」。');
+if (value === '单格_杂志' && !cap.magazine) throw new Error('当前预设不含杂志条目，请导入并选中「pri双核全体验9」或「14」。');
+if (value === '单格_推文' && !cap.tweet) throw new Error('当前预设不含动态推文帖条目，请导入并选中「pri双核全体验14」。');
 patch['引擎'] = next.engine = MODE_MAP.get(value).engine;
 patch['创作模式'] = next.mode = value;
 } else if (kind === 'bubble' || kind === 'egg') {
 patch[kind === 'bubble' ? '气泡开关' :'彩蛋开关'] = next[kind] = state[kind] === '开' ? '关' :'开';
+} else if (kind === 'polaroid') {
+if (!cap.polaroidStyle) throw new Error('当前预设不含拍立得三档款式，请导入并选中「pri双核全体验14」。');
+if (!POLAROID_TIER_KEYS.includes(value)) throw new Error('无法识别该拍立得款式。');
+const polVars = buildPolaroidFlavorVars(value);
+for (const key of POLAROID_FIELDS) patch[key] = polVars[key];
+next.polaroidStyle = value;
+next.polaroidCustom = false;
 } else if (kind === 'count') {
 patch['生图数量'] = next.count = integer(1,30);
 } else if (kind === 'climax' && state.engine === '多格' && state.climax !== null) {
 patch['高潮页数量'] = integer(0,maxClimax(state.count));
 } else if (kind === 'mix' && state.mix && ['s','m'].includes(scope) && state.mode === engines[scope] + '_轮换') {
 if (state.custom.includes(scope) && value !== 'reset') throw new Error('当前为自定义配方，请先确认恢复默认。');
-next.mix = {...state.mix};
-changeMix(next.mix,scope,value);
-const vars = buildMixVariablesAndPreview(state.count,next.mix).vars;
+next.mix = {...state.mix,sCarriers:state.mix.sCarriers.slice(),mCarriers:state.mix.mCarriers.slice()};
+changeMix(next.mix,scope,value,state.gen);
+const vars = buildMixVariablesAndPreview(state.count,next.mix,state.gen).vars;
 for (const key of mixKeys(scope)) patch[key] = vars[key];
 } else if (kind !== 'repair') throw new Error(invalid);
 if ((kind === 'count' || kind === 'mode') && next.engine === '多格' && state.climax > maxClimax(next.count)) {
@@ -6222,7 +6405,7 @@ patch['高潮页数量'] = maxClimax(next.count);
 }
 if (next.count !== state.count && state.mix) {
 if (state.custom.length) throw new Error('检测到自定义轮换配比。请先检查对应轮换池，以免覆盖作者的配方。');
-const vars = buildMixVariablesAndPreview(next.count,state.mix).vars;
+const vars = buildMixVariablesAndPreview(next.count,state.mix,state.gen).vars;
 for (const s of ['s','m']) patch[mixKeys(s)[0]] = vars[mixKeys(s)[0]];
 }
 const updated = replaceValues(content,slots,patch);
@@ -6230,9 +6413,10 @@ const changes = syncContainerGatesFromEntry0(gates,next);
 if (updated !== content) changes.unshift({item:center,key:'content',value:updated});
 return {changes,mix:kind === 'mix' ? next.mix :null};
 }
-return {MODES,SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,defaultMixPref,
-buildMixVariablesAndPreview,parseGateMeta,evalGateMeta,detectContainerGen,
-syncContainerGatesFromEntry0,inspect,plan};
+return {MODES,POLAROID_TIERS,SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,
+capabilities,getSingleCatalog,buildPolaroidFlavorVars,enforceTweetDualMixRule,isValidTweetMix,
+defaultMixPref,buildMixVariablesAndPreview,parseGateMeta,effectiveBubble,evalGateMeta,
+detectContainerGen,syncContainerGatesFromEntry0,inspect,plan};
 })();
 const DirectorControls = (() => {
 const SCHEMA_KEY = 'zhj_director_schema';
@@ -6841,7 +7025,10 @@ return (!selected || selected === presetName) &&
 }
 const dualCoreAdapter = {
 id:'dual-core',
-matches:entries => entries.some(e => typeof e?.id === 'string' && e.id.startsWith('zhjgate__')),
+matches:entries => entries.some(e =>
+(typeof e?.id === 'string' && e.id.startsWith('zhjgate__')) ||
+(typeof e?.content === 'string' && e.content.includes('{@' + 'setvar::拍立得风味档位::') && e.content.includes('{@' + 'setvar::引擎::'))
+),
 inspect:DirectorDualCore.inspect,
 plan:DirectorDualCore.plan,
 };
@@ -7018,7 +7205,7 @@ cat:'全局原理',
 icon:'🎨',
 short:'全局架构与状态灯',
 title:'双核导演台工作原理 & 状态灯诊断',
-effect:'一键联动控制智绘姬（st-chatu8）双核主预设的单/多格引擎、11 种视觉载体模式、自选轮换混搭池、文字气泡、彩蛋及生图张数，实时生效无需进插件后台翻条目。',
+effect:'一键联动控制智绘姬（st-chatu8）双核主预设的单/多格引擎、12 种视觉载体模式（含双核 14 动态推文帖与拍立得三档）、自选轮换混搭池、文字气泡、彩蛋及生图张数，实时生效无需进插件后台翻条目。',
 mech:[
 '【恒定 46 条消息 · 省 ~4.5 万 Token】：脚本直接拨动预设内 zhjgate__ 条目的物理启用开关（enabled = true/false）。被禁用的条目发送 0 Token，在不删减任何发色词库与导演思维链的前提下彻底消灭 Token 膨胀。',
 '【三色状态灯诊断】：🟢 绿灯代表已连上「双核9」且 46 条消息精准就绪；🟠 橙灯代表连上了旧版双核（升到双核9可解锁自选混搭池）；🟡 黄灯代表智绘姬当前未导入或未选中双核预设。',
@@ -7045,7 +7232,7 @@ key:'engine_single',
 cat:'单格引擎',
 icon:'🖼️',
 short:'单格插图引擎总览',
-title:'单格插图引擎（7 档模式）总说明',
+title:'单格插图引擎（8 档模式）总说明',
 effect:'每一张 <image> 均生成独立成幅的单张高质量画面（非黑白分格漫画页），专注单幅光影构图、表情细节与特色载体包装。',
 mech:[
 '【约 5:2 竖主横辅呼吸画幅】：默认以更贴合人物特写与双人互动的竖构图为主力，在开阔大场景或多人同框时穿插宽幅横图，告别单调呆板。',
@@ -7066,6 +7253,20 @@ mech:[
 '【精确整数配额 + 黑名单封杀】：脚本按当前生图张数与配比（默认 4:3）直接算出精确张数写入 [#00] 白名单，同时把你点灭未选的载体点名写入黑名单严禁出现，要求模型将不同载体打散穿插、禁止同一种载体连刷。',
 ],
 tip:'很适合只勾选「无框原画 + 风味杂志 + 拍立得」做日常恋爱/都市剧情，既有原画叙事又有抓拍与特刊惊喜！',
+},
+{
+key:'mode_单格_推文',
+cat:'单格引擎',
+icon:'🐦',
+short:'单格·动态推文帖',
+title:'单格·动态推文 / SNS 社交帖卡片专场（双核 14 新增）',
+effect:'把剧情画面做成高活人感的推特/社交动态卡片：80%高清剧情大图 + 极简头像点赞栏 + 本人营业/损友偷拍/吃瓜号三视角鲜活配文，并支持图鉴无侵入拼接底部角色评论区！',
+mech:[
+'【全景别通吃 + 奇幻防穿帮】：兼容抓拍、偷拍、双人合照与自拍（约 5:2 竖推文卡主力 + 横晒图穿插）；奇幻古风剧本自动转译为公会情报板热帖卡，不冒现代手机栏。',
+'【底部 <sns_replies> 无缝评论流】：图鉴自动捕获 LLM 输出的 <sns_replies> 并在图片下方原地拼接无头像 1:1 推特评论区（横竖自动锁宽 + 底边吸色昼夜自适应），不修改智绘姬也不压损原图。',
+'【双拼限流锁】：单格轮换中推文载体仅允许无原画底盘的纯双载体混拼（推文 + 另 1 种载体），绝不混进普通原画轮换或 ≥3 载体大杂烩。',
+],
+tip:'日常互动、傲娇打脸、校园恋爱或吃瓜修罗场开「动态推文帖」节目效果直接拉满！',
 },
 {
 key:'mode_单格_纯插图',
@@ -7277,6 +7478,20 @@ mech:[
 tip:'日常单轮聊天推荐 4~7 张/页兼顾速度与丰富度；超长重头戏可拉到 8~15 张/页过足瘾。',
 },
 {
+key:'ctrl_polaroid',
+cat:'全局开关与数量',
+icon:'📸',
+short:'拍立得三档款式',
+title:'📸 拍立得三档款式（✨轻小表情 / 💖浓Emo / 🤍纯无字）详解',
+effect:'精细控制所有拍立得画面（单格拍立得专场、多格拍立得集及定制轮换抽中的拍立得）的涂鸦贴纸浓度与无字状态（双核 14 专属）。',
+mech:[
+'【✨ 轻小表情（清爽默认）】：保持人物与背景干净清透，仅在底边白框点缀 1~2 个荧光小简笔与手写短句。',
+'【💖 浓Emo（JK满贴纸落书）】：日系 JK チェキ直闪漏光 + 丰富丙烯笔涂鸦、猫耳胡须、Emoji 贴纸与手账落书字。',
+'【🤍 纯无字（独立静音档）】：100% 零字零涂鸦纯白框；在单格拍立得专场自动切入无字门控（不改你的全局气泡开关），在定制轮换里仅拍立得无字、不影响同轮其他载体出字。',
+],
+tip:'日常挂「✨ 轻小表情」最百搭，校园/辣妹卡随时切「💖 浓Emo」，想存极简白框拍立得切「🤍 纯无字」。',
+},
+{
 key:'ctrl_climax',
 cat:'全局开关与数量',
 icon:'★',
@@ -7302,10 +7517,16 @@ if (['mix_pool','mix_ratio','mode_单格_轮换','mode_多格_轮换'].includes(
 if (!st.mix) return '当前版本没有自选混搭池。';
 const manga = helpKey.startsWith('mode_') ? helpKey === 'mode_多格_轮换' :st.engine === '多格';
 if (st.custom.includes(manga ? 'm' :'s')) return '当前使用自定义配方，已暂停自动重算。';
-const preview = buildMixVariablesAndPreview(st.count,st.mix);
+const preview = buildMixVariablesAndPreview(st.count,st.mix,st.gen);
 return manga ? preview.mPreview :preview.sPreview;
 }
-if (helpKey === 'ctrl_bubble') return '气泡及画面文字 · ' + st.bubble;
+if (helpKey === 'ctrl_polaroid') {
+return st.polaroidStyle ? `📸 当前拍立得款式：${st.polaroidStyle}${st.polaroidCustom ? '（含自定义风味词）' :''}` :'当前预设为旧版双核，不含拍立得三档变量。';
+}
+if (helpKey === 'ctrl_bubble') {
+const muted = st.mode === '单格_拍立得' && st.polaroidStyle === '纯净无字' && st.bubble === '开';
+return '气泡及画面文字 · ' + st.bubble + (muted ? '（当前单格拍立得由「纯净无字」自动静默）' :'');
+}
 if (helpKey === 'ctrl_egg') return '末尾彩蛋 · ' + st.egg;
 if (helpKey === 'ctrl_climax' && st.climax === null) return '当前版本未提供高潮页数量变量。';
 if (helpKey === 'ctrl_count') {
@@ -7348,7 +7569,7 @@ cleanupDirector();
 const quick = modal.querySelector('#fg_status_director_quick');
 const pane = modal.querySelector('#fg_pane_director');
 const quickFeedback = modal.querySelector('#fg_director_quick_feedback');
-const {MODES,SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,buildMixVariablesAndPreview} = DirectorDualCore;
+const {MODES,POLAROID_TIERS,SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,capabilities,buildMixVariablesAndPreview} = DirectorDualCore;
 const {HELP_CATALOG,HELP_INDEX_MAP,buildLiveHelpHint} = DirectorHelp;
 const GENERIC_COUNT_CHIPS = ['1','2','3','3-4'];
 const button = (action,value,label,attrs = '') =>
@@ -7375,7 +7596,7 @@ quick.innerHTML = `<div class="fg-dir-row fg-dir-head">
       <div class="fg-dir-rail" id="fg_dir_quick_bar" data-dir-show="dualExpanded">
         <div class="fg-dir-segment">${engines.map(engine => button('engine',engine,engine)).join('')}</div>
         ${engines.map(engine => `<div class="fg-dir-row" data-dir-show="${engine}">
-          ${MODES.filter(m => m.engine === engine).map(m => button('mode',m.key,m.key.split('_')[1],`title="${m.desc}"`)).join('')}
+          ${MODES.filter(m => m.engine === engine).map(m => button('mode',m.key,m.key.split('_')[1],`title="${m.desc}"${m.key === '单格_推文' ? ' data-dir-cap="tweet"' :(m.key === '单格_杂志' ? ' data-dir-cap="magazine"' :'')}`)).join('')}
         </div>`).join('')}
         ${toggles.map(([kind,,short]) => button(kind,'',short)).join('')}
       </div>
@@ -7387,11 +7608,11 @@ const mixButton = (val,name) => button('mix',val,name,`data-dir-scope="${scope}"
 return `<section class="fg-dir-mix" data-dir-show="${scope}Mix">
         <div class="fg-dir-row"><strong>${single ? '单格' :'多格'}轮换自选池</strong>${question('mix_pool')}</div>
         <div class="fg-dir-tools">
-          ${mixButton('all','全选')}${mixButton('plain','仅底图')}${mixButton('carriers',single ? '仅载体混拼' :'仅载体页混拼')}${mixButton('reset','恢复默认 4:3')}
+          ${mixButton('all','全选')}${mixButton('plain','仅底图')}${mixButton('carriers',single ? '仅载体混拼' :'仅载体页混拼')}${single ? button('mix','tweet_dual','🐦推文双拼',`data-dir-scope="${scope}" data-dir-cap="tweet"`) :''}${mixButton('reset','恢复默认 4:3')}
         </div>
         <div class="fg-dir-pool" data-dir-show="${scope}Pool">
           ${mixButton('base',single ? '纯插图底图' :'纯漫画底图')}
-          ${catalog.map(c => mixButton(c.id,c.short)).join('')}
+          ${catalog.map(c => button('mix',c.id,c.short,`data-dir-scope="${scope}"${c.id === 'tweet' ? ' data-dir-cap="tweet"' :''}`)).join('')}
         </div>
         <div data-dir-show="${scope}Ratio">
           <div class="fg-dir-row"><b>底图与载体配比</b>${question('mix_ratio')}</div>
@@ -7426,7 +7647,7 @@ pane.innerHTML = `<div class="fg-dir-top">
 `<div class="fg-dir-pair">${button('engine',engine,engine)}${question(i ? 'engine_manga' :'engine_single')}</div>`).join('')}</div>
           ${engines.map(engine => `<div class="fg-dir-modes" data-dir-show="${engine}">
             ${MODES.filter(m => m.engine === engine).map(m =>
-`<div class="fg-dir-pair">${button('mode',m.key,m.icon + ' ' + m.label,`title="${m.desc}"`)}${question('mode_' + m.key)}</div>`).join('')}
+`<div class="fg-dir-pair"${m.key === '单格_推文' ? ' data-dir-cap="tweet"' :(m.key === '单格_杂志' ? ' data-dir-cap="magazine"' :'')}>${button('mode',m.key,m.icon + ' ' + m.label,`title="${m.desc}"`)}${question('mode_' + m.key)}</div>`).join('')}
           </div>`).join('')}
           <div class="fg-dir-caption" data-dir-text="description"></div>
           ${mixDrawer('s')}${mixDrawer('m')}
@@ -7445,9 +7666,13 @@ pane.innerHTML = `<div class="fg-dir-top">
           </section>
           <section class="fg-dir-card">
             ${toggles.map(([kind,label]) => `<div class="fg-dir-top">
-              <div class="fg-dir-row"><h3>${label}</h3>${question('ctrl_' + kind)}</div>
+              <div class="fg-dir-row"><h3>${label}</h3>${question('ctrl_' + kind)}${kind === 'bubble' ? '<span class="fg-dir-badge" data-dir-show="bubMuted" hidden>纯净无字静默</span>' :''}</div>
               ${button(kind,'','',`aria-label="${label}" data-dir-text="${kind}"`)}
             </div>`).join('')}
+            <div class="fg-dir-divider" data-dir-show="polaroidStyle" hidden>
+              <div class="fg-dir-row"><b>📸 拍立得款式</b>${question('ctrl_polaroid')}<span class="fg-dir-badge" data-dir-show="polCustom" hidden>自定义风味</span></div>
+              <div class="fg-dir-pol-tiers">${POLAROID_TIERS.map(t => button('polaroid',t.key,t.label,`title="${t.toast}"`)).join('')}</div>
+            </div>
             <button type="button" class="fg-dir-link" data-dir-action="eggs"><span data-dir-text="atlasEgg"></span><b>管理彩蛋 ›</b></button>
           </section>
           <div class="fg-dir-top fg-dir-footer">
@@ -7468,6 +7693,7 @@ const genQuickBar = quick.querySelector('#fg_dir_gen_quick_bar');
 const nodes = selector => [...quick.querySelectorAll(selector),...pane.querySelectorAll(selector)];
 const labels = nodes('[data-dir-text]');
 const sections = nodes('[data-dir-show]');
+const capNodes = nodes('[data-dir-cap]');
 const buttons = nodes('[data-dir-action]');
 const inputs = nodes('[data-dir-input]');
 const collapse = buttons.find(b => b.dataset.dirAction === 'collapse');
@@ -7513,7 +7739,7 @@ const body = directory ? [...new Set(HELP_CATALOG.map(h => h.cat))].map(cat =>
          <h3>导演实战建议</h3><p>${escapeHtml(item.tip)}</p>`;
 help.innerHTML = `<section class="fg-dir-dialog">
         <header class="fg-dir-top">
-          <h2 id="fg_director_help_title">${directory ? '📚 导演台 21 项功能速查目录' :item.icon + ' ' + item.title}</h2>
+          <h2 id="fg_director_help_title">${directory ? `📚 导演台 ${size} 项功能速查目录` :item.icon + ' ' + item.title}</h2>
           ${button('close-help','','×','aria-label="关闭说明"')}
         </header>
         <div class="fg-dir-scroll" tabindex="0">${body}</div>
@@ -7672,6 +7898,8 @@ collapse.setAttribute('aria-expanded',String(!collapsed));
 collapse.setAttribute('aria-label',collapsed ? '展开预设快捷卡' :'收起预设快捷卡');
 }
 const genCountCtrl = isGen ? (view.controls || []).find(c => c.kind === 'count') :null;
+const cap = isDual ? capabilities(gen) :{magazine:false,mix:false,polaroidStyle:false,tweet:false};
+const bubMuted = isDual && cap.polaroidStyle && mode === '单格_拍立得' && view.polaroidStyle === '纯净无字' && view.bubble === '开';
 const show = {
 dualOnly:isDual || !connected,
 genOnly:isGen,
@@ -7686,7 +7914,11 @@ temporary:view.temporary,
 单格:isDual && !manga,
 多格:isDual && manga,
 climax:isDual && manga && climax !== null,
+polaroidStyle:isDual && cap.polaroidStyle,
+polCustom:isDual && Boolean(view.polaroidCustom),
+bubMuted,
 };
+for (const el of capNodes) el.hidden = !cap[el.dataset.dirCap];
 let status = view.reason || '';
 if (!status) {
 if (isDual) {
@@ -7717,7 +7949,7 @@ egg:isDual ? (view.egg === '开' ? '已开启' :'已关闭') :'',
 atlasEgg:'图鉴彩蛋注入 · ' + (eggCfg.enabled ? '已开启' :'未开启'),
 };
 if (isDual && mix) {
-const preview = buildMixVariablesAndPreview(count,mix);
+const preview = buildMixVariablesAndPreview(count,mix,gen);
 for (const s of ['s','m']) {
 const custom = view.custom.includes(s);
 show[s + 'Mix'] = mode === (s === 's' ? '单格_轮换' :'多格_轮换');
@@ -7749,6 +7981,7 @@ if (!connected) continue;
 if (kind === 'engine') selected = engine === value;
 if (kind === 'mode') selected = mode === value;
 if (kind === 'bubble' || kind === 'egg') selected = view[kind] === '开';
+if (kind === 'polaroid') selected = view.polaroidStyle === value;
 if (kind === 'count') selected = count === Number(value);
 if (kind === 'step') {
 const isCount = dirNumber === 'count';
@@ -7757,6 +7990,7 @@ b.disabled ||= Number(value) < 0 ? view[dirNumber] <= (isCount ? 1 :0) :view[dir
 if (kind === 'mix' && mix) {
 b.disabled ||= view.custom.includes(s) && value !== 'reset';
 if (value === 'base') selected = mix[s + 'Base'];
+else if (value === 'tweet_dual') selected = s === 's' && !mix.sBase && mix.sCarriers.includes('tweet') && mix.sCarriers.length === 2;
 else if (value.includes(':')) selected = mix[s + 'Ratio'] === value;
 else if (!['all','reset','plain','carriers'].includes(value)) selected = mix[s + 'Carriers'].includes(value);
 }
@@ -7850,6 +8084,8 @@ apply({kind:dirNumber,value:view[dirNumber] + Number(value)});
 } else {
 if (kind === 'mix' && value === 'reset' && view.custom.includes(scope) &&
 !topWin.confirm('恢复默认将替换当前轮换池的自定义配额和黑白名单，是否继续？')) return;
+if (kind === 'polaroid' && view.polaroidCustom &&
+!topWin.confirm('当前拍立得风味含自定义修改，切换档位将覆盖 5 项风味变量，是否继续？')) return;
 apply({kind,scope,value:kind === 'count' ? Number(value) :value});
 }
 });
@@ -9657,6 +9893,8 @@ modal.innerHTML = `
               <label><input id="fg_chatu8_regex" type="checkbox" /> 优先用智绘姬正则洗正文</label>
               <label title="纯只读监听智绘姬官方事件，绕过测试页 3 万字预览截断（不改智绘姬任何代码与设置，默认关闭）"><input id="fg_chatu8_full_reply" type="checkbox" /> 智绘姬 AI 回复看全文</label>
               <label title="不改智绘姬源码：在 NovelAI 发图出口自动恢复 Text:/teXt: 后的双换行空行、修复 .Text: 粘连，并将误拼在 Text: 后的画风/质量后缀移回 Text: 之前"><input id="fg_fix_nai_text" type="checkbox" /> NAI Text: 换行修复</label>
+              <label title="不改智绘姬：按 <sns_replies> 在原图下方无缝拼接评论区（不压原图，常态零开销）"><input id="fg_enable_sns_replies" type="checkbox" /> 推文评论区无缝拼接</label>
+              <button id="fg_clear_sns_cache_btn" type="button" class="fg-btn" style="padding:2px 8px;font-size:12px;">清推文缓存</button>
               <label><input id="fg_clean_text" type="checkbox" /> 清洗思维链/HTML</label>
             </div>
             <div class="fg-row">
@@ -11186,6 +11424,8 @@ if (typeof setChatu8FullReplyViewerEnabled === 'function') setChatu8FullReplyVie
 modal.querySelector('#fg_fix_nai_text')?.addEventListener('change',(e) => {
 cfg.fixNaiTextNewlines = e.target.checked;saveCfg();
 });
+modal.querySelector('#fg_enable_sns_replies')?.addEventListener('change',(e) => Chatu8SnsRuntime.setEnabled(e.target.checked));
+modal.querySelector('#fg_clear_sns_cache_btn')?.addEventListener('click',() => Chatu8SnsRuntime.clearCacheWithToast());
 modal.querySelector('#fg_clean_text').addEventListener('change',(e) => {
 cfg.cleanText = e.target.checked;saveCfg();runSync(true,'切换文本清洗');
 });
@@ -12654,6 +12894,7 @@ setChk('#fg_auto_select',cfg.autoSelectBook);
 setChk('#fg_chatu8_regex',cfg.useChatu8Regex !== false);
 setChk('#fg_chatu8_full_reply',cfg.chatu8FullReplyViewer === true);
 setChk('#fg_fix_nai_text',cfg.fixNaiTextNewlines !== false);
+setChk('#fg_enable_sns_replies',cfg.enableSnsReplies !== false);
 setChk('#fg_clean_text',cfg.cleanText);
 setChk('#fg_skin_filter',cfg.smartSkinFilter);
 setChk('#fg_scope_single',cfg.scopeSingleTrigger !== false);
@@ -13305,7 +13546,7 @@ try {cb({active:bundle[0] || null,bundle:bundle.slice(),reason:String(reason || 
 }
 }
 let eggLocked = false;
-let eggImageObserver = null;
+const eggSeenReqIds = new Set();
 let eggRotateTimer = null;
 let eggLastRotateAt = 0;
 let eggLastRotateSource = '';
@@ -14723,35 +14964,32 @@ if (!eggCfg.enabled || !eggCfg.autoRotateOnImage || eggLocked) return;
 scheduleEggRotateAfterImage(reason || '发起生成');
 }
 function isChatu8TriggerButton(el) {
-if (!el || el.nodeType !== 1) return false;
+if (!el || el.nodeType !== 1 || el.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
 const modalEl = topDoc.getElementById(MODAL_ID);
-if (modalEl && modalEl.contains(el)) return false;
-const btn = el.closest ? el.closest('button, [role="button"], .mes_button, .menu_button, a') :null;
-if (!btn) return false;
-if (modalEl && modalEl.contains(btn)) return false;
-const inChatu8Wrap = Boolean(btn.closest && btn.closest('[class*="chatu8"], [id*="chatu8"], [data-chatu8]'));
+const btn = el.closest?.('button,[role="button"],.mes_button,.menu_button,a');
+if (!btn || modalEl?.contains(btn) || btn.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
 const sig = `${btn.id || ''} ${btn.className || ''} ${btn.getAttribute('title') || ''} ${btn.getAttribute('aria-label') || ''} ${(btn.textContent || '').trim().slice(0,24)}`;
-if ((inChatu8Wrap || /chatu8/i.test(sig)) && /(draw|gen|redraw|regen|paint|img|生图|重画|画图|插图|刷新)/i.test(sig)) return true;
-return false;
+return Boolean((btn.closest?.('[class*="chatu8"],[id*="chatu8"],[data-chatu8]') || /chatu8/i.test(sig)) && /(draw|gen|redraw|regen|paint|img|生图|重画|画图|插图|刷新)/i.test(sig));
 }
 function eggPreImageClickInterceptor(ev) {
 if (!eggCfg.enabled || !eggCfg.autoRotateOnImage || eggLocked || isDestroyed) return;
-const target = ev.target;
-if (!target || target.nodeType !== 1) return;
-const btn = target.closest ? target.closest('button, [role="button"], .mes_button, .menu_button, a') :null;
+const btn = ev.target?.nodeType === 1 ? ev.target.closest?.('button,[role="button"],.mes_button,.menu_button,a') :null;
 if (!btn || !isChatu8TriggerButton(btn)) return;
-if (btn.__fgEggPassThrough) {
-btn.__fgEggPassThrough = false;
-return;
-}
+if (btn.__fgEggPassThrough) {btn.__fgEggPassThrough = false;return;}
 ev.preventDefault();
 ev.stopImmediatePropagation();
-eggRotateAndSyncNow('生图前拦截').finally(() => {
-try {
-btn.__fgEggPassThrough = true;
-btn.click();
-} catch {}
-});
+eggRotateAndSyncNow('生图前拦截').finally(() => {try {btn.__fgEggPassThrough = true;btn.click();} catch {}});
+}
+function onEggChatu8ImageGenRequest(p) {
+if (!eggCfg.enabled || !eggCfg.autoRotateOnImage || eggLocked || isDestroyed || !p || typeof p !== 'object') return;
+if (p.__fgMoyutaiSandboxReq || p.isVideo || p.activeMode === 'video') return;
+const id = p.requestId || p.id || '';
+if (id) {
+if (eggSeenReqIds.has(id)) return;
+eggSeenReqIds.add(id);
+if (eggSeenReqIds.size > 32) eggSeenReqIds.delete(eggSeenReqIds.values().next().value);
+}
+scheduleEggRotateAfterImage('检测到生图任务');
 }
 function startEggImageObserver() {
 if (!eggCfg.enabled) return;
@@ -14761,32 +14999,6 @@ topDoc.addEventListener('click',eggPreImageClickInterceptor,typeof getLifecycleO
 eggClickInterceptorBound = true;
 } catch {}
 }
-if (eggImageObserver) return;
-const chatRoot = topDoc.getElementById('chat');
-if (!chatRoot) return;
-eggImageObserver = new MutationObserver((muts) => {
-if (!eggCfg.enabled || !eggCfg.autoRotateOnImage || eggLocked) return;
-for (const m of muts) {
-for (const node of m.addedNodes) {
-if (!node || node.nodeType !== 1) continue;
-const cls = typeof node.className === 'string' ? node.className :'';
-if (cls && /chatu8/i.test(cls)) {scheduleEggRotateAfterImage('检测到生图任务');return;}
-if (node.tagName === 'IMG') {
-if (/chatu8|generated|mes_img/i.test(cls) || /chatu8/i.test(String(node.src || ''))) {
-scheduleEggRotateAfterImage('检测到生图任务');
-return;
-}
-continue;
-}
-if (!node.childElementCount) continue;
-if (node.querySelector && node.querySelector('.chatu8-loading, .chatu8-image-container, img[src*="chatu8"], img[class*="chatu8"]')) {
-scheduleEggRotateAfterImage('检测到生图任务');
-return;
-}
-}
-}
-});
-eggImageObserver.observe(chatRoot,{childList:true,subtree:true});
 }
 function stopEggImageObserver() {
 clearTimeout(eggRotateTimer);
@@ -14794,8 +15006,8 @@ if (eggClickInterceptorBound) {
 try {topDoc.removeEventListener('click',eggPreImageClickInterceptor,true);} catch {}
 eggClickInterceptorBound = false;
 }
-try {const oldSt = topDoc.getElementById('fg_egg_extra_css');if (oldSt) oldSt.remove();} catch {}
-if (eggImageObserver) {try {eggImageObserver.disconnect();} catch {} eggImageObserver = null;}
+eggSeenReqIds.clear();
+try {topDoc.getElementById('fg_egg_extra_css')?.remove();} catch {}
 }
 const TAG_ZH_DB_NAME = 'ST_Fanwork_TagZh_DB_v1';
 const TAG_ZH_DB_VER = 1;
@@ -26060,8 +26272,17 @@ if (!es || typeof es.emit !== 'function') return;
 if (es.emit.__fgPreGenWrapped) return;
 const origEmit = es.emit;
 const wrappedEmit = function (eventName,...args) {
-if (eventName === 'generate-image-request' && !isDestroyed && cfg.fixNaiTextNewlines !== false && args[0] && typeof args[0] === 'object') {
-captureChatu8RawTextSnapshots(args[0]);
+if (!isDestroyed && args[0] && typeof args[0] === 'object') {
+if (eventName === 'generate-image-request') {
+if (cfg.fixNaiTextNewlines !== false) captureChatu8RawTextSnapshots(args[0]);
+if (typeof onEggChatu8ImageGenRequest === 'function') onEggChatu8ImageGenRequest(args[0]);
+} else if (eventName === 'ch-llm-image-gen-request') {
+if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmRequest(args[0]);
+} else if (eventName === 'ch-llm-image-gen-response') {
+if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(args[0]);
+} else if (eventName === 'generate-image-response') {
+if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(args[0]);
+}
 }
 if (
 eventName === 'generate-image-request' &&
@@ -28560,6 +28781,1282 @@ if (s && typeof s.destroy === 'function') s.destroy();
 });
 } catch {}
 }
+const Chatu8SnsProtocol = (() => {
+const MAX_REPLIES = 30;
+const MAX_TEXT_LEN = 400;
+const MAX_FIELD_LEN = 120;
+const MAX_CARD_BYTES = 16 * 1024;
+const FULLWIDTH_MAP = {'；':';','：':':','，':',','（':'(','）':')','！':'!','？':'?'};
+function fnv1aHex(str) {
+const s = String(str || '');
+let h1 = 0x811c9dc5;
+let h2 = 0x811c9dc5 ^ 0x9e3779b9;
+for (let i = 0;i < s.length;i++) {
+const c = s.charCodeAt(i);
+h1 ^= c;
+h1 = Math.imul(h1,0x01000193) >>> 0;
+h2 ^= (c + i) & 0xffff;
+h2 = Math.imul(h2,0x01000193) >>> 0;
+}
+return h1.toString(16).padStart(8,'0') + h2.toString(16).padStart(8,'0');
+}
+function trimCap(str,maxLen) {
+const s = String(str ?? '').trim();
+return s.length > maxLen ? s.slice(0,maxLen) :s;
+}
+function normalizeHandle(h) {
+const s = trimCap(h,MAX_FIELD_LEN);
+if (!s || s === '无' || s === '-' || s === 'none') return '';
+return s.startsWith('@') ? s :'@' + s;
+}
+function extractLikeInt(s) {
+const m = String(s || '').match(/(\d+)/);
+return m ? Math.min(9999999,parseInt(m[1],10)) :16;
+}
+function stripCommentsAndThinking(raw) {
+return String(raw || '')
+.replace(/<!--[\s\S]*?-->/g,'')
+.replace(/<(director_thinking|thinking|think|reasoning|thought)\b[^>]*>[\s\S]*?<\/\1>/gi,'');
+}
+function normalizeChatu8PromptTag(tag) {
+let s = String(tag || '');
+const hashM = s.match(/###([\s\S]*?)###/);
+if (hashM) s = hashM[1];
+return s
+.replace(/[\r\n]+/g,'')
+.replace(/[《》]/g,'')
+.replace(/[；：，（）！？]/g,ch => FULLWIDTH_MAP[ch] || ch)
+.replace(/,\s+/g,', ')
+.replace(/\s+,/g,',')
+.replace(/;\s+/g,';')
+.replace(/\s+;/g,';')
+.replace(/:\s+/g,':')
+.replace(/[ \t]{2,}/g,' ')
+.trim();
+}
+function compactPromptForDigest(normTag) {
+return String(normTag || '')
+.toLowerCase()
+.replace(/\s+/g,'')
+.replace(/,+$/g,'')
+.replace(/;+$/g,'');
+}
+function parseOrientFromSize(sizeStr) {
+const m = String(sizeStr || '').match(/(\d+)\s*[xX×]\s*(\d+)/);
+if (!m) return 'portrait';
+return parseInt(m[1],10) > parseInt(m[2],10) ? 'landscape' :'portrait';
+}
+function extractLastSizeSegment(sizeRaw) {
+const s = String(sizeRaw || '').trim();
+if (!s) return '';
+const parts = s.split(/[,，]/).map(x => x.trim()).filter(Boolean);
+return parts.length ? parts[parts.length - 1] :'';
+}
+function projectChatu8ImageBlock(imageInnerXml) {
+const xml = String(imageInnerXml || '');
+const sizeRaw = (xml.match(/<size>([\s\S]*?)<\/size>/i)?.[1] || '').trim();
+const sizeLast = extractLastSizeSegment(sizeRaw);
+const orient = parseOrientFromSize(sizeLast || sizeRaw);
+const promptsRaw = (xml.match(/<prompts>([\s\S]*?)<\/prompts>/i)?.[1] || '').trim();
+if (!promptsRaw) {
+return {canonicalTag:'',tagDigest:'',normDigest:'',size:sizeLast || sizeRaw,orient};
+}
+const sceneM = promptsRaw.match(/<scene_composition>([\s\S]*?)<\/scene_composition>/i);
+const segments = [];
+if (sceneM) {
+let scene = sceneM[1].trim();
+if (sizeLast && !scene.includes(sizeLast)) {
+scene = scene ? `${scene}, ${sizeLast}` :sizeLast;
+}
+segments.push(`Scene Composition:${scene};`);
+const charRe = /<character_(\d+)>([\s\S]*?)<\/character_\1>/gi;
+let cm;
+while ((cm = charRe.exec(promptsRaw)) !== null) {
+const idx = cm[1];
+const body = cm[2];
+const p = (body.match(/<prompt>([\s\S]*?)<\/prompt>/i)?.[1] || '').trim();
+const c = (body.match(/<centers>([\s\S]*?)<\/centers>/i)?.[1] || '').trim();
+const uc = (body.match(/<uc>([\s\S]*?)<\/uc>/i)?.[1] || '').trim();
+if (p) {
+segments.push(`Character ${idx} Prompt:${p}${c ? `|centers:${c}` :''};`);
+}
+if (uc) {
+segments.push(`Character ${idx} UC:${uc};`);
+}
+}
+} else {
+let plain = promptsRaw;
+if (sizeLast && !plain.includes(sizeLast)) plain = `${plain}, ${sizeLast}`;
+segments.push(plain);
+}
+const canonicalTag = normalizeChatu8PromptTag(segments.join(''));
+return {
+canonicalTag,
+tagDigest:canonicalTag ? fnv1aHex(canonicalTag) :'',
+normDigest:canonicalTag ? fnv1aHex(compactPromptForDigest(canonicalTag)) :'',
+size:sizeLast || sizeRaw,
+orient,
+};
+}
+function parseSnsRepliesFromXml(rawInput,{requireAfterPrompts = false} = {}) {
+if (typeof rawInput !== 'string' || !rawInput) return null;
+let scope = rawInput;
+if (requireAfterPrompts) {
+const promptsEnd = rawInput.search(/<\/prompts>/i);
+if (promptsEnd === -1) return null;
+scope = rawInput.slice(promptsEnd + 10);
+}
+const blockMatch = scope.match(/<sns_replies>([\s\S]*?)<\/sns_replies>/i);
+if (!blockMatch && requireAfterPrompts) return null;
+const body = blockMatch ? blockMatch[1] :(/@(?:poster|reply)\s*[|｜]/i.test(scope) ? scope :'');
+if (!body.trim()) return null;
+const lines = body
+.replace(/<!--[\s\S]*?-->/g,'')
+.split(/\r?\n/)
+.map(l => l.trim())
+.filter(Boolean);
+let poster = null;
+const replies = [];
+let approxBytes = 0;
+for (const line of lines) {
+const parts = line.split(/[|｜]/).map(s => s.trim());
+const kind = (parts[0] || '').toLowerCase();
+if (kind === '@poster' && parts.length >= 3) {
+const name = trimCap(parts[1],MAX_FIELD_LEN) || '匿名用户';
+const handle = normalizeHandle(parts[2]);
+if (name === '发帖角色显示名' && handle === '@趣味账号ID') continue;
+poster = {
+name,
+handle,
+verified:/^v$/i.test(parts[3] || '') || parts[3] === '认证',
+time:trimCap(parts[4],40) || '刚刚',
+stats:trimCap(parts.slice(5).join(' · '),MAX_FIELD_LEN) || '🔁 12 · ♡ 64',
+};
+approxBytes += 120;
+} else if (kind === '@reply' && parts.length >= 4) {
+if (replies.length >= MAX_REPLIES) break;
+const hasFullCols = parts.length >= 7;
+const hasLikesCol = parts.length >= 8 && (/[♡♥赞]|^\d+$/.test(parts[parts.length - 1]) || parts.length >= 8);
+const rawText = hasFullCols
+? parts.slice(6,hasLikesCol ? parts.length - 1 :parts.length).join(' | ')
+:(parts[parts.length - 1] || '');
+const text = trimCap(rawText,MAX_TEXT_LEN);
+if (!text) continue;
+const name = trimCap(parts[1],MAX_FIELD_LEN) || '吃瓜路人';
+const handle = normalizeHandle(parts[2]);
+if (name === '评论角色名1' && handle === '@评论者ID_1') continue;
+const rawLikes = hasLikesCol ? parts[parts.length - 1] :'♡ 18';
+const item = {
+name,
+handle,
+verified:/^v$/i.test(parts[3] || '') || parts[3] === '认证',
+time:trimCap(parts[4],40) || '1分钟前',
+replyTo:hasFullCols ? normalizeHandle(parts[5]) :(poster?.handle || ''),
+text,
+likesNum:extractLikeInt(rawLikes),
+};
+approxBytes += 80 + text.length * 3;
+if (approxBytes > MAX_CARD_BYTES) break;
+replies.push(item);
+}
+}
+if (!poster && replies.length === 0) return null;
+return {poster,replies};
+}
+function snsSignature(sns) {
+if (!sns) return '';
+const p = sns.poster ? `${sns.poster.name}|${sns.poster.handle}|${sns.poster.stats}` :'';
+const r = (sns.replies || []).map(x => `${x.name}|${x.handle}|${x.text}`).join('\n');
+return fnv1aHex(p + '\n' + r);
+}
+function extractChatu8ImageBlocks(rawLlmText) {
+if (typeof rawLlmText !== 'string' || !/<sns_replies>/i.test(rawLlmText)) return [];
+const cleaned = stripCommentsAndThinking(rawLlmText);
+let targetText = cleaned;
+const containerMatches = [...cleaned.matchAll(/<images\b[^>]*>([\s\S]*?)<\/images>/gi)];
+if (containerMatches.length > 0) {
+targetText = containerMatches[containerMatches.length - 1][1];
+}
+const blocks = [];
+const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>/gi;
+let m;
+let sourceIndex = 0;
+while ((m = imgRe.exec(targetText)) !== null) {
+const inner = m[1];
+const anchorText = trimCap(inner.match(/<regex>([\s\S]*?)<\/regex>/i)?.[1] || '',300);
+const title = trimCap(inner.match(/<title_styled>([\s\S]*?)<\/title_styled>/i)?.[1] || '',160);
+const proj = projectChatu8ImageBlock(inner);
+const sns = parseSnsRepliesFromXml(inner,{requireAfterPrompts:true});
+blocks.push({
+sourceIndex,
+anchorText,
+anchorDigest:anchorText ? fnv1aHex(anchorText.slice(-40)) :'',
+title,
+size:proj.size,
+orient:proj.orient,
+canonicalTag:proj.canonicalTag,
+tagDigest:proj.tagDigest,
+normDigest:proj.normDigest,
+sns,
+snsSig:sns ? snsSignature(sns) :'',
+ambiguous:false,
+});
+sourceIndex++;
+}
+const byDigest = new Map();
+for (const b of blocks) {
+if (!b.normDigest) continue;
+if (!byDigest.has(b.normDigest)) byDigest.set(b.normDigest,[]);
+byDigest.get(b.normDigest).push(b);
+}
+for (const group of byDigest.values()) {
+if (group.length <= 1) continue;
+const sigs = new Set(group.map(b => b.snsSig));
+if (sigs.size > 1) {
+for (const b of group) b.ambiguous = true;
+}
+}
+return blocks;
+}
+function digestChatu8ButtonLink(linkStr) {
+const canonical = normalizeChatu8PromptTag(linkStr);
+if (!canonical) return {canonical:'',tagDigest:'',normDigest:''};
+return {
+canonical,
+tagDigest:fnv1aHex(canonical),
+normDigest:fnv1aHex(compactPromptForDigest(canonical)),
+};
+}
+return {
+fnv1aHex,
+normalizeChatu8PromptTag,
+compactPromptForDigest,
+parseOrientFromSize,
+projectChatu8ImageBlock,
+parseSnsRepliesFromXml,
+extractChatu8ImageBlocks,
+digestChatu8ButtonLink,
+snsSignature,
+};
+})();
+const Chatu8SnsStore = (() => {
+const SNS_DB_NAME = 'ST_Fanwork_SNS_DB';
+const SNS_DB_VERSION = 1;
+const STORE_CARDS = 'cards';
+const STORE_PREFS = 'prefs';
+const MAX_IDB_CARDS = 1000;
+const MAX_IDB_BYTES = 8 * 1024 * 1024;
+const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+const MAX_CARDS_PER_MSG = 12;
+let snsDbPromise = null;
+let snsDbFailed = false;
+let saveChatTimer = null;
+let pendingSaveMeta = null;
+const memCardMap = new Map();
+const memPrefMap = new Map();
+function getCurrentChatKey(ctx = stAdapter.getContext()) {
+if (!ctx) return '';
+const raw = ctx.chatId || ctx.getCurrentChatId?.() || ctx.chat_metadata?.chat_id || '';
+const scope = ctx.groupId != null ? `g:${ctx.groupId}` :`c:${ctx.characterId ?? ''}`;
+return raw ? `${scope}|${raw}` :scope;
+}
+function getSwipeId(msg) {
+if (!msg || typeof msg !== 'object') return 0;
+return Number.isInteger(msg.swipe_id) ? msg.swipe_id :0;
+}
+function ensureMessageUid(msg) {
+if (!msg || typeof msg !== 'object') return '';
+const existing = msg.extra?.fg_sns_replies?.uid;
+if (typeof existing === 'string' && existing) return existing;
+const base = `${msg.send_date || ''}|${(msg.name || '').slice(0,24)}|${String(msg.mes || '').slice(0,64)}`;
+return 'm_' + Chatu8SnsProtocol.fnv1aHex(base + '|' + Math.random().toString(36).slice(2,6));
+}
+function encodeCardForExtra(card) {
+const p = card.sns?.poster;
+const poster = p ? [p.name,p.handle,p.verified ? 1 :0,p.time,p.stats] :null;
+const replies = (card.sns?.replies || []).map(r => [
+r.name,r.handle,r.verified ? 1 :0,r.time,r.replyTo,r.text,r.likesNum,
+]);
+return {
+id:card.id,
+td:card.tagDigest,
+nd:card.normDigest,
+ad:card.anchorDigest || '',
+sz:card.size || '',
+th:card.theme || '',
+p:poster,
+r:replies,
+};
+}
+function decodeCardFromExtra(raw) {
+if (!raw || typeof raw !== 'object' || (!raw.td && !raw.nd)) return null;
+const poster = Array.isArray(raw.p) ? {
+name:String(raw.p[0] || '匿名用户'),
+handle:String(raw.p[1] || ''),
+verified:Boolean(raw.p[2]),
+time:String(raw.p[3] || '刚刚'),
+stats:String(raw.p[4] || ''),
+} :null;
+const replies = Array.isArray(raw.r) ? raw.r.filter(Array.isArray).map(x => ({
+name:String(x[0] || '吃瓜路人'),
+handle:String(x[1] || ''),
+verified:Boolean(x[2]),
+time:String(x[3] || ''),
+replyTo:String(x[4] || ''),
+text:String(x[5] || ''),
+likesNum:Number.isFinite(Number(x[6])) ? Number(x[6]) :16,
+})) :[];
+if (!poster && !replies.length) return null;
+return {
+id:String(raw.id || ('c_' + (raw.td || raw.nd).slice(0,10))),
+tagDigest:String(raw.td || ''),
+normDigest:String(raw.nd || ''),
+anchorDigest:String(raw.ad || ''),
+size:String(raw.sz || ''),
+theme:raw.th === 'dark' || raw.th === 'light' ? raw.th :'',
+sns:{poster,replies},
+};
+}
+function readMessageCards(msg) {
+if (!msg || typeof msg !== 'object') return [];
+const swipeId = getSwipeId(msg);
+const fromDirect = msg.extra?.fg_sns_replies;
+const fromSwipe = Array.isArray(msg.swipe_info) ? msg.swipe_info[swipeId]?.extra?.fg_sns_replies :null;
+const box = (fromDirect && (fromDirect.swipeId == null || fromDirect.swipeId === swipeId))
+? fromDirect
+:(fromSwipe || fromDirect);
+if (!box || !Array.isArray(box.cards) || !box.cards.length) return [];
+const out = [];
+for (const raw of box.cards) {
+const card = decodeCardFromExtra(raw);
+if (card) out.push(card);
+}
+return out;
+}
+function writeMessageCard(ctx,mesId,card,{chatKey,epoch,persist = true} = {}) {
+const chat = ctx?.chat;
+if (!Array.isArray(chat) || mesId < 0 || mesId >= chat.length) return null;
+const msg = chat[mesId];
+if (!msg || typeof msg !== 'object') return null;
+const swipeId = getSwipeId(msg);
+if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
+const existingBox = msg.extra.fg_sns_replies;
+const uid = (existingBox && typeof existingBox.uid === 'string' && existingBox.uid) || ensureMessageUid(msg);
+const prevCards = (existingBox && existingBox.swipeId === swipeId && Array.isArray(existingBox.cards))
+? existingBox.cards.slice()
+:[];
+const encoded = encodeCardForExtra(card);
+const idx = prevCards.findIndex(c => c && (c.id === encoded.id || (encoded.nd && c.nd === encoded.nd)));
+if (idx >= 0) prevCards[idx] = encoded;
+else {
+prevCards.push(encoded);
+if (prevCards.length > MAX_CARDS_PER_MSG) prevCards.splice(0,prevCards.length - MAX_CARDS_PER_MSG);
+}
+const nextBox = {v:1,uid,swipeId,cards:prevCards};
+msg.extra.fg_sns_replies = nextBox;
+if (Array.isArray(msg.swipe_info) && msg.swipe_info[swipeId] && typeof msg.swipe_info[swipeId] === 'object') {
+if (!msg.swipe_info[swipeId].extra || typeof msg.swipe_info[swipeId].extra !== 'object') {
+msg.swipe_info[swipeId].extra = {};
+}
+msg.swipe_info[swipeId].extra.fg_sns_replies = nextBox;
+}
+const ck = chatKey || getCurrentChatKey(ctx);
+putMemCard(ck,swipeId,card);
+putIdbCard(ck,uid,swipeId,card).catch(() => {});
+if (persist) scheduleChatSave(ck,epoch ?? chatSessionEpoch);
+return uid;
+}
+function updateMessageCardTheme(ctx,mesId,cardId,theme) {
+if (theme !== 'dark' && theme !== 'light') return;
+const msg = ctx?.chat?.[mesId];
+const box = msg?.extra?.fg_sns_replies;
+if (!box || !Array.isArray(box.cards)) return;
+const found = box.cards.find(c => c && c.id === cardId);
+if (found && found.th !== theme) found.th = theme;
+}
+function scheduleChatSave(chatKey,epoch) {
+if (isDestroyed || !stAdapter.canSaveChat()) return;
+pendingSaveMeta = {chatKey,epoch};
+clearTimeout(saveChatTimer);
+saveChatTimer = setTimeout(() => {
+saveChatTimer = null;
+const meta = pendingSaveMeta;
+pendingSaveMeta = null;
+if (!meta || isDestroyed) return;
+const ctx = stAdapter.getContext();
+if (!ctx || epoch !== chatSessionEpoch || (meta.chatKey && getCurrentChatKey(ctx) !== meta.chatKey)) return;
+Promise.resolve(stAdapter.saveChat(ctx)).catch(() => {});
+},1000);
+}
+function memKey(chatKey,swipeId,digest) {
+return `${chatKey}|s${swipeId}|${digest}`;
+}
+function putMemCard(chatKey,swipeId,card) {
+if (!card || (!card.normDigest && !card.tagDigest)) return;
+const k = memKey(chatKey || '',swipeId || 0,card.normDigest || card.tagDigest);
+if (memCardMap.has(k)) memCardMap.delete(k);
+memCardMap.set(k,card);
+if (memCardMap.size > 256) {
+const first = memCardMap.keys().next().value;
+memCardMap.delete(first);
+}
+}
+function getMemCard(chatKey,swipeId,normDigest,tagDigest) {
+const k1 = normDigest ? memKey(chatKey || '',swipeId || 0,normDigest) :'';
+const k2 = tagDigest ? memKey(chatKey || '',swipeId || 0,tagDigest) :'';
+return (k1 && memCardMap.get(k1)) || (k2 && memCardMap.get(k2)) || null;
+}
+function openSnsDb() {
+if (snsDbFailed || typeof topWin?.indexedDB === 'undefined') return Promise.resolve(null);
+if (snsDbPromise) return snsDbPromise;
+snsDbPromise = new Promise((resolve) => {
+try {
+const req = topWin.indexedDB.open(SNS_DB_NAME,SNS_DB_VERSION);
+req.onupgradeneeded = () => {
+const db = req.result;
+if (!db.objectStoreNames.contains(STORE_CARDS)) {
+const s = db.createObjectStore(STORE_CARDS,{keyPath:'key'});
+s.createIndex('updatedAt','updatedAt',{unique:false});
+s.createIndex('chatKey','chatKey',{unique:false});
+}
+if (!db.objectStoreNames.contains(STORE_PREFS)) {
+const p = db.createObjectStore(STORE_PREFS,{keyPath:'key'});
+p.createIndex('updatedAt','updatedAt',{unique:false});
+}
+};
+req.onsuccess = () => resolve(req.result);
+req.onerror = () => {snsDbFailed = true;snsDbPromise = null;resolve(null);};
+} catch {
+snsDbFailed = true;
+snsDbPromise = null;
+resolve(null);
+}
+});
+return snsDbPromise;
+}
+let idbPruneChecked = false;
+async function putIdbCard(chatKey,uid,swipeId,card) {
+const db = await openSnsDb();
+if (!db) return;
+const now = Date.now();
+const encoded = encodeCardForExtra(card);
+const record = {
+key:`${chatKey || '_'}::s${swipeId || 0}::${card.normDigest || card.tagDigest}`,
+chatKey:chatKey || '_',
+uid:uid || '',
+swipeId:swipeId || 0,
+updatedAt:now,
+bytes:JSON.stringify(encoded).length,
+card:encoded,
+};
+await new Promise((resolve) => {
+try {
+const tx = db.transaction(STORE_CARDS,'readwrite');
+tx.objectStore(STORE_CARDS).put(record);
+tx.oncomplete = () => resolve();
+tx.onerror = () => resolve();
+} catch {resolve();}
+});
+if (!idbPruneChecked) {
+idbPruneChecked = true;
+pruneIdbCards(db).catch(() => {});
+}
+}
+async function getIdbCard(chatKey,swipeId,normDigest,tagDigest) {
+const db = await openSnsDb();
+if (!db) return null;
+const keys = [];
+if (normDigest) keys.push(`${chatKey || '_'}::s${swipeId || 0}::${normDigest}`);
+if (tagDigest && tagDigest !== normDigest) keys.push(`${chatKey || '_'}::s${swipeId || 0}::${tagDigest}`);
+for (const key of keys) {
+const rec = await new Promise((resolve) => {
+try {
+const tx = db.transaction(STORE_CARDS,'readonly');
+const req = tx.objectStore(STORE_CARDS).get(key);
+req.onsuccess = () => resolve(req.result || null);
+req.onerror = () => resolve(null);
+} catch {resolve(null);}
+});
+if (rec?.card) {
+const decoded = decodeCardFromExtra(rec.card);
+if (decoded) {
+putMemCard(chatKey,swipeId,decoded);
+return decoded;
+}
+}
+}
+return null;
+}
+async function pruneIdbCards(db) {
+const all = await new Promise((resolve) => {
+try {
+const tx = db.transaction(STORE_CARDS,'readonly');
+const req = tx.objectStore(STORE_CARDS).getAll();
+req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result :[]);
+req.onerror = () => resolve([]);
+} catch {resolve([]);}
+});
+if (!all.length) return;
+const now = Date.now();
+const stale = [];
+let totalBytes = 0;
+const kept = [];
+for (const row of all) {
+if (!row || (now - (row.updatedAt || 0)) > MAX_AGE_MS) {
+if (row?.key) stale.push(row.key);
+} else {
+totalBytes += Number(row.bytes || 512);
+kept.push(row);
+}
+}
+if (kept.length > MAX_IDB_CARDS || totalBytes > MAX_IDB_BYTES) {
+kept.sort((a,b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+const targetCount = Math.floor(MAX_IDB_CARDS * 0.8);
+const targetBytes = Math.floor(MAX_IDB_BYTES * 0.8);
+while (kept.length > 0 && (kept.length > targetCount || totalBytes > targetBytes)) {
+const old = kept.shift();
+stale.push(old.key);
+totalBytes -= Number(old.bytes || 512);
+}
+}
+if (!stale.length) return;
+await new Promise((resolve) => {
+try {
+const tx = db.transaction(STORE_CARDS,'readwrite');
+const st = tx.objectStore(STORE_CARDS);
+for (const k of stale) st.delete(k);
+tx.oncomplete = () => resolve();
+tx.onerror = () => resolve();
+} catch {resolve();}
+});
+}
+function getPrefSync(cardId) {
+return memPrefMap.get(cardId) || {liked:[],expanded:false};
+}
+async function loadPref(cardId) {
+if (memPrefMap.has(cardId)) return memPrefMap.get(cardId);
+const db = await openSnsDb();
+if (!db) return {liked:[],expanded:false};
+const rec = await new Promise((resolve) => {
+try {
+const tx = db.transaction(STORE_PREFS,'readonly');
+const req = tx.objectStore(STORE_PREFS).get(cardId);
+req.onsuccess = () => resolve(req.result || null);
+req.onerror = () => resolve(null);
+} catch {resolve(null);}
+});
+const val = {
+liked:Array.isArray(rec?.liked) ? rec.liked :[],
+expanded:Boolean(rec?.expanded),
+};
+memPrefMap.set(cardId,val);
+return val;
+}
+function savePref(cardId,pref) {
+const clean = {
+liked:Array.isArray(pref?.liked) ? pref.liked.slice(0,64) :[],
+expanded:Boolean(pref?.expanded),
+};
+memPrefMap.set(cardId,clean);
+openSnsDb().then((db) => {
+if (!db) return;
+try {
+const tx = db.transaction(STORE_PREFS,'readwrite');
+tx.objectStore(STORE_PREFS).put({key:cardId,...clean,updatedAt:Date.now()});
+} catch {}
+}).catch(() => {});
+}
+async function clearSnsLocalCache() {
+memCardMap.clear();
+memPrefMap.clear();
+const db = await openSnsDb();
+if (!db) return;
+await new Promise((resolve) => {
+try {
+const tx = db.transaction([STORE_CARDS,STORE_PREFS],'readwrite');
+tx.objectStore(STORE_CARDS).clear();
+tx.objectStore(STORE_PREFS).clear();
+tx.oncomplete = () => resolve();
+tx.onerror = () => resolve();
+} catch {resolve();}
+});
+}
+function closeSnsDb() {
+clearTimeout(saveChatTimer);
+saveChatTimer = null;
+pendingSaveMeta = null;
+idbPruneChecked = false;
+if (snsDbPromise) {
+snsDbPromise.then(db => {try {db?.close?.();} catch {}}).catch(() => {});
+snsDbPromise = null;
+}
+snsDbFailed = false;
+}
+return {
+getCurrentChatKey,
+getSwipeId,
+readMessageCards,
+writeMessageCard,
+updateMessageCardTheme,
+getMemCard,
+getIdbCard,
+getPrefSync,
+loadPref,
+savePref,
+clearSnsLocalCache,
+closeSnsDb,
+encodeCardForExtra,
+decodeCardFromExtra,
+};
+})();
+const Chatu8SnsRuntime = (() => {
+const SNS_HOST_CSS = ".st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{--sns-bg: #ffffff;--sns-fg: #0f1419;--sns-sub: #536471;--sns-border: #eff3f4;--sns-accent: #1d9bf0;--sns-like: #f91880;--sns-hover: rgba(15,20,25,0.035);box-sizing: border-box !important;display: flex !important;flex-direction: column !important;width: 100% !important;max-width: 100% !important;min-width: 0 !important;min-height: 0 !important;height: auto !important;margin: 10px auto !important;padding: 0 !important;border-radius: 16px !important;overflow: hidden !important;background: var(--sns-bg) !important;color: var(--sns-fg) !important;border: 1px solid rgba(128,128,128,0.22) !important;box-shadow: 0 8px 26px rgba(0,0,0,0.18) !important;text-align: left !important;line-height: normal !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::before,.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::after{content: none !important;display: none !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card.theme-dark{--sns-bg: #0f1419;--sns-fg: #e7e9ea;--sns-sub: #71767b;--sns-border: #2f3336;--sns-hover: rgba(255,255,255,0.035);border-color: #2f3336 !important;box-shadow: 0 10px 30px rgba(0,0,0,0.52) !important}@media (min-width: 640px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"portrait\"]{width: min(100%,430px) !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"landscape\"]{width: min(100%,580px) !important}}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > img{display: block !important;width: 100% !important;max-width: 100% !important;max-height: none !important;height: auto !important;margin: 0 !important;padding: 0 !important;border: 0 !important;border-radius: 0 !important;box-shadow: none !important;box-sizing: border-box !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > .fg-sns-thread{display: block;width: 100%;margin: 0;padding: 0;box-sizing: border-box}.st-chatu8-collapse-wrapper.fg-sns-collapse[data-collapsed=\"false\"] > .st-chatu8-collapse-content{max-height: none !important}@media (max-width: 480px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{border-radius: 13px !important;margin: 8px 0 !important}}";
+const SNS_THREAD_CSS = ":host{display: block;width: 100%;box-sizing: border-box;background: var(--sns-bg,#ffffff);color: var(--sns-fg,#0f1419);font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.45}*{box-sizing: border-box}.sns-meta{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 14px;border-top: 1px solid var(--sns-border,#eff3f4);border-bottom: 1px solid var(--sns-border,#eff3f4);font-size: 12.5px;color: var(--sns-sub,#536471);flex-wrap: wrap}.sns-poster{display: inline-flex;align-items: center;gap: 4px;min-width: 0;max-width: 100%}.sns-name{font-weight: 700;color: var(--sns-fg,#0f1419);white-space: nowrap;flex-shrink: 0}.sns-handle{color: var(--sns-sub,#536471);overflow: hidden;text-overflow: ellipsis;white-space: nowrap;min-width: 0;flex-shrink: 1}.sns-v{width: 15px;height: 15px;flex-shrink: 0;fill: var(--sns-accent,#1d9bf0)}.sns-list{display: flex;flex-direction: column}.sns-item{padding: 10px 14px;border-bottom: 1px solid var(--sns-border,#eff3f4);transition: background-color 0.14s ease}.sns-item:last-child{border-bottom: none}.sns-item:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}.sns-item.is-folded{display: none}.sns-head{display: flex;align-items: center;gap: 5px;font-size: 13.5px;min-width: 0}.sns-dot,.sns-time{color: var(--sns-sub,#536471);font-size: 12.5px;white-space: nowrap;flex-shrink: 0}.sns-replyto{font-size: 12px;color: var(--sns-sub,#536471);margin-top: 1px}.sns-replyto span{color: var(--sns-accent,#1d9bf0)}.sns-body{margin-top: 4px;font-size: 14px;color: var(--sns-fg,#0f1419);word-break: break-word;white-space: pre-wrap}.sns-acts{display: flex;align-items: center;gap: 22px;margin-top: 6px;font-size: 12px;color: var(--sns-sub,#536471);user-select: none}.sns-likebtn{all: unset;cursor: pointer;display: inline-flex;align-items: center;gap: 4px;color: var(--sns-sub,#536471);transition: color 0.14s ease,transform 0.12s ease}.sns-likebtn:hover,.sns-likebtn.liked{color: var(--sns-like,#f91880)}.sns-likebtn.liked{font-weight: 600}.sns-likebtn.liked:active{transform: scale(1.16)}.sns-more{all: unset;box-sizing: border-box;width: 100%;padding: 9px 14px;font-size: 13px;color: var(--sns-accent,#1d9bf0);cursor: pointer;border-top: 1px solid var(--sns-border,#eff3f4)}.sns-more:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}@media (max-width: 480px){.sns-meta,.sns-item{padding: 8px 11px}.sns-head{font-size: 13px}.sns-body{font-size: 13.5px}}";
+const STYLE_ID = 'fg_sns_card_style_v1';
+const FOLD_THRESHOLD = 3;
+const BATCH_TTL_MS = 10 * 60 * 1000;
+const MAX_BATCHES = 32;
+const BLUE_V_PATH = 'M20.396 11c-.018-.646-.215-1.275-.57-1.816-.354-.54-.852-.972-1.438-1.246.223-.607.27-1.264.14-1.897-.131-.634-.437-1.218-.882-1.687-.47-.445-1.053-.75-1.687-.882-.633-.13-1.29-.083-1.897.14-.273-.587-.704-1.086-1.245-1.44S11.647 1.62 11 1.604c-.646.017-1.273.213-1.813.568s-.969.854-1.24 1.44c-.608-.223-1.267-.272-1.902-.14-.635.13-1.22.436-1.69.882-.445.47-.749 1.055-.878 1.688-.13.633-.08 1.29.144 1.896-.587.274-1.087.705-1.443 1.245-.356.54-.555 1.17-.574 1.817.02.647.218 1.276.574 1.817.356.54.856.972 1.443 1.245-.224.606-.274 1.263-.144 1.896.13.634.433 1.218.877 1.688.47.443 1.054.747 1.687.878.633.132 1.29.084 1.897-.136.274.586.705 1.084 1.246 1.439.54.354 1.17.551 1.816.569.647-.016 1.276-.213 1.817-.567s.972-.854 1.245-1.44c.604.239 1.266.296 1.903.164.636-.132 1.22-.447 1.68-.907.46-.46.776-1.044.908-1.681s.075-1.299-.165-1.903c.586-.274 1.084-.705 1.439-1.246.354-.54.551-1.17.569-1.816zM9.662 14.85l-3.429-3.428 1.293-1.302 2.072 2.072 4.4-4.794 1.347 1.246z';
+let active = false;
+let snsEpoch = 0;
+let snsAbort = null;
+let unsubs = [];
+let retryTimers = [];
+let rafHandle = 0;
+let pendingImgQueue = new Set();
+let sampleCanvas = null;
+let hasWork = false;
+let activeChatKey = '';
+const attachedDocs = new Set();
+const styledDocs = new Set();
+const reqMetaMap = new Map();
+const pendingBatches = new Map();
+const boundContainers = new WeakMap();
+const stats = {domScans:0,mounts:0,themeSamples:0,ignoredAmbiguous:0};
+function isEnabled() {
+return Boolean(cfg && cfg.enableSnsReplies !== false);
+}
+function pruneStaleBatches() {
+const now = Date.now();
+for (const [k,b] of pendingBatches) {
+if (now - b.createdAt > BATCH_TTL_MS || b.blocks.every(x => !x.sns || x.bound)) {
+pendingBatches.delete(k);
+}
+}
+while (pendingBatches.size > MAX_BATCHES) {
+const first = pendingBatches.keys().next().value;
+pendingBatches.delete(first);
+}
+for (const [k,m] of reqMetaMap) {
+if (now - m.ts > BATCH_TTL_MS) reqMetaMap.delete(k);
+}
+while (reqMetaMap.size > MAX_BATCHES) {
+const first = reqMetaMap.keys().next().value;
+reqMetaMap.delete(first);
+}
+}
+function refreshHasWorkFlag(ctx = stAdapter.getContext()) {
+if (pendingBatches.size > 0) {hasWork = true;return true;}
+const chat = ctx?.chat;
+if (Array.isArray(chat)) {
+for (let i = chat.length - 1;i >= 0;i--) {
+const m = chat[i];
+if (m?.extra?.fg_sns_replies?.cards?.length) {hasWork = true;return true;}
+if (Array.isArray(m?.swipe_info) && m.swipe_info.some(s => s?.extra?.fg_sns_replies?.cards?.length)) {
+hasWork = true;
+return true;
+}
+}
+}
+hasWork = false;
+return false;
+}
+function ensureHostStyle(doc,includeThreadFallback = false) {
+if (!doc || !doc.head) return;
+if (styledDocs.has(doc) && doc.getElementById?.(STYLE_ID)) return;
+let st = doc.getElementById?.(STYLE_ID);
+if (!st) {
+st = doc.createElement('style');
+st.id = STYLE_ID;
+st.textContent = includeThreadFallback ? (SNS_HOST_CSS + '\n' + SNS_THREAD_CSS) :SNS_HOST_CSS;
+doc.head.appendChild(st);
+}
+styledDocs.add(doc);
+}
+function detectBottomEdgeTheme(imgEl,fallbackTheme = 'light') {
+try {
+const w = imgEl?.naturalWidth || 0;
+const h = imgEl?.naturalHeight || 0;
+if (!w || !h) return fallbackTheme || 'light';
+const doc = imgEl.ownerDocument || topDoc;
+if (!sampleCanvas || sampleCanvas.ownerDocument !== doc) {
+sampleCanvas = doc.createElement('canvas');
+sampleCanvas.width = 3;
+sampleCanvas.height = 1;
+}
+const ctx2d = sampleCanvas.getContext?.('2d',{willReadFrequently:true});
+if (!ctx2d) return fallbackTheme || 'light';
+const y = Math.max(0,h - 3);
+ctx2d.drawImage(imgEl,Math.floor(w * 0.15),y,1,1,0,0,1,1);
+ctx2d.drawImage(imgEl,Math.floor(w * 0.50),y,1,1,1,0,1,1);
+ctx2d.drawImage(imgEl,Math.floor(w * 0.85),y,1,1,2,0,1,1);
+const d = ctx2d.getImageData(0,0,3,1).data;
+const lums = [
+0.2126 * d[0] + 0.7152 * d[1] + 0.0722 * d[2],
+0.2126 * d[4] + 0.7152 * d[5] + 0.0722 * d[6],
+0.2126 * d[8] + 0.7152 * d[9] + 0.0722 * d[10],
+].sort((a,b) => a - b);
+stats.themeSamples++;
+return lums[1] < 145 ? 'dark' :'light';
+} catch {
+sampleCanvas = null;
+return fallbackTheme || 'light';
+}
+}
+function createBlueVIcon(doc) {
+const ns = 'http://www.w3.org/2000/svg';
+if (typeof doc.createElementNS === 'function') {
+const svg = doc.createElementNS(ns,'svg');
+svg.setAttribute('class','sns-v');
+svg.setAttribute('viewBox','0 0 22 22');
+svg.setAttribute('aria-hidden','true');
+const path = doc.createElementNS(ns,'path');
+path.setAttribute('d',BLUE_V_PATH);
+svg.appendChild(path);
+return svg;
+}
+const span = doc.createElement('span');
+span.className = 'sns-v';
+span.textContent = '✓';
+return span;
+}
+function elText(doc,tag,cls,txt) {
+const n = doc.createElement(tag);
+if (cls) {
+n.className = cls;
+for (const c of cls.split(/\s+/)) if (c) n.classList?.add(c);
+}
+if (txt !== undefined && txt !== null) n.textContent = String(txt);
+return n;
+}
+function buildThreadElement(doc,card) {
+const host = elText(doc,'div','fg-sns-thread');
+host.dataset.cardId = card.id;
+const stopEv = (e) => {e.stopPropagation();};
+for (const ev of ['click','dblclick','mousedown','touchstart','contextmenu']) {
+host.addEventListener(ev,stopEv,ev === 'touchstart' ? {passive:true} :false);
+}
+let root = host;
+const canShadow = typeof host.attachShadow === 'function';
+if (canShadow) {
+root = host.attachShadow({mode:'open'});
+const st = doc.createElement('style');
+st.textContent = SNS_THREAD_CSS;
+root.appendChild(st);
+} else {
+ensureHostStyle(doc,true);
+}
+const sns = card.sns;
+const pref = Chatu8SnsStore.getPrefSync(card.id);
+const likedSet = new Set(pref.liked || []);
+if (sns.poster) {
+const p = sns.poster;
+const metaBar = elText(doc,'div','sns-meta');
+const left = elText(doc,'span','sns-poster');
+left.appendChild(elText(doc,'span','sns-name',p.name));
+if (p.verified) left.appendChild(createBlueVIcon(doc));
+if (p.handle) left.appendChild(elText(doc,'span','sns-handle',p.handle));
+left.appendChild(elText(doc,'span','sns-dot','·'));
+left.appendChild(elText(doc,'span','sns-time',p.time));
+metaBar.appendChild(left);
+metaBar.appendChild(elText(doc,'span','',p.stats));
+root.appendChild(metaBar);
+}
+const replies = sns.replies || [];
+if (replies.length > 0) {
+const list = elText(doc,'div','sns-list');
+const expanded = Boolean(pref.expanded);
+const likeButtons = [];
+replies.forEach((r,idx) => {
+const item = elText(doc,'div','sns-item' + (!expanded && idx >= FOLD_THRESHOLD ? ' is-folded' :''));
+const head = elText(doc,'div','sns-head');
+head.appendChild(elText(doc,'span','sns-name',r.name));
+if (r.verified) head.appendChild(createBlueVIcon(doc));
+if (r.handle) head.appendChild(elText(doc,'span','sns-handle',r.handle));
+head.appendChild(elText(doc,'span','sns-dot','·'));
+head.appendChild(elText(doc,'span','sns-time',r.time));
+item.appendChild(head);
+if (r.replyTo) {
+const rt = elText(doc,'div','sns-replyto','回复 ');
+rt.appendChild(elText(doc,'span','',r.replyTo));
+item.appendChild(rt);
+}
+item.appendChild(elText(doc,'div','sns-body',r.text));
+const acts = elText(doc,'div','sns-acts');
+acts.appendChild(elText(doc,'span','','💬'));
+acts.appendChild(elText(doc,'span','','🔁'));
+const isLiked = likedSet.has(idx);
+const likeBtn = doc.createElement('button');
+likeBtn.type = 'button';
+likeBtn.className = 'sns-likebtn' + (isLiked ? ' liked' :'');
+likeBtn.dataset.replyIdx = String(idx);
+likeBtn.dataset.baseLikes = String(r.likesNum);
+const ic = elText(doc,'span','lk-ic',isLiked ? '♥' :'♡');
+const num = elText(doc,'span','lk-num',String(isLiked ? r.likesNum + 1 :r.likesNum));
+likeBtn.appendChild(ic);
+likeBtn.appendChild(num);
+likeBtn.addEventListener('click',(e) => {
+e.stopPropagation();
+const nowLiked = !likeBtn.classList.contains('liked');
+likeBtn.classList.toggle('liked',nowLiked);
+ic.textContent = nowLiked ? '♥' :'♡';
+num.textContent = String(nowLiked ? r.likesNum + 1 :r.likesNum);
+if (nowLiked) likedSet.add(idx);else likedSet.delete(idx);
+const cur = Chatu8SnsStore.getPrefSync(card.id);
+Chatu8SnsStore.savePref(card.id,{...cur,liked:[...likedSet]});
+});
+likeButtons.push({idx,likeBtn,ic,num,base:r.likesNum});
+acts.appendChild(likeBtn);
+item.appendChild(acts);
+list.appendChild(item);
+});
+root.appendChild(list);
+if (!expanded && replies.length > FOLD_THRESHOLD) {
+const hiddenCnt = replies.length - FOLD_THRESHOLD;
+const moreBtn = elText(doc,'button','sns-more',`展开另外 ${hiddenCnt} 条角色回复`);
+moreBtn.type = 'button';
+moreBtn.addEventListener('click',(e) => {
+e.stopPropagation();
+const folded = list.querySelectorAll?.('.is-folded') || [];
+for (const f of folded) f.classList.remove('is-folded');
+moreBtn.remove();
+const cur = Chatu8SnsStore.getPrefSync(card.id);
+Chatu8SnsStore.savePref(card.id,{...cur,expanded:true});
+});
+root.appendChild(moreBtn);
+}
+Chatu8SnsStore.loadPref(card.id).then((loaded) => {
+if (!host.isConnected || !loaded) return;
+if (Array.isArray(loaded.liked) && loaded.liked.length) {
+for (const lb of likeButtons) {
+if (loaded.liked.includes(lb.idx) && !lb.likeBtn.classList.contains('liked')) {
+likedSet.add(lb.idx);
+lb.likeBtn.classList.add('liked');
+lb.ic.textContent = '♥';
+lb.num.textContent = String(lb.base + 1);
+}
+}
+}
+if (loaded.expanded) {
+const folded = list.querySelectorAll?.('.is-folded') || [];
+for (const f of folded) f.classList.remove('is-folded');
+root.querySelector?.('.sns-more')?.remove?.();
+}
+}).catch(() => {});
+}
+return host;
+}
+function applyVisualCalibration(img,container,card,ctx,mesId) {
+if (!img || !container) return;
+const w = img.naturalWidth || 0;
+const h = img.naturalHeight || 0;
+if (w && h) {
+container.setAttribute('data-orient',w > h ? 'landscape' :'portrait');
+const theme = detectBottomEdgeTheme(img,card.theme || 'light');
+container.classList.toggle('theme-dark',theme === 'dark');
+container.classList.toggle('theme-light',theme !== 'dark');
+if (card.theme !== theme) {
+card.theme = theme;
+if (ctx && mesId >= 0) Chatu8SnsStore.updateMessageCardTheme(ctx,mesId,card.id,theme);
+}
+}
+}
+function mountCardOnContainer(img,container,card,ctx,mesId) {
+if (!img || !container || !card || !card.sns) return false;
+const doc = container.ownerDocument || topDoc;
+ensureHostStyle(doc);
+const imgSrc = img.currentSrc || img.src || '';
+const existing = boundContainers.get(container);
+if (existing && existing.cardId === card.id && existing.threadEl?.isConnected && existing.threadEl.parentNode === container) {
+if (existing.boundSrc !== imgSrc || existing.imgEl !== img) {
+existing.boundSrc = imgSrc;
+existing.imgEl = img;
+applyVisualCalibration(img,container,card,ctx,mesId);
+}
+return true;
+}
+const staleThreads = container.querySelectorAll?.('.fg-sns-thread') || [];
+for (const st of staleThreads) st.remove();
+const initOrient = (img.naturalWidth && img.naturalHeight)
+? (img.naturalWidth > img.naturalHeight ? 'landscape' :'portrait')
+:Chatu8SnsProtocol.parseOrientFromSize(card.size);
+const initTheme = card.theme === 'dark' ? 'dark' :'light';
+container.classList.add('fg-sns-bound','st-chatu8-sns-card');
+container.classList.toggle('theme-dark',initTheme === 'dark');
+container.classList.toggle('theme-light',initTheme !== 'dark');
+container.setAttribute('data-orient',initOrient);
+const collapseWrap = container.closest?.('.st-chatu8-collapse-wrapper');
+if (collapseWrap) collapseWrap.classList.add('fg-sns-collapse');
+const threadEl = buildThreadElement(doc,card);
+container.appendChild(threadEl);
+boundContainers.set(container,{cardId:card.id,boundSrc:imgSrc,threadEl,imgEl:img,mesId});
+stats.mounts++;
+if (img.complete && img.naturalWidth > 0) {
+applyVisualCalibration(img,container,card,ctx,mesId);
+}
+return true;
+}
+function extractButtonAndMes(img,container) {
+const span = container.closest?.('.st-chatu8-image-span') || img.closest?.('.st-chatu8-image-span') || null;
+let btn = span?.previousElementSibling || null;
+if (!btn && span?.parentNode?.children) {
+const idx = span.parentNode.children.indexOf(span);
+if (idx > 0) btn = span.parentNode.children[idx - 1];
+}
+if (btn && !(btn.matches ? btn.matches('button.image-tag-button') :(btn.tagName === 'BUTTON' && btn.classList?.contains('image-tag-button')))) {
+btn = null;
+}
+if (btn && span?.dataset?.requestId && btn.dataset?.requestId && btn.dataset.requestId !== span.dataset.requestId) {
+btn = null;
+}
+const mesEl = (span || container).closest?.('.mes') || null;
+const rawMesId = mesEl?.getAttribute?.('mesid');
+const mesId = rawMesId != null && rawMesId !== '' && Number.isInteger(Number(rawMesId)) ? Number(rawMesId) :-1;
+const rawLink = btn?.dataset?.link || '';
+return {span,btn,mesEl,mesId,rawLink};
+}
+function matchPendingBlock(digests,chatKey,epoch) {
+if (!digests.normDigest && !digests.tagDigest) return {block:null,ambiguous:false};
+const candidates = [];
+for (const batch of pendingBatches.values()) {
+if (batch.epoch !== epoch) continue;
+if (batch.chatKey && chatKey && batch.chatKey !== chatKey) continue;
+for (const b of batch.blocks) {
+if (b.bound) continue;
+const hit = (digests.tagDigest && b.tagDigest === digests.tagDigest) ||
+(digests.normDigest && b.normDigest === digests.normDigest);
+if (hit) candidates.push({batch,block:b});
+}
+}
+if (!candidates.length) return {block:null,ambiguous:false};
+if (candidates.some(c => c.block.ambiguous)) return {block:null,ambiguous:true};
+const sigs = new Set(candidates.map(c => c.block.snsSig));
+if (sigs.size > 1) return {block:null,ambiguous:true};
+const chosen = candidates.find(c => c.block.sns);
+return {block:chosen ? chosen.block :null,batch:chosen ? chosen.batch :null,ambiguous:false};
+}
+function resolveAndMountImg(img) {
+if (!active || !isEnabled() || !img || !img.isConnected) return false;
+const container = img.closest?.('.st-chatu8-image-container');
+if (!container) return false;
+const ctx = stAdapter.getContext();
+const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx);
+const {mesId,rawLink} = extractButtonAndMes(img,container);
+if (!rawLink) return false;
+const digests = Chatu8SnsProtocol.digestChatu8ButtonLink(rawLink);
+if (!digests.normDigest) return false;
+const msg = (ctx?.chat && mesId >= 0) ? ctx.chat[mesId] :null;
+const swipeId = Chatu8SnsStore.getSwipeId(msg);
+if (msg) {
+const persisted = Chatu8SnsStore.readMessageCards(msg);
+const found = persisted.find(c =>
+(digests.tagDigest && c.tagDigest === digests.tagDigest) ||
+(digests.normDigest && c.normDigest === digests.normDigest)
+);
+if (found) {
+return mountCardOnContainer(img,container,found,ctx,mesId);
+}
+}
+const matched = matchPendingBlock(digests,chatKey,snsEpoch);
+if (matched.ambiguous) {
+stats.ignoredAmbiguous++;
+return false;
+}
+if (matched.block && matched.block.sns) {
+const b = matched.block;
+const card = {
+id:'c_' + (b.normDigest || b.tagDigest).slice(0,12),
+tagDigest:b.tagDigest,
+normDigest:b.normDigest,
+anchorDigest:b.anchorDigest,
+size:b.size,
+theme:'',
+sns:b.sns,
+};
+b.bound = true;
+if (msg && mesId >= 0) {
+Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,epoch:snsEpoch,persist:true});
+}
+pruneStaleBatches();
+return mountCardOnContainer(img,container,card,ctx,mesId);
+}
+const memHit = Chatu8SnsStore.getMemCard(chatKey,swipeId,digests.normDigest,digests.tagDigest);
+if (memHit) {
+return mountCardOnContainer(img,container,memHit,ctx,mesId);
+}
+const captureEpoch = snsEpoch;
+Chatu8SnsStore.getIdbCard(chatKey,swipeId,digests.normDigest,digests.tagDigest).then((idbCard) => {
+if (!idbCard || !active || !isEnabled() || captureEpoch !== snsEpoch || !img.isConnected) return;
+mountCardOnContainer(img,container,idbCard,stAdapter.getContext(),mesId);
+}).catch(() => {});
+return false;
+}
+function flushPendingImgQueue() {
+rafHandle = 0;
+if (!active || !isEnabled()) {pendingImgQueue.clear();return;}
+const batch = [...pendingImgQueue];
+pendingImgQueue.clear();
+for (const img of batch) {
+if (img && img.isConnected) resolveAndMountImg(img);
+}
+}
+function scheduleImgMount(img) {
+if (!img) return;
+pendingImgQueue.add(img);
+if (rafHandle) return;
+const raf = topWin?.requestAnimationFrame || ((fn) => setTimeout(fn,16));
+rafHandle = raf(flushPendingImgQueue);
+}
+function scanFloorElement(mesEl) {
+if (!mesEl || !active || !isEnabled()) return;
+stats.domScans++;
+const imgs = mesEl.querySelectorAll?.('.st-chatu8-image-container > img') || [];
+for (const img of imgs) {
+if (img.complete && img.naturalWidth > 0) resolveAndMountImg(img);
+else resolveAndMountImg(img);
+}
+const iframes = mesEl.querySelectorAll?.('iframe') || [];
+for (const fr of iframes) {
+try {
+const idoc = fr.contentDocument;
+if (!idoc) continue;
+ensureDocListeners(idoc);
+const fImgs = idoc.querySelectorAll?.('.st-chatu8-image-container > img') || [];
+for (const fImg of fImgs) resolveAndMountImg(fImg);
+} catch {}
+}
+}
+function sweepKnownSnsFloors() {
+if (!active || !isEnabled()) return;
+const ctx = stAdapter.getContext();
+const chat = ctx?.chat;
+if (!Array.isArray(chat) || !topDoc?.querySelector) return;
+const targetMesIds = new Set();
+for (let i = 0;i < chat.length;i++) {
+if (Chatu8SnsStore.readMessageCards(chat[i]).length > 0) targetMesIds.add(i);
+}
+if (pendingBatches.size > 0) {
+for (let i = Math.max(0,chat.length - 4);i < chat.length;i++) targetMesIds.add(i);
+}
+if (!targetMesIds.size) return;
+for (const mesId of targetMesIds) {
+const mesEl = topDoc.querySelector(`.mes[mesid="${mesId}"]`);
+if (mesEl) scanFloorElement(mesEl);
+}
+}
+function scheduleBoundedBatchChecks() {
+clearRetryTimers();
+for (const delay of [0,80,300,1000]) {
+const t = setTimeout(() => {
+if (!active || !isEnabled() || pendingBatches.size === 0) {
+clearRetryTimers();
+return;
+}
+sweepKnownSnsFloors();
+pruneStaleBatches();
+if (pendingBatches.size === 0) clearRetryTimers();
+},delay);
+retryTimers.push(t);
+}
+}
+function clearRetryTimers() {
+for (const t of retryTimers) clearTimeout(t);
+retryTimers = [];
+}
+function onLlmRequest(payload) {
+if (!active || !isEnabled() || !payload || typeof payload !== 'object') return;
+const reqId = payload.id || payload.requestId;
+if (!reqId) return;
+pruneStaleBatches();
+reqMetaMap.set(String(reqId),{
+chatKey:Chatu8SnsStore.getCurrentChatKey(),
+epoch:snsEpoch,
+ts:Date.now(),
+});
+}
+function onLlmResponse(payload) {
+if (!active || !isEnabled() || !payload || typeof payload !== 'object') return;
+if (payload.success === false || payload.testMode) return;
+const raw = typeof extractChatu8FullReplyText === 'function'
+? extractChatu8FullReplyText(payload)
+:String(payload.result || payload.data?.reply || '');
+if (!raw || !/<sns_replies>/i.test(raw)) return;
+const reqId = String(payload.id || payload.requestId || ('b_' + Date.now() + '_' + Math.random().toString(36).slice(2,6)));
+const reqMeta = reqMetaMap.get(reqId);
+if (reqMeta && reqMeta.epoch !== snsEpoch) return;
+const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(raw);
+if (!blocks.some(b => b.sns && !b.ambiguous)) {
+if (blocks.some(b => b.ambiguous)) stats.ignoredAmbiguous++;
+return;
+}
+const chatKey = reqMeta?.chatKey || Chatu8SnsStore.getCurrentChatKey();
+pendingBatches.set(reqId,{
+chatKey,
+epoch:snsEpoch,
+createdAt:Date.now(),
+blocks,
+});
+pruneStaleBatches();
+hasWork = true;
+scheduleBoundedBatchChecks();
+}
+function onDocImageLoad(ev) {
+if (!active || !hasWork || !isEnabled()) return;
+const img = ev?.target;
+if (!img || img.tagName !== 'IMG') return;
+if (!img.closest?.('.st-chatu8-image-container')) return;
+scheduleImgMount(img);
+}
+function onDocCollapseClick(ev) {
+if (!active || !hasWork || !isEnabled()) return;
+const header = ev?.target?.closest?.('.st-chatu8-collapse-header');
+if (!header) return;
+const wrapper = header.closest?.('.st-chatu8-collapse-wrapper');
+if (!wrapper) return;
+const raf = topWin?.requestAnimationFrame || ((fn) => setTimeout(fn,16));
+raf(() => {
+if (!active || !isEnabled() || !wrapper.isConnected) return;
+if (wrapper.dataset?.collapsed === 'false') {
+const imgs = wrapper.querySelectorAll?.('.st-chatu8-image-container > img') || [];
+for (const img of imgs) resolveAndMountImg(img);
+}
+});
+}
+function ensureDocListeners(doc) {
+if (!doc || attachedDocs.has(doc) || !snsAbort) return;
+try {
+doc.addEventListener('load',onDocImageLoad,{capture:true,signal:snsAbort.signal});
+doc.addEventListener('click',onDocCollapseClick,{capture:true,signal:snsAbort.signal});
+attachedDocs.add(doc);
+} catch {}
+}
+function onChatChanged() {
+snsEpoch++;
+clearRetryTimers();
+pendingBatches.clear();
+pendingImgQueue.clear();
+activeChatKey = Chatu8SnsStore.getCurrentChatKey();
+refreshHasWorkFlag();
+if (hasWork) {
+const raf = topWin?.requestAnimationFrame || ((fn) => setTimeout(fn,16));
+raf(() => {if (active && isEnabled()) sweepKnownSnsFloors();});
+}
+}
+function onMessageRendered(mesId) {
+if (!active || !isEnabled()) return;
+refreshHasWorkFlag();
+if (!hasWork) return;
+if (Number.isInteger(Number(mesId))) {
+const mesEl = topDoc?.querySelector?.(`.mes[mesid="${Number(mesId)}"]`);
+if (mesEl) {
+const ctx = stAdapter.getContext();
+const msg = ctx?.chat?.[Number(mesId)];
+if (pendingBatches.size > 0 || Chatu8SnsStore.readMessageCards(msg).length > 0) {
+scanFloorElement(mesEl);
+}
+}
+} else {
+sweepKnownSnsFloors();
+}
+}
+function onGenerateImageResponse(payload) {
+if (!active || !isEnabled() || !hasWork) return;
+if (payload && payload.success === false) return;
+const raf = topWin?.requestAnimationFrame || ((fn) => setTimeout(fn,30));
+raf(() => {if (active && isEnabled()) sweepKnownSnsFloors();});
+}
+function unmountAllCards() {
+for (const doc of [...attachedDocs,...styledDocs]) {
+try {
+const threads = doc.querySelectorAll?.('.fg-sns-thread') || [];
+for (const t of threads) t.remove();
+const cards = doc.querySelectorAll?.('.fg-sns-bound') || [];
+for (const c of cards) {
+c.classList.remove('fg-sns-bound','st-chatu8-sns-card','theme-light','theme-dark');
+c.removeAttribute('data-orient');
+}
+const wraps = doc.querySelectorAll?.('.fg-sns-collapse') || [];
+for (const w of wraps) w.classList.remove('fg-sns-collapse');
+doc.getElementById?.(STYLE_ID)?.remove?.();
+} catch {}
+}
+styledDocs.clear();
+}
+function start() {
+if (active || isDestroyed || !isEnabled()) return;
+active = true;
+snsEpoch++;
+snsAbort = new AbortController();
+activeChatKey = Chatu8SnsStore.getCurrentChatKey();
+ensureDocListeners(topDoc);
+if (typeof installChatu8PreGenGate === 'function') installChatu8PreGenGate();
+refreshHasWorkFlag();
+if (hasWork) sweepKnownSnsFloors();
+}
+function stop({restoreDom = true} = {}) {
+active = false;
+clearRetryTimers();
+if (rafHandle) {
+try {(topWin?.cancelAnimationFrame || clearTimeout)(rafHandle);} catch {}
+rafHandle = 0;
+}
+pendingImgQueue.clear();
+pendingBatches.clear();
+reqMetaMap.clear();
+for (const u of unsubs) {try {u();} catch {}}
+unsubs = [];
+if (snsAbort) {try {snsAbort.abort();} catch {} snsAbort = null;}
+if (restoreDom) unmountAllCards();
+attachedDocs.clear();
+sampleCanvas = null;
+hasWork = false;
+}
+function setEnabled(enabled) {
+cfg.enableSnsReplies = Boolean(enabled);
+saveCfg();
+if (cfg.enableSnsReplies) {
+start();
+showToast('🐦 已开启推文评论区无缝拼接');
+} else {
+stop({restoreDom:true});
+showToast('已关闭推文评论区无缝拼接（已还原原图显示，历史数据未删除）');
+}
+}
+function clearCacheWithToast() {
+return Chatu8SnsStore.clearSnsLocalCache()
+.then(() => showToast('🧹 已清空本机推文评论缓存'))
+.catch(() => showToast('清空推文缓存失败，请重试'));
+}
+return {
+start,
+stop,
+setEnabled,
+clearCacheWithToast,
+isActive:() => active,
+hasWork:() => hasWork,
+getStats:() => ({...stats,pendingBatches:pendingBatches.size,activeChatKey}),
+resetStats:() => {stats.domScans = 0;stats.mounts = 0;stats.themeSamples = 0;stats.ignoredAmbiguous = 0;},
+detectBottomEdgeTheme,
+resolveAndMountImg,
+sweepKnownSnsFloors,
+_onLlmRequest:onLlmRequest,
+_onLlmResponse:onLlmResponse,
+_onGenerateImageResponse:onGenerateImageResponse,
+_onChatChanged:onChatChanged,
+_onMessageRendered:onMessageRendered,
+_onMessageDeleted:() => refreshHasWorkFlag(),
+};
+})();
 function getBaiBaiApi() {
 const bbApi = (topWin && topWin.STBaiBaiImage) || (typeof globalThis !== 'undefined' && globalThis.STBaiBaiImage) || null;
 if (bbApi && Number(bbApi.apiVersion) === 1 && typeof bbApi.getCharacters === 'function') return bbApi;
@@ -29182,20 +30679,24 @@ return typeof inspectRelayWorldbookActivation === 'function' && inspectRelayWorl
 return false;
 }
 };
-listen(events.MESSAGE_RECEIVED,() => {
+listen(events.MESSAGE_RECEIVED,(id) => {
 if (shouldFastSyncForBaiBai()) {
 if (debounceTimer) {clearTimeout(debounceTimer);debounceTimer = null;scheduledForce = false;}
 runSync(false,'收到AI回复');
 } else {
 scheduleSync(200,'收到AI回复');
 }
+if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
 });
 listen(events.MESSAGE_SENT,() => {
 if (cfg.scanRole === 'all') scheduleSync(200,'发送消息');
 if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('发送消息');
 });
-listen(events.MESSAGE_EDITED,() => scheduleSync(250,'编辑消息'));
-listen(events.MESSAGE_SWIPED,() => {
+listen(events.MESSAGE_EDITED,(id) => {
+scheduleSync(250,'编辑消息');
+if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
+});
+listen(events.MESSAGE_SWIPED,(id) => {
 if (shouldFastSyncForBaiBai()) {
 if (debounceTimer) {clearTimeout(debounceTimer);debounceTimer = null;scheduledForce = false;}
 runSync(false,'切换回复');
@@ -29203,9 +30704,13 @@ runSync(false,'切换回复');
 scheduleSync(250,'切换回复');
 }
 if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('切换回复');
+if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
 });
 listen(events.GENERATION_STARTED,() => {if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('开始生成');});
-listen(events.MESSAGE_DELETED,() => scheduleSync(250,'删除消息'));
+listen(events.MESSAGE_DELETED,() => {
+scheduleSync(250,'删除消息');
+if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageDeleted();
+});
 listen(events.CHAT_CHANGED,() => {
 chatSessionEpoch++;
 lastSyncSig = '';
@@ -29214,6 +30719,7 @@ blockedBatchMode = false;
 activeSelIds.clear();
 blockedSelIds.clear();
 scheduleSync(400,'切换聊天');
+if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onChatChanged();
 });
 }
 if (isNativeBuild) listen(events.APP_READY,mountNativeExtension);
@@ -29751,6 +31257,8 @@ cancelScriptCheck();
 try {removeAtlasWindowListeners();} catch {}
 try {if (typeof stopEggImageObserver === 'function') stopEggImageObserver();} catch {}
 try {if (typeof stopChatu8BilingualObserver === 'function') stopChatu8BilingualObserver();} catch {}
+try {if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime.stop({restoreDom:true});} catch {}
+try {if (typeof Chatu8SnsStore !== 'undefined') Chatu8SnsStore.closeSnsDb();} catch {}
 try {if (typeof cleanupMoyutai === 'function') cleanupMoyutai();} catch {}
 try {if (typeof closeEggDB === 'function') closeEggDB();} catch {}
 if (legacyMigrateTimer) {clearTimeout(legacyMigrateTimer);legacyMigrateTimer = null;}
@@ -29791,6 +31299,7 @@ bindEvents();
 if (isNativeBuild) mountNativeExtension();
 if (eggCfg.enabled) startEggImageObserver();
 try {if (typeof startChatu8BilingualObserver === 'function') startChatu8BilingualObserver();} catch {}
+try {if (typeof Chatu8SnsRuntime !== 'undefined' && cfg.enableSnsReplies !== false) Chatu8SnsRuntime.start();} catch {}
 try {
 const __idbT0 = performance.now();
 const [saved,bakExists] = await Promise.all([loadPackFromDB(),hasBackupInDB().catch(() => false)]);
@@ -29817,6 +31326,7 @@ if (isAtlasCommonJS) {
 module.exports = {
 stAdapter,
 DirectorDualCore,DirectorControls,DirectorBridge,DirectorHelp,renderDirectorTab,directorEggLinkHtml,
+Chatu8SnsProtocol,Chatu8SnsStore,Chatu8SnsRuntime,
 RELAY_BOOK_NAME,
 RELAY_OUTLET_NAME,
 cleanTavernText,

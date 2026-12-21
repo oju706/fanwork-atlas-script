@@ -425,7 +425,7 @@
     }
   }
   let eggLocked = false;
-  let eggImageObserver = null;
+  const eggSeenReqIds = new Set();
   let eggRotateTimer = null;
   let eggLastRotateAt = 0;
   let eggLastRotateSource = '';

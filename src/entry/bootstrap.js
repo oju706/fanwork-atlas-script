@@ -13,6 +13,8 @@
     try { removeAtlasWindowListeners(); } catch {}
     try { if (typeof stopEggImageObserver === 'function') stopEggImageObserver(); } catch {}
     try { if (typeof stopChatu8BilingualObserver === 'function') stopChatu8BilingualObserver(); } catch {}
+    try { if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime.stop({ restoreDom: true }); } catch {}
+    try { if (typeof Chatu8SnsStore !== 'undefined') Chatu8SnsStore.closeSnsDb(); } catch {}
     try { if (typeof cleanupMoyutai === 'function') cleanupMoyutai(); } catch {}
     try { if (typeof closeEggDB === 'function') closeEggDB(); } catch {}
     if (legacyMigrateTimer) { clearTimeout(legacyMigrateTimer); legacyMigrateTimer = null; }
@@ -56,6 +58,7 @@
     if (isNativeBuild) mountNativeExtension();
     if (eggCfg.enabled) startEggImageObserver();
     try { if (typeof startChatu8BilingualObserver === 'function') startChatu8BilingualObserver(); } catch {}
+    try { if (typeof Chatu8SnsRuntime !== 'undefined' && cfg.enableSnsReplies !== false) Chatu8SnsRuntime.start(); } catch {}
     try {
       const __idbT0 = performance.now();
       const [saved, bakExists] = await Promise.all([loadPackFromDB(), hasBackupInDB().catch(() => false)]);
@@ -83,6 +86,7 @@
     module.exports = {
       stAdapter,
       DirectorDualCore, DirectorControls, DirectorBridge, DirectorHelp, renderDirectorTab, directorEggLinkHtml,
+      Chatu8SnsProtocol, Chatu8SnsStore, Chatu8SnsRuntime,
       RELAY_BOOK_NAME,
       RELAY_OUTLET_NAME,
       cleanTavernText,

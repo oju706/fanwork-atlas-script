@@ -25,7 +25,7 @@
     const quick = modal.querySelector('#fg_status_director_quick');
     const pane = modal.querySelector('#fg_pane_director');
     const quickFeedback = modal.querySelector('#fg_director_quick_feedback');
-    const { MODES, SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS, buildMixVariablesAndPreview } = DirectorDualCore;
+    const { MODES, POLAROID_TIERS, SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS, capabilities, buildMixVariablesAndPreview } = DirectorDualCore;
     const { HELP_CATALOG, HELP_INDEX_MAP, buildLiveHelpHint } = DirectorHelp;
     const GENERIC_COUNT_CHIPS = ['1', '2', '3', '3-4'];
     const button = (action, value, label, attrs = '') =>
@@ -52,7 +52,7 @@
       <div class="fg-dir-rail" id="fg_dir_quick_bar" data-dir-show="dualExpanded">
         <div class="fg-dir-segment">${engines.map(engine => button('engine', engine, engine)).join('')}</div>
         ${engines.map(engine => `<div class="fg-dir-row" data-dir-show="${engine}">
-          ${MODES.filter(m => m.engine === engine).map(m => button('mode', m.key, m.key.split('_')[1], `title="${m.desc}"`)).join('')}
+          ${MODES.filter(m => m.engine === engine).map(m => button('mode', m.key, m.key.split('_')[1], `title="${m.desc}"${m.key === '单格_推文' ? ' data-dir-cap="tweet"' : (m.key === '单格_杂志' ? ' data-dir-cap="magazine"' : '')}`)).join('')}
         </div>`).join('')}
         ${toggles.map(([kind, , short]) => button(kind, '', short)).join('')}
       </div>
@@ -65,11 +65,11 @@
       return `<section class="fg-dir-mix" data-dir-show="${scope}Mix">
         <div class="fg-dir-row"><strong>${single ? '单格' : '多格'}轮换自选池</strong>${question('mix_pool')}</div>
         <div class="fg-dir-tools">
-          ${mixButton('all', '全选')}${mixButton('plain', '仅底图')}${mixButton('carriers', single ? '仅载体混拼' : '仅载体页混拼')}${mixButton('reset', '恢复默认 4:3')}
+          ${mixButton('all', '全选')}${mixButton('plain', '仅底图')}${mixButton('carriers', single ? '仅载体混拼' : '仅载体页混拼')}${single ? button('mix', 'tweet_dual', '🐦推文双拼', `data-dir-scope="${scope}" data-dir-cap="tweet"`) : ''}${mixButton('reset', '恢复默认 4:3')}
         </div>
         <div class="fg-dir-pool" data-dir-show="${scope}Pool">
           ${mixButton('base', single ? '纯插图底图' : '纯漫画底图')}
-          ${catalog.map(c => mixButton(c.id, c.short)).join('')}
+          ${catalog.map(c => button('mix', c.id, c.short, `data-dir-scope="${scope}"${c.id === 'tweet' ? ' data-dir-cap="tweet"' : ''}`)).join('')}
         </div>
         <div data-dir-show="${scope}Ratio">
           <div class="fg-dir-row"><b>底图与载体配比</b>${question('mix_ratio')}</div>
@@ -104,7 +104,7 @@
             `<div class="fg-dir-pair">${button('engine', engine, engine)}${question(i ? 'engine_manga' : 'engine_single')}</div>`).join('')}</div>
           ${engines.map(engine => `<div class="fg-dir-modes" data-dir-show="${engine}">
             ${MODES.filter(m => m.engine === engine).map(m =>
-              `<div class="fg-dir-pair">${button('mode', m.key, m.icon + ' ' + m.label, `title="${m.desc}"`)}${question('mode_' + m.key)}</div>`).join('')}
+              `<div class="fg-dir-pair"${m.key === '单格_推文' ? ' data-dir-cap="tweet"' : (m.key === '单格_杂志' ? ' data-dir-cap="magazine"' : '')}>${button('mode', m.key, m.icon + ' ' + m.label, `title="${m.desc}"`)}${question('mode_' + m.key)}</div>`).join('')}
           </div>`).join('')}
           <div class="fg-dir-caption" data-dir-text="description"></div>
           ${mixDrawer('s')}${mixDrawer('m')}
@@ -123,9 +123,13 @@
           </section>
           <section class="fg-dir-card">
             ${toggles.map(([kind, label]) => `<div class="fg-dir-top">
-              <div class="fg-dir-row"><h3>${label}</h3>${question('ctrl_' + kind)}</div>
+              <div class="fg-dir-row"><h3>${label}</h3>${question('ctrl_' + kind)}${kind === 'bubble' ? '<span class="fg-dir-badge" data-dir-show="bubMuted" hidden>纯净无字静默</span>' : ''}</div>
               ${button(kind, '', '', `aria-label="${label}" data-dir-text="${kind}"`)}
             </div>`).join('')}
+            <div class="fg-dir-divider" data-dir-show="polaroidStyle" hidden>
+              <div class="fg-dir-row"><b>📸 拍立得款式</b>${question('ctrl_polaroid')}<span class="fg-dir-badge" data-dir-show="polCustom" hidden>自定义风味</span></div>
+              <div class="fg-dir-pol-tiers">${POLAROID_TIERS.map(t => button('polaroid', t.key, t.label, `title="${t.toast}"`)).join('')}</div>
+            </div>
             <button type="button" class="fg-dir-link" data-dir-action="eggs"><span data-dir-text="atlasEgg"></span><b>管理彩蛋 ›</b></button>
           </section>
           <div class="fg-dir-top fg-dir-footer">
@@ -147,6 +151,7 @@
     const nodes = selector => [...quick.querySelectorAll(selector), ...pane.querySelectorAll(selector)];
     const labels = nodes('[data-dir-text]');
     const sections = nodes('[data-dir-show]');
+    const capNodes = nodes('[data-dir-cap]');
     const buttons = nodes('[data-dir-action]');
     const inputs = nodes('[data-dir-input]');
     const collapse = buttons.find(b => b.dataset.dirAction === 'collapse');
@@ -193,7 +198,7 @@
          <h3>导演实战建议</h3><p>${escapeHtml(item.tip)}</p>`;
       help.innerHTML = `<section class="fg-dir-dialog">
         <header class="fg-dir-top">
-          <h2 id="fg_director_help_title">${directory ? '📚 导演台 21 项功能速查目录' : item.icon + ' ' + item.title}</h2>
+          <h2 id="fg_director_help_title">${directory ? `📚 导演台 ${size} 项功能速查目录` : item.icon + ' ' + item.title}</h2>
           ${button('close-help', '', '×', 'aria-label="关闭说明"')}
         </header>
         <div class="fg-dir-scroll" tabindex="0">${body}</div>
@@ -358,6 +363,8 @@
         collapse.setAttribute('aria-label', collapsed ? '展开预设快捷卡' : '收起预设快捷卡');
       }
       const genCountCtrl = isGen ? (view.controls || []).find(c => c.kind === 'count') : null;
+      const cap = isDual ? capabilities(gen) : { magazine: false, mix: false, polaroidStyle: false, tweet: false };
+      const bubMuted = isDual && cap.polaroidStyle && mode === '单格_拍立得' && view.polaroidStyle === '纯净无字' && view.bubble === '开';
       const show = {
         dualOnly: isDual || !connected,
         genOnly: isGen,
@@ -372,7 +379,11 @@
         单格: isDual && !manga,
         多格: isDual && manga,
         climax: isDual && manga && climax !== null,
+        polaroidStyle: isDual && cap.polaroidStyle,
+        polCustom: isDual && Boolean(view.polaroidCustom),
+        bubMuted,
       };
+      for (const el of capNodes) el.hidden = !cap[el.dataset.dirCap];
       let status = view.reason || '';
       if (!status) {
         if (isDual) {
@@ -404,7 +415,7 @@
         atlasEgg: '图鉴彩蛋注入 · ' + (eggCfg.enabled ? '已开启' : '未开启'),
       };
       if (isDual && mix) {
-        const preview = buildMixVariablesAndPreview(count, mix);
+        const preview = buildMixVariablesAndPreview(count, mix, gen);
         for (const s of ['s', 'm']) {
           const custom = view.custom.includes(s);
           show[s + 'Mix'] = mode === (s === 's' ? '单格_轮换' : '多格_轮换');
@@ -436,6 +447,7 @@
           if (kind === 'engine') selected = engine === value;
           if (kind === 'mode') selected = mode === value;
           if (kind === 'bubble' || kind === 'egg') selected = view[kind] === '开';
+          if (kind === 'polaroid') selected = view.polaroidStyle === value;
           if (kind === 'count') selected = count === Number(value);
           if (kind === 'step') {
             const isCount = dirNumber === 'count';
@@ -444,6 +456,7 @@
           if (kind === 'mix' && mix) {
             b.disabled ||= view.custom.includes(s) && value !== 'reset';
             if (value === 'base') selected = mix[s + 'Base'];
+            else if (value === 'tweet_dual') selected = s === 's' && !mix.sBase && mix.sCarriers.includes('tweet') && mix.sCarriers.length === 2;
             else if (value.includes(':')) selected = mix[s + 'Ratio'] === value;
             else if (!['all', 'reset', 'plain', 'carriers'].includes(value)) selected = mix[s + 'Carriers'].includes(value);
           }
@@ -539,6 +552,8 @@
       } else {
         if (kind === 'mix' && value === 'reset' && view.custom.includes(scope) &&
             !topWin.confirm('恢复默认将替换当前轮换池的自定义配额和黑白名单，是否继续？')) return;
+        if (kind === 'polaroid' && view.polaroidCustom &&
+            !topWin.confirm('当前拍立得风味含自定义修改，切换档位将覆盖 5 项风味变量，是否继续？')) return;
         apply({ kind, scope, value: kind === 'count' ? Number(value) : value });
       }
     });

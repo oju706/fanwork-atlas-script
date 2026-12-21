@@ -314,6 +314,14 @@
         if (typeof ctx?.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced();
         else helper('builtin')?.saveSettings?.();
       },
+      canSaveChat(ctx = getContext()) {
+        return typeof ctx?.saveChat === 'function' || typeof ctx?.saveChatDebounced === 'function' || typeof helper('saveChat') === 'function';
+      },
+      async saveChat(ctx = getContext()) {
+        if (typeof ctx?.saveChat === 'function') return ctx.saveChat();
+        if (typeof ctx?.saveChatDebounced === 'function') return ctx.saveChatDebounced();
+        return helper('saveChat')?.();
+      },
       get events() {
         const ctx = getContext();
         return helper('tavern_events') || ctx?.eventTypes || ctx?.event_types || {};

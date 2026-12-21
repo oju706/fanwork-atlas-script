@@ -1,3 +1,18 @@
+# v6.5.0 双核 14 导演台全适配、无侵入推文评论区无缝拼接与零深层监听性能优化
+
+- **内置导演台全面升级适配 `pri双核全体验14`（对齐脚本 v2.4，100% 向下兼容双核 4–9）**（`src/director/dual-core.js` / `panel.js` / `help-data.js` / `bridge.js`）：
+  - 新增第 12 模式 `单格_推文`（`🐦 动态推文帖`，4 条互斥门控，73 门控全 144 种组合严格命中 17 个互斥组）；
+  - 新增拍立得三档款式选择器（`✨ 轻小表情` / `💖 浓Emo` / `🤍 纯无字`，原子同步 5 个风味变量）；当处于 `单格_拍立得 + 纯净无字` 时门控自动按有效气泡 `关` 生效，绝不覆写用户的全局气泡开关；
+  - 新增单格轮换 `tweet` 载体与双拼限流锁（`enforceTweetDualMixRule` + `🐦推文双拼` 快捷按钮，禁止 `tweet` 混入普通原画轮换或 ≥3 载体混拼）；修复 14 代原包在 `readMix` 中被误判自定义的保护锁问题，损坏 14 预设只读拦截绝不降级乱写；
+  - 导演台帮助目录扩展至 23 项并补充实时诊断提示。
+- **无侵入智绘姬 `<sns_replies>` 动态推文无头像 1:1 评论区无缝拼接**（`src/integrations/chatu8-sns-protocol.js` / `chatu8-sns.js` / `chatu8-sns.css` / `src/storage/sns-store.js`）：
+  - 零修改智绘姬源码、零 Canvas 压图：在 `ch-llm-image-gen-response` 原始全文中独立捕获 `</prompts>` 后的 `<sns_replies>` 协议块，复现智绘姬标签投影并以不可变 `button.dataset.link` 主键精准对齐，遇不可消除歧义拒绝误绑；
+  - 原地增强 `.st-chatu8-image-container` 保留原始 `<img>` 节点（单击灯箱、双击重绘、长按编辑 100% 完好），评论流隔离在局部 Shadow DOM 中彻底杜绝样式污染与宿主 `TreeWalker` 二次误扫；支持桌面端竖图 `430px`/横图 `580px`、手机端 `100%` 严丝合缝对齐、`3×1` 离屏 Canvas 底边三点中位数昼夜吸色（重绘自动重算、跨域静默回退）、折叠展开突破 `2000px` 限高、红心点赞 +1 与超 3 条折叠展开；
+  - 主权威持久化至 `message.extra.fg_sns_replies`（含 `swipeId` / `swipe_info` 隔离与 `1000ms` 防抖安全保存，0 Token 污染，随 JSONL 聊天导出迁移），辅以独立有界 IndexedDB `ST_Fanwork_SNS_DB`（上限 1000 张 / 8 MiB LRU）缓存与本地点赞状态；
+  - 采用文档捕获阶段 `load` 委托 + 懒注入 CSS，普通聊天与非推文生图 0 扫描、0 写盘、0 样式注入；设置页提供「推文评论区无缝拼接」总开关（默认开）与「清推文缓存」按钮。
+- **彻底拔除彩蛋模块 `#chat` 深层 `MutationObserver`**（`src/eggs/egg-engine.js` / `src/integrations/chatu8.js`）：
+  - 彩蛋生图自动轮换改为复用现有 `generate-image-request` 事件分发与按钮捕获拦截（并显式排除推文卡片内交互），彻底消灭挂卡触发彩蛋轮换与流式聊天 DOM 监听负担。
+
 # v6.4.4 修复全局扩展目录 / TT 酒馆 404 后端误报
 
 - **精准判域消除 `Failed to get extension version: Not found` 误报**（`src/entry/native-extension.js`）：查询扩展版本前，先读取 SillyTavern 前端内存 `extensionTypes` 或调用零报错只读接口 `GET /api/extensions/discover` 确认扩展位于 `global` 还是 `local` 目录再定向请求 `/api/extensions/version`；若当前环境未在已安装目录中发现扩展则不再盲发 `/version`，彻底消灭 TT 酒馆 Android / 全局安装模式下的 404 后端报错弹窗。

@@ -20,10 +20,13 @@
         [select, get('ch-preset-entries-container'), get('ch-entry-edit-modal')].some(visible);
     }
 
-    // 有门控痕迹时由双核适配器负责完整性检查，失败后不得降级套用其它写入规则。
+    // 有门控痕迹或双核 14 配置中心特征时由双核适配器负责完整性检查，失败后不得降级套用其它写入规则。
     const dualCoreAdapter = {
       id: 'dual-core',
-      matches: entries => entries.some(e => typeof e?.id === 'string' && e.id.startsWith('zhjgate__')),
+      matches: entries => entries.some(e =>
+        (typeof e?.id === 'string' && e.id.startsWith('zhjgate__')) ||
+        (typeof e?.content === 'string' && e.content.includes('{@' + 'setvar::拍立得风味档位::') && e.content.includes('{@' + 'setvar::引擎::'))
+      ),
       inspect: DirectorDualCore.inspect,
       plan: DirectorDualCore.plan,
     };

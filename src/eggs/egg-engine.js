@@ -428,37 +428,34 @@
   }
 
   function isChatu8TriggerButton(el) {
-    if (!el || el.nodeType !== 1) return false;
+    if (!el || el.nodeType !== 1 || el.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
     const modalEl = topDoc.getElementById(MODAL_ID);
-    if (modalEl && modalEl.contains(el)) return false;
-    const btn = el.closest ? el.closest('button, [role="button"], .mes_button, .menu_button, a') : null;
-    if (!btn) return false;
-    if (modalEl && modalEl.contains(btn)) return false;
-    const inChatu8Wrap = Boolean(btn.closest && btn.closest('[class*="chatu8"], [id*="chatu8"], [data-chatu8]'));
+    const btn = el.closest?.('button,[role="button"],.mes_button,.menu_button,a');
+    if (!btn || modalEl?.contains(btn) || btn.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
     const sig = `${btn.id || ''} ${btn.className || ''} ${btn.getAttribute('title') || ''} ${btn.getAttribute('aria-label') || ''} ${(btn.textContent || '').trim().slice(0, 24)}`;
-    if ((inChatu8Wrap || /chatu8/i.test(sig)) && /(draw|gen|redraw|regen|paint|img|生图|重画|画图|插图|刷新)/i.test(sig)) return true;
-    return false;
+    return Boolean((btn.closest?.('[class*="chatu8"],[id*="chatu8"],[data-chatu8]') || /chatu8/i.test(sig)) && /(draw|gen|redraw|regen|paint|img|生图|重画|画图|插图|刷新)/i.test(sig));
   }
 
   function eggPreImageClickInterceptor(ev) {
     if (!eggCfg.enabled || !eggCfg.autoRotateOnImage || eggLocked || isDestroyed) return;
-    const target = ev.target;
-    if (!target || target.nodeType !== 1) return;
-    const btn = target.closest ? target.closest('button, [role="button"], .mes_button, .menu_button, a') : null;
+    const btn = ev.target?.nodeType === 1 ? ev.target.closest?.('button,[role="button"],.mes_button,.menu_button,a') : null;
     if (!btn || !isChatu8TriggerButton(btn)) return;
-    if (btn.__fgEggPassThrough) {
-      btn.__fgEggPassThrough = false;
-      return;
-    }
-    // 捕获阶段先拦住点击，写入最新彩蛋到绿灯世界书后再放行给智绘姬！
+    if (btn.__fgEggPassThrough) { btn.__fgEggPassThrough = false; return; }
     ev.preventDefault();
     ev.stopImmediatePropagation();
-    eggRotateAndSyncNow('生图前拦截').finally(() => {
-      try {
-        btn.__fgEggPassThrough = true;
-        btn.click();
-      } catch {}
-    });
+    eggRotateAndSyncNow('生图前拦截').finally(() => { try { btn.__fgEggPassThrough = true; btn.click(); } catch {} });
+  }
+
+  function onEggChatu8ImageGenRequest(p) {
+    if (!eggCfg.enabled || !eggCfg.autoRotateOnImage || eggLocked || isDestroyed || !p || typeof p !== 'object') return;
+    if (p.__fgMoyutaiSandboxReq || p.isVideo || p.activeMode === 'video') return;
+    const id = p.requestId || p.id || '';
+    if (id) {
+      if (eggSeenReqIds.has(id)) return;
+      eggSeenReqIds.add(id);
+      if (eggSeenReqIds.size > 32) eggSeenReqIds.delete(eggSeenReqIds.values().next().value);
+    }
+    scheduleEggRotateAfterImage('检测到生图任务');
   }
 
   function startEggImageObserver() {
@@ -469,33 +466,6 @@
         eggClickInterceptorBound = true;
       } catch {}
     }
-    if (eggImageObserver) return;
-    const chatRoot = topDoc.getElementById('chat');
-    if (!chatRoot) return;
-    eggImageObserver = new MutationObserver((muts) => {
-      if (!eggCfg.enabled || !eggCfg.autoRotateOnImage || eggLocked) return;
-      for (const m of muts) {
-        for (const node of m.addedNodes) {
-          if (!node || node.nodeType !== 1) continue;
-          const cls = typeof node.className === 'string' ? node.className : '';
-          if (cls && /chatu8/i.test(cls)) { scheduleEggRotateAfterImage('检测到生图任务'); return; }
-          if (node.tagName === 'IMG') {
-            if (/chatu8|generated|mes_img/i.test(cls) || /chatu8/i.test(String(node.src || ''))) {
-              scheduleEggRotateAfterImage('检测到生图任务');
-              return;
-            }
-            continue;
-          }
-          // AI 流式回复的纯文本叶子排版节点零子元素时直接跳过，避免高频 querySelector 扫描
-          if (!node.childElementCount) continue;
-          if (node.querySelector && node.querySelector('.chatu8-loading, .chatu8-image-container, img[src*="chatu8"], img[class*="chatu8"]')) {
-            scheduleEggRotateAfterImage('检测到生图任务');
-            return;
-          }
-        }
-      }
-    });
-    eggImageObserver.observe(chatRoot, { childList: true, subtree: true });
   }
 
   function stopEggImageObserver() {
@@ -504,7 +474,7 @@
       try { topDoc.removeEventListener('click', eggPreImageClickInterceptor, true); } catch {}
       eggClickInterceptorBound = false;
     }
-    try { const oldSt = topDoc.getElementById('fg_egg_extra_css'); if (oldSt) oldSt.remove(); } catch {}
-    if (eggImageObserver) { try { eggImageObserver.disconnect(); } catch {} eggImageObserver = null; }
+    eggSeenReqIds.clear();
+    try { topDoc.getElementById('fg_egg_extra_css')?.remove(); } catch {}
   }
 

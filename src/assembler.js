@@ -29,6 +29,7 @@ const STYLES_REL_PATH = 'ui/styles.css';
 const MOYUTAI_CSS_REL_PATH = 'eggs/moyutai.css';
 const NATIVE_STYLE = 'ui/native-extension.css';
 const DIRECTOR_STYLE = 'director/director.css';
+const SNS_STYLE = 'integrations/chatu8-sns.css';
 const UI_STYLES = [STYLES_REL_PATH, 'ui/interface.css', 'ui/appearance.css', MOYUTAI_CSS_REL_PATH, DIRECTOR_STYLE];
 
 const readSource = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
@@ -289,6 +290,18 @@ const readUiStyles = (dir, { minify = true, target = 'jsr' } = {}) => {
   return minify ? minifyCssSafe(joined) : joined;
 };
 
+const readSnsStyles = (dir, { minify = true } = {}) => {
+  const raw = readSource(path.join(dir, SNS_STYLE));
+  const sep = '/* === SHADOW === */';
+  const idx = raw.indexOf(sep);
+  const hostRaw = idx >= 0 ? raw.slice(0, idx) : raw;
+  const threadRaw = idx >= 0 ? raw.slice(idx + sep.length) : '';
+  return {
+    hostCss: minify ? minifyCssSafe(hostRaw) : hostRaw,
+    threadCss: minify ? minifyCssSafe(threadRaw) : threadRaw,
+  };
+};
+
 function assembleWorkerSource(srcDir = SRC_ROOT, { slim = true } = {}) {
   const scanCoreSrc = readSource(path.join(srcDir, SCAN_CORE_REL_PATH));
   const workerTemplate = readSource(path.join(srcDir, WORKER_REL_PATH));
@@ -351,10 +364,13 @@ const MODULE_MANIFEST = [
   'eggs/moyutai-lightbox.js',
   'eggs/moyutai.js',
 
-  // 6. 酒馆世界书写入、智绘姬/DNA 联动、智绘姬双语对照、柏宝绘只读自检、主同步流与扩展总线 API
+  // 6. 酒馆世界书写入、智绘姬/DNA 联动、智绘姬双语对照、推文评论区无缝拼接、柏宝绘只读自检、主同步流与扩展总线 API
   'integrations/tavern-worldbook.js',
   'integrations/chatu8.js',
   'integrations/chatu8-bilingual.js',
+  'integrations/chatu8-sns-protocol.js',
+  'storage/sns-store.js',
+  'integrations/chatu8-sns.js',
   'integrations/baibai.js',
   'integrations/sync-controller.js',
   'integrations/public-api.js',
@@ -375,6 +391,10 @@ function validateAllModules(srcDir = SRC_ROOT) {
   const workerCode = assembleWorkerSource(srcDir, { slim: true });
   const stylesCss = readUiStyles(srcDir, { minify: true });
   const nativeCss = assembleNativeStyles(srcDir);
+  const snsStyles = readSnsStyles(srcDir, { minify: true });
+  if (!snsStyles.hostCss || !snsStyles.threadCss) {
+    throw new Error(`${SNS_STYLE} 缺少宿主或 Shadow 样式段`);
+  }
   for (const token of ['__FLOAT_ID__', '__TOAST_ID__', '__BACKDROP_ID__', '__MODAL_ID__']) {
     if (!stylesCss.includes(token)) {
       throw new Error(`样式表缺少挂载节点占位符: ${token}`);
@@ -400,6 +420,7 @@ function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true, target = 'jsr' } 
   if (!['jsr', 'native'].includes(target)) throw new Error('未知构建目标 ' + target);
   const workerCode = assembleWorkerSource(srcDir, { slim });
   const stylesCss = readUiStyles(srcDir, { minify: slim, target });
+  const snsStyles = readSnsStyles(srcDir, { minify: slim });
 
   const bodyChunks = [];
   for (const rel of MODULE_MANIFEST) {
@@ -419,6 +440,12 @@ function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true, target = 'jsr' } 
     if (part.includes('__INJECTED_STYLES_CSS__')) {
       part = part.replace('__INJECTED_STYLES_CSS__', () => JSON.stringify(stylesCss));
     }
+    if (part.includes('__INJECTED_SNS_HOST_CSS__')) {
+      part = part.replace('__INJECTED_SNS_HOST_CSS__', () => JSON.stringify(snsStyles.hostCss));
+    }
+    if (part.includes('__INJECTED_SNS_THREAD_CSS__')) {
+      part = part.replace('__INJECTED_SNS_THREAD_CSS__', () => JSON.stringify(snsStyles.threadCss));
+    }
     bodyChunks.push(slim ? slimJsSafe(part, { compact: true }) : part);
   }
 
@@ -429,6 +456,8 @@ function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true, target = 'jsr' } 
     assembled.includes('__INJECTED_EXTENSION_URL__') ||
     assembled.includes('__INJECTED_SCAN_WORKER_SRC__') ||
     assembled.includes('__INJECTED_STYLES_CSS__') ||
+    assembled.includes('__INJECTED_SNS_HOST_CSS__') ||
+    assembled.includes('__INJECTED_SNS_THREAD_CSS__') ||
     assembled.includes('__INJECTED_SCAN_CORE_SRC__')
   ) {
     throw new Error('构建产物仍残留未替换的 __INJECTED_* 占位符');
@@ -447,6 +476,8 @@ module.exports = {
   MOYUTAI_CSS_REL_PATH,
   UI_STYLES,
   MODULE_MANIFEST,
+  SNS_STYLE,
+  readSnsStyles,
   minifyCssSafe,
   slimJsSafe,
   assembleWorkerSource,

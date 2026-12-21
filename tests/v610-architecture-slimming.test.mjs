@@ -230,15 +230,29 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   const V600_BASELINE_BYTES = 1626305;
   const distJsPath = path.join(ROOT, 'dist', `同人图鉴_v${meta.version}_绿灯动态联动.js`);
   const distContent = fs.readFileSync(distJsPath, 'utf8');
-  // 对 v6.3 独立新增的导演台单独核算。按实际内联字节扣除，仍严格限制原图鉴体积。
-  const { slimJsSafe, minifyCssSafe, MODULE_MANIFEST } = require('../src/assembler.js');
+  // 对 v6.3 导演台与 v6.5 推文评论模块分模块独立核算。按实际内联字节扣除，仍严格限制原图鉴核心净瘦身。
+  const { slimJsSafe, minifyCssSafe, readSnsStyles, MODULE_MANIFEST } = require('../src/assembler.js');
   const source = rel => fs.readFileSync(path.join(ROOT, 'src', rel), 'utf8').replace(/\r\n/g, '\n');
   const director = MODULE_MANIFEST.filter(rel => rel.startsWith('director/')).map(rel => slimJsSafe(source(rel), { compact: true }));
   director.push(JSON.stringify(minifyCssSafe(source('director/director.css'))).slice(1, -1));
   for (const chunk of director) assert.ok(chunk.length && distContent.includes(chunk), '只能扣除实际内联的导演台代码');
   const directorBytes = Buffer.byteLength(director.join(''), 'utf8');
-  const savedBytes = V600_BASELINE_BYTES - (Buffer.byteLength(distContent, 'utf8') - directorBytes);
-  assert.ok(directorBytes <= 120 * 1024, '导演台（含双核、21 项说明、通用精简适配、Schema v1 和样式）预算 120 KB，实际 ' + directorBytes);
+
+  const snsFiles = ['integrations/chatu8-sns-protocol.js', 'storage/sns-store.js', 'integrations/chatu8-sns.js'];
+  const snsStyles = readSnsStyles(path.join(ROOT, 'src'), { minify: true });
+  const snsChunks = snsFiles.map(rel => {
+    const raw = source(rel)
+      .replace('__INJECTED_SNS_HOST_CSS__', () => JSON.stringify(snsStyles.hostCss))
+      .replace('__INJECTED_SNS_THREAD_CSS__', () => JSON.stringify(snsStyles.threadCss));
+    return slimJsSafe(raw, { compact: true });
+  });
+  for (const chunk of snsChunks) assert.ok(chunk.length && distContent.includes(chunk), '只能扣除实际内联的 SNS 模块代码');
+  const snsBytes = Buffer.byteLength(snsChunks.join(''), 'utf8');
+
+  const distBytes = Buffer.byteLength(distContent, 'utf8');
+  const savedBytes = V600_BASELINE_BYTES - (distBytes - directorBytes - snsBytes);
+  assert.ok(directorBytes <= 136 * 1024, '导演台（含双核 14、23 项说明、通用精简适配、Schema v1 和样式）预算 136 KB，实际 ' + directorBytes);
+  assert.ok(snsBytes <= 52 * 1024, 'SNS 完整模块（含协议、双写存储、运行时与懒注入 CSS）预算 52 KB，实际 ' + snsBytes);
   assert.ok(savedBytes >= 180 * 1024, `原图鉴应较 v6.0.0 至少瘦身 180 KB，实际 ${(savedBytes / 1024).toFixed(1)} KB`);
 
   assert.match(distContent, /const\s+RE_SKIN_PAREN_GLOBAL\s*=/);

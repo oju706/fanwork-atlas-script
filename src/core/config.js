@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.4.4';
+  const SCRIPT_VERSION = '6.5.0';
   const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
   const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
   const topWin = (() => {
@@ -119,6 +119,7 @@
     moyutaiConfirmBeforeGen: true, // 摸鱼台生成前二次轻触确认（默认开启防误触，配置页可关闭）
     moyutaiConfirmGenUserSet: false,
     fixNaiTextNewlines: true, // 无侵入修复智绘姬 NovelAI V4.5/V5 Text: 换行丢失与后缀倒序
+    enableSnsReplies: true,   // 无侵入拼接智绘姬 <sns_replies> 推特评论区（无推文数据时零开销）
   };
 
 
@@ -152,6 +153,7 @@
         autoCheckScript: parsed.autoCheckScript !== false,
         chatu8FullReplyViewer: parsed.chatu8FullReplyViewer === true,
         fixNaiTextNewlines: parsed.fixNaiTextNewlines !== false,
+        enableSnsReplies: parsed.enableSnsReplies !== false,
         baibaiRelayMode: ['off', 'outlet', 'inject'].includes(parsed.baibaiRelayMode) ? parsed.baibaiRelayMode : 'off',
         baibaiConstantEntries: parsed.baibaiConstantEntries !== false,
         skipGreeting: parsed.skipGreeting !== false,

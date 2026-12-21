@@ -315,20 +315,24 @@
           return false;
         }
       };
-      listen(events.MESSAGE_RECEIVED, () => {
+      listen(events.MESSAGE_RECEIVED, (id) => {
         if (shouldFastSyncForBaiBai()) {
           if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
           runSync(false, '收到AI回复');
         } else {
           scheduleSync(200, '收到AI回复');
         }
+        if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
       });
       listen(events.MESSAGE_SENT, () => {
         if (cfg.scanRole === 'all') scheduleSync(200, '发送消息');
         if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('发送消息');
       });
-      listen(events.MESSAGE_EDITED, () => scheduleSync(250, '编辑消息'));
-      listen(events.MESSAGE_SWIPED, () => {
+      listen(events.MESSAGE_EDITED, (id) => {
+        scheduleSync(250, '编辑消息');
+        if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
+      });
+      listen(events.MESSAGE_SWIPED, (id) => {
         if (shouldFastSyncForBaiBai()) {
           if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
           runSync(false, '切换回复');
@@ -336,9 +340,13 @@
           scheduleSync(250, '切换回复');
         }
         if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('切换回复');
+        if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
       });
       listen(events.GENERATION_STARTED, () => { if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('开始生成'); });
-      listen(events.MESSAGE_DELETED, () => scheduleSync(250, '删除消息'));
+      listen(events.MESSAGE_DELETED, () => {
+        scheduleSync(250, '删除消息');
+        if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageDeleted();
+      });
       listen(events.CHAT_CHANGED, () => {
         chatSessionEpoch++;
         lastSyncSig = '';
@@ -347,6 +355,7 @@
         activeSelIds.clear();
         blockedSelIds.clear();
         scheduleSync(400, '切换聊天');
+        if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onChatChanged();
       });
     }
     if (isNativeBuild) listen(events.APP_READY, mountNativeExtension);

@@ -1,7 +1,7 @@
 {
-  "version": "6.4.4",
+  "version": "6.5.0",
   "id": "st-fanwork-greenlight-chatu8-v1",
-  "info": "同人图鉴 v6.4.4。修复 TT 酒馆 / 全局扩展目录中探测版本时盲猜个人目录引发 404 后端报错弹窗（先读取酒馆 extensionTypes / GET /api/extensions/discover 精准判域）；保留无侵入 NovelAI V4.5/V5 Text: 换行修复、静默写书零卡顿与双核/通用预设导演台。",
+  "info": "同人图鉴 v6.5.0。内置导演台全面升级适配 pri双核全体验14（新增单格_推文、拍立得三档款式、推文双拼限流锁，向下兼容双核 4–9）；新增无侵入智绘姬 <sns_replies> 推特评论区无缝拼接（Shadow DOM 隔绝误扫、3×1 底边昼夜吸色、桌面横竖锁宽、extra+IDB Swipe 隔离持久化与常态零开销捕获阶段 load 挂载）；并移除彩蛋模块残留的 #chat 深层 MutationObserver 彻底消除卡顿与交叉误触发。",
   "button": {
     "enabled": true,
     "buttons": [
