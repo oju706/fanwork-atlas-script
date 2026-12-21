@@ -152,6 +152,7 @@
     setChk('#fg_chatu8_full_reply', cfg.chatu8FullReplyViewer === true);
     setChk('#fg_fix_nai_text', cfg.fixNaiTextNewlines !== false);
     setChk('#fg_enable_sns_replies', cfg.enableSnsReplies !== false);
+    setChk('#fg_folio_auto_velvet', cfg.folioAutoVelvet !== false);
     setChk('#fg_clean_text', cfg.cleanText);
     setChk('#fg_skin_filter', cfg.smartSkinFilter);
     setChk('#fg_scope_single', cfg.scopeSingleTrigger !== false);

@@ -175,7 +175,7 @@
   color: var(--sns-sub, #536471);
   user-select: none;
 }
-.sns-likebtn {
+.sns-likebtn, .sns-toolbtn {
   all: unset;
   cursor: pointer;
   display: inline-flex;
@@ -184,6 +184,8 @@
   color: var(--sns-sub, #536471);
   transition: color 0.14s ease, transform 0.12s ease;
 }
+.sns-toolbtn { padding: 0 3px; font-size: 13px; }
+.sns-toolbtn:hover { color: var(--sns-fg, #0f1419); transform: scale(1.08); }
 .sns-likebtn:hover, .sns-likebtn.liked { color: var(--sns-like, #f91880); }
 .sns-likebtn.liked { font-weight: 600; }
 .sns-likebtn.liked:active { transform: scale(1.16); }

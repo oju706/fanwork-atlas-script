@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.5.3';
+const SCRIPT_VERSION = '6.6.0';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -120,6 +120,7 @@ moyutaiConfirmBeforeGen:true,
 moyutaiConfirmGenUserSet:false,
 fixNaiTextNewlines:true,
 enableSnsReplies:true,
+folioAutoVelvet:true,
 };
 function loadCfg() {
 try {
@@ -150,6 +151,7 @@ autoCheckScript:parsed.autoCheckScript !== false,
 chatu8FullReplyViewer:parsed.chatu8FullReplyViewer === true,
 fixNaiTextNewlines:parsed.fixNaiTextNewlines !== false,
 enableSnsReplies:parsed.enableSnsReplies !== false,
+folioAutoVelvet:parsed.folioAutoVelvet !== false,
 baibaiRelayMode:['off','outlet','inject'].includes(parsed.baibaiRelayMode) ? parsed.baibaiRelayMode :'off',
 baibaiConstantEntries:parsed.baibaiConstantEntries !== false,
 skipGreeting:parsed.skipGreeting !== false,
@@ -5872,19 +5874,23 @@ const SV_OPEN = '{@' + 'setvar::';
 const SV_CLOSE = '@}';
 const REQUIRED_DUAL_VARS = ['引擎','创作模式','生图数量','气泡开关','彩蛋开关'];
 const POLAROID_FIELDS = ['拍立得风味档位','拍立得导演风味说明','拍立得正向风味Tag','拍立得轮换文字指令','拍立得负面追加Tag'];
+const PROTOCOL_FIELDS = ['单格轮换前端附加协议','多格轮换前端附加协议','多格手札文字指令','多格手札前端附加协议'];
+const MULTILINE_FIELDS = new Set(PROTOCOL_FIELDS);
 const MODES = [
 {key:'单格_轮换',engine:'单格',group:'单格',icon:'🎲',short:'单格·定制轮换',label:'定制轮换 (可勾选种类)',desc:'自由勾选下方想参与轮换的载体种类！脚本按 4:3 等配比自动算好精确张数并封杀未勾选项'},
 {key:'单格_推文',engine:'单格',group:'单格',icon:'🐦',short:'单格·动态推文帖',label:'动态推文帖',desc:'把剧情画面做成动态推文卡片：80%高清大图 + 极简头像红心栏 + 本人营业/损友偷拍/吃瓜号三视角配文与底部互动评论流'},
+{key:'单格_手札',engine:'单格',group:'单格',icon:'📔',short:'单格·秘藏手札',label:'秘藏手札',desc:'四题材和纸胶带/羊皮/宣纸/卷宗手账贴画专场 + <folio_note>前端三页真掀页（封面➔原画➔上下双页小作文，防瞎编时间）'},
 {key:'单格_纯插图',engine:'单格',group:'单格',icon:'🖼️',short:'单格·纯插图',label:'纯插图',desc:'100% 纯净无外框单格插画/单格彩漫，关闭一切相卡、推文、刊头与黑边 UI（约 5:2 竖主横辅）'},
 {key:'单格_ADV',engine:'单格',group:'单格',icon:'🎮',short:'单格·ADV',label:'ADV台词栏',desc:'Galgame 视觉小说底部半透明台词栏专场，无圆气泡（约 5:2 端游横CG + 手游竖屏ADV双栖）'},
-{key:'单格_拍立得',engine:'单格',group:'单格',icon:'📸',short:'单格·拍立得',label:'拍立得',desc:'三窄一宽白边荧光涂鸦拍立得专场，双核 14 支持一键切换轻小表情 / 浓Emo / 纯无字三档款式'},
+{key:'单格_拍立得',engine:'单格',group:'单格',icon:'📸',short:'单格·拍立得',label:'拍立得',desc:'三窄一宽白边荧光涂鸦拍立得专场，双核 14+ 支持一键切换轻小表情 / 浓Emo / 纯无字三档款式'},
 {key:'单格_明信片',engine:'单格',group:'单格',icon:'✉️',short:'单格·明信片',label:'明信片',desc:'四边窄白卡纪念明信片专场，角落邮戳/奇幻纹章 + 下角清晰适中字号手写寄语（约 5:2 横竖混排）'},
 {key:'单格_剧场版',engine:'单格',group:'单格',icon:'🎬',short:'单格·剧场版',label:'剧场版黑边',desc:'letterboxed 上下电影黑遮幅 + 居中白字电影台词字幕专场（宽银幕为主穿插竖特写）'},
 {key:'单格_杂志',engine:'单格',group:'单格',icon:'📕',short:'单格·杂志特刊',label:'风味杂志特刊',desc:'单格专属全题材真杂志：随剧情起八卦拱火/暧昧/燃系风味大标题 + 动态配色特色艺术字体（5:2 竖封面+横跨页）'},
 {key:'多格_轮换',engine:'多格',group:'多格',icon:'🎲',short:'漫画·定制轮换',label:'定制轮换 (可勾选)',desc:'自由勾选下方想穿插的多格载体页！默认按 4:3 配比在漫画中穿插所选载体页，未勾选项严禁出现'},
 {key:'多格_纯漫画',engine:'多格',group:'多格',icon:'📖',short:'漫画·纯漫画',label:'纯漫画',desc:'100% 纯正黑白沟槽漫画分格与气泡，彻底关闭拍立得、明信片等外置载体'},
-{key:'多格_拍立得',engine:'多格',group:'多格',icon:'📸',short:'漫画·拍立得集',label:'拍立得集',desc:'整话每页均为 2~3 张白边拍立得相卡叠放连拍拼贴 + 底边手写字专场（双核 14 同步联动拍立得三档）'},
+{key:'多格_拍立得',engine:'多格',group:'多格',icon:'📸',short:'漫画·拍立得集',label:'拍立得集',desc:'整话每页均为 2~3 张白边拍立得相卡叠放连拍拼贴 + 底边手写字专场（双核 14+ 同步联动拍立得三档）'},
 {key:'多格_明信片',engine:'多格',group:'多格',icon:'✉️',short:'漫画·明信片集',label:'明信片集',desc:'整话每页均为 2~3 张四边窄白卡明信片错落陈列 + 清晰适中字号手写寄语专场'},
+{key:'多格_手札',engine:'多格',group:'多格',icon:'📔',short:'漫画·手札拼贴集',label:'手札拼贴',desc:'整话每页均为 2~3 张防重叠和纸胶带手账贴画拼贴 + <folio_note>前端三页真掀页事后复盘双页小作文'},
 ];
 const POLAROID_TIERS = [
 {key:'轻小表情',label:'✨ 轻小表情',toast:'✨轻小表情+字（清爽默认）'},
@@ -5904,15 +5910,23 @@ const SINGLE_MIX_CATALOG_V8 = [
 {id:'polaroid',icon:'📸',short:'拍立得',wl:'①拍立得荧光涂鸦相卡(polaroid photo)',bl:'①拍立得相卡(polaroid photo)'},
 ...SINGLE_MIX_COMMON_TAIL,
 ];
-const SINGLE_MIX_CATALOG = [
+const SINGLE_MIX_CATALOG_V14 = [
 {id:'polaroid',icon:'📸',short:'拍立得',wl:'①拍立得相卡(polaroid photo)',bl:'①拍立得相卡(polaroid photo)'},
 ...SINGLE_MIX_COMMON_TAIL,
 {id:'tweet',icon:'🐦',short:'动态推文帖',wl:'⑦动态推文社交帖卡片(fake phone screenshot, social media post)',bl:'⑦动态推文社交帖卡片(social media post)'},
 ];
-const MANGA_MIX_CATALOG = [
+const SINGLE_MIX_CATALOG = [
+...SINGLE_MIX_CATALOG_V14,
+{id:'folio',icon:'📔',short:'秘藏手札',wl:'⑧秘藏手札和纸胶带贴画页(scrapbook, pastel washi tape corners)',bl:'⑧秘藏手札贴画页(scrapbook)'},
+];
+const MANGA_MIX_CATALOG_V14 = [
 {id:'m_polaroid',icon:'📸',short:'拍立得拼贴页',wl:'①整页多格拍立得连拍拼贴页(或单幅拍立得高潮页)',bl:'①拍立得相卡页(polaroid photo)'},
 {id:'m_postcard',icon:'✉️',short:'明信片集锦页',wl:'②整页多格明信片旅途集锦页(或单幅明信片高潮页)',bl:'②明信片集锦页(postcard)'},
 {id:'m_movie',icon:'🎬',short:'电影黑边高潮页',wl:'③电影上下黑遮幅(letterboxed)宽银幕高潮页',bl:'③电影黑遮幅页(letterboxed)'},
+];
+const MANGA_MIX_CATALOG = [
+...MANGA_MIX_CATALOG_V14,
+{id:'m_folio',icon:'📔',short:'手札拼贴页',wl:'④整页多格秘藏手札和纸胶带拼贴页(scrapbook mounted prints)',bl:'④秘藏手札拼贴页(scrapbook)'},
 ];
 const RATIO_TIERS = [
 {key:'5:2',label:'5:2 轻点缀',weight:2 / 7},
@@ -5925,12 +5939,18 @@ function capabilities(gen) {
 return {
 magazine:gen >= 5,
 mix:gen >= 8,
-polaroidStyle:gen === 14,
-tweet:gen === 14,
+polaroidStyle:gen >= 14,
+tweet:gen >= 14,
+folio:gen >= 15,
 };
 }
 function getSingleCatalog(gen) {
-return gen === 14 ? SINGLE_MIX_CATALOG :SINGLE_MIX_CATALOG_V8;
+if (gen >= 15) return SINGLE_MIX_CATALOG;
+if (gen === 14) return SINGLE_MIX_CATALOG_V14;
+return SINGLE_MIX_CATALOG_V8;
+}
+function getMangaCatalog(gen) {
+return gen >= 15 ? MANGA_MIX_CATALOG :MANGA_MIX_CATALOG_V14;
 }
 function buildPolaroidFlavorVars(tierKey) {
 if (tierKey === '浓Emo贴纸') {
@@ -5964,7 +5984,7 @@ if (!mixObj || !Array.isArray(mixObj.sCarriers)) return mixObj;
 const allowed = new Set(getSingleCatalog(gen).map(c => c.id));
 mixObj.sCarriers = [...new Set(mixObj.sCarriers.filter(id => allowed.has(id)))];
 if (mixObj.sCarriers.includes('tweet')) {
-if (gen !== 14 || mixObj.sBase || mixObj.sCarriers.length !== 2) {
+if (gen < 14 || mixObj.sBase || mixObj.sCarriers.length !== 2 || mixObj.sCarriers.includes('folio')) {
 mixObj.sCarriers = mixObj.sCarriers.filter(id => id !== 'tweet');
 if (!mixObj.sBase && mixObj.sCarriers.length === 0) mixObj.sBase = true;
 }
@@ -5978,16 +5998,50 @@ const ids = [...new Set(mixObj.sCarriers)];
 if (ids.length !== mixObj.sCarriers.length || ids.some(id => !allowed.has(id))) return false;
 if (!mixObj.sBase && ids.length === 0) return false;
 if (!ids.includes('tweet')) return true;
-return gen === 14 && !mixObj.sBase && ids.length === 2;
+return gen >= 14 && !mixObj.sBase && ids.length === 2 && !ids.includes('folio');
 }
-function defaultMixPref() {
+function defaultMixPref(gen = 14) {
 return {
 sBase:true,
-sCarriers:CLASSIC_SINGLE_IDS.slice(),
+sCarriers:gen >= 15 ? [...CLASSIC_SINGLE_IDS,'folio'] :CLASSIC_SINGLE_IDS.slice(),
 sRatio:'4:3',
 mBase:true,
-mCarriers:['m_polaroid','m_postcard','m_movie'],
+mCarriers:gen >= 15 ? ['m_polaroid','m_postcard','m_movie','m_folio'] :['m_polaroid','m_postcard','m_movie'],
 mRatio:'4:3',
+};
+}
+function buildSingleProtocolVars(mix,bubbleFlag = '开',activeMode = '单格_轮换') {
+const isBubOn = bubbleFlag !== '关';
+if (activeMode === '单格_推文') {
+return {
+'单格轮换前端附加协议':'<!-- 当前为推文专场 -->',
+'多格轮换前端附加协议':'<!-- 当前为推文专场 -->',
+'多格手札文字指令':'当前未激活多格手札',
+'多格手札前端附加协议':'<!-- 当前为推文专场 -->',
+};
+}
+let sProto = '<!-- 本轮无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image> -->';
+if (isBubOn && Array.isArray(mix?.sCarriers)) {
+if (mix.sCarriers.includes('tweet')) {
+sProto = '<!-- ⚠️当前为推文纯双载体混拼（已封杀手札防串台）：仅当本张图抽中⑦动态推文帖时，char_1 设为左上独立Q版头像槽、char_2+ 设为主照片正比角色槽，并在 </prompts> 后、</image> 前输出 <sns_replies>（@poster|... + 2~4行 @reply|...）；另一搭档载体严禁拆头像槽或输出 <sns_replies>！ -->';
+} else if (mix.sCarriers.includes('folio')) {
+sProto = '<!-- 【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>！ -->';
+}
+}
+const mProto = (isBubOn && Array.isArray(mix?.mCarriers) && mix.mCarriers.includes('m_folio'))
+? '<!-- 【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余漫画或非手札页直接闭合 </image>！ -->'
+:'<!-- 本轮无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image> -->';
+const mFolioTextRule = isBubOn
+? '当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整心路历程留给第 3 页双页小作文'
+:'⛔当前全局文字已【关闭】：省去第 4 行 `chinese text, text.` 与全部 `Text:`，全员 `<uc>` 必加 `text, chinese text, english text`，输出纯净无字手账贴画拼贴';
+const mFolioProto = isBubOn
+? '<folio_note>\n@cover|题材底皮(note/wax/talisman/classified)|编号(如 NO.01)|情境时点(⚠️原文无明确日历时严禁瞎编X月X日，改写纯情境时点如 阵雨初歇的午后 或填 -)|本页手札封面标题(6~16字)|执笔人署名\n@upper|上半页小标题(如 现场观察速记)|50~95字对应上半页画面的表面经过或嘴硬纪事(可用 **重点词** 荧光划线)\n@lower|下半页小标题(如 夹页事后私语)|50~95字对应下半页反转的事后复盘或内心独白(可用 ~~涂黑真心话~~ 做点击褪墨字迹)\n@seal|页尾简短PS(或填 -)|2~6字方印词(如 私藏禁阅 / 火漆秘封 / 敕封 / SECRET)\n</folio_note>'
+:'<!-- 当前文字开关为关：直接闭合 </image>，严禁输出 <folio_note> -->';
+return {
+'单格轮换前端附加协议':sProto,
+'多格轮换前端附加协议':mProto,
+'多格手札文字指令':mFolioTextRule,
+'多格手札前端附加协议':mFolioProto,
 };
 }
 function buildMixVariablesAndPreview(totalCountNum,mix,gen = 8) {
@@ -6018,9 +6072,10 @@ const sWlText = sPicked.length > 0
 const sBlText = sBanned.length > 0
 ? `${sBanned.map(c => c.bl).join('、')}，以及烫金闪卡框(ornate border)（以上未勾选载体本轮 100% 严禁出现！）`
 :'无未勾选特殊载体（仅永久禁用烫金闪卡框 ornate border）';
+const mCatalog = getMangaCatalog(gen);
 const mTier = RATIO_TIERS.find(r => r.key === mix.mRatio) || RATIO_TIERS[1];
-const mPicked = MANGA_MIX_CATALOG.filter(c => mix.mCarriers.includes(c.id));
-const mBanned = MANGA_MIX_CATALOG.filter(c => !mix.mCarriers.includes(c.id));
+const mPicked = mCatalog.filter(c => mix.mCarriers.includes(c.id));
+const mBanned = mCatalog.filter(c => !mix.mCarriers.includes(c.id));
 let mPlainCnt = 0;
 let mCarrierCnt = 0;
 let mQuotaText = '';
@@ -6117,6 +6172,11 @@ return currentEnabled;
 }
 function detectContainerGen(entriesArr,entry0Content) {
 if (!Array.isArray(entriesArr)) return 0;
+const hasFolioGate = entriesArr.some(x => x && typeof x.id === 'string' && (x.id.startsWith('zhjgate__smode_bub_单格_手札_') || x.id.startsWith('zhjgate__mode_多格_手札')));
+const hasProtoVar = typeof entry0Content === 'string' && PROTOCOL_FIELDS.some(k => entry0Content.includes(SV_OPEN + k + '::'));
+if (hasFolioGate || hasProtoVar || (typeof entry0Content === 'string' && /pri双核全体验\s*15\b/.test(entry0Content))) {
+return 15;
+}
 const hasTweetGate = entriesArr.some(x => x && typeof x.id === 'string' && x.id.startsWith('zhjgate__smode_bub_单格_推文_'));
 const hasPolVar = typeof entry0Content === 'string' && POLAROID_FIELDS.some(k => entry0Content.includes(SV_OPEN + k + '::'));
 if (hasTweetGate || hasPolVar || (typeof entry0Content === 'string' && /pri双核全体验\s*14\b/.test(entry0Content))) {
@@ -6133,7 +6193,7 @@ return 2;
 const engines = {s:'单格',m:'多格'};
 const mixKeys = scope => ['轮换配比说明','允许载体白名单','禁用载体黑名单'].map(suffix => engines[scope] + suffix);
 const MIX_FIELDS = [...mixKeys('s'),...mixKeys('m')];
-const ALL_FIELDS = [...REQUIRED_DUAL_VARS,'高潮页数量',...MIX_FIELDS,...POLAROID_FIELDS];
+const ALL_FIELDS = [...REQUIRED_DUAL_VARS,'高潮页数量','彩蛋数量',...MIX_FIELDS,...POLAROID_FIELDS,...PROTOCOL_FIELDS];
 const invalid = '双核配置或互斥组不完整，已暂停写入。请在智绘姬检查后刷新。';
 function readFields(content) {
 const slots = new Map();
@@ -6147,7 +6207,12 @@ if (end < 0 || content.indexOf(prefix,start) >= 0 ||
 content.slice(content.lastIndexOf('\n',pos) + 1,pos).trim()) return null;
 const raw = content.slice(start,end);
 const value = raw.trim();
-if (!value || /[{}]|\r|\n/.test(value)) return null;
+if (!value) return null;
+if (MULTILINE_FIELDS.has(key)) {
+if (/\{@|@\}/.test(value)) return null;
+} else if (/[{}]|\r|\n/.test(value)) {
+return null;
+}
 const offset = start + raw.indexOf(value);
 slots.set(key,{value,start:offset,end:offset + value.length});
 }
@@ -6170,7 +6235,8 @@ if (groups.size !== 17) return false;
 const cap = capabilities(gen);
 const modes = MODES.filter(m =>
 (cap.magazine || m.key !== '单格_杂志') &&
-(cap.tweet || m.key !== '单格_推文')
+(cap.tweet || m.key !== '单格_推文') &&
+(cap.folio || (m.key !== '单格_手札' && m.key !== '多格_手札'))
 ).flatMap(m =>
 m.engine === '多格' || m.key === '单格_ADV' ? ['mode_' + m.key] :
 ['smode_bub_' + m.key + '_开','smode_bub_' + m.key + '_关']);
@@ -6204,11 +6270,16 @@ const ORIG_V14_S_WHITE = '①拍立得相卡(polaroid photo)、②特典纪念�
 const ORIG_V14_S_BLACK = '⑦动态推文社交帖卡片(social media post / social network)，以及烫金闪卡框(ornate border)（推文帖不进常规原画轮换与≥3载体混拼，当前本轮 100% 严禁出现！）';
 const ORIG_V14_M_WHITE = '①整页多格拍立得连拍拼贴页(或单幅拍立得高潮页)、②整页多格明信片旅途集锦页(或单幅明信片高潮页)、③电影上下黑遮幅(letterboxed)宽银幕高潮页（仅限从这 3 种载体页中选取！）';
 const ORIG_V14_M_BLACK = '无未勾选多格载体（永久禁用烫金闪卡框 ornate border 与杂志刊头）';
+const ORIG_V15_S_WHITE = '①拍立得相卡(polaroid photo)、②特典纪念明信片(postcard)、③剧场版电影黑遮幅(letterboxed)、④视觉小说事件CG底部台词栏(visual novel cg, dialogue box)、⑤全题材主编风味杂志封面/宽幅画报(fake magazine cover)、⑥大头贴贴纸框(purikura)或取景框/起雾玻璃划字、⑧秘藏手札和纸胶带贴画页(scrapbook, pastel washi tape corners)（仅限从这 7 种已勾选载体中选取！）';
+const ORIG_V15_S_BLACK = '⑦动态推文社交帖卡片(social media post)，以及烫金闪卡框(ornate border)（推文与手札物理互斥且推文不进常规原画轮换，本轮 100% 严禁出现！）';
+const ORIG_V15_M_WHITE = '①整页多格拍立得连拍拼贴页(或单幅拍立得高潮页)、②整页多格明信片旅途集锦页(或单幅明信片高潮页)、③电影上下黑遮幅(letterboxed)宽银幕高潮页、④整页多格秘藏手札和纸胶带拼贴页(scrapbook mounted prints)（仅限从这 4 种载体页中选取！）';
+const ORIG_V15_M_BLACK = ORIG_V14_M_BLACK;
 function readMix(slots,count,pref,gen = 8) {
-const mix = defaultMixPref();
+const mix = defaultMixPref(gen);
 const custom = [];
 const sCatalog = getSingleCatalog(gen);
-const catalogs = {s:sCatalog,m:MANGA_MIX_CATALOG};
+const mCatalog = getMangaCatalog(gen);
+const catalogs = {s:sCatalog,m:mCatalog};
 for (const scope of ['s','m']) {
 const [q,w,b] = mixKeys(scope);
 const quota = slots.get(q).value;
@@ -6222,8 +6293,8 @@ mix[ratio] = RATIO_TIERS.find(t => quota.includes(t.key))?.key ||
 RATIO_TIERS.find(t => t.key === pref?.[ratio])?.key || '4:3';
 const vars = buildMixVariablesAndPreview(count,mix,gen).vars;
 const origQuotaRe = scope === 's'
-? /^本轮共 \d+ 张图，严格按 4:3 黄金炫技比输出：\d+ 张【纯净无框原画】主力底盘 \+ \d+ 张从下方【单格允许载体白名单】中轮换穿插（所选载体尽量互不重样、打散穿插不连刷！）$/
-:/^以基准 \d+ 页计，严格按 4:3 黄金炫技比输出：\d+ 页【常规黑白沟槽漫画切法】主力底盘 \+ \d+ 页从下方【多格允许载体白名单】中轮换穿插（若长文阶梯扩页则同比例分配，载体页打散不连刷！）$/;
+? /^本轮共 \d+ 张图，(?:必须)?严格按 4:3(?: 黄金炫技比| 配比)输出：\d+ 张【纯净无框原画】主力底盘 \+ \d+ 张从下方【单格允许载体白名单】中轮换穿插/
+:/^以基准 \d+ 页计，(?:必须)?严格按 4:3(?: 黄金炫技比| 配比)输出：\d+ 页【常规黑白沟槽漫画切法】主力底盘 \+ \d+ 页从下方【多格允许载体白名单】中轮换穿插/;
 const quotaStandard = quota === vars[q] || origQuotaRe.test(quota);
 const v8InitialList = gen < 14 && ids.length === catalogs[scope].length && black.startsWith('无（当前已勾选全部');
 const v14InitialList = gen === 14 && (
@@ -6231,9 +6302,14 @@ scope === 's'
 ? (white === ORIG_V14_S_WHITE && black === ORIG_V14_S_BLACK)
 :(white === ORIG_V14_M_WHITE && black === ORIG_V14_M_BLACK)
 );
+const v15InitialList = gen >= 15 && (
+scope === 's'
+? (white === ORIG_V15_S_WHITE && black === ORIG_V15_S_BLACK)
+:(white === ORIG_V15_M_WHITE && black === ORIG_V15_M_BLACK)
+);
 const exactGenerated = white === vars[w] && black === vars[b];
 const validMix = scope === 's' ? isValidTweetMix(mix,gen) :(mix.mBase || ids.length > 0);
-if (!validMix || !quotaStandard || !(v8InitialList || v14InitialList || exactGenerated)) {
+if (!validMix || !quotaStandard || !(v8InitialList || v14InitialList || v15InitialList || exactGenerated)) {
 custom.push(scope);
 }
 }
@@ -6277,16 +6353,21 @@ const egg = value('彩蛋开关');
 const bubble = value('气泡开关');
 const count = Number(value('生图数量'));
 const climax = slots.has('高潮页数量') ? Number(value('高潮页数量')) :null;
+const eggCount = slots.has('彩蛋数量') ? Number(value('彩蛋数量')) :null;
 if (!MODE_MAP.has(mode) || MODE_MAP.get(mode).engine !== engine ||
 (!cap.magazine && mode === '单格_杂志') ||
 (!cap.tweet && mode === '单格_推文') ||
+(!cap.folio && (mode === '单格_手札' || mode === '多格_手札')) ||
 !['开','关'].includes(egg) || !['开','关'].includes(bubble) ||
 !Number.isInteger(count) || count < 1 || count > 30 ||
-(climax !== null && (!Number.isInteger(climax) || climax < 0))) return {error:invalid};
+(climax !== null && (!Number.isInteger(climax) || climax < 0)) ||
+(eggCount !== null && (!Number.isInteger(eggCount) || eggCount < 1 || eggCount > 5))) return {error:invalid};
 const mixCount = MIX_FIELDS.filter(k => slots.has(k)).length;
 const polCount = POLAROID_FIELDS.filter(k => slots.has(k)).length;
+const protoCount = PROTOCOL_FIELDS.filter(k => slots.has(k)).length;
 if ((cap.mix && (mixCount !== 6 || climax === null)) || (!cap.mix && mixCount)) return {error:invalid};
 if ((cap.polaroidStyle && polCount !== 5) || (!cap.polaroidStyle && polCount)) return {error:invalid};
+if ((cap.folio && protoCount !== 4) || (!cap.folio && protoCount)) return {error:invalid};
 let polaroidStyle = null;
 let polaroidCustom = false;
 if (cap.polaroidStyle) {
@@ -6296,7 +6377,7 @@ const expectedPol = buildPolaroidFlavorVars(polaroidStyle);
 polaroidCustom = POLAROID_FIELDS.some(k => value(k) !== expectedPol[k]);
 }
 const state = {
-gen,engine,mode,bubble,egg,count,climax,activeEntries,totalEntries:entries.length,
+gen,engine,mode,bubble,egg,count,climax,eggCount,activeEntries,totalEntries:entries.length,
 polaroidStyle,polaroidCustom,
 ...(cap.mix ? readMix(slots,count,pref,gen) :{mix:null,custom:[]}),
 };
@@ -6306,13 +6387,15 @@ return {center,id:center.id,content,slots,gates,state};
 function changeMix(mix,scope,value,gen = 8) {
 const cap = capabilities(gen);
 const sCatalog = getSingleCatalog(gen);
-const pool = scope === 's' ? sCatalog.map(c => c.id) :MANGA_MIX_CATALOG.map(c => c.id);
+const mCatalog = getMangaCatalog(gen);
+const pool = scope === 's' ? sCatalog.map(c => c.id) :mCatalog.map(c => c.id);
 const classicSingle = CLASSIC_SINGLE_IDS.slice();
+const nonTweetSingle = cap.folio ? [...classicSingle,'folio'] :classicSingle;
 const base = scope + 'Base',list = scope + 'Carriers',ratio = scope + 'Ratio';
 const ids = mix[list].slice();
 if (scope === 's' && value === 'tweet_dual') {
-if (!cap.tweet) throw new Error('当前预设不含推文双拼能力，请导入并选中「pri双核全体验14」。');
-const partner = ids.find(id => id !== 'tweet' && classicSingle.includes(id)) || 'polaroid';
+if (!cap.tweet) throw new Error('当前预设不含推文双拼能力，请导入并选中「pri双核全体验14」或「15」。');
+const partner = ids.find(id => id !== 'tweet' && id !== 'folio' && classicSingle.includes(id)) || 'polaroid';
 mix.sBase = false;
 mix.sCarriers = [partner,'tweet'];
 } else if (value === 'base') {
@@ -6320,7 +6403,7 @@ mix[base] = !mix[base];
 if (scope === 's' && mix.sBase) enforceTweetDualMixRule(mix,gen);
 } else if (value === 'all' || value === 'reset') {
 mix[base] = true;
-mix[list] = scope === 's' ? classicSingle :pool.slice();
+mix[list] = scope === 's' ? nonTweetSingle.slice() :pool.slice();
 if (value === 'reset') mix[ratio] = '4:3';
 } else if (value === 'plain') {
 mix[base] = true;
@@ -6328,19 +6411,27 @@ mix[list] = [];
 } else if (value === 'carriers') {
 mix[base] = false;
 if (scope === 's') {
-const clean = ids.filter(id => id !== 'tweet' && classicSingle.includes(id));
+const clean = ids.filter(id => id !== 'tweet' && nonTweetSingle.includes(id));
 mix.sCarriers = clean.length ? clean :['polaroid','magazine','postcard'];
 } else if (!ids.length) {
 mix[list] = ['m_polaroid','m_postcard'];
 }
 } else if (scope === 's' && value === 'tweet') {
-if (!cap.tweet) throw new Error('当前预设不含动态推文帖载体，请导入并选中「pri双核全体验14」。');
+if (!cap.tweet) throw new Error('当前预设不含动态推文帖载体，请导入并选中「pri双核全体验14」或「15」。');
 if (ids.includes('tweet')) {
 mix.sCarriers = ids.filter(id => id !== 'tweet');
 } else {
-const partner = ids.find(id => id !== 'tweet' && classicSingle.includes(id)) || 'polaroid';
+const partner = ids.find(id => id !== 'tweet' && id !== 'folio' && classicSingle.includes(id)) || 'polaroid';
 mix.sBase = false;
 mix.sCarriers = [partner,'tweet'];
+}
+} else if (scope === 's' && value === 'folio') {
+if (!cap.folio) throw new Error('当前预设不含秘藏手札载体，请导入并选中「pri双核全体验15」。');
+if (ids.includes('tweet')) {
+const rest = ids.filter(id => id !== 'tweet');
+mix.sCarriers = [...new Set([...rest,'folio'])];
+} else {
+mix.sCarriers = ids.includes('folio') ? ids.filter(id => id !== 'folio') :[...ids,'folio'];
 }
 } else if (pool.includes(value)) {
 if (scope === 's' && ids.includes('tweet')) {
@@ -6376,14 +6467,17 @@ return Math.max(min,Math.min(max,value));
 };
 if (kind === 'mode') {
 if (!MODE_MAP.has(value)) throw new Error(invalid);
-if (value === '单格_杂志' && !cap.magazine) throw new Error('当前预设不含杂志条目，请导入并选中「pri双核全体验9」或「14」。');
-if (value === '单格_推文' && !cap.tweet) throw new Error('当前预设不含动态推文帖条目，请导入并选中「pri双核全体验14」。');
+if (value === '单格_杂志' && !cap.magazine) throw new Error('当前预设不含杂志条目，请导入并选中「pri双核全体验9」以上。');
+if (value === '单格_推文' && !cap.tweet) throw new Error('当前预设不含动态推文帖条目，请导入并选中「pri双核全体验14」或「15」。');
+if ((value === '单格_手札' || value === '多格_手札') && !cap.folio) throw new Error('当前预设不含秘藏手札条目，请导入并选中「pri双核全体验15」。');
 patch['引擎'] = next.engine = MODE_MAP.get(value).engine;
 patch['创作模式'] = next.mode = value;
 } else if (kind === 'bubble' || kind === 'egg') {
 patch[kind === 'bubble' ? '气泡开关' :'彩蛋开关'] = next[kind] = state[kind] === '开' ? '关' :'开';
+} else if (kind === 'eggCount' && state.eggCount !== null) {
+patch['彩蛋数量'] = next.eggCount = integer(1,5);
 } else if (kind === 'polaroid') {
-if (!cap.polaroidStyle) throw new Error('当前预设不含拍立得三档款式，请导入并选中「pri双核全体验14」。');
+if (!cap.polaroidStyle) throw new Error('当前预设不含拍立得三档款式，请导入并选中「pri双核全体验14」或「15」。');
 if (!POLAROID_TIER_KEYS.includes(value)) throw new Error('无法识别该拍立得款式。');
 const polVars = buildPolaroidFlavorVars(value);
 for (const key of POLAROID_FIELDS) patch[key] = polVars[key];
@@ -6408,13 +6502,18 @@ if (state.custom.length) throw new Error('检测到自定义轮换配比。请�
 const vars = buildMixVariablesAndPreview(next.count,state.mix,state.gen).vars;
 for (const s of ['s','m']) patch[mixKeys(s)[0]] = vars[mixKeys(s)[0]];
 }
+if (cap.folio && (kind === 'mode' || kind === 'bubble' || kind === 'mix') && PROTOCOL_FIELDS.every(k => slots.has(k))) {
+const pVars = buildSingleProtocolVars(next.mix || state.mix || defaultMixPref(state.gen),next.bubble,next.mode);
+for (const key of PROTOCOL_FIELDS) patch[key] = pVars[key];
+}
 const updated = replaceValues(content,slots,patch);
 const changes = syncContainerGatesFromEntry0(gates,next);
 if (updated !== content) changes.unshift({item:center,key:'content',value:updated});
 return {changes,mix:kind === 'mix' ? next.mix :null};
 }
 return {MODES,POLAROID_TIERS,SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,
-capabilities,getSingleCatalog,buildPolaroidFlavorVars,enforceTweetDualMixRule,isValidTweetMix,
+capabilities,getSingleCatalog,getMangaCatalog,buildPolaroidFlavorVars,buildSingleProtocolVars,
+enforceTweetDualMixRule,isValidTweetMix,
 defaultMixPref,buildMixVariablesAndPreview,parseGateMeta,effectiveBubble,evalGateMeta,
 detectContainerGen,syncContainerGatesFromEntry0,inspect,plan};
 })();
@@ -6436,6 +6535,8 @@ const EGG_VALUE_PAIRS = [
 ['on','off'],
 ['yes','no'],
 ];
+const EGG_COUNT_VARS = ['彩蛋数量','彩蛋张数','egg_count','eggCount','bonus_count'];
+const EGG_COUNT_CHIPS = ['1','2','3','4','5'];
 const MACRO_FORBIDDEN_RE = /\{@|@\}|\{\{|\}\}|::|[\r\n]/;
 function isAlwaysEntry(entry) {
 return Boolean(entry && typeof entry === 'object' && (!entry.triggerMode || entry.triggerMode === 'always'));
@@ -6623,10 +6724,13 @@ if (type === 'count') {
 const origKey = originalKey(ctxData.presetName,variable);
 const orig = ctxData.originals?.[origKey];
 const originalValue = typeof orig === 'string' && orig ? orig :slot.value;
+const label = (typeof def.label === 'string' && def.label.trim()) || variable;
+const isEggCnt = EGG_COUNT_VARS.includes(variable) || /彩蛋|egg/i.test(label);
 controls.push({
-id,kind:'count',label:(typeof def.label === 'string' && def.label.trim()) || variable,
+id,kind:'count',label,
 variable,value:slot.value,originalValue,origKey,hasProseRuleHint:false,
-entry,slot,isEgg:false,
+entry,slot,isEgg:false,isEggCount:isEggCnt,
+chips:isEggCnt ? EGG_COUNT_CHIPS :null,
 });
 watchedItems.push(entry);
 } else {
@@ -6819,6 +6923,39 @@ isEgg:true,
 watchedItems.push(e);
 }
 }
+for (const varName of EGG_COUNT_VARS) {
+const hits = [];
+for (let i = 0;i < entries.length;i++) {
+const e = entries[i];
+if (!isEnabledAlways(e)) continue;
+const ms = findSetvarMatches(e.content,varName);
+if (ms === null) {hits.push({invalid:true});break;}
+for (const slot of ms) hits.push({entry:e,index:i,slot});
+}
+if (hits.length === 1 && !hits[0].invalid) {
+const hit = hits[0];
+const origKey = originalKey(ctxData.presetName,varName);
+const orig = ctxData.originals?.[origKey];
+const originalValue = typeof orig === 'string' && orig ? orig :hit.slot.value;
+controls.push({
+id:'gen_egg_count',
+kind:'count',
+label:'彩蛋数量',
+variable:varName,
+value:hit.slot.value,
+originalValue,
+origKey,
+hasProseRuleHint:false,
+entry:hit.entry,
+slot:hit.slot,
+isEgg:false,
+isEggCount:true,
+chips:EGG_COUNT_CHIPS,
+});
+watchedItems.push(hit.entry);
+break;
+}
+}
 const maleEntries = entries.filter(e => isAlwaysEntry(e) && stripHeadingPrefix(e.name) === '男性向预设');
 const femaleEntries = entries.filter(e => isAlwaysEntry(e) && stripHeadingPrefix(e.name) === '女性向预设');
 if (maleEntries.length === 1 && femaleEntries.length === 1 && maleEntries[0] !== femaleEntries[0]) {
@@ -6883,6 +7020,8 @@ return {
 id:c.id,kind:'count',label:c.label,variable:c.variable,
 value:c.value,originalValue:c.originalValue,
 hasProseRuleHint:Boolean(c.hasProseRuleHint),isEgg:false,
+isEggCount:Boolean(c.isEggCount),
+chips:Array.isArray(c.chips) ? c.chips.slice() :null,
 };
 }
 if (c.kind === 'toggle') {
@@ -7195,7 +7334,25 @@ const okMsg = isUndoAction
 :(changes.length ? '已应用 · 下次生图生效' :'当前配置已就绪');
 return {ok:true,message:okMsg,view:capture()};
 }
-return {capture,commit};
+function getPresetEggCount() {
+const v = capture();
+if (!v || !v.connected) return null;
+if (v.adapter === 'dual-core') {
+return Number.isInteger(v.eggCount) && v.eggCount >= 1 && v.eggCount <= 5 ? v.eggCount :null;
+}
+if (Array.isArray(v.controls)) {
+const c = v.controls.find(x => x && x.kind === 'count' && x.isEggCount);
+if (c) {
+const m = String(c.value || '').trim().match(/^(\d+)/);
+if (m) {
+const n = parseInt(m[1],10);
+if (n >= 1 && n <= 5) return n;
+}
+}
+}
+return null;
+}
+return {capture,commit,getPresetEggCount};
 })();
 const DirectorHelp = (() => {
 const HELP_CATALOG = [
@@ -7334,6 +7491,19 @@ mech:[
 tip:'决战前夜、雨中对峙、追逐戏或史诗级名场面切到剧场版黑边，电影感立竿见影。',
 },
 {
+key:'mode_单格_手札',
+cat:'单格引擎',
+icon:'📔',
+short:'单格·秘藏手札',
+title:'单格·秘藏手札（三页真掀页小作文 · v15 新增）',
+effect:'画内采用和纸胶带/火漆羊皮/线装宣纸/牛皮卷宗手账贴画装裱清透原画，并在 </prompts> 后附带 <folio_note> 供插件渲染「第1页封面 ➔ 第2页原画 ➔ 第3页上下双页折痕小作文」（支持 7 套皮肤一键切换与极简图文相册收藏）！',
+mech:[
+'【0 NAI 字符挤占 & 0 正文上下文污染】：百字角色内心复盘与隐藏真心话（~~...~~）独立走 </prompts> 外的 <folio_note> 兄弟标签，任何支持 <folio_note> 的预设皆可生效。',
+'【与推文物理互斥防串台】：可进常规 4:3 轮换，但与「🐦 动态推文帖」严格互斥——同一轮绝不同时激活 <sns_replies> 与 <folio_note>。',
+],
+tip:'傲娇口嫌体正直、暗恋观察日记、深夜私密手记或案件侧写回合开秘藏手札，翻到第 3 页揭开隐藏真心话体验拉满！',
+},
+{
 key:'mode_单格_杂志',
 cat:'单格引擎',
 icon:'📕',
@@ -7436,6 +7606,18 @@ mech:[
 '【多卡陈列 + 清晰字号】：每张明信片保持四边匀称窄白卡边（不画成拍立得宽底边），下角手写寄语采用优化后的适中清晰字号，叙事优雅温润。',
 ],
 tip:'适合环游世界单元剧、书信回忆杀、四季变迁或温馨日常合集。',
+},
+{
+key:'mode_多格_手札',
+cat:'多格引擎',
+icon:'📔',
+short:'漫画·手札拼贴集',
+title:'漫画·整页多格秘藏手札拼贴集专场（v15 新增双栖载体）',
+effect:'整话每页由 2~3 张间距宽裕、不重叠压字的手账贴画组成前后反差拼贴页，同时每页附带第 3 页 <folio_note> 上下双页事后复盘小作文！',
+mech:[
+'【双格反差 + 双页小作文】：上半页纪事与下半页事后真心话无缝呼应，支持 7 套封面换肤与一键收藏至极简图文绑定相册。',
+],
+tip:'日常打脸反转、约会连拍记录或旅途双格对照剧情强烈推荐切到「漫画·手札拼贴」！',
 },
 {
 key:'ctrl_bubble',
@@ -7579,10 +7761,11 @@ const question = key => button('help',key,'?',
 const engines = ['单格','多格'];
 const stepper = (what,label,compact = false) => {
 const count = what === 'count';
+const eggC = what === 'eggCount';
 return `<div class="fg-dir-step"${compact ? ' data-dir-show="dualHeadStep"' :''}>
         ${button('step','-1','−',`data-dir-number="${what}" aria-label="减少${label}"`)}
         ${compact ? '<b data-dir-text="count"></b>' :
-`<input type="number" inputmode="numeric" step="1" data-dir-input="${what}" aria-label="${label}" min="${count ? 1 :0}" max="${count ? 30 :15}">`}
+`<input type="number" inputmode="numeric" step="1" data-dir-input="${what}" aria-label="${label}" min="${count || eggC ? 1 :0}" max="${count ? 30 :(eggC ? 5 :15)}">`}
         ${button('step','1','+',`data-dir-number="${what}" aria-label="增加${label}"`)}
       </div>`;
 };
@@ -7596,7 +7779,12 @@ quick.innerHTML = `<div class="fg-dir-row fg-dir-head">
       <div class="fg-dir-rail" id="fg_dir_quick_bar" data-dir-show="dualExpanded">
         <div class="fg-dir-segment">${engines.map(engine => button('engine',engine,engine)).join('')}</div>
         ${engines.map(engine => `<div class="fg-dir-row" data-dir-show="${engine}">
-          ${MODES.filter(m => m.engine === engine).map(m => button('mode',m.key,m.key.split('_')[1],`title="${m.desc}"${m.key === '单格_推文' ? ' data-dir-cap="tweet"' :(m.key === '单格_杂志' ? ' data-dir-cap="magazine"' :'')}`)).join('')}
+          ${MODES.filter(m => m.engine === engine).map(m => {
+const capAttr = m.key === '单格_推文' ? ' data-dir-cap="tweet"'
+:(m.key === '单格_杂志' ? ' data-dir-cap="magazine"'
+:((m.key === '单格_手札' || m.key === '多格_手札') ? ' data-dir-cap="folio"' :''));
+return button('mode',m.key,m.key.split('_')[1],`title="${m.desc}"${capAttr}`);
+}).join('')}
         </div>`).join('')}
         ${toggles.map(([kind,,short]) => button(kind,'',short)).join('')}
       </div>
@@ -7612,7 +7800,11 @@ return `<section class="fg-dir-mix" data-dir-show="${scope}Mix">
         </div>
         <div class="fg-dir-pool" data-dir-show="${scope}Pool">
           ${mixButton('base',single ? '纯插图底图' :'纯漫画底图')}
-          ${catalog.map(c => button('mix',c.id,c.short,`data-dir-scope="${scope}"${c.id === 'tweet' ? ' data-dir-cap="tweet"' :''}`)).join('')}
+          ${catalog.map(c => {
+const capAttr = c.id === 'tweet' ? ' data-dir-cap="tweet"'
+:((c.id === 'folio' || c.id === 'm_folio') ? ' data-dir-cap="folio"' :'');
+return button('mix',c.id,c.short,`data-dir-scope="${scope}"${capAttr}`);
+}).join('')}
         </div>
         <div data-dir-show="${scope}Ratio">
           <div class="fg-dir-row"><b>底图与载体配比</b>${question('mix_ratio')}</div>
@@ -7646,8 +7838,12 @@ pane.innerHTML = `<div class="fg-dir-top">
           <div class="fg-dir-engines">${engines.map((engine,i) =>
 `<div class="fg-dir-pair">${button('engine',engine,engine)}${question(i ? 'engine_manga' :'engine_single')}</div>`).join('')}</div>
           ${engines.map(engine => `<div class="fg-dir-modes" data-dir-show="${engine}">
-            ${MODES.filter(m => m.engine === engine).map(m =>
-`<div class="fg-dir-pair"${m.key === '单格_推文' ? ' data-dir-cap="tweet"' :(m.key === '单格_杂志' ? ' data-dir-cap="magazine"' :'')}>${button('mode',m.key,m.icon + ' ' + m.label,`title="${m.desc}"`)}${question('mode_' + m.key)}</div>`).join('')}
+            ${MODES.filter(m => m.engine === engine).map(m => {
+const capAttr = m.key === '单格_推文' ? ' data-dir-cap="tweet"'
+:(m.key === '单格_杂志' ? ' data-dir-cap="magazine"'
+:((m.key === '单格_手札' || m.key === '多格_手札') ? ' data-dir-cap="folio"' :''));
+return `<div class="fg-dir-pair"${capAttr}>${button('mode',m.key,m.icon + ' ' + m.label,`title="${m.desc}"`)}${question('mode_' + m.key)}</div>`;
+}).join('')}
           </div>`).join('')}
           <div class="fg-dir-caption" data-dir-text="description"></div>
           ${mixDrawer('s')}${mixDrawer('m')}
@@ -7669,6 +7865,10 @@ pane.innerHTML = `<div class="fg-dir-top">
               <div class="fg-dir-row"><h3>${label}</h3>${question('ctrl_' + kind)}${kind === 'bubble' ? '<span class="fg-dir-badge" data-dir-show="bubMuted" hidden>纯净无字静默</span>' :''}</div>
               ${button(kind,'','',`aria-label="${label}" data-dir-text="${kind}"`)}
             </div>`).join('')}
+            <div class="fg-dir-top fg-dir-divider" data-dir-show="eggCount" hidden>
+              <div class="fg-dir-row"><b>🎁 彩蛋数量</b><span>1–5 张 · 同步注入</span></div>
+              ${stepper('eggCount','彩蛋数量')}
+            </div>
             <div class="fg-dir-divider" data-dir-show="polaroidStyle" hidden>
               <div class="fg-dir-row"><b>📸 拍立得款式</b>${question('ctrl_polaroid')}<span class="fg-dir-badge" data-dir-show="polCustom" hidden>自定义风味</span></div>
               <div class="fg-dir-pol-tiers">${POLAROID_TIERS.map(t => button('polaroid',t.key,t.label,`title="${t.toast}"`)).join('')}</div>
@@ -7765,8 +7965,9 @@ const dis = next.writable ? '' :' disabled';
 for (const c of controls) {
 const cid = escapeHtml(c.id);
 if (c.kind === 'count') {
-parts.push(`<div class="fg-dir-row">${GENERIC_COUNT_CHIPS.map(chip =>
-`<button type="button" data-dir-action="ctrl-count" data-dir-ctrl="${cid}" data-dir-value="${chip}" aria-pressed="${c.value === chip}"${dis}>${chip}</button>`
+const chips = Array.isArray(c.chips) && c.chips.length ? c.chips :GENERIC_COUNT_CHIPS;
+parts.push(`<div class="fg-dir-row">${chips.map(chip =>
+`<button type="button" data-dir-action="ctrl-count" data-dir-ctrl="${cid}" data-dir-value="${chip}" aria-pressed="${c.value === chip}"${dis}>${c.isEggCount ? '🎁' + chip :chip}</button>`
 ).join('')}${c.originalValue && c.value !== c.originalValue
 ? `<button type="button" data-dir-action="ctrl-restore-original" data-dir-ctrl="${cid}"${dis}>恢复原值</button>` :''}</div>`);
 } else if (c.kind === 'exclusive') {
@@ -7790,10 +7991,11 @@ const featureRows = [];
 for (const c of controls) {
 const cid = escapeHtml(c.id);
 if (c.kind === 'count') {
+const chips = Array.isArray(c.chips) && c.chips.length ? c.chips :GENERIC_COUNT_CHIPS;
 const isCustomOpen = customCountOpenId === c.id;
 const isLong = c.value.length > 10;
 const modified = Boolean(c.originalValue && c.value !== c.originalValue);
-const customPressed = isCustomOpen || !GENERIC_COUNT_CHIPS.includes(c.value);
+const customPressed = isCustomOpen || !chips.includes(c.value);
 cards.push(`<section class="fg-dir-card">
             <div class="fg-dir-top">
               <h3>${escapeHtml(c.label)}</h3>
@@ -7801,7 +8003,7 @@ cards.push(`<section class="fg-dir-card">
             </div>
             ${isLong ? `<div class="fg-dir-caption fg-dir-quote">${escapeHtml(c.value)}</div>` :''}
             <div class="fg-dir-gen-chips">
-              ${GENERIC_COUNT_CHIPS.map(chip =>
+              ${chips.map(chip =>
 `<button type="button" data-dir-action="ctrl-count" data-dir-ctrl="${cid}" data-dir-value="${chip}" aria-pressed="${c.value === chip}"${dis}>${chip}</button>`
 ).join('')}
               <button type="button" data-dir-action="ctrl-custom-open" data-dir-ctrl="${cid}" aria-pressed="${customPressed}"${dis}>自定义</button>
@@ -7817,6 +8019,7 @@ cards.push(`<section class="fg-dir-card">
               <span class="fg-dir-note">原值：${escapeHtml(c.originalValue.length > 26 ? c.originalValue.slice(0,26) + '…' :c.originalValue)}</span>
               <button type="button" data-dir-action="ctrl-restore-original" data-dir-ctrl="${cid}"${dis}>恢复原策略</button>
             </div>` :''}
+            ${c.isEggCount ? `<div class="fg-dir-note">✨ 修改后将自动同步图鉴彩蛋池抽取对应条数注入世界书。</div>` :''}
             ${c.hasProseRuleHint ? `<div class="fg-dir-note">ⓘ 该预设另有正文数量规则，修改变量可能无法完全决定最终张数。</div>` :''}
           </section>`);
 } else if (c.kind === 'egg-setup') {
@@ -7897,8 +8100,8 @@ collapse.setAttribute('aria-controls',isDual ? 'fg_dir_quick_bar' :'fg_dir_gen_q
 collapse.setAttribute('aria-expanded',String(!collapsed));
 collapse.setAttribute('aria-label',collapsed ? '展开预设快捷卡' :'收起预设快捷卡');
 }
-const genCountCtrl = isGen ? (view.controls || []).find(c => c.kind === 'count') :null;
-const cap = isDual ? capabilities(gen) :{magazine:false,mix:false,polaroidStyle:false,tweet:false};
+const genCountCtrl = isGen ? (view.controls || []).find(c => c.kind === 'count' && !c.isEggCount) :null;
+const cap = isDual ? capabilities(gen) :{magazine:false,mix:false,polaroidStyle:false,tweet:false,folio:false};
 const bubMuted = isDual && cap.polaroidStyle && mode === '单格_拍立得' && view.polaroidStyle === '纯净无字' && view.bubble === '开';
 const show = {
 dualOnly:isDual || !connected,
@@ -7914,6 +8117,7 @@ temporary:view.temporary,
 单格:isDual && !manga,
 多格:isDual && manga,
 climax:isDual && manga && climax !== null,
+eggCount:isDual && view.eggCount !== null && view.eggCount !== undefined,
 polaroidStyle:isDual && cap.polaroidStyle,
 polCustom:isDual && Boolean(view.polaroidCustom),
 bubMuted,
@@ -7985,7 +8189,10 @@ if (kind === 'polaroid') selected = view.polaroidStyle === value;
 if (kind === 'count') selected = count === Number(value);
 if (kind === 'step') {
 const isCount = dirNumber === 'count';
-b.disabled ||= Number(value) < 0 ? view[dirNumber] <= (isCount ? 1 :0) :view[dirNumber] >= (isCount ? 30 :max);
+const isEggC = dirNumber === 'eggCount';
+const lo = (isCount || isEggC) ? 1 :0;
+const hi = isCount ? 30 :(isEggC ? 5 :max);
+b.disabled ||= Number(value) < 0 ? view[dirNumber] <= lo :view[dirNumber] >= hi;
 }
 if (kind === 'mix' && mix) {
 b.disabled ||= view.custom.includes(s) && value !== 'reset';
@@ -8016,6 +8223,9 @@ const result = DirectorBridge.commit(view,action);
 if (result.ok) {
 if (action.kind === 'ctrl-count' || action.kind === 'ctrl-restore-original' || action.kind === 'ctrl-undo') customCountOpenId = '';
 if (action.kind === 'ctrl-egg-setup' || action.kind === 'ctrl-undo') eggSetupOpenId = '';
+if ((action.kind === 'eggCount' || action.kind === 'ctrl-count' || action.kind === 'ctrl-restore-original') && typeof eggSyncWithPresetCount === 'function') {
+eggSyncWithPresetCount('预设彩蛋数量变更').catch(() => {});
+}
 }
 sync(result.view);
 flash(result.message,!result.ok);
@@ -9134,6 +9344,9 @@ MENU_ITEM_ID,
 'fg_c8_full_reply_modal',
 'fg_egg_extra_css',
 'fg_chatu8_bi_host',
+'fg_bound_album_mask',
+'fg_folio_host_style_v1',
+'fg_folio_album_style_v1',
 ]) {
 const el = topDoc.getElementById(id);
 if (el && el.parentNode) el.parentNode.removeChild(el);
@@ -9485,6 +9698,9 @@ modal.innerHTML = `
           </div>
           <section class="fg-director" id="fg_status_director_quick" aria-label="正文生图预设快捷卡" hidden></section>
           <div class="fg-dir-feedback" id="fg_director_quick_feedback" role="status" hidden></div>
+          <div style="display:flex;justify-content:flex-end;margin:-2px 0 6px;">
+            <button id="fg_open_bound_album" class="fg-btn sm sec" type="button" title="查看收藏的手札与推文图文卡片（原生相册默认关闭零开销）">📖 藏品相册</button>
+          </div>
           <div class="fg-status-workbench">
             <div class="fg-status-col-left">
               <div class="fg-card">
@@ -9944,7 +10160,8 @@ modal.innerHTML = `
               <label><input id="fg_chatu8_regex" type="checkbox" /> 优先用智绘姬正则洗正文</label>
               <label title="纯只读监听智绘姬官方事件，绕过测试页 3 万字预览截断（不改智绘姬任何代码与设置，默认关闭）"><input id="fg_chatu8_full_reply" type="checkbox" /> 智绘姬 AI 回复看全文</label>
               <label title="不改智绘姬源码：在 NovelAI 发图出口自动恢复 Text:/teXt: 后的双换行空行、修复 .Text: 粘连，并将误拼在 Text: 后的画风/质量后缀移回 Text: 之前"><input id="fg_fix_nai_text" type="checkbox" /> NAI Text: 换行修复</label>
-              <label title="不改智绘姬：按 <sns_replies> 在原图下方无缝拼接评论区（不压原图，常态零开销）"><input id="fg_enable_sns_replies" type="checkbox" /> 推文评论区无缝拼接</label>
+              <label title="不改智绘姬：按 <sns_replies> / <folio_note> 无侵入渲染推文评论区与三页掀页手札（无标签时零开销）"><input id="fg_enable_sns_replies" type="checkbox" /> 推文评论 & 三页手札</label>
+              <label title="当默认手札（note）对应的生图提示词含 nsfw / explicit 时自动升级为绯夜丝绒蕾丝皮肤"><input id="fg_folio_auto_velvet" type="checkbox" /> 福利图自动丝绒手札</label>
               <button id="fg_clear_sns_cache_btn" type="button" class="fg-btn" style="padding:2px 8px;font-size:12px;">清推文缓存</button>
               <label><input id="fg_clean_text" type="checkbox" /> 清洗思维链/HTML</label>
             </div>
@@ -11476,6 +11693,12 @@ modal.querySelector('#fg_fix_nai_text')?.addEventListener('change',(e) => {
 cfg.fixNaiTextNewlines = e.target.checked;saveCfg();
 });
 modal.querySelector('#fg_enable_sns_replies')?.addEventListener('change',(e) => Chatu8SnsRuntime.setEnabled(e.target.checked));
+modal.querySelector('#fg_folio_auto_velvet')?.addEventListener('change',(e) => {
+cfg.folioAutoVelvet = e.target.checked;saveCfg();
+});
+modal.querySelector('#fg_open_bound_album')?.addEventListener('click',() => {
+if (typeof Chatu8FolioRuntime !== 'undefined') Chatu8FolioRuntime.openBoundAlbumModal();
+});
 modal.querySelector('#fg_clear_sns_cache_btn')?.addEventListener('click',() => Chatu8SnsRuntime.clearCacheWithToast());
 modal.querySelector('#fg_clean_text').addEventListener('change',(e) => {
 cfg.cleanText = e.target.checked;saveCfg();runSync(true,'切换文本清洗');
@@ -12947,6 +13170,7 @@ setChk('#fg_chatu8_regex',cfg.useChatu8Regex !== false);
 setChk('#fg_chatu8_full_reply',cfg.chatu8FullReplyViewer === true);
 setChk('#fg_fix_nai_text',cfg.fixNaiTextNewlines !== false);
 setChk('#fg_enable_sns_replies',cfg.enableSnsReplies !== false);
+setChk('#fg_folio_auto_velvet',cfg.folioAutoVelvet !== false);
 setChk('#fg_clean_text',cfg.cleanText);
 setChk('#fg_skin_filter',cfg.smartSkinFilter);
 setChk('#fg_scope_single',cfg.scopeSingleTrigger !== false);
@@ -13241,6 +13465,7 @@ useCodexOutfits:true,
 useAtlasOutfits:true,
 outfitCodexPct:85,
 bundleCount:1,
+followPresetEggCount:true,
 slotQuotas:{content:1,outfit:1,persona:1},
 migrated100Pct:true,
 migratedV55Weights:true,
@@ -13438,6 +13663,7 @@ if (typeof merged.useAtlasOutfits !== 'boolean') merged.useAtlasOutfits = true;
 if (typeof merged.matchCharCountMods !== 'boolean') merged.matchCharCountMods = true;
 if (!merged.slotQuotas || typeof merged.slotQuotas !== 'object') merged.slotQuotas = {content:1,outfit:1,persona:1};
 if (!Number.isFinite(Number(merged.bundleCount)) || Number(merged.bundleCount) < 1) merged.bundleCount = 1;
+if (typeof merged.followPresetEggCount !== 'boolean') merged.followPresetEggCount = true;
 if (!parsed.migrated100Pct && Number(parsed.outfitChance) === 50 && Number(parsed.personaChance) === 30) {
 merged.outfitChance = 100;
 merged.personaChance = 100;
@@ -14930,8 +15156,20 @@ rotateSource:sourceLabel || eggLastRotateSource || '手动抽取',
 bagStats:{...eggBagStats},
 };
 }
+function eggResolveDesiredCount(overrideCount) {
+if (overrideCount !== undefined && overrideCount !== null) {
+return Math.max(1,Math.min(5,Number(overrideCount) || 1));
+}
+if (eggCfg.followPresetEggCount !== false && typeof DirectorBridge !== 'undefined' && typeof DirectorBridge.getPresetEggCount === 'function') {
+try {
+const pCnt = DirectorBridge.getPresetEggCount();
+if (Number.isInteger(pCnt) && pCnt >= 1 && pCnt <= 5) return pCnt;
+} catch {}
+}
+return Math.max(1,Math.min(5,Number(eggCfg.bundleCount) || 1));
+}
 async function eggRollBatch(count,sourceLabel) {
-const n = Math.max(1,Math.min(5,Number(count || eggCfg.bundleCount) || 1));
+const n = eggResolveDesiredCount(count);
 const out = [];
 const seen = new Set();
 for (let i = 0;i < n;i++) {
@@ -14950,6 +15188,20 @@ return out;
 function eggGetActiveBundle() {
 if (eggActiveBundle.length) return eggActiveBundle.slice();
 return eggActiveCurrent ? [eggActiveCurrent] :[];
+}
+function buildEggWorldbookBundleContent(target) {
+const list = Array.isArray(target) ? target.filter(Boolean) :(target ? [target] :[]);
+if (!list.length) return '';
+if (list.length === 1) return buildEggWorldbookContent(list[0]);
+const head = [
+`【本轮彩蛋灵感（共 ${list.length} 条，按顺序分别用于末尾 ${list.length} 张彩蛋图，不回流正文）】`,
+`使用说明：${eggCfg.guidePrompt || DEFAULT_EGG_GUIDE}`,
+];
+const parts = list.map((egg,idx) => {
+const singleLines = buildEggWorldbookContent(egg).split('\n').slice(2);
+return `=== 彩蛋 #${idx + 1} ===\n${singleLines.join('\n')}`;
+});
+return head.join('\n') + '\n\n' + parts.join('\n\n');
 }
 function buildEggWorldbookContent(egg) {
 const aspectMap = {landscape:'推荐横图',portrait:'推荐竖图',square:'推荐方图'};
@@ -14983,19 +15235,29 @@ return lines.join('\n');
 }
 async function ensureActiveEggForSync(forceRoll) {
 if (!eggCfg.enabled) {eggActiveCurrent = null;eggActiveBundle = [];return null;}
-if (!forceRoll && eggActiveCurrent && eggLocked) return eggActiveCurrent;
-if (forceRoll || !eggActiveCurrent) {
-eggActiveCurrent = await eggRollOne(forceRoll ? '自动轮换' :'初始上膛');
-eggActiveBundle = eggActiveCurrent ? [eggActiveCurrent] :[];
+const want = eggResolveDesiredCount();
+const curList = eggGetActiveBundle();
+if (!forceRoll && eggActiveCurrent && eggLocked && curList.length === want) return eggActiveCurrent;
+if (forceRoll || !eggActiveCurrent || curList.length !== want) {
+await eggRollBatch(want,forceRoll ? '自动轮换' :(curList.length ? '同步彩蛋数量' :'初始上膛'));
 }
 return eggActiveCurrent;
+}
+async function eggSyncWithPresetCount(reason = '预设彩蛋数量联动') {
+if (!eggCfg.enabled || eggLocked || isDestroyed) return false;
+const want = eggResolveDesiredCount();
+if (eggGetActiveBundle().length === want) return false;
+await eggRollBatch(want,reason);
+try {await runSync(true,reason);} catch {}
+if (activeTab === 'eggs') renderEggTab();
+return true;
 }
 async function eggRotateAndSyncNow(reason) {
 if (!eggCfg.enabled || eggLocked || isDestroyed || eggRotateInFlight) return false;
 eggRotateInFlight = true;
 try {
 eggLastRotateAt = Date.now();
-const nextBatch = await eggRollBatch(eggCfg.bundleCount || 1,reason);
+const nextBatch = await eggRollBatch(eggResolveDesiredCount(),reason);
 if (!nextBatch.length) return false;
 try {await runSync(true,`彩蛋轮换(${reason})`);} catch {}
 if (activeTab === 'eggs') renderEggTab();
@@ -16212,6 +16474,19 @@ pane.innerHTML = `
             ${eggCfg.showPreviews ? `<label class="fg-egg-pill"><input type="checkbox" id="fg_egg_blur" ${eggCfg.blurByDefault ? 'checked' :''}/> 默认打码</label>` :''}
             <label class="fg-egg-pill"><input type="checkbox" id="fg_egg_only_new" ${eggCfg.onlyNew ? 'checked' :''}/> 仅抽新增</label>
           </div>
+          ${(() => {
+const pCnt = (typeof DirectorBridge !== 'undefined' && typeof DirectorBridge.getPresetEggCount === 'function') ? DirectorBridge.getPresetEggCount() :null;
+const effCnt = typeof eggResolveDesiredCount === 'function' ? eggResolveDesiredCount() :(Number(eggCfg.bundleCount) || 1);
+const followOn = eggCfg.followPresetEggCount !== false;
+return `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding:6px 9px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);font-size:11.5px;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <b>每轮注入条数</b>
+                <span style="display:inline-flex;gap:3px;">${[1,2,3,4,5].map(n => `<button type="button" class="fg-egg-subtle-btn${effCnt === n ? ' is-picked' :''}" data-egg-bundle-cnt="${n}" style="min-width:26px;padding:2px 6px;">${n}</button>`).join('')}</span>
+                ${pCnt !== null && followOn ? `<span style="color:var(--fg-pin-tx);font-weight:600;">已跟随当前预设变量（${pCnt} 条）</span>` :''}
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--fg-muted);"><input type="checkbox" id="fg_egg_follow_preset" ${followOn ? 'checked' :''}/> 跟随预设彩蛋数量变量</label>
+            </div>`;
+})()}
 
           <div class="fg-egg-prob-grid">
             ${renderProbChannel('content','主题内容',cChance)}
@@ -16275,8 +16550,8 @@ return pl.map((pm,idx) => `<div style="font-size:11px;color:var(--fg-pop);margin
 })()}
             ${cur ? `<div style="font-size:10.5px;color:var(--fg-muted);margin-top:3px;">洗牌袋余量：内容 ${eggBagStats.content} · 服装 ${eggBagStats.outfit} · 人设 ${eggBagStats.persona}${cur.rotateSource ? ` ｜ 最近触发：${escapeHtml(cur.rotateSource)}` :''}</div>` :''}
             ${cur && eggShowPayloadPreview ? `
-              <div style="font-size:10.5px;color:var(--fg-muted);margin-top:6px;">${eggCfg.enabled ? '✅ 以下为当前已写入【同人图鉴_动态绿灯】、实际发给生图 AI 的完整原文：' :'⚠️ 当前总开关未开启；开启后将把以下完整原文写入【同人图鉴_动态绿灯】：'}</div>
-              <div class="fg-egg-payload-box">${escapeHtml(buildEggWorldbookContent(cur))}</div>
+              <div style="font-size:10.5px;color:var(--fg-muted);margin-top:6px;">${eggCfg.enabled ? `✅ 以下为当前已写入【同人图鉴_动态绿灯】的完整原文（共 ${eggGetActiveBundle().length} 条）：` :'⚠️ 当前总开关未开启；开启后将把以下完整原文写入【同人图鉴_动态绿灯】：'}</div>
+              <div class="fg-egg-payload-box">${escapeHtml(typeof buildEggWorldbookBundleContent === 'function' ? buildEggWorldbookBundleContent(eggGetActiveBundle()) :buildEggWorldbookContent(cur))}</div>
             ` :''}
             ${eggShowHistoryPanel ? `
               <div class="fg-egg-hist-wrap" id="fg_egg_history_panel">
@@ -16658,6 +16933,27 @@ pane.querySelector('#fg_egg_match_cnt')?.addEventListener('change',(ev) => {eggC
 pane.querySelector('#fg_egg_show_img')?.addEventListener('change',(ev) => {eggCfg.showPreviews = ev.target.checked;saveEggCfg();renderEggTab();});
 pane.querySelector('#fg_egg_blur')?.addEventListener('change',(ev) => {eggCfg.blurByDefault = ev.target.checked;saveEggCfg();renderEggTab();});
 pane.querySelector('#fg_egg_only_new')?.addEventListener('change',(ev) => {eggCfg.onlyNew = ev.target.checked;eggClearAllBags();saveEggCfg();});
+pane.querySelector('#fg_egg_follow_preset')?.addEventListener('change',async (ev) => {
+eggCfg.followPresetEggCount = ev.target.checked;saveEggCfg();
+if (eggCfg.enabled && !eggLocked) {
+await eggRollBatch(eggResolveDesiredCount(),'切换预设跟随');
+try {await runSync(true,'彩蛋条数联动');} catch {}
+}
+renderEggTab();
+});
+pane.querySelectorAll('[data-egg-bundle-cnt]').forEach((btn) => {
+btn.addEventListener('click',async () => {
+const n = Math.max(1,Math.min(5,Number(btn.dataset.eggBundleCnt) || 1));
+eggCfg.bundleCount = n;
+eggCfg.followPresetEggCount = false;
+saveEggCfg();
+if (eggCfg.enabled && !eggLocked) {
+await eggRollBatch(n,`手动设为${n}条`);
+try {await runSync(true,`彩蛋条数=${n}`);} catch {}
+}
+renderEggTab();
+});
+});
 pane.querySelector('#fg_egg_use_codex_outfit')?.addEventListener('change',(ev) => {eggCfg.useCodexOutfits = ev.target.checked;saveEggCfg();renderEggTab();});
 pane.querySelector('#fg_egg_use_atlas_outfit')?.addEventListener('change',(ev) => {eggCfg.useAtlasOutfits = ev.target.checked;saveEggCfg();renderEggTab();});
 pane.querySelector('#fg_egg_ratio_slider')?.addEventListener('input',(ev) => {eggCfg.outfitCodexPct = Number(ev.target.value) || 0;saveEggCfg();renderEggTab();});
@@ -25923,12 +26219,19 @@ effect:{sticky:null,cooldown:null,delay:null},
 });
 const eggTarget = (eggOverride !== undefined)
 ? eggOverride
-:(typeof eggActiveCurrent !== 'undefined' ? eggActiveCurrent :null);
-if (typeof eggCfg !== 'undefined' && eggCfg.enabled && eggTarget) {
+:(typeof eggGetActiveBundle === 'function' ? eggGetActiveBundle() :(typeof eggActiveCurrent !== 'undefined' ? eggActiveCurrent :null));
+const eggList = Array.isArray(eggTarget) ? eggTarget.filter(Boolean) :(eggTarget ? [eggTarget] :[]);
+if (typeof eggCfg !== 'undefined' && eggCfg.enabled && eggList.length > 0) {
 const eggUid = items.length + (outfitItems || []).length + 1;
+const eggTitle = eggList.length > 1
+? `[彩蛋×${eggList.length}] ${eggList.map(e => e.title).join(' / ').slice(0,48)}`
+:`[彩蛋] ${eggList[0].title}`;
+const eggContent = typeof buildEggWorldbookBundleContent === 'function'
+? buildEggWorldbookBundleContent(eggList)
+:buildEggWorldbookContent(eggList[0]);
 entries.push({
 uid:eggUid,
-name:`[彩蛋] ${eggTarget.title}`,
+name:eggTitle,
 enabled:true,
 strategy:{
 type:'constant',
@@ -25938,7 +26241,7 @@ scan_depth:'same_as_global',
 },
 position:makeEntryPosition(300 + eggUid),
 ...extraOutletProps,
-content:buildEggWorldbookContent(eggTarget),
+content:eggContent,
 probability:100,
 recursion:{prevent_incoming:true,prevent_outgoing:true,delay_until:null},
 effect:{sticky:null,cooldown:null,delay:null},
@@ -28838,6 +29141,14 @@ const MAX_REPLIES = 30;
 const MAX_TEXT_LEN = 400;
 const MAX_FIELD_LEN = 120;
 const MAX_CARD_BYTES = 16 * 1024;
+const FOLIO_SKINS = ['note','wax','talisman','classified','sakura','lavender','velvet'];
+const FOLIO_SKIN_SET = new Set(FOLIO_SKINS);
+const FOLIO_SKIN_ALIASES = {
+pink:'sakura',gyaru:'sakura',gal:'sakura',purikura:'sakura',
+purple:'lavender',neon:'lavender',cyber:'lavender',y2k:'lavender',
+rose:'velvet',nsfw:'velvet',boudoir:'velvet',lace:'velvet',secret:'velvet',
+};
+const FOLIO_NSFW_RE = /(?:^|[\s,;>])(?:nsfw|explicit|rating:\s*explicit)(?:[\s,;<]|$)/i;
 const LOOSE_FW_MAP = {'；':';','：':':','，':',','（':'(','）':')','！':'!','？':'?','《':'<','》':'>'};
 function fnv1aHex(str) {
 const s = String(str || '');
@@ -29042,20 +29353,120 @@ replies.push(item);
 if (!poster && replies.length === 0) return null;
 return {poster,replies};
 }
+function resolveFolioSkin(rawSkin,rawPromptsXml = '',autoVelvet = true) {
+const k = String(rawSkin || '').trim().toLowerCase();
+let skin = FOLIO_SKIN_SET.has(k) ? k :(FOLIO_SKIN_ALIASES[k] || 'note');
+if (skin === 'note' && autoVelvet && typeof rawPromptsXml === 'string' && FOLIO_NSFW_RE.test(rawPromptsXml)) {
+skin = 'velvet';
+}
+return skin;
+}
+function parseFolioNoteFromXml(rawInput,{requireAfterPrompts = false,rawPromptsXml = '',autoVelvet = true} = {}) {
+if (typeof rawInput !== 'string' || !rawInput) return null;
+let scope = rawInput;
+if (requireAfterPrompts) {
+const promptsEnd = rawInput.search(/<\/prompts>/i);
+if (promptsEnd === -1) return null;
+scope = rawInput.slice(promptsEnd + 10);
+}
+const m = scope.match(/<folio_note>([\s\S]*?)<\/folio_note>/i);
+if (!m && requireAfterPrompts) return null;
+const body = m ? m[1] :(/@(?:cover|upper|lower)\s*[|｜]/i.test(scope) ? scope :'');
+if (!body.trim()) return null;
+const data = {
+rawBlock:m ? m[0] :`<folio_note>\n${body.trim()}\n</folio_note>`,
+skin:resolveFolioSkin('note',rawPromptsXml,autoVelvet),
+code:'FOLIO // 01',
+time:'',
+title:'秘藏观察手札',
+author:'',
+upperSub:'上半页 · 现场纪事',
+upperParas:[],
+lowerSub:'下半页 · 夹页私语',
+lowerParas:[],
+ps:'',
+stamp:'私藏',
+};
+const lines = body
+.replace(/<!--[\s\S]*?-->/g,'')
+.split(/\r?\n/)
+.map(s => s.trim())
+.filter(Boolean);
+const cleanDash = (v,max = MAX_FIELD_LEN) => {
+const s = trimCap(v,max);
+return s === '-' ? '' :s;
+};
+for (const line of lines) {
+const parts = line.split(/[|｜]/);
+const kind = (parts[0] || '').trim().toLowerCase();
+if (kind === '@cover') {
+data.skin = resolveFolioSkin(parts[1] || 'note',rawPromptsXml,autoVelvet);
+data.code = cleanDash(parts[2] || '',40);
+data.time = cleanDash(parts[3] || '',60);
+const t = cleanDash(parts[4] || '',120);
+if (t) data.title = t;
+data.author = cleanDash(parts.slice(5).join(' | '),100);
+} else if (kind === '@upper') {
+const sub = cleanDash(parts[1] || '',80);
+if (sub) data.upperSub = sub;
+const text = trimCap(parts.slice(2).join(' | '),600);
+if (text && data.upperParas.length < 6) data.upperParas.push(text);
+} else if (kind === '@lower') {
+const sub = cleanDash(parts[1] || '',80);
+if (sub) data.lowerSub = sub;
+const text = trimCap(parts.slice(2).join(' | '),600);
+if (text && data.lowerParas.length < 6) data.lowerParas.push(text);
+} else if (kind === '@seal') {
+data.ps = cleanDash(parts[1] || '',160);
+data.stamp = cleanDash(parts[2] || '',40);
+}
+}
+if (!data.upperParas.length && !data.lowerParas.length) return null;
+return data;
+}
+function serializeFolioNoteToXml(folio,{skinOverride = null,timeOverride = null} = {}) {
+if (!folio) return '';
+const skin = skinOverride || folio.skin || 'note';
+const time = timeOverride != null ? timeOverride :(folio.time || '');
+const lines = [
+`@cover|${skin}|${folio.code || '-'}|${time || '-'}|${folio.title || '秘藏观察手札'}|${folio.author || '-'}`,
+...(folio.upperParas || []).map(p => `@upper|${folio.upperSub || '-'}|${p}`),
+...(folio.lowerParas || []).map(p => `@lower|${folio.lowerSub || '-'}|${p}`),
+`@seal|${folio.ps || '-'}|${folio.stamp || '-'}`,
+];
+return `<folio_note>\n${lines.join('\n')}\n</folio_note>`;
+}
+function serializeSnsRepliesToXml(sns) {
+if (!sns) return '';
+const lines = [];
+if (sns.poster) {
+const p = sns.poster;
+lines.push(`@poster|${p.name}|${p.handle || '-'}|${p.verified ? 'v' :'-'}|${p.time || '刚刚'}|${p.stats || ''}`);
+}
+for (const r of (sns.replies || [])) {
+lines.push(`@reply|${r.name}|${r.handle || '-'}|${r.verified ? 'v' :'-'}|${r.time || ''}|${r.replyTo || '-'}|${r.text}|♡ ${r.likesNum}`);
+}
+return `<sns_replies>\n${lines.join('\n')}\n</sns_replies>`;
+}
 function snsSignature(sns) {
 if (!sns) return '';
 const p = sns.poster ? `${sns.poster.name}|${sns.poster.handle}|${sns.poster.stats}` :'';
 const r = (sns.replies || []).map(x => `${x.name}|${x.handle}|${x.text}`).join('\n');
 return fnv1aHex(p + '\n' + r);
 }
+function folioSignature(folio) {
+if (!folio) return '';
+return fnv1aHex([folio.skin,folio.code,folio.title,...(folio.upperParas || []),...(folio.lowerParas || [])].join('\n'));
+}
 function extractChatu8ImageBlocks(rawLlmText) {
-if (typeof rawLlmText !== 'string' || !/<sns_replies>/i.test(rawLlmText)) return [];
+if (typeof rawLlmText !== 'string' || !/<(?:sns_replies|folio_note)>/i.test(rawLlmText)) return [];
 const cleaned = stripCommentsAndThinking(rawLlmText);
 let targetText = cleaned;
 const containerMatches = [...cleaned.matchAll(/<images\b[^>]*>([\s\S]*?)<\/images>/gi)];
 if (containerMatches.length > 0) {
 targetText = containerMatches[containerMatches.length - 1][1];
 }
+const autoVelvet = typeof cfg === 'undefined' ? true :(cfg.folioAutoVelvet !== false);
 const blocks = [];
 const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>/gi;
 let m;
@@ -29065,7 +29476,8 @@ const inner = m[1];
 const anchorText = trimCap(inner.match(/<regex>([\s\S]*?)<\/regex>/i)?.[1] || '',300);
 const title = trimCap(inner.match(/<title_styled>([\s\S]*?)<\/title_styled>/i)?.[1] || '',160);
 const proj = projectChatu8ImageBlock(inner);
-const sns = parseSnsRepliesFromXml(inner,{requireAfterPrompts:true});
+const folio = parseFolioNoteFromXml(inner,{requireAfterPrompts:true,rawPromptsXml:inner,autoVelvet});
+const sns = folio ? null :parseSnsRepliesFromXml(inner,{requireAfterPrompts:true});
 blocks.push({
 sourceIndex,
 anchorText,
@@ -29078,8 +29490,9 @@ tagDigest:proj.tagDigest,
 normDigest:proj.normDigest,
 looseDigest:proj.looseDigest,
 sceneDigest:proj.sceneDigest,
+folio,
 sns,
-snsSig:sns ? snsSignature(sns) :'',
+snsSig:folio ? ('f:' + folioSignature(folio)) :(sns ? ('s:' + snsSignature(sns)) :''),
 ambiguous:false,
 });
 sourceIndex++;
@@ -29112,6 +29525,7 @@ sceneDigest:extractSceneCoreDigest(canonical),
 };
 }
 return {
+FOLIO_SKINS,
 fnv1aHex,
 normalizeChatu8PromptTag,
 compactPromptForDigest,
@@ -29119,9 +29533,14 @@ loosePromptForDigest,
 parseOrientFromSize,
 projectChatu8ImageBlock,
 parseSnsRepliesFromXml,
+resolveFolioSkin,
+parseFolioNoteFromXml,
+serializeFolioNoteToXml,
+serializeSnsRepliesToXml,
 extractChatu8ImageBlocks,
 digestChatu8ButtonLink,
 snsSignature,
+folioSignature,
 };
 })();
 const Chatu8SnsStore = (() => {
@@ -29157,6 +29576,22 @@ const base = `${msg.send_date || ''}|${(msg.name || '').slice(0,24)}|${String(ms
 return 'm_' + Chatu8SnsProtocol.fnv1aHex(base + '|' + Math.random().toString(36).slice(2,6));
 }
 function encodeCardForExtra(card) {
+if (card.folio) {
+const f = card.folio;
+return {
+k:'f',
+id:card.id,
+td:card.tagDigest,
+nd:card.normDigest,
+ld:card.looseDigest || '',
+sd:card.sceneDigest || '',
+ad:card.anchorDigest || '',
+sz:card.size || '',
+sk:card.skinOverride || '',
+to:card.timeOverride != null ? card.timeOverride :'',
+fo:[f.skin,f.code,f.time,f.title,f.author,f.upperSub,f.upperParas || [],f.lowerSub,f.lowerParas || [],f.ps,f.stamp],
+};
+}
 const p = card.sns?.poster;
 const poster = p ? [p.name,p.handle,p.verified ? 1 :0,p.time,p.stats] :null;
 const replies = (card.sns?.replies || []).map(r => [
@@ -29177,6 +29612,36 @@ r:replies,
 }
 function decodeCardFromExtra(raw) {
 if (!raw || typeof raw !== 'object' || (!raw.td && !raw.nd && !raw.ld)) return null;
+if (raw.k === 'f' && Array.isArray(raw.fo)) {
+const fo = raw.fo;
+const folio = {
+skin:String(fo[0] || 'note'),
+code:String(fo[1] || ''),
+time:String(fo[2] || ''),
+title:String(fo[3] || '秘藏观察手札'),
+author:String(fo[4] || ''),
+upperSub:String(fo[5] || '上半页 · 现场纪事'),
+upperParas:Array.isArray(fo[6]) ? fo[6].map(String) :[],
+lowerSub:String(fo[7] || '下半页 · 夹页私语'),
+lowerParas:Array.isArray(fo[8]) ? fo[8].map(String) :[],
+ps:String(fo[9] || ''),
+stamp:String(fo[10] || ''),
+};
+if (!folio.upperParas.length && !folio.lowerParas.length) return null;
+return {
+id:String(raw.id || ('f_' + (raw.ld || raw.nd || raw.td).slice(0,10))),
+tagDigest:String(raw.td || ''),
+normDigest:String(raw.nd || ''),
+looseDigest:String(raw.ld || ''),
+sceneDigest:String(raw.sd || ''),
+anchorDigest:String(raw.ad || ''),
+size:String(raw.sz || ''),
+skinOverride:raw.sk ? String(raw.sk) :'',
+timeOverride:raw.to ? String(raw.to) :'',
+folio,
+sns:null,
+};
+}
 const poster = Array.isArray(raw.p) ? {
 name:String(raw.p[0] || '匿名用户'),
 handle:String(raw.p[1] || ''),
@@ -29203,6 +29668,7 @@ sceneDigest:String(raw.sd || ''),
 anchorDigest:String(raw.ad || ''),
 size:String(raw.sz || ''),
 theme:raw.th === 'dark' || raw.th === 'light' ? raw.th :'',
+folio:null,
 sns:{poster,replies},
 };
 }
@@ -29261,6 +29727,17 @@ const box = msg?.extra?.fg_sns_replies;
 if (!box || !Array.isArray(box.cards)) return;
 const found = box.cards.find(c => c && c.id === cardId);
 if (found && found.th !== theme) found.th = theme;
+}
+function updateMessageCardFolioMeta(ctx,mesId,cardId,{skinOverride,timeOverride} = {}) {
+const msg = ctx?.chat?.[mesId];
+const box = msg?.extra?.fg_sns_replies;
+if (!box || !Array.isArray(box.cards)) return;
+const found = box.cards.find(c => c && c.id === cardId);
+if (!found) return;
+let changed = false;
+if (typeof skinOverride === 'string' && found.sk !== skinOverride) {found.sk = skinOverride;changed = true;}
+if (typeof timeOverride === 'string' && found.to !== timeOverride) {found.to = timeOverride;changed = true;}
+if (changed) scheduleChatSave(getCurrentChatKey(ctx),chatSessionEpoch);
 }
 function scheduleChatSave(chatKey,expectedChatEpoch = chatSessionEpoch,delayMs = 900) {
 if (isDestroyed || !stAdapter.canSaveChat()) return;
@@ -29505,6 +29982,7 @@ getSwipeId,
 readMessageCards,
 writeMessageCard,
 updateMessageCardTheme,
+updateMessageCardFolioMeta,
 getMemCard,
 getIdbCard,
 hasIdbCardsForChat,
@@ -29518,9 +29996,629 @@ encodeCardForExtra,
 decodeCardFromExtra,
 };
 })();
+const Chatu8BoundVault = (() => {
+const DB_NAME = 'st_chatu8_bound_vault_v1';
+const DB_VERSION = 1;
+const STORE_NAME = 'saved_cards';
+const NATIVE_TOGGLE_KEY = 'st_fanwork_bound_native_album_v1';
+let dbPromise = null;
+let dbFailed = false;
+const memFallback = new Map();
+function getReadNativeAlbum() {
+try {return topWin?.localStorage?.getItem(NATIVE_TOGGLE_KEY) === '1';} catch {return false;}
+}
+function setReadNativeAlbum(enabled) {
+try {topWin?.localStorage?.setItem(NATIVE_TOGGLE_KEY,enabled ? '1' :'0');} catch {}
+}
+function openDb() {
+if (dbFailed || typeof topWin?.indexedDB === 'undefined') return Promise.resolve(null);
+if (dbPromise) return dbPromise;
+dbPromise = new Promise((resolve) => {
+try {
+const req = topWin.indexedDB.open(DB_NAME,DB_VERSION);
+req.onupgradeneeded = () => {
+const db = req.result;
+if (!db.objectStoreNames.contains(STORE_NAME)) {
+const s = db.createObjectStore(STORE_NAME,{keyPath:'id'});
+s.createIndex('characterId','characterId',{unique:false});
+s.createIndex('savedAt','savedAt',{unique:false});
+s.createIndex('imgUrl','imgUrl',{unique:false});
+}
+};
+req.onsuccess = () => resolve(req.result);
+req.onerror = () => {dbFailed = true;dbPromise = null;resolve(null);};
+} catch {
+dbFailed = true;
+dbPromise = null;
+resolve(null);
+}
+});
+return dbPromise;
+}
+function normalizeRecord(input) {
+const charId = String(input?.characterId ?? '');
+const imgUrl = String(input?.imgUrl || '').trim();
+const carrierType = input?.carrierType === 'folio' || input?.carrierType === 'sns' ? input.carrierType :'image';
+return {
+id:String(input?.id || `${charId || 'global'}_${Date.now()}_${Math.random().toString(36).slice(2,6)}`),
+characterId:charId,
+carrierType,
+imgUrl,
+size:String(input?.size || '832x1216'),
+title:String(input?.title || '收藏画面').slice(0,120),
+rawFrontendXml:String(input?.rawFrontendXml || ''),
+skinOverride:input?.skinOverride ? String(input.skinOverride) :null,
+timeOverride:input?.timeOverride ? String(input.timeOverride) :null,
+savedAt:Number(input?.savedAt) || Date.now(),
+};
+}
+async function saveCard(input) {
+const rec = normalizeRecord(input);
+if (!rec.imgUrl) return null;
+memFallback.set(rec.id,rec);
+const db = await openDb();
+if (!db) return rec;
+await new Promise((resolve) => {
+try {
+const tx = db.transaction(STORE_NAME,'readwrite');
+tx.objectStore(STORE_NAME).put(rec);
+tx.oncomplete = () => resolve();
+tx.onerror = () => resolve();
+} catch {resolve();}
+});
+return rec;
+}
+async function removeCard(id) {
+const key = String(id || '');
+if (!key) return;
+memFallback.delete(key);
+const db = await openDb();
+if (!db) return;
+await new Promise((resolve) => {
+try {
+const tx = db.transaction(STORE_NAME,'readwrite');
+tx.objectStore(STORE_NAME).delete(key);
+tx.oncomplete = () => resolve();
+tx.onerror = () => resolve();
+} catch {resolve();}
+});
+}
+async function listCards({characterId = ''} = {}) {
+const db = await openDb();
+let rows = [];
+if (db) {
+rows = await new Promise((resolve) => {
+try {
+const tx = db.transaction(STORE_NAME,'readonly');
+const req = tx.objectStore(STORE_NAME).getAll();
+req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result :[]);
+req.onerror = () => resolve([]);
+} catch {resolve([]);}
+});
+} else {
+rows = [...memFallback.values()];
+}
+const filterChar = String(characterId || '');
+if (filterChar) rows = rows.filter(r => r && String(r.characterId || '') === filterChar);
+return rows.sort((a,b) => (Number(b.savedAt) || 0) - (Number(a.savedAt) || 0));
+}
+async function findByUrl(imgUrl,carrierType = '') {
+const url = String(imgUrl || '').trim();
+if (!url) return null;
+const all = await listCards();
+return all.find(r => r && r.imgUrl === url && (!carrierType || r.carrierType === carrierType)) || null;
+}
+function collectNativeChatu8AlbumItems(existingUrls = new Set()) {
+const out = [];
+const seen = new Set(existingUrls);
+try {
+const imgs = topDoc?.querySelectorAll?.('.st-chatu8-image-container > img') || [];
+for (const img of imgs) {
+const src = String(img.currentSrc || img.src || '').trim();
+if (!src || seen.has(src)) continue;
+seen.add(src);
+out.push({
+id:'native_' + Chatu8SnsProtocol.fnv1aHex(src),
+characterId:String(stAdapter.getContext()?.characterId ?? ''),
+carrierType:'image',
+isNative:true,
+imgUrl:src,
+size:(img.naturalWidth && img.naturalHeight) ? `${img.naturalWidth}x${img.naturalHeight}` :'832x1216',
+title:'原生相册纯图',
+rawFrontendXml:'',
+savedAt:0,
+});
+}
+} catch {}
+return out;
+}
+function closeDb() {
+const p = dbPromise;
+dbPromise = null;
+if (p) p.then(db => {try {db?.close?.();} catch {}}).catch(() => {});
+}
+return {
+DB_NAME,
+STORE_NAME,
+getReadNativeAlbum,
+setReadNativeAlbum,
+saveCard,
+removeCard,
+listCards,
+findByUrl,
+collectNativeChatu8AlbumItems,
+closeDb,
+};
+})();
+const Chatu8FolioRuntime = (() => {
+const FOLIO_HOST_CSS = ".st-chatu8-image-container.fg-folio-bound{display: block !important;width: 100% !important;max-width: 430px !important;margin: 8px 0 !important;padding: 0 !important;border: 0 !important;background: transparent !important;box-shadow: none !important;overflow: visible !important}.st-chatu8-image-container.fg-folio-bound[data-orient=\"landscape\"]{max-width: 560px !important}.st-chatu8-image-container.fg-folio-bound > img{display: none !important}.st-chatu8-collapse-wrapper.fg-sns-collapse[data-collapsed=\"false\"] .st-chatu8-collapse-content{max-height: none !important;overflow: visible !important}@media (max-width: 768px){.st-chatu8-image-container.fg-folio-bound,.st-chatu8-image-container.fg-folio-bound[data-orient=\"landscape\"]{max-width: 100% !important}}";
+const FOLIO_CARD_CSS = ":host{display: block;width: 100%;font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;line-height: 1.5;color: #f4f6fb;text-align: left;user-select: none;-webkit-font-smoothing: antialiased}*,*::before,*::after{box-sizing: border-box}.zhj-folio-wrap{width: 100%;margin: 0}.zhj-folio-cradle{position: relative;width: 100%;border-radius: 5px 12px 12px 5px;box-shadow: 3px 1px 0 #e6dfd1,4px 1px 0 rgba(0,0,0,0.28),6px 2px 0 #dad1bf,7px 2px 0 rgba(0,0,0,0.34),0 10px 26px rgba(0,0,0,0.44)}.zhj-folio-stage{display: grid;grid-template-columns: 1fr;width: 100%;position: relative;perspective: 1600px;border-radius: 5px 11px 11px 5px;overflow: hidden;cursor: pointer;touch-action: pan-y}.zhj-folio-sizer{grid-row: 1;grid-column: 1;width: 100%;height: auto;display: block;visibility: hidden;pointer-events: none;min-height: 300px}.zhj-folio-sheet{grid-row: 1;grid-column: 1;width: 100%;height: 100%;position: relative;transform-origin: 0% 50%;backface-visibility: hidden;overflow: hidden;display: flex;flex-direction: column;transition: transform 0.46s cubic-bezier(0.22,0.61,0.36,1),opacity 0.36s ease}.zhj-folio-sheet::before{content: \"\";position: absolute;inset: 0 auto 0 0;width: 16px;background: linear-gradient(90deg,rgba(0,0,0,0.34),rgba(255,255,255,0.14) 4px,rgba(0,0,0,0.06) 9px,transparent);pointer-events: none;z-index: 9}.zhj-sheet-cover{z-index: 3}.zhj-sheet-art{z-index: 2;background: #141418}.zhj-sheet-essay{z-index: 1}.zhj-folio-sheet.is-turned{transform: rotateY(-112deg);opacity: 0;pointer-events: none} .cov-classic{position: relative;flex: 1;display: flex;flex-direction: column;padding: 20px 18px 16px 26px}.cov-frame{position: absolute;inset: 12px 12px 12px 20px;border-radius: 3px 8px 8px 3px;pointer-events: none;z-index: 1}.cov-top{position: relative;z-index: 4;display: flex;align-items: center;justify-content: space-between;gap: 8px;font-size: 11px;letter-spacing: 0.08em;opacity: 0.88}.cov-code{font-family: ui-monospace,Consolas,monospace;font-weight: 700;padding: 2px 7px;border-radius: 4px;border: 1px solid currentColor}.cov-time{font-size: 11.5px;letter-spacing: 0.03em;border-bottom: 1px dashed currentColor;padding-bottom: 1px;cursor: text}.cov-time[hidden]{display: none}.cov-mid{position: relative;z-index: 4;flex: 1;display: flex;flex-direction: column;justify-content: center;padding: 12px 4px;gap: 10px}.cov-kicker{font-size: 10px;letter-spacing: 0.2em;opacity: 0.7;font-weight: 700}.cov-title{margin: 0;font-size: clamp(18px,4.6vw,22px);line-height: 1.4;font-weight: 750;word-break: break-word}.cov-rule{width: 48px;height: 2px;background: currentColor;opacity: 0.42;border-radius: 2px}.cov-author{font-size: 12px;opacity: 0.86;line-height: 1.5}.cov-foot{position: relative;z-index: 4;display: flex;align-items: flex-end;justify-content: space-between;gap: 8px;padding-top: 9px;border-top: 1px solid rgba(128,128,128,0.24);font-size: 10.5px}.cov-hint{opacity: 0.72}.cov-emblem{display: inline-flex;align-items: center;justify-content: center;padding: 3px 9px;border-radius: 99px;font-size: 10.5px;font-weight: 700} .skin-note .zhj-sheet-cover{background: repeating-linear-gradient(0deg,rgba(120,104,84,0.05) 0 1px,transparent 1px 18px),repeating-linear-gradient(90deg,rgba(120,104,84,0.045) 0 1px,transparent 1px 18px),linear-gradient(160deg,#f6f1e6 0%,#e9e0cf 100%);color: #362d26}.skin-note .cov-frame{border: 1px solid rgba(92,74,56,0.22);box-shadow: inset 0 0 0 3px rgba(255,255,255,0.36)}.skin-note .cov-frame::after{content: \"\";position: absolute;top: -12px;left: 52%;transform: translateX(-50%);width: 16px;height: 32px;background: linear-gradient(180deg,#c66b52,#a84e37);clip-path: polygon(0 0,100% 0,100% 100%,50% 80%,0 100%)}.skin-note .cov-code{background: rgba(255,255,255,0.55);border-color: rgba(92,74,56,0.35)}.skin-note .cov-emblem{background: rgba(168,78,55,0.13);color: #8c3d28;border: 1px solid rgba(168,78,55,0.32)} .skin-wax .zhj-sheet-cover{background: radial-gradient(circle at 80% 18%,rgba(212,175,106,0.16),transparent 52%),linear-gradient(160deg,#3c2417 0%,#24140c 60%,#190d07 100%);color: #f3e2c0}.skin-wax .cov-frame{border: 1.5px solid rgba(218,181,110,0.56);box-shadow: inset 0 0 0 4px rgba(36,20,12,0.9),inset 0 0 0 5px rgba(218,181,110,0.34)}.skin-wax .cov-title{font-family: \"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.skin-wax .cov-code{border-color: rgba(218,181,110,0.55);color: #e8c783}.skin-wax .cov-rule{background: linear-gradient(90deg,#e8c783,transparent);width: 72px;opacity: 0.75}.skin-wax .cov-emblem{width: 40px;height: 40px;padding: 0;border-radius: 50%;background: radial-gradient(circle at 32% 30%,#c9373f 0%,#8f1b23 62%,#5e0f15 100%);color: #f8debd;border: 2px solid rgba(246,206,152,0.38);box-shadow: inset 0 0 0 3px rgba(70,10,14,0.55),0 4px 10px rgba(0,0,0,0.45)} .skin-talisman .zhj-sheet-cover{background: repeating-linear-gradient(135deg,rgba(255,255,255,0.025) 0 2px,transparent 2px 10px),linear-gradient(165deg,#213447 0%,#152332 62%,#0f1a26 100%);color: #f3ead5}.skin-talisman .zhj-sheet-cover::after{content: \"\";position: absolute;top: 24px;bottom: 24px;left: 16px;width: 6px;background: radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 8% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 36% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 64% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 92% / 6px 6px no-repeat,linear-gradient(180deg,transparent 8%,rgba(232,220,196,0.42) 8%,rgba(232,220,196,0.42) 92%,transparent 92%) 50% 0 / 1px 100% no-repeat;z-index: 7;pointer-events: none}.skin-talisman .cov-frame{inset: 14px 14px 14px 28px;border: 1px solid rgba(235,222,195,0.28)}.skin-talisman .cov-mid{align-items: flex-end;padding-right: 10px}.skin-talisman .cov-title{background: #f5eedf;color: #21262c;border: 1.5px solid #b83b32;box-shadow: inset 0 0 0 2px #f5eedf,inset 0 0 0 3px rgba(184,59,50,0.45),0 4px 14px rgba(0,0,0,0.32);padding: 12px 10px;writing-mode: vertical-rl;text-orientation: upright;max-height: 220px;font-family: \"Songti SC\",\"STSong\",\"KaiTi\",serif;font-size: 17px;letter-spacing: 0.14em}.skin-talisman .cov-kicker,.skin-talisman .cov-rule{display: none}.skin-talisman .cov-emblem{border-radius: 3px;background: #b9362e;color: #fdf6ec;border: 1px solid rgba(255,236,214,0.55);font-family: \"Songti SC\",\"KaiTi\",serif;padding: 3px 6px} .skin-classified .zhj-sheet-cover{background: repeating-linear-gradient(90deg,rgba(60,44,26,0.04) 0 1px,transparent 1px 6px),linear-gradient(160deg,#cfb387 0%,#b79665 100%);color: #241e19}.skin-classified .cov-frame{border: 1.5px dashed rgba(36,30,25,0.36)}.skin-classified .cov-top{background: #231f1d;color: #ebd6b2;margin: -6px -6px 0;padding: 6px 10px;border-radius: 4px}.skin-classified .cov-code{border-color: rgba(235,214,178,0.5);color: #f6e4c4}.skin-classified .cov-emblem{border-radius: 4px;border: 2px solid #9f2520;color: #9f2520;background: rgba(159,37,32,0.08);transform: rotate(-6deg);font-family: ui-monospace,Consolas,monospace} .skin-sakura{--ink: #77234b;--night: #291622;--a: #ffa5cd;--pen: #773451;--face: linear-gradient(#fff 20%,#fff5fb 46%,#ffb4d9 49%,#ffe0ef 83%);--lit: 0 1px #fff6,0 2px #f8559e66,0 3px #de256759,0 0 8px #ff579644;--paper: linear-gradient(135deg,#0000 38%,#8d234333 49%,#ffffff 51%,#efbfd0 78%,#fff5f7 80%) right bottom / 16px 16px no-repeat,radial-gradient(4px 3px at 12px 6px,#fff5f7 85%,#0000) 0 0 / 34px 29px,radial-gradient(8px 6px at 8px 9px,#ffc9d644 48%,#c24a7033 54% 74%,#0000 82%) 0 0 / 34px 29px,radial-gradient(5px 7px at 25px 21px,#ffd4de66 40%,#b4346229 50% 71%,#0000 80%) 0 0 / 34px 29px,#fff5f7;--tape: radial-gradient(circle,#fff 1px,#0000 1.5px) 0 0 / 7px 7px,linear-gradient(110deg,#ff99bc,#fff9 35%,#ff9cbd 48%,#ffd0ab),#f67baf}.skin-lavender{--ink: #f4ebff;--night: #131022;--a: #80faff;--pen: #503681;--face: linear-gradient(#fff 12%,#97ffff 44%,#fefaff 47%,#d9b1ff 53%,#efdeff);--lit: -1px 0 #00faff66,1px 1px #b14aff77,0 0 8px #974aff44;--paper: linear-gradient(116deg,#0000 21%,#4bf8ff30 26%,#e785ff30 32%,#0000 37%),repeating-linear-gradient(#fff1 0 1px,#0000 1px 4px),#1a192a;--tape: linear-gradient(118deg,#666784,#fff 14%,#7efbff 27%,#deb3ff 43%,#fff 49%,#8286ab 55%,#ffc8ef 76%,#affcff)}.skin-velvet{--ink: #f7dbe4;--night: #1d0911;--a: #ff8fb1;--pen: #7a1c3b;--face: linear-gradient(#fff7f9 18%,#ffd1df 48%,#ff9bb9 52%,#ffe4ec 86%);--lit: 0 1px #fff4,0 2px #9e1b4477,0 0 10px #d9266255;--paper: radial-gradient(circle at 84% 16%,rgba(214,58,108,0.24),transparent 50%),repeating-linear-gradient(135deg,rgba(255,210,224,0.04) 0 2px,transparent 2px 10px),linear-gradient(160deg,#4b0f22 0%,#2d0814 58%,#1a040c 100%);--tape: linear-gradient(110deg,#7f1232,#d44d76 35%,#f5c396 50%,#9b1b42 68%,#5e0c24)}.is-deco .print{position: relative;flex: 1;display: flex;flex-direction: column;padding: 27px 13px 13px 21px;background: var(--paper);color: var(--ink);box-shadow: inset 0 1px #fff6}.is-deco .print::before,.is-deco .print::after,.is-deco .view::after{position: absolute;content: \"\";pointer-events: none}.is-deco .print::before{top: 6px;left: 32%;width: 38%;height: 15px;background: var(--tape);transform: rotate(-2deg);box-shadow: 0 2px 3px #0003,inset 0 1px #fffb;z-index: 4}.skin-sakura .print::before{box-shadow: -8px 3px #fa8eb766,inset 0 1px #fff,0 2px 3px #0002}.skin-lavender .print::before{left: 22px;top: 9px;width: 44%;height: 8px;transform: skewX(-30deg)}.skin-velvet .print::before{left: 50%;transform: translateX(-50%);top: 0;width: 40px;height: 22px;clip-path: polygon(0 0,100% 0,100% 100%,50% 72%,0 100%)}.skin-sakura .print::after{content: \"♥\";top: 4px;left: 20px;font: 900 17px/1 system-ui;color: #ff508b;text-shadow: 1px 1px #fff,9px 2px #ffa8c8;z-index: 5}.skin-lavender .print::after{content: \"✦\";right: 14px;top: 1px;font: 22px/1 system-ui;color: #e9d5ff;z-index: 5}.skin-velvet .print::after{content: \"❦\";right: 14px;top: 4px;font: 18px/1 serif;color: #eab676;z-index: 5}.is-deco .view{position: relative;flex: 1;min-height: 0;display: flex;flex-direction: column;background: var(--night);color: #fff5fb;border-radius: 4px}.is-deco .view.cover{padding: 16px 14px;justify-content: space-between}.skin-sakura .view.cover{background: radial-gradient(#ffbada1a 1px,#0000 1.2px) 0 0 / 6px 6px,var(--night);outline: 1px dashed #ffc6da66;outline-offset: -7px}.skin-lavender .view.cover{background: linear-gradient(116deg,#0000 46%,#74eaff18 46.4%,#be91ff1f 57%,#0000 57.4%),var(--night)}.skin-velvet .view.cover{background: radial-gradient(circle at 50% 10%,rgba(214,48,98,0.22),transparent 58%),var(--night);outline: 1px solid rgba(234,182,118,0.45);outline-offset: -7px}.skin-sakura .view::after{right: 4px;top: -19px;width: 11px;height: 11px;border-radius: 50%;background: radial-gradient(circle at 35% 25%,#fff 15%,#ffe6eb 38%,#bb829c 74%,#fff);box-shadow: 0 1px 3px #7025;z-index: 5}.skin-lavender .view::after{inset: -5px;border: 2px solid var(--a);border-radius: 3px;-webkit-mask: conic-gradient(at 12px 12px,#0000 75%,#000 0) 0 0 / calc(100% - 12px) calc(100% - 12px);mask: conic-gradient(at 12px 12px,#0000 75%,#000 0) 0 0 / calc(100% - 12px) calc(100% - 12px)}.skin-velvet .view::after{inset: 3px;border: 1px dotted rgba(255,168,198,0.36);border-radius: 3px}.is-deco .cov-code{border-radius: 99px;border-color: var(--a);color: var(--a)}.is-deco .cov-kicker{color: var(--a);opacity: 0.92}.is-deco .cov-title{color: #fff;text-shadow: var(--lit);font-weight: 900}@media (forced-colors: none){@supports (background-clip: text){.is-deco .cov-title,.is-deco .zhj-ink-redact.revealed b,.skin-lavender .print::after{background: var(--face);-webkit-background-clip: text;background-clip: text;color: transparent}.skin-lavender .print::after{background-image: var(--tape)}}}.skin-velvet .cov-title{font-family: \"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.deco-stamp{display: flex;justify-content: space-between;align-items: center;gap: 6px;padding: 9px 4px 2px;font: 700 12px/1.35 ui-monospace,Consolas,monospace}.skin-sakura .deco-stamp i{font: italic 900 12.5px/1.35 system-ui;transform: rotate(-2deg);color: #b52a64}.skin-lavender .deco-stamp span{color: #80faff}.skin-velvet .deco-stamp i{font: italic 700 12px/1.35 Georgia,serif;color: #eab676} .art-img-full{width: 100%;height: 100%;object-fit: cover;display: block}.art-pill{position: absolute;right: 10px;bottom: 10px;padding: 4px 10px;border-radius: 99px;background: rgba(15,17,23,0.64);color: #f4f6fa;font-size: 11px;border: 1px solid rgba(255,255,255,0.2);pointer-events: none} .zhj-sheet-essay{overflow-y: auto;justify-content: space-between;padding: 12px 0 10px;background: #f7f3ea;color: #312a24;user-select: text}.skin-wax .zhj-sheet-essay{background: #f4ead6;color: #362516}.skin-talisman .zhj-sheet-essay{background: #f4efe2;color: #242b33}.skin-classified .zhj-sheet-essay{background: #efe4ce;color: #26201a}.is-deco .zhj-sheet-essay{background: var(--night);color: #fff5fb}.skin-velvet .zhj-sheet-essay{background: linear-gradient(180deg,#220a14 0%,#17060d 100%)}.essay-head{display: flex;justify-content: space-between;align-items: center;gap: 8px;padding: 0 14px 7px 22px;font: 700 11px/1.3 ui-monospace,Consolas,monospace;opacity: 0.78;border-bottom: 1px dashed rgba(128,128,128,0.28)}.is-deco .essay-head{color: var(--a);opacity: 0.92;border-bottom-color: rgba(255,255,255,0.16)}.essay-leaf{flex: 1 0 auto;padding: 10px 14px 10px 22px;background: repeating-linear-gradient(transparent 0 calc(1.82em - 1px),rgba(128,128,128,0.1) 0 1.82em) 0 10px;font-size: 13.5px;line-height: 1.82}.is-deco .essay-leaf{background: repeating-linear-gradient(transparent 0 calc(1.82em - 1px),rgba(255,255,255,0.07) 0 1.82em) 0 10px}.essay-upper{box-shadow: inset 0 -10px 10px -8px rgba(0,0,0,0.18)}.essay-lower{border-top: 1px solid rgba(128,128,128,0.26);box-shadow: inset 0 8px 8px -8px rgba(255,255,255,0.55)}.is-deco .essay-upper{box-shadow: inset 0 -10px 10px -8px #000c}.is-deco .essay-lower{border-top-color: rgba(255,255,255,0.2);box-shadow: inset 0 8px 8px -8px rgba(255,255,255,0.16)}.essay-sub{font: 800 11.5px/1.4 system-ui;margin-bottom: 4px;letter-spacing: 0.06em;color: #9c4a35}.skin-talisman .essay-sub{color: #9e2d25}.skin-classified .essay-sub{color: #7a231d}.is-deco .essay-sub{color: var(--a)}.essay-leaf p{margin: 0 0 6px;text-align: justify}.essay-leaf p:last-child{margin-bottom: 0} .zhj-folio-hl{padding: 0 3px;border-radius: 3px;font-weight: 650;background: linear-gradient(transparent 54%,rgba(242,198,92,0.45) 54% 94%,transparent 94%)}.is-deco .zhj-folio-hl{color: #fff;background: linear-gradient(transparent 56%,var(--pen) 56% 94%,transparent 94%)} .zhj-ink-redact{display: inline;padding: 1px 6px;border-radius: 4px;cursor: pointer;box-decoration-break: clone;-webkit-box-decoration-break: clone;background: #231e1b;color: transparent}.zhj-ink-redact b{visibility: hidden;font-weight: 700}.zhj-ink-redact.revealed{background: rgba(160,120,90,0.14);color: inherit;text-decoration: underline wavy rgba(168,78,55,0.55)}.zhj-ink-redact.revealed b{visibility: visible}.is-deco .zhj-ink-redact{background: repeating-linear-gradient(125deg,#fff5 0 3px,#0000 3px 7px),var(--a);box-shadow: inset 0 1px #fff9,0 2px #0006;color: var(--night)}.is-deco .zhj-ink-redact::before{content: \"✦\";margin-right: 3px;font-size: 11px;color: var(--night)}.skin-sakura .zhj-ink-redact::before{content: \"♥\"}.skin-velvet .zhj-ink-redact{background: repeating-linear-gradient(125deg,rgba(234,182,118,0.35) 0 3px,rgba(0,0,0,0.22) 3px 7px),#6b1230;border: 1px solid rgba(234,182,118,0.45)}.skin-velvet .zhj-ink-redact::before{content: \"❦\";color: #f6d5a3}.is-deco .zhj-ink-redact.revealed{background: transparent;border: 0;box-shadow: inset 0 -1px var(--a);color: #fff;text-decoration: none}.is-deco .zhj-ink-redact.revealed::before{color: var(--a)}.is-deco .zhj-ink-redact.revealed b{visibility: visible;font-weight: 850;color: #fff;text-shadow: var(--lit)}.essay-foot{display: flex;align-items: flex-end;justify-content: space-between;gap: 8px;padding: 8px 14px 0 22px;border-top: 1px dashed rgba(128,128,128,0.26)}.is-deco .essay-foot{border-top-color: rgba(255,255,255,0.16)}.essay-ps{font-size: 11px;font-style: italic;opacity: 0.78;flex: 1}.essay-stamp{flex: none;font: 800 11px/1.2 system-ui;padding: 3px 9px;border-radius: 4px;border: 1.5px solid currentColor;transform: rotate(-6deg)}.is-deco .essay-stamp{border-radius: 99px;border-color: var(--a);color: var(--a)} .fg-folio-bar{margin-top: 7px;display: flex;align-items: center;justify-content: space-between;flex-wrap: wrap;gap: 6px;padding: 6px 9px;border-radius: 10px;background: #20222d;border: 1px solid rgba(255,255,255,0.1);font-size: 11.5px;color: #d4dce9}.fg-folio-dots{display: inline-flex;align-items: center;gap: 5px}.fg-folio-dot{width: 6px;height: 6px;border-radius: 50%;background: rgba(255,255,255,0.24);border: 0;padding: 0;cursor: pointer}.fg-folio-dot.on{width: 15px;border-radius: 99px;background: #ff66a8}.fg-folio-acts{display: inline-flex;align-items: center;gap: 5px;flex-wrap: wrap}.fg-folio-btn{padding: 3px 8px;border-radius: 7px;border: 1px solid rgba(255,255,255,0.14);background: rgba(255,255,255,0.06);color: #f1f4fb;font-size: 11px;cursor: pointer}.fg-folio-btn.is-saved{border-color: #f59e0b;color: #fde68a;background: rgba(245,158,11,0.16)}.fg-skin-pop{width: 100%;display: flex;flex-wrap: wrap;gap: 5px;padding-top: 6px;border-top: 1px solid rgba(255,255,255,0.08)}.fg-skin-pop[hidden]{display: none}.fg-skin-chip{padding: 3px 8px;border-radius: 99px;border: 1px solid rgba(255,255,255,0.16);background: rgba(255,255,255,0.05);color: #e6ebf5;font-size: 11px;cursor: pointer}.fg-skin-chip.on{border-color: #ff66a8;background: rgba(255,102,168,0.22);color: #fff;font-weight: 700}";
+const FOLIO_ALBUM_CSS = "#fg_bound_album_mask{position: fixed;inset: 0;z-index: 2147483080;background: rgba(10,12,18,0.72);display: flex;align-items: center;justify-content: center;padding: 12px;box-sizing: border-box}#fg_bound_album_mask *{box-sizing: border-box}.fg-album-dialog{width: min(860px,100%);max-height: min(88vh,88dvh);display: flex;flex-direction: column;background: #181b24;color: #f2f5fb;border: 1px solid rgba(255,255,255,0.12);border-radius: 16px;overflow: hidden;font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",\"PingFang SC\",\"Microsoft YaHei\",sans-serif}.fg-album-hd{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 12px 16px;border-bottom: 1px solid rgba(255,255,255,0.1)}.fg-album-hd strong{font-size: 15px}.fg-album-bar{display: flex;align-items: center;justify-content: space-between;flex-wrap: wrap;gap: 8px;padding: 10px 16px;background: #1e222d;border-bottom: 1px solid rgba(255,255,255,0.08);font-size: 12px}.fg-album-pills{display: flex;gap: 6px;flex-wrap: wrap}.fg-album-btn{padding: 4px 10px;border-radius: 99px;border: 1px solid rgba(255,255,255,0.16);background: rgba(255,255,255,0.06);color: #e6ebf5;font-size: 12px;cursor: pointer}.fg-album-btn.on{background: #ad3c65;border-color: #ad3c65;color: #fff;font-weight: 700}.fg-album-body{flex: 1;min-height: 180px;overflow-y: auto;padding: 14px 16px}.fg-album-grid{display: grid;grid-template-columns: repeat(auto-fill,minmax(156px,1fr));gap: 12px}.fg-album-card{display: flex;flex-direction: column;border-radius: 11px;overflow: hidden;background: #222633;border: 1px solid rgba(255,255,255,0.1);cursor: pointer}.fg-album-thumb{width: 100%;aspect-ratio: 3 / 4;object-fit: cover;display: block;background: #12141c}.fg-album-meta{padding: 7px 9px;display: flex;flex-direction: column;gap: 3px}.fg-album-title{font-size: 12px;font-weight: 700;color: #f4f6fb;overflow: hidden;text-overflow: ellipsis;white-space: nowrap}.fg-album-sub{font-size: 10.5px;color: #9fa9bc;display: flex;justify-content: space-between;align-items: center}.fg-album-stage{display: flex;flex-direction: column;align-items: center;gap: 12px}.fg-album-stage-bar{width: 100%;display: flex;justify-content: space-between;align-items: center;gap: 8px}.fg-album-empty{text-align: center;padding: 42px 16px;color: #9ba5b8;font-size: 13px;line-height: 1.7}";
+const HOST_STYLE_ID = 'fg_folio_host_style_v1';
+const ALBUM_STYLE_ID = 'fg_folio_album_style_v1';
+const ALBUM_MASK_ID = 'fg_bound_album_mask';
+const DECO_SKINS = new Set(['sakura','lavender','velvet']);
+const SKIN_META = [
+{id:'note',label:'棉麻手账',kicker:'SECRET FOLIO',stampL:'',stampR:''},
+{id:'wax',label:'西幻火漆',kicker:'ARCANE FOLIO',stampL:'',stampR:''},
+{id:'talisman',label:'古风线装',kicker:'',stampL:'',stampR:''},
+{id:'classified',label:'悬疑卷宗',kicker:'FIELD DOSSIER',stampL:'',stampR:''},
+{id:'sakura',label:'🍓辣妹粉',kicker:'♥ PURIKURA DECODEN ♥',stampL:'<i>♥ 200% CUTE!</i>',stampR:'DECO'},
+{id:'lavender',label:'💿电光紫',kicker:'✦ CYBER CHROME CCD ✦',stampL:'<span>● REC · FLASH</span>',stampR:'CCD'},
+{id:'velvet',label:'🥀福利丝绒',kicker:'❦ PRIVATE VELVET ❦',stampL:'<i>❦ Private Edition</i>',stampR:'NOIR'},
+];
+const SKIN_MAP = new Map(SKIN_META.map(s => [s.id,s]));
+const styledHostDocs = new Set();
+const boundFolios = new WeakMap();
+function escHtml(str) {
+return String(str ?? '')
+.replace(/&/g,'&amp;')
+.replace(/</g,'&lt;')
+.replace(/>/g,'&gt;')
+.replace(/"/g,'&quot;');
+}
+function formatFolioInlineMarkup(rawText) {
+let safe = escHtml(rawText);
+safe = safe.replace(/\*\*(.+?)\*\*/g,'<span class="zhj-folio-hl">$1</span>');
+safe = safe.replace(/~~(.+?)~~/g,'<span class="zhj-ink-redact" role="button" tabindex="0" title="点击揭开隐藏文字"><b>$1</b></span>');
+return safe;
+}
+function ensureHostStyle(doc,includeCardFallback = false) {
+if (!doc || !doc.head) return;
+if (styledHostDocs.has(doc) && doc.getElementById?.(HOST_STYLE_ID)) return;
+let st = doc.getElementById?.(HOST_STYLE_ID);
+if (!st) {
+st = doc.createElement('style');
+st.id = HOST_STYLE_ID;
+st.textContent = includeCardFallback ? (FOLIO_HOST_CSS + '\n' + FOLIO_CARD_CSS) :FOLIO_HOST_CSS;
+doc.head.appendChild(st);
+}
+styledHostDocs.add(doc);
+}
+function ensureAlbumStyle(doc) {
+if (!doc || !doc.head || doc.getElementById?.(ALBUM_STYLE_ID)) return;
+const st = doc.createElement('style');
+st.id = ALBUM_STYLE_ID;
+st.textContent = FOLIO_ALBUM_CSS;
+doc.head.appendChild(st);
+}
+function buildFolioCardElement(doc,imgSrc,sizeStr,folioData,opts = {}) {
+const host = doc.createElement('div');
+host.className = 'fg-folio-host';
+host.classList?.add('fg-folio-host');
+if (opts.cardId) host.dataset.cardId = opts.cardId;
+const stopEv = (e) => {e.stopPropagation();};
+for (const ev of ['click','dblclick','mousedown','touchstart','contextmenu']) {
+host.addEventListener(ev,stopEv,ev === 'touchstart' ? {passive:true} :false);
+}
+let root = host;
+if (typeof host.attachShadow === 'function') {
+root = host.attachShadow({mode:'open'});
+const st = doc.createElement('style');
+st.textContent = FOLIO_CARD_CSS;
+root.appendChild(st);
+} else {
+ensureHostStyle(doc,true);
+}
+let curSkin = SKIN_MAP.has(opts.skinOverride) ? opts.skinOverride :(SKIN_MAP.has(folioData.skin) ? folioData.skin :'note');
+let curTime = opts.timeOverride != null && opts.timeOverride !== '' ? String(opts.timeOverride) :String(folioData.time || '');
+let page = 1;
+let savedRecId = '';
+const wrap = doc.createElement('div');
+wrap.className = 'zhj-folio-wrap';
+function renderInner() {
+const meta = SKIN_MAP.get(curSkin) || SKIN_META[0];
+const isDeco = DECO_SKINS.has(curSkin);
+wrap.className = `zhj-folio-wrap skin-${curSkin}${isDeco ? ' is-deco' :''}`;
+const timeText = curTime.trim();
+const codeHtml = folioData.code ? `<span class="cov-code">${escHtml(folioData.code)}</span>` :'<span></span>';
+const timeHtml = `<span class="cov-time" data-editable-time="1" title="点击修改情境时间"${timeText ? '' :' hidden'}>${escHtml(timeText)}</span>`;
+const stampBadge = folioData.stamp ? `<span class="cov-emblem">${escHtml(folioData.stamp)}</span>` :'';
+const coverHtml = isDeco
+? `<div class="print">
+              <div class="view cover">
+                <div class="cov-top">${codeHtml}${timeHtml}</div>
+                <div class="cov-mid">
+                  <div class="cov-kicker">${meta.kicker}</div>
+                  <h3 class="cov-title">${escHtml(folioData.title)}</h3>
+                  ${folioData.author ? `<div class="cov-author">${escHtml(folioData.author)}</div>` :''}
+                </div>
+                <div class="cov-hint">轻点右侧掀开 ▸</div>
+              </div>
+              <div class="deco-stamp">${meta.stampL}<span>${escHtml(timeText || meta.stampR)}</span></div>
+            </div>`
+:`<div class="cov-classic">
+              <div class="cov-frame"></div>
+              <div class="cov-top">${codeHtml}${timeHtml}</div>
+              <div class="cov-mid">
+                ${meta.kicker ? `<div class="cov-kicker">${meta.kicker}</div>` :''}
+                <h3 class="cov-title">${escHtml(folioData.title)}</h3>
+                <div class="cov-rule"></div>
+                ${folioData.author ? `<div class="cov-author">${escHtml(folioData.author)}</div>` :''}
+              </div>
+              <div class="cov-foot"><span class="cov-hint">轻点右侧掀开 ▸</span>${stampBadge}</div>
+            </div>`;
+const artHtml = isDeco
+? `<div class="print">
+              <div class="view" style="overflow:hidden;"><img class="art-img-full" src="${escHtml(imgSrc)}" alt="${escHtml(folioData.title)}"/></div>
+              <div class="deco-stamp">${meta.stampL}<span>◂ 封面 / 手记 ▸</span></div>
+            </div>`
+:`<img class="art-img-full" src="${escHtml(imgSrc)}" alt="${escHtml(folioData.title)}"/><span class="art-pill">◂ 封面 · 手记 ▸</span>`;
+const upperHtml = (folioData.upperParas || []).map(p => `<p>${formatFolioInlineMarkup(p)}</p>`).join('');
+const lowerHtml = (folioData.lowerParas || []).map(p => `<p>${formatFolioInlineMarkup(p)}</p>`).join('');
+const essayHtml = `
+          <div class="essay-head"><span>${escHtml(folioData.code || 'FOLIO')}</span><span class="cov-time" data-editable-time="1" title="点击修改情境时间"${timeText ? '' :' hidden'}>${escHtml(timeText)} ✎</span></div>
+          ${upperHtml ? `<div class="essay-leaf essay-upper"><div class="essay-sub">${escHtml(folioData.upperSub)}</div>${upperHtml}</div>` :''}
+          ${lowerHtml ? `<div class="essay-leaf essay-lower"><div class="essay-sub">${escHtml(folioData.lowerSub)}</div>${lowerHtml}</div>` :''}
+          ${(folioData.ps || folioData.stamp) ? `<div class="essay-foot"><div class="essay-ps">${escHtml(folioData.ps)}</div>${folioData.stamp ? `<div class="essay-stamp">${escHtml(folioData.stamp)}</div>` :''}</div>` :''}`;
+const pageLabels = ['1/3 封面','2/3 原画','3/3 手记'];
+wrap.innerHTML = `
+          <div class="zhj-folio-cradle">
+            <div class="zhj-folio-stage">
+              <img class="zhj-folio-sizer" src="${escHtml(imgSrc)}" alt="" aria-hidden="true"/>
+              <div class="zhj-folio-sheet zhj-sheet-cover${page >= 2 ? ' is-turned' :''}">${coverHtml}</div>
+              <div class="zhj-folio-sheet zhj-sheet-art${page >= 3 ? ' is-turned' :''}">${artHtml}</div>
+              <div class="zhj-folio-sheet zhj-sheet-essay">${essayHtml}</div>
+            </div>
+          </div>
+          <div class="fg-folio-bar">
+            <div class="fg-folio-dots">
+              ${[1,2,3].map(n => `<button type="button" class="fg-folio-dot${page === n ? ' on' :''}" data-folio-page="${n}" aria-label="第${n}页"></button>`).join('')}
+              <span class="fg-folio-pg-lbl">${pageLabels[page - 1]}</span>
+            </div>
+            <div class="fg-folio-acts">
+              ${opts.onOpenOriginal ? '<button type="button" class="fg-folio-btn" data-folio-act="orig" title="调用原图预览">🔍原图</button>' :''}
+              <button type="button" class="fg-folio-btn" data-folio-act="skin">🎨换肤</button>
+              ${!opts.inAlbum ? `<button type="button" class="fg-folio-btn${savedRecId ? ' is-saved' :''}" data-folio-act="save">${savedRecId ? '★已藏' :'⭐收藏'}</button><button type="button" class="fg-folio-btn" data-folio-act="album">📖相册</button>` :''}
+            </div>
+            <div class="fg-skin-pop" hidden>
+              ${SKIN_META.map(s => `<button type="button" class="fg-skin-chip${curSkin === s.id ? ' on' :''}" data-folio-skin="${s.id}">${s.label}</button>`).join('')}
+            </div>
+          </div>`;
+bindEvents();
+}
+function setPage(next) {
+page = next < 1 ? 1 :(next > 3 ? 1 :next);
+const cov = wrap.querySelector('.zhj-sheet-cover');
+const art = wrap.querySelector('.zhj-sheet-art');
+if (cov) cov.classList.toggle('is-turned',page >= 2);
+if (art) art.classList.toggle('is-turned',page >= 3);
+const dots = wrap.querySelectorAll('.fg-folio-dot');
+dots.forEach((d,idx) => d.classList.toggle('on',idx + 1 === page));
+const lbl = wrap.querySelector('.fg-folio-pg-lbl');
+if (lbl) lbl.textContent = ['1/3 封面','2/3 原画','3/3 手记'][page - 1];
+}
+function bindEvents() {
+const stage = wrap.querySelector('.zhj-folio-stage');
+if (stage) {
+let downX = 0,downY = 0,downValid = false;
+stage.addEventListener('pointerdown',(e) => {
+if (e.target?.closest?.('.zhj-ink-redact, [data-editable-time]')) {downValid = false;return;}
+downValid = true;
+downX = e.clientX || 0;
+downY = e.clientY || 0;
+});
+stage.addEventListener('pointerup',(e) => {
+if (!downValid) return;
+downValid = false;
+if (e.target?.closest?.('.zhj-ink-redact, [data-editable-time]')) return;
+const dx = (e.clientX || 0) - downX;
+const dy = (e.clientY || 0) - downY;
+if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+setPage(dx < 0 ? (page < 3 ? page + 1 :1) :Math.max(1,page - 1));
+return;
+}
+if (Math.abs(dx) < 14 && Math.abs(dy) < 14) {
+const rect = stage.getBoundingClientRect?.();
+const relX = rect && rect.width ? ((e.clientX || 0) - rect.left) / rect.width :0.6;
+if (relX < 0.30) setPage(Math.max(1,page - 1));
+else setPage(page < 3 ? page + 1 :1);
+}
+});
+}
+wrap.querySelectorAll('.zhj-ink-redact').forEach((el) => {
+const toggle = (e) => {
+e.stopPropagation();
+el.classList.toggle('revealed');
+};
+el.addEventListener('click',toggle);
+el.addEventListener('keydown',(e) => {if (e.key === 'Enter' || e.key === ' ') {e.preventDefault();toggle(e);}});
+});
+wrap.querySelectorAll('[data-editable-time]').forEach((el) => {
+el.addEventListener('click',(e) => {
+e.stopPropagation();
+if (typeof topWin?.prompt !== 'function') return;
+const edited = topWin.prompt('修改情境时间（留空或填 - 将隐藏右上角时间）：',curTime);
+if (edited === null) return;
+const clean = edited.trim() === '-' ? '' :edited.trim().slice(0,60);
+curTime = clean;
+if (typeof opts.onTimeChange === 'function') opts.onTimeChange(clean);
+renderInner();
+});
+});
+wrap.querySelectorAll('[data-folio-page]').forEach((btn) => {
+btn.addEventListener('click',(e) => {
+e.stopPropagation();
+setPage(Number(btn.dataset.folioPage) || 1);
+});
+});
+const skinPop = wrap.querySelector('.fg-skin-pop');
+wrap.querySelector('[data-folio-act="skin"]')?.addEventListener('click',(e) => {
+e.stopPropagation();
+if (skinPop) skinPop.hidden = !skinPop.hidden;
+});
+wrap.querySelectorAll('[data-folio-skin]').forEach((chip) => {
+chip.addEventListener('click',(e) => {
+e.stopPropagation();
+const next = chip.dataset.folioSkin;
+if (!SKIN_MAP.has(next)) return;
+curSkin = next;
+if (typeof opts.onSkinChange === 'function') opts.onSkinChange(next);
+renderInner();
+});
+});
+wrap.querySelector('[data-folio-act="orig"]')?.addEventListener('click',(e) => {
+e.stopPropagation();
+if (typeof opts.onOpenOriginal === 'function') opts.onOpenOriginal();
+});
+wrap.querySelector('[data-folio-act="album"]')?.addEventListener('click',(e) => {
+e.stopPropagation();
+openBoundAlbumModal();
+});
+const saveBtn = wrap.querySelector('[data-folio-act="save"]');
+if (saveBtn && typeof Chatu8BoundVault !== 'undefined') {
+saveBtn.addEventListener('click',async (e) => {
+e.stopPropagation();
+if (savedRecId) {
+await Chatu8BoundVault.removeCard(savedRecId);
+savedRecId = '';
+saveBtn.classList.remove('is-saved');
+saveBtn.textContent = '⭐收藏';
+if (typeof showToast === 'function') showToast('已从图文相册移除');
+} else {
+const ctx = stAdapter.getContext();
+const rawXml = Chatu8SnsProtocol.serializeFolioNoteToXml(folioData,{skinOverride:curSkin,timeOverride:curTime});
+const saved = await Chatu8BoundVault.saveCard({
+characterId:ctx?.characterId ?? '',
+carrierType:'folio',
+imgUrl:imgSrc,
+size:sizeStr || '832x1216',
+title:folioData.title || '秘藏手札',
+rawFrontendXml:rawXml,
+skinOverride:curSkin,
+timeOverride:curTime || null,
+});
+if (saved) {
+savedRecId = saved.id;
+saveBtn.classList.add('is-saved');
+saveBtn.textContent = '★已藏';
+if (typeof showToast === 'function') showToast('⭐ 已收藏至图文绑定相册');
+}
+}
+});
+}
+}
+renderInner();
+root.appendChild(wrap);
+if (!opts.inAlbum && typeof Chatu8BoundVault !== 'undefined' && imgSrc) {
+Chatu8BoundVault.findByUrl(imgSrc,'folio').then((hit) => {
+if (!hit || !host.isConnected) return;
+savedRecId = hit.id;
+const btn = wrap.querySelector('[data-folio-act="save"]');
+if (btn) {btn.classList.add('is-saved');btn.textContent = '★已藏';}
+}).catch(() => {});
+}
+return host;
+}
+function mountFolioOnContainer(img,container,card,ctx,mesId) {
+if (!img || !container || !card || !card.folio) return false;
+const doc = container.ownerDocument || topDoc;
+ensureHostStyle(doc);
+const imgSrc = img.currentSrc || img.src || '';
+const existing = boundFolios.get(container);
+if (existing && existing.cardId === card.id && existing.hostEl?.isConnected && existing.hostEl.parentNode === container) {
+if (existing.boundSrc === imgSrc && existing.imgEl === img) return true;
+}
+const stale = container.querySelectorAll?.('.fg-folio-host, .fg-sns-thread') || [];
+for (const n of stale) n.remove();
+const orient = (img.naturalWidth && img.naturalHeight)
+? (img.naturalWidth > img.naturalHeight ? 'landscape' :'portrait')
+:Chatu8SnsProtocol.parseOrientFromSize(card.size);
+container.classList.add('fg-folio-bound');
+container.setAttribute('data-orient',orient);
+const collapseWrap = container.closest?.('.st-chatu8-collapse-wrapper');
+if (collapseWrap) collapseWrap.classList.add('fg-sns-collapse');
+const hostEl = buildFolioCardElement(doc,imgSrc,card.size,card.folio,{
+cardId:card.id,
+skinOverride:card.skinOverride || '',
+timeOverride:card.timeOverride || '',
+onSkinChange(nextSkin) {
+card.skinOverride = nextSkin;
+if (ctx && mesId >= 0) Chatu8SnsStore.updateMessageCardFolioMeta(ctx,mesId,card.id,{skinOverride:nextSkin});
+},
+onTimeChange(nextTime) {
+card.timeOverride = nextTime;
+if (ctx && mesId >= 0) Chatu8SnsStore.updateMessageCardFolioMeta(ctx,mesId,card.id,{timeOverride:nextTime});
+},
+onOpenOriginal() {
+try {img.click();} catch {}
+},
+});
+container.appendChild(hostEl);
+boundFolios.set(container,{cardId:card.id,boundSrc:imgSrc,hostEl,imgEl:img,mesId});
+return true;
+}
+function unmountAllFolios(docs) {
+for (const doc of new Set([...(docs || []),...styledHostDocs])) {
+try {
+for (const h of (doc.querySelectorAll?.('.fg-folio-host') || [])) h.remove();
+for (const c of (doc.querySelectorAll?.('.fg-folio-bound') || [])) {
+c.classList.remove('fg-folio-bound');
+c.removeAttribute('data-orient');
+}
+doc.getElementById?.(HOST_STYLE_ID)?.remove?.();
+} catch {}
+}
+styledHostDocs.clear();
+}
+function closeBoundAlbumModal() {
+OverlayStack.remove('bound-album');
+const m = topDoc?.getElementById?.(ALBUM_MASK_ID);
+if (m) m.remove();
+}
+async function openBoundAlbumModal() {
+if (!topDoc) return;
+ensureAlbumStyle(topDoc);
+closeBoundAlbumModal();
+const ctx = stAdapter.getContext();
+const curCharId = String(ctx?.characterId ?? '');
+let scope = curCharId ? 'char' :'all';
+let filterType = 'all';
+let readNative = Chatu8BoundVault.getReadNativeAlbum();
+let viewing = null;
+const mask = topDoc.createElement('div');
+mask.id = ALBUM_MASK_ID;
+mask.setAttribute('data-tt-mobile-surface','fullscreen-window');
+mask.addEventListener('click',(e) => {if (e.target === mask) closeBoundAlbumModal();});
+const dialog = topDoc.createElement('div');
+dialog.className = 'fg-album-dialog';
+mask.appendChild(dialog);
+(typeof getOverlayMountRoot === 'function' ? getOverlayMountRoot() :(topDoc.documentElement || topDoc.body)).appendChild(mask);
+OverlayStack.push('bound-album',closeBoundAlbumModal,() => Boolean(topDoc.getElementById(ALBUM_MASK_ID)));
+async function renderAlbum() {
+const saved = await Chatu8BoundVault.listCards({characterId:scope === 'char' ? curCharId :''});
+let items = saved.slice();
+if (filterType !== 'all') items = items.filter(x => x.carrierType === filterType);
+if (readNative && filterType === 'all') {
+const urls = new Set(saved.map(x => x.imgUrl));
+items = items.concat(Chatu8BoundVault.collectNativeChatu8AlbumItems(urls));
+}
+dialog.innerHTML = `
+          <div class="fg-album-hd">
+            <strong>📖 图文绑定相册（${saved.length} 条收藏）</strong>
+            <button type="button" class="fg-album-btn" id="fg_album_close">关闭 ×</button>
+          </div>
+          <div class="fg-album-bar">
+            <div class="fg-album-pills">
+              ${curCharId ? `<button type="button" class="fg-album-btn${scope === 'char' ? ' on' :''}" data-al-scope="char">当前角色</button>` :''}
+              <button type="button" class="fg-album-btn${scope === 'all' ? ' on' :''}" data-al-scope="all">全部收藏</button>
+              <button type="button" class="fg-album-btn${filterType === 'all' ? ' on' :''}" data-al-type="all">全部</button>
+              <button type="button" class="fg-album-btn${filterType === 'folio' ? ' on' :''}" data-al-type="folio">📔 手札</button>
+              <button type="button" class="fg-album-btn${filterType === 'sns' ? ' on' :''}" data-al-type="sns">🐦 推文</button>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:#cbd4e4;">
+              <input type="checkbox" id="fg_album_native_chk" ${readNative ? 'checked' :''}/> 同时读取智绘姬原生纯图相册
+            </label>
+          </div>
+          <div class="fg-album-body" id="fg_album_body"></div>`;
+dialog.querySelector('#fg_album_close')?.addEventListener('click',closeBoundAlbumModal);
+dialog.querySelectorAll('[data-al-scope]').forEach(b => b.addEventListener('click',() => {scope = b.dataset.alScope;viewing = null;renderAlbum();}));
+dialog.querySelectorAll('[data-al-type]').forEach(b => b.addEventListener('click',() => {filterType = b.dataset.alType;viewing = null;renderAlbum();}));
+dialog.querySelector('#fg_album_native_chk')?.addEventListener('change',(ev) => {
+readNative = ev.target.checked;
+Chatu8BoundVault.setReadNativeAlbum(readNative);
+viewing = null;
+renderAlbum();
+});
+const body = dialog.querySelector('#fg_album_body');
+if (viewing) {
+const stage = topDoc.createElement('div');
+stage.className = 'fg-album-stage';
+const topBar = topDoc.createElement('div');
+topBar.className = 'fg-album-stage-bar';
+topBar.innerHTML = `<button type="button" class="fg-album-btn" id="fg_al_back">← 返回相册</button>
+            ${!viewing.isNative ? '<button type="button" class="fg-album-btn" id="fg_al_del" style="border-color:#ef4444;color:#fca5a5;">删除收藏</button>' :'<span style="font-size:12px;color:#9fa9bc;">原生相册纯图</span>'}`;
+stage.appendChild(topBar);
+const wrap = topDoc.createElement('div');
+wrap.style.cssText = 'width:100%;max-width:440px;';
+if (viewing.carrierType === 'folio') {
+const parsed = Chatu8SnsProtocol.parseFolioNoteFromXml(viewing.rawFrontendXml);
+if (parsed) {
+wrap.appendChild(buildFolioCardElement(topDoc,viewing.imgUrl,viewing.size,parsed,{
+inAlbum:true,
+skinOverride:viewing.skinOverride || parsed.skin,
+timeOverride:viewing.timeOverride ?? parsed.time,
+onSkinChange:(nextSkin) => {
+viewing.skinOverride = nextSkin;
+Chatu8BoundVault.saveCard(viewing);
+},
+onTimeChange:(nextTime) => {
+viewing.timeOverride = nextTime;
+Chatu8BoundVault.saveCard(viewing);
+},
+}));
+}
+} else if (viewing.carrierType === 'sns' && typeof Chatu8SnsRuntime !== 'undefined' && typeof Chatu8SnsRuntime.buildSnsPreviewCard === 'function') {
+const parsed = Chatu8SnsProtocol.parseSnsRepliesFromXml(viewing.rawFrontendXml);
+wrap.appendChild(Chatu8SnsRuntime.buildSnsPreviewCard(topDoc,viewing.imgUrl,parsed));
+} else {
+const img = topDoc.createElement('img');
+img.src = viewing.imgUrl;
+img.style.cssText = 'width:100%;border-radius:10px;display:block;';
+wrap.appendChild(img);
+}
+stage.appendChild(wrap);
+body.appendChild(stage);
+topBar.querySelector('#fg_al_back')?.addEventListener('click',() => {viewing = null;renderAlbum();});
+topBar.querySelector('#fg_al_del')?.addEventListener('click',async () => {
+await Chatu8BoundVault.removeCard(viewing.id);
+viewing = null;
+renderAlbum();
+});
+return;
+}
+if (!items.length) {
+body.innerHTML = `<div class="fg-album-empty">暂无收藏卡片。<br>在聊天区的手札或推文卡底部点击 <b>⭐收藏</b>，即可将图片与专属手记/推文评论一起永久留存。</div>`;
+return;
+}
+const grid = topDoc.createElement('div');
+grid.className = 'fg-album-grid';
+for (const rec of items) {
+const card = topDoc.createElement('div');
+card.className = 'fg-album-card';
+const badge = rec.carrierType === 'folio' ? '📔 手札' :(rec.carrierType === 'sns' ? '🐦 推文' :'🖼 原生纯图');
+card.innerHTML = `<img class="fg-album-thumb" src="${escHtml(rec.imgUrl)}" loading="lazy" decoding="async" alt="${escHtml(rec.title)}"/>
+            <div class="fg-album-meta"><div class="fg-album-title">${escHtml(rec.title)}</div><div class="fg-album-sub"><span>${badge}</span></div></div>`;
+card.addEventListener('click',() => {viewing = rec;renderAlbum();});
+grid.appendChild(card);
+}
+body.appendChild(grid);
+}
+await renderAlbum();
+}
+return {
+SKIN_META,
+formatFolioInlineMarkup,
+buildFolioCardElement,
+mountFolioOnContainer,
+unmountAllFolios,
+openBoundAlbumModal,
+closeBoundAlbumModal,
+};
+})();
 const Chatu8SnsRuntime = (() => {
 const SNS_HOST_CSS = ".st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{--sns-bg: #ffffff;--sns-fg: #0f1419;--sns-sub: #536471;--sns-border: #eff3f4;--sns-accent: #1d9bf0;--sns-like: #f91880;--sns-hover: rgba(15,20,25,0.035);box-sizing: border-box !important;display: flex !important;flex-direction: column !important;width: 100% !important;max-width: 100% !important;min-width: 0 !important;min-height: 0 !important;height: auto !important;margin: 10px auto !important;padding: 0 !important;border-radius: 16px !important;overflow: hidden !important;background: var(--sns-bg) !important;color: var(--sns-fg) !important;border: 1px solid rgba(128,128,128,0.22) !important;box-shadow: 0 8px 26px rgba(0,0,0,0.18) !important;text-align: left !important;line-height: normal !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::before,.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::after{content: none !important;display: none !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card.theme-dark{--sns-bg: #0f1419;--sns-fg: #e7e9ea;--sns-sub: #71767b;--sns-border: #2f3336;--sns-hover: rgba(255,255,255,0.035);border-color: #2f3336 !important;box-shadow: 0 10px 30px rgba(0,0,0,0.52) !important}@media (min-width: 640px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"portrait\"]{width: min(100%,430px) !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"landscape\"]{width: min(100%,580px) !important}}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > img{display: block !important;width: 100% !important;max-width: 100% !important;max-height: none !important;height: auto !important;margin: 0 !important;padding: 0 !important;border: 0 !important;border-radius: 0 !important;box-shadow: none !important;box-sizing: border-box !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > .fg-sns-thread{display: block;width: 100%;margin: 0;padding: 0;box-sizing: border-box}.st-chatu8-collapse-wrapper.fg-sns-collapse[data-collapsed=\"false\"] > .st-chatu8-collapse-content{max-height: none !important}@media (max-width: 480px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{border-radius: 13px !important;margin: 8px 0 !important}}";
-const SNS_THREAD_CSS = ":host{display: block;width: 100%;box-sizing: border-box;background: var(--sns-bg,#ffffff);color: var(--sns-fg,#0f1419);font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.45}*{box-sizing: border-box}.sns-meta{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 14px;border-top: 1px solid var(--sns-border,#eff3f4);border-bottom: 1px solid var(--sns-border,#eff3f4);font-size: 12.5px;color: var(--sns-sub,#536471);flex-wrap: wrap}.sns-poster{display: inline-flex;align-items: center;gap: 4px;min-width: 0;max-width: 100%}.sns-name{font-weight: 700;color: var(--sns-fg,#0f1419);white-space: nowrap;flex-shrink: 0}.sns-handle{color: var(--sns-sub,#536471);overflow: hidden;text-overflow: ellipsis;white-space: nowrap;min-width: 0;flex-shrink: 1}.sns-v{width: 15px;height: 15px;flex-shrink: 0;fill: var(--sns-accent,#1d9bf0)}.sns-list{display: flex;flex-direction: column}.sns-item{padding: 10px 14px;border-bottom: 1px solid var(--sns-border,#eff3f4);transition: background-color 0.14s ease}.sns-item:last-child{border-bottom: none}.sns-item:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}.sns-item.is-folded{display: none}.sns-head{display: flex;align-items: center;gap: 5px;font-size: 13.5px;min-width: 0}.sns-dot,.sns-time{color: var(--sns-sub,#536471);font-size: 12.5px;white-space: nowrap;flex-shrink: 0}.sns-replyto{font-size: 12px;color: var(--sns-sub,#536471);margin-top: 1px}.sns-replyto span{color: var(--sns-accent,#1d9bf0)}.sns-body{margin-top: 4px;font-size: 14px;color: var(--sns-fg,#0f1419);word-break: break-word;white-space: pre-wrap}.sns-acts{display: flex;align-items: center;gap: 22px;margin-top: 6px;font-size: 12px;color: var(--sns-sub,#536471);user-select: none}.sns-likebtn{all: unset;cursor: pointer;display: inline-flex;align-items: center;gap: 4px;color: var(--sns-sub,#536471);transition: color 0.14s ease,transform 0.12s ease}.sns-likebtn:hover,.sns-likebtn.liked{color: var(--sns-like,#f91880)}.sns-likebtn.liked{font-weight: 600}.sns-likebtn.liked:active{transform: scale(1.16)}.sns-more{all: unset;box-sizing: border-box;width: 100%;padding: 9px 14px;font-size: 13px;color: var(--sns-accent,#1d9bf0);cursor: pointer;border-top: 1px solid var(--sns-border,#eff3f4)}.sns-more:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}@media (max-width: 480px){.sns-meta,.sns-item{padding: 8px 11px}.sns-head{font-size: 13px}.sns-body{font-size: 13.5px}}";
+const SNS_THREAD_CSS = ":host{display: block;width: 100%;box-sizing: border-box;background: var(--sns-bg,#ffffff);color: var(--sns-fg,#0f1419);font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.45}*{box-sizing: border-box}.sns-meta{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 14px;border-top: 1px solid var(--sns-border,#eff3f4);border-bottom: 1px solid var(--sns-border,#eff3f4);font-size: 12.5px;color: var(--sns-sub,#536471);flex-wrap: wrap}.sns-poster{display: inline-flex;align-items: center;gap: 4px;min-width: 0;max-width: 100%}.sns-name{font-weight: 700;color: var(--sns-fg,#0f1419);white-space: nowrap;flex-shrink: 0}.sns-handle{color: var(--sns-sub,#536471);overflow: hidden;text-overflow: ellipsis;white-space: nowrap;min-width: 0;flex-shrink: 1}.sns-v{width: 15px;height: 15px;flex-shrink: 0;fill: var(--sns-accent,#1d9bf0)}.sns-list{display: flex;flex-direction: column}.sns-item{padding: 10px 14px;border-bottom: 1px solid var(--sns-border,#eff3f4);transition: background-color 0.14s ease}.sns-item:last-child{border-bottom: none}.sns-item:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}.sns-item.is-folded{display: none}.sns-head{display: flex;align-items: center;gap: 5px;font-size: 13.5px;min-width: 0}.sns-dot,.sns-time{color: var(--sns-sub,#536471);font-size: 12.5px;white-space: nowrap;flex-shrink: 0}.sns-replyto{font-size: 12px;color: var(--sns-sub,#536471);margin-top: 1px}.sns-replyto span{color: var(--sns-accent,#1d9bf0)}.sns-body{margin-top: 4px;font-size: 14px;color: var(--sns-fg,#0f1419);word-break: break-word;white-space: pre-wrap}.sns-acts{display: flex;align-items: center;gap: 22px;margin-top: 6px;font-size: 12px;color: var(--sns-sub,#536471);user-select: none}.sns-likebtn,.sns-toolbtn{all: unset;cursor: pointer;display: inline-flex;align-items: center;gap: 4px;color: var(--sns-sub,#536471);transition: color 0.14s ease,transform 0.12s ease}.sns-toolbtn{padding: 0 3px;font-size: 13px}.sns-toolbtn:hover{color: var(--sns-fg,#0f1419);transform: scale(1.08)}.sns-likebtn:hover,.sns-likebtn.liked{color: var(--sns-like,#f91880)}.sns-likebtn.liked{font-weight: 600}.sns-likebtn.liked:active{transform: scale(1.16)}.sns-more{all: unset;box-sizing: border-box;width: 100%;padding: 9px 14px;font-size: 13px;color: var(--sns-accent,#1d9bf0);cursor: pointer;border-top: 1px solid var(--sns-border,#eff3f4)}.sns-more:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}@media (max-width: 480px){.sns-meta,.sns-item{padding: 8px 11px}.sns-head{font-size: 13px}.sns-body{font-size: 13.5px}}";
 const STYLE_ID = 'fg_sns_card_style_v1';
 const FOLD_THRESHOLD = 3;
 const BATCH_TTL_MS = 10 * 60 * 1000;
@@ -29552,7 +30650,7 @@ return Boolean(cfg && cfg.enableSnsReplies !== false);
 function pruneStaleBatches() {
 const now = Date.now();
 for (const [k,b] of pendingBatches) {
-if (now - b.createdAt > BATCH_TTL_MS || b.blocks.every(x => !x.sns || x.bound)) {
+if (now - b.createdAt > BATCH_TTL_MS || b.blocks.every(x => (!x.sns && !x.folio) || x.bound)) {
 pendingBatches.delete(k);
 }
 }
@@ -29652,7 +30750,7 @@ for (const c of cls.split(/\s+/)) if (c) n.classList?.add(c);
 if (txt !== undefined && txt !== null) n.textContent = String(txt);
 return n;
 }
-function buildThreadElement(doc,card) {
+function buildThreadElement(doc,card,{imgSrc = '',inAlbum = false} = {}) {
 const host = elText(doc,'div','fg-sns-thread');
 host.dataset.cardId = card.id;
 const stopEv = (e) => {e.stopPropagation();};
@@ -29682,7 +30780,50 @@ if (p.handle) left.appendChild(elText(doc,'span','sns-handle',p.handle));
 left.appendChild(elText(doc,'span','sns-dot','·'));
 left.appendChild(elText(doc,'span','sns-time',p.time));
 metaBar.appendChild(left);
-metaBar.appendChild(elText(doc,'span','',p.stats));
+const right = elText(doc,'span','sns-poster');
+right.appendChild(elText(doc,'span','',p.stats));
+if (!inAlbum && imgSrc && typeof Chatu8BoundVault !== 'undefined') {
+let savedId = '';
+const saveBtn = elText(doc,'button','sns-toolbtn','⭐');
+saveBtn.type = 'button';
+saveBtn.title = '收藏图文到绑定相册';
+saveBtn.addEventListener('click',async (e) => {
+e.stopPropagation();
+if (savedId) {
+await Chatu8BoundVault.removeCard(savedId);
+savedId = '';
+saveBtn.textContent = '⭐';
+if (typeof showToast === 'function') showToast('已从图文相册移除');
+} else {
+const ctx = stAdapter.getContext();
+const saved = await Chatu8BoundVault.saveCard({
+characterId:ctx?.characterId ?? '',
+carrierType:'sns',
+imgUrl:imgSrc,
+size:card.size || '832x1216',
+title:p.name || '推文收藏',
+rawFrontendXml:Chatu8SnsProtocol.serializeSnsRepliesToXml(sns),
+});
+if (saved) {
+savedId = saved.id;
+saveBtn.textContent = '★';
+if (typeof showToast === 'function') showToast('⭐ 已收藏推文图文至相册');
+}
+}
+});
+Chatu8BoundVault.findByUrl(imgSrc,'sns').then(hit => {
+if (hit && host.isConnected) {savedId = hit.id;saveBtn.textContent = '★';}
+}).catch(() => {});
+right.appendChild(saveBtn);
+if (typeof Chatu8FolioRuntime !== 'undefined') {
+const albBtn = elText(doc,'button','sns-toolbtn','📖');
+albBtn.type = 'button';
+albBtn.title = '打开图文绑定相册';
+albBtn.addEventListener('click',(e) => {e.stopPropagation();Chatu8FolioRuntime.openBoundAlbumModal();});
+right.appendChild(albBtn);
+}
+}
+metaBar.appendChild(right);
 root.appendChild(metaBar);
 }
 const replies = sns.replies || [];
@@ -29784,8 +30925,30 @@ if (ctx && mesId >= 0) Chatu8SnsStore.updateMessageCardTheme(ctx,mesId,card.id,t
 }
 }
 }
+function buildSnsPreviewCard(doc,imgUrl,snsData) {
+const box = doc.createElement('div');
+box.className = 'st-chatu8-image-container fg-sns-bound st-chatu8-sns-card theme-dark';
+box.style.cssText = 'width:100%;max-width:430px;margin:0 auto;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,.15);background:#15181e;';
+const img = doc.createElement('img');
+img.src = imgUrl;
+img.style.cssText = 'width:100%;display:block;';
+box.appendChild(img);
+if (snsData) {
+box.appendChild(buildThreadElement(doc,{id:'al_' + Chatu8SnsProtocol.fnv1aHex(imgUrl),sns:snsData},{imgSrc:imgUrl,inAlbum:true}));
+}
+return box;
+}
 function mountCardOnContainer(img,container,card,ctx,mesId) {
-if (!img || !container || !card || !card.sns) return false;
+if (!img || !container || !card) return false;
+if (card.folio && typeof Chatu8FolioRuntime !== 'undefined') {
+const ok = Chatu8FolioRuntime.mountFolioOnContainer(img,container,card,ctx,mesId);
+if (ok) {
+watchBoundSpan(container.closest?.('.st-chatu8-image-span'));
+stats.mounts++;
+}
+return ok;
+}
+if (!card.sns) return false;
 const doc = container.ownerDocument || topDoc;
 ensureHostStyle(doc);
 const imgSrc = img.currentSrc || img.src || '';
@@ -29798,7 +30961,7 @@ applyVisualCalibration(img,container,card,ctx,mesId);
 }
 return true;
 }
-const staleThreads = container.querySelectorAll?.('.fg-sns-thread') || [];
+const staleThreads = container.querySelectorAll?.('.fg-sns-thread, .fg-folio-host') || [];
 for (const st of staleThreads) st.remove();
 const initOrient = (img.naturalWidth && img.naturalHeight)
 ? (img.naturalWidth > img.naturalHeight ? 'landscape' :'portrait')
@@ -29810,7 +30973,7 @@ container.classList.toggle('theme-light',initTheme !== 'dark');
 container.setAttribute('data-orient',initOrient);
 const collapseWrap = container.closest?.('.st-chatu8-collapse-wrapper');
 if (collapseWrap) collapseWrap.classList.add('fg-sns-collapse');
-const threadEl = buildThreadElement(doc,card);
+const threadEl = buildThreadElement(doc,card,{imgSrc});
 container.appendChild(threadEl);
 boundContainers.set(container,{cardId:card.id,boundSrc:imgSrc,threadEl,imgEl:img,mesId});
 watchBoundSpan(container.closest?.('.st-chatu8-image-span'));
@@ -29900,12 +31063,12 @@ if (!candidates.length) return {block:null,ambiguous:false};
 if (candidates.some(c => c.block.ambiguous)) return {block:null,ambiguous:true};
 const sigs = new Set(candidates.map(c => c.block.snsSig));
 if (sigs.size > 1) return {block:null,ambiguous:true};
-const chosen = candidates.find(c => c.block.sns);
+const chosen = candidates.find(c => c.block.folio || c.block.sns);
 return {block:chosen ? chosen.block :null,batch:chosen ? chosen.batch :null,ambiguous:false};
 }
 function createCardFromBlock(b) {
 return {
-id:'c_' + (b.looseDigest || b.normDigest || b.tagDigest).slice(0,12),
+id:(b.folio ? 'f_' :'c_') + (b.looseDigest || b.normDigest || b.tagDigest).slice(0,12),
 tagDigest:b.tagDigest,
 normDigest:b.normDigest,
 looseDigest:b.looseDigest || '',
@@ -29913,7 +31076,10 @@ sceneDigest:b.sceneDigest || '',
 anchorDigest:b.anchorDigest,
 size:b.size,
 theme:'',
-sns:b.sns,
+skinOverride:'',
+timeOverride:'',
+folio:b.folio || null,
+sns:b.folio ? null :(b.sns || null),
 };
 }
 function prebindButtonsInDoc(rootEl,mesId,ctx,chatKey) {
@@ -29931,7 +31097,7 @@ const persisted = Chatu8SnsStore.readMessageCards(msg);
 if (matchCardInList(persisted,digests)) continue;
 const matched = matchPendingBlock(digests,chatKey,snsEpoch);
 if (matched.ambiguous) {stats.ignoredAmbiguous++;continue;}
-if (matched.block && matched.block.sns) {
+if (matched.block && (matched.block.folio || matched.block.sns)) {
 const card = createCardFromBlock(matched.block);
 matched.block.bound = true;
 Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
@@ -29976,7 +31142,7 @@ if (matched.ambiguous) {
 stats.ignoredAmbiguous++;
 return false;
 }
-if (matched.block && matched.block.sns) {
+if (matched.block && (matched.block.folio || matched.block.sns)) {
 const card = createCardFromBlock(matched.block);
 matched.block.bound = true;
 if (msg && mesId >= 0) {
@@ -30060,7 +31226,7 @@ if (!mesEl) continue;
 if (pendingBatches.size > 0) prebindButtonsInElement(mesEl,mesId,ctx,chatKey);
 scanFloorElement(mesEl);
 const expected = Chatu8SnsStore.readMessageCards(chat[mesId]).length;
-const mounted = (mesEl.querySelectorAll?.('.fg-sns-thread') || []).length;
+const mounted = (mesEl.querySelectorAll?.('.fg-sns-thread') || []).length + (mesEl.querySelectorAll?.('.fg-folio-host') || []).length;
 if (expected > mounted) unmountedExpected += (expected - mounted);
 }
 return {pendingFloors:unmountedExpected};
@@ -30130,12 +31296,12 @@ if (payload.success === false || payload.testMode) return;
 const raw = typeof extractChatu8FullReplyText === 'function'
 ? extractChatu8FullReplyText(payload)
 :String(payload.result || payload.data?.reply || '');
-if (!raw || !/<sns_replies>/i.test(raw)) return;
+if (!raw || !/<(?:sns_replies|folio_note)>/i.test(raw)) return;
 const reqId = String(payload.id || payload.requestId || ('b_' + Date.now() + '_' + Math.random().toString(36).slice(2,6)));
 const reqMeta = reqMetaMap.get(reqId);
 if (reqMeta && reqMeta.epoch !== snsEpoch) return;
 const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(raw);
-if (!blocks.some(b => b.sns && !b.ambiguous)) {
+if (!blocks.some(b => (b.folio || b.sns) && !b.ambiguous)) {
 if (blocks.some(b => b.ambiguous)) stats.ignoredAmbiguous++;
 return;
 }
@@ -30238,7 +31404,9 @@ imgRespTimers.add(t);
 }
 }
 function unmountAllCards() {
-for (const doc of [...attachedDocs,...styledDocs]) {
+const docs = [...attachedDocs,...styledDocs];
+if (typeof Chatu8FolioRuntime !== 'undefined') Chatu8FolioRuntime.unmountAllFolios(docs);
+for (const doc of docs) {
 try {
 const threads = doc.querySelectorAll?.('.fg-sns-thread') || [];
 for (const t of threads) t.remove();
@@ -30317,6 +31485,7 @@ hasWork:() => hasWork,
 getStats:() => ({...stats,pendingBatches:pendingBatches.size,activeChatKey}),
 resetStats:() => {stats.domScans = 0;stats.mounts = 0;stats.themeSamples = 0;stats.ignoredAmbiguous = 0;},
 detectBottomEdgeTheme,
+buildSnsPreviewCard,
 resolveAndMountImg,
 sweepKnownSnsFloors,
 _onLlmRequest:onLlmRequest,
@@ -30846,16 +32015,18 @@ if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
 const outfitContentMap = mergedOutfits.length > 0 ? await fetchOutfitContentsByIndices(mergedOutfits.map((x) => x.idx)) :null;
 if (typeof ensureActiveEggForSync === 'function') await ensureActiveEggForSync(false);
 if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
-const sentEggSnap = (typeof eggCfg !== 'undefined' && eggCfg.enabled && typeof eggActiveCurrent !== 'undefined' && eggActiveCurrent && typeof eggCloneSnapshot === 'function')
-? eggCloneSnapshot(eggActiveCurrent)
-:null;
-const entries = buildRelayWorldbookEntries(merged,mergedOutfits,contentMap,outfitContentMap,sentEggSnap);
+const activeEggBundle = (typeof eggCfg !== 'undefined' && eggCfg.enabled && typeof eggGetActiveBundle === 'function')
+? eggGetActiveBundle().map(x => (typeof eggCloneSnapshot === 'function' ? eggCloneSnapshot(x) :x)).filter(Boolean)
+:[];
+const sentEggSnap = activeEggBundle[0] || null;
+const sentEggArg = activeEggBundle.length > 1 ? activeEggBundle :sentEggSnap;
+const entries = buildRelayWorldbookEntries(merged,mergedOutfits,contentMap,outfitContentMap,sentEggArg);
 const sentEggEntry = sentEggSnap && Array.isArray(entries)
 ? entries.find((e) => e && e.strategy && Array.isArray(e.strategy.keys) && e.strategy.keys.includes('__同人图鉴_生图彩蛋__'))
 :null;
 const sentEggPayload = sentEggEntry && sentEggEntry.content
 ? sentEggEntry.content
-:(sentEggSnap ? buildEggWorldbookContent(sentEggSnap) :'');
+:(activeEggBundle.length ? (typeof buildEggWorldbookBundleContent === 'function' ? buildEggWorldbookBundleContent(activeEggBundle) :buildEggWorldbookContent(sentEggSnap)) :'');
 if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
 await writeRelayWorldbook(entries);
 if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
@@ -31529,6 +32700,8 @@ try {if (typeof stopEggImageObserver === 'function') stopEggImageObserver();} ca
 try {if (typeof stopChatu8BilingualObserver === 'function') stopChatu8BilingualObserver();} catch {}
 try {if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime.stop({restoreDom:true});} catch {}
 try {if (typeof Chatu8SnsStore !== 'undefined') Chatu8SnsStore.closeSnsDb();} catch {}
+try {if (typeof Chatu8FolioRuntime !== 'undefined') Chatu8FolioRuntime.closeBoundAlbumModal();} catch {}
+try {if (typeof Chatu8BoundVault !== 'undefined') Chatu8BoundVault.closeDb();} catch {}
 try {if (typeof cleanupMoyutai === 'function') cleanupMoyutai();} catch {}
 try {if (typeof closeEggDB === 'function') closeEggDB();} catch {}
 if (legacyMigrateTimer) {clearTimeout(legacyMigrateTimer);legacyMigrateTimer = null;}
@@ -31597,7 +32770,8 @@ if (isAtlasCommonJS) {
 module.exports = {
 stAdapter,
 DirectorDualCore,DirectorControls,DirectorBridge,DirectorHelp,renderDirectorTab,directorEggLinkHtml,
-Chatu8SnsProtocol,Chatu8SnsStore,Chatu8SnsRuntime,
+Chatu8SnsProtocol,Chatu8SnsStore,Chatu8SnsRuntime,Chatu8FolioRuntime,Chatu8BoundVault,
+eggResolveDesiredCount,buildEggWorldbookBundleContent,eggSyncWithPresetCount,
 RELAY_BOOK_NAME,
 RELAY_OUTLET_NAME,
 cleanTavernText,

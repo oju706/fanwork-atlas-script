@@ -362,6 +362,19 @@
             ${eggCfg.showPreviews ? `<label class="fg-egg-pill"><input type="checkbox" id="fg_egg_blur" ${eggCfg.blurByDefault ? 'checked' : ''}/> 默认打码</label>` : ''}
             <label class="fg-egg-pill"><input type="checkbox" id="fg_egg_only_new" ${eggCfg.onlyNew ? 'checked' : ''}/> 仅抽新增</label>
           </div>
+          ${(() => {
+            const pCnt = (typeof DirectorBridge !== 'undefined' && typeof DirectorBridge.getPresetEggCount === 'function') ? DirectorBridge.getPresetEggCount() : null;
+            const effCnt = typeof eggResolveDesiredCount === 'function' ? eggResolveDesiredCount() : (Number(eggCfg.bundleCount) || 1);
+            const followOn = eggCfg.followPresetEggCount !== false;
+            return `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding:6px 9px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);font-size:11.5px;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <b>每轮注入条数</b>
+                <span style="display:inline-flex;gap:3px;">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="fg-egg-subtle-btn${effCnt === n ? ' is-picked' : ''}" data-egg-bundle-cnt="${n}" style="min-width:26px;padding:2px 6px;">${n}</button>`).join('')}</span>
+                ${pCnt !== null && followOn ? `<span style="color:var(--fg-pin-tx);font-weight:600;">已跟随当前预设变量（${pCnt} 条）</span>` : ''}
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--fg-muted);"><input type="checkbox" id="fg_egg_follow_preset" ${followOn ? 'checked' : ''}/> 跟随预设彩蛋数量变量</label>
+            </div>`;
+          })()}
 
           <div class="fg-egg-prob-grid">
             ${renderProbChannel('content', '主题内容', cChance)}
@@ -425,8 +438,8 @@
             })()}
             ${cur ? `<div style="font-size:10.5px;color:var(--fg-muted);margin-top:3px;">洗牌袋余量：内容 ${eggBagStats.content} · 服装 ${eggBagStats.outfit} · 人设 ${eggBagStats.persona}${cur.rotateSource ? ` ｜ 最近触发：${escapeHtml(cur.rotateSource)}` : ''}</div>` : ''}
             ${cur && eggShowPayloadPreview ? `
-              <div style="font-size:10.5px;color:var(--fg-muted);margin-top:6px;">${eggCfg.enabled ? '✅ 以下为当前已写入【同人图鉴_动态绿灯】、实际发给生图 AI 的完整原文：' : '⚠️ 当前总开关未开启；开启后将把以下完整原文写入【同人图鉴_动态绿灯】：'}</div>
-              <div class="fg-egg-payload-box">${escapeHtml(buildEggWorldbookContent(cur))}</div>
+              <div style="font-size:10.5px;color:var(--fg-muted);margin-top:6px;">${eggCfg.enabled ? `✅ 以下为当前已写入【同人图鉴_动态绿灯】的完整原文（共 ${eggGetActiveBundle().length} 条）：` : '⚠️ 当前总开关未开启；开启后将把以下完整原文写入【同人图鉴_动态绿灯】：'}</div>
+              <div class="fg-egg-payload-box">${escapeHtml(typeof buildEggWorldbookBundleContent === 'function' ? buildEggWorldbookBundleContent(eggGetActiveBundle()) : buildEggWorldbookContent(cur))}</div>
             ` : ''}
             ${eggShowHistoryPanel ? `
               <div class="fg-egg-hist-wrap" id="fg_egg_history_panel">
@@ -811,6 +824,27 @@
       pane.querySelector('#fg_egg_show_img')?.addEventListener('change', (ev) => { eggCfg.showPreviews = ev.target.checked; saveEggCfg(); renderEggTab(); });
       pane.querySelector('#fg_egg_blur')?.addEventListener('change', (ev) => { eggCfg.blurByDefault = ev.target.checked; saveEggCfg(); renderEggTab(); });
       pane.querySelector('#fg_egg_only_new')?.addEventListener('change', (ev) => { eggCfg.onlyNew = ev.target.checked; eggClearAllBags(); saveEggCfg(); });
+      pane.querySelector('#fg_egg_follow_preset')?.addEventListener('change', async (ev) => {
+        eggCfg.followPresetEggCount = ev.target.checked; saveEggCfg();
+        if (eggCfg.enabled && !eggLocked) {
+          await eggRollBatch(eggResolveDesiredCount(), '切换预设跟随');
+          try { await runSync(true, '彩蛋条数联动'); } catch {}
+        }
+        renderEggTab();
+      });
+      pane.querySelectorAll('[data-egg-bundle-cnt]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const n = Math.max(1, Math.min(5, Number(btn.dataset.eggBundleCnt) || 1));
+          eggCfg.bundleCount = n;
+          eggCfg.followPresetEggCount = false;
+          saveEggCfg();
+          if (eggCfg.enabled && !eggLocked) {
+            await eggRollBatch(n, `手动设为${n}条`);
+            try { await runSync(true, `彩蛋条数=${n}`); } catch {}
+          }
+          renderEggTab();
+        });
+      });
       pane.querySelector('#fg_egg_use_codex_outfit')?.addEventListener('change', (ev) => { eggCfg.useCodexOutfits = ev.target.checked; saveEggCfg(); renderEggTab(); });
       pane.querySelector('#fg_egg_use_atlas_outfit')?.addEventListener('change', (ev) => { eggCfg.useAtlasOutfits = ev.target.checked; saveEggCfg(); renderEggTab(); });
       pane.querySelector('#fg_egg_ratio_slider')?.addEventListener('input', (ev) => { eggCfg.outfitCodexPct = Number(ev.target.value) || 0; saveEggCfg(); renderEggTab(); });

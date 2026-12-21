@@ -206,5 +206,23 @@
         : (changes.length ? '已应用 · 下次生图生效' : '当前配置已就绪');
       return { ok: true, message: okMsg, view: capture() };
     }
-    return { capture, commit };
+    function getPresetEggCount() {
+      const v = capture();
+      if (!v || !v.connected) return null;
+      if (v.adapter === 'dual-core') {
+        return Number.isInteger(v.eggCount) && v.eggCount >= 1 && v.eggCount <= 5 ? v.eggCount : null;
+      }
+      if (Array.isArray(v.controls)) {
+        const c = v.controls.find(x => x && x.kind === 'count' && x.isEggCount);
+        if (c) {
+          const m = String(c.value || '').trim().match(/^(\d+)/);
+          if (m) {
+            const n = parseInt(m[1], 10);
+            if (n >= 1 && n <= 5) return n;
+          }
+        }
+      }
+      return null;
+    }
+    return { capture, commit, getPresetEggCount };
   })();

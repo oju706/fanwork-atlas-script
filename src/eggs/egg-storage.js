@@ -56,6 +56,7 @@
     useAtlasOutfits: true,
     outfitCodexPct: 85,
     bundleCount: 1,
+    followPresetEggCount: true,
     slotQuotas: { content: 1, outfit: 1, persona: 1 },
     migrated100Pct: true,
     migratedV55Weights: true,
@@ -261,6 +262,7 @@
           if (typeof merged.matchCharCountMods !== 'boolean') merged.matchCharCountMods = true;
           if (!merged.slotQuotas || typeof merged.slotQuotas !== 'object') merged.slotQuotas = { content: 1, outfit: 1, persona: 1 };
           if (!Number.isFinite(Number(merged.bundleCount)) || Number(merged.bundleCount) < 1) merged.bundleCount = 1;
+      if (typeof merged.followPresetEggCount !== 'boolean') merged.followPresetEggCount = true;
           if (!parsed.migrated100Pct && Number(parsed.outfitChance) === 50 && Number(parsed.personaChance) === 30) {
             merged.outfitChance = 100;
             merged.personaChance = 100;

@@ -18,6 +18,8 @@
       ['on', 'off'],
       ['yes', 'no'],
     ];
+    const EGG_COUNT_VARS = ['彩蛋数量', '彩蛋张数', 'egg_count', 'eggCount', 'bonus_count'];
+    const EGG_COUNT_CHIPS = ['1', '2', '3', '4', '5'];
     const MACRO_FORBIDDEN_RE = /\{@|@\}|\{\{|\}\}|::|[\r\n]/;
 
     function isAlwaysEntry(entry) {
@@ -227,10 +229,13 @@
               const origKey = originalKey(ctxData.presetName, variable);
               const orig = ctxData.originals?.[origKey];
               const originalValue = typeof orig === 'string' && orig ? orig : slot.value;
+              const label = (typeof def.label === 'string' && def.label.trim()) || variable;
+              const isEggCnt = EGG_COUNT_VARS.includes(variable) || /彩蛋|egg/i.test(label);
               controls.push({
-                id, kind: 'count', label: (typeof def.label === 'string' && def.label.trim()) || variable,
+                id, kind: 'count', label,
                 variable, value: slot.value, originalValue, origKey, hasProseRuleHint: false,
-                entry, slot, isEgg: false,
+                entry, slot, isEgg: false, isEggCount: isEggCnt,
+                chips: isEggCnt ? EGG_COUNT_CHIPS : null,
               });
               watchedItems.push(entry);
             } else {
@@ -435,6 +440,41 @@
           }
         }
 
+        // 2b) 通用预设彩蛋数量（任意预设只要声明了 彩蛋数量 / 彩蛋张数 / egg_count 等唯一常驻变量即自动适配）
+        for (const varName of EGG_COUNT_VARS) {
+          const hits = [];
+          for (let i = 0; i < entries.length; i++) {
+            const e = entries[i];
+            if (!isEnabledAlways(e)) continue;
+            const ms = findSetvarMatches(e.content, varName);
+            if (ms === null) { hits.push({ invalid: true }); break; }
+            for (const slot of ms) hits.push({ entry: e, index: i, slot });
+          }
+          if (hits.length === 1 && !hits[0].invalid) {
+            const hit = hits[0];
+            const origKey = originalKey(ctxData.presetName, varName);
+            const orig = ctxData.originals?.[origKey];
+            const originalValue = typeof orig === 'string' && orig ? orig : hit.slot.value;
+            controls.push({
+              id: 'gen_egg_count',
+              kind: 'count',
+              label: '彩蛋数量',
+              variable: varName,
+              value: hit.slot.value,
+              originalValue,
+              origKey,
+              hasProseRuleHint: false,
+              entry: hit.entry,
+              slot: hit.slot,
+              isEgg: false,
+              isEggCount: true,
+              chips: EGG_COUNT_CHIPS,
+            });
+            watchedItems.push(hit.entry);
+            break;
+          }
+        }
+
         // 3) 极少量明确用户开关（正向白名单：最多 1 组互斥 + 最多 2 个明确【开关】常驻生图条目）
         const maleEntries = entries.filter(e => isAlwaysEntry(e) && stripHeadingPrefix(e.name) === '男性向预设');
         const femaleEntries = entries.filter(e => isAlwaysEntry(e) && stripHeadingPrefix(e.name) === '女性向预设');
@@ -504,6 +544,8 @@
           id: c.id, kind: 'count', label: c.label, variable: c.variable,
           value: c.value, originalValue: c.originalValue,
           hasProseRuleHint: Boolean(c.hasProseRuleHint), isEgg: false,
+          isEggCount: Boolean(c.isEggCount),
+          chips: Array.isArray(c.chips) ? c.chips.slice() : null,
         };
       }
       if (c.kind === 'toggle') {

@@ -244,7 +244,7 @@ test('写入前核对档案、运行预设、条目 ID、原文、引用和门�
 
 test(`${real ? '本机真实 pri双核全体验8' : '双核协议离线夹具'} · 11 × 2 × 2 全部 44 种组合各命中指定 17 个 ID，逐字节保留其它内容`, t => {
   const { preset, other, core, apply, capture } = host(t);
-  assert.deepEqual(core.MODES.filter(m => m.key !== '单格_推文').map(m => m.key), modes);
+  assert.deepEqual(core.MODES.filter(m => !['单格_推文', '单格_手札', '多格_手札'].includes(m.key)).map(m => m.key), modes);
   const original = structuredClone(preset);
   const untouched = JSON.stringify(other);
   assert.equal(original.entries.length, 103);
@@ -312,8 +312,10 @@ test('轮换池、配额、白名单、黑名单与独立记忆，拒绝空池�
   const entry = preset.entries[0];
   const initialM = readVar(entry, '多格轮换配比说明');
   assert.equal(core.getSingleCatalog(8).length, 6);
-  assert.equal(core.SINGLE_MIX_CATALOG.length, 7);
-  assert.equal(core.MANGA_MIX_CATALOG.length, 3);
+  assert.equal(core.getSingleCatalog(14).length, 7);
+  assert.equal(core.SINGLE_MIX_CATALOG.length, 8);
+  assert.equal(core.getMangaCatalog(14).length, 3);
+  assert.equal(core.MANGA_MIX_CATALOG.length, 4);
   apply('mix','plain','s');
   assert.match(readVar(entry, '单格轮换配比说明'), /100% 全部输出/);
   assert.match(commit(capture(), { kind: 'mix', value: 'base', scope: 's' }).message, /至少/);
@@ -514,10 +516,10 @@ test('预设页与首页快捷卡同步增量更新、预设彩蛋独立、收�
   assert.equal(saves(), n);
 });
 
-test('23 项帮助与实时诊断、目录上下项循环、Esc 和遮罩只关顶层，漂移后首页刷新', async t => {
+test('25 项帮助与实时诊断、目录上下项循环、Esc 和遮罩只关顶层，漂移后首页刷新', async t => {
   const { atlas, pane, tab, byId, action, click, capture, saves, quick, pressEscape, settings, label } = await mounted(t);
   const { HELP_CATALOG, buildLiveHelpHint } = atlas.DirectorHelp;
-  assert.equal(new Set(HELP_CATALOG.map(h => h.key)).size, 23);
+  assert.equal(new Set(HELP_CATALOG.map(h => h.key)).size, 25);
   for (const h of HELP_CATALOG) {
     assert.ok(h.effect.length > 10 && h.mech.length && h.tip.length > 10);
     assert.ok(action(pane, 'help', h.key), h.key);
@@ -529,11 +531,11 @@ test('23 项帮助与实时诊断、目录上下项循环、Esc 和遮罩只关�
   click(action(pane,'help','directory'));
   const dialog = byId('fg_director_help');
   assert.ok(dialog.open);
-  assert.equal(dialog.querySelectorAll('[data-dir-action]').filter(b => b.dataset.dirAction === 'help').length, 23);
+  assert.equal(dialog.querySelectorAll('[data-dir-action]').filter(b => b.dataset.dirAction === 'help').length, 25);
   click(action(dialog,'help','overview'));
-  assert.match(dialog.innerHTML, /1 \/ 23/);
+  assert.match(dialog.innerHTML, /1 \/ 25/);
   click(action(dialog,'help','ctrl_climax'));
-  assert.match(dialog.innerHTML, /23 \/ 23/);
+  assert.match(dialog.innerHTML, /25 \/ 25/);
   pressEscape();
   assert.equal(dialog.open, false);
   assert.equal(atlas.OverlayStack.peek()?.id, 'atlas-modal');

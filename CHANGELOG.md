@@ -1,3 +1,20 @@
+# v6.6.0 全预设通用三页掀页手札（7 套皮肤）、极简图文绑定相册、全预设通用彩蛋数量联动与双核 15 全面适配
+
+- **全预设通用三页真掀页手札（`<folio_note>`）与 7 套纯 CSS 皮肤**（`src/integrations/chatu8-folio.js` / `chatu8-folio.css` / `chatu8-sns-protocol.js`）：
+  - 任意生图预设在 `</prompts>` 后、`</image>` 前输出 4 行 `<folio_note>` 即可自动渲染绕左书脊真掀页三页手札（`封面 ➔ 原画 ➔ 上下双页折痕手记`，0px 楼层跳动、Shadow DOM 隔离、严格按需懒注入 CSS、零 `backdrop-filter`、零常驻动画）；
+  - 内置 7 套辨识度极高的纯 CSS 皮肤，且每张手札卡片底部均支持 `🎨 换肤` 一键切换并持久保存：
+    - 经典 4 套：`note`（现代棉麻手账）、`wax`（西幻羊皮火漆）、`talisman`（古风四眼线装 + 竖排题签）、`classified`（悬疑牛皮卷宗）；
+    - 新增 3 套：**`sakura`**（Sweet Decoden 辣妹热粉拍立得 · 极淡粉豹纹相纸 + 奶油珍珠 + 糖霜滴胶亮字 + 可揭草莓封条）、**`lavender`**（Cyber Chrome Y2K 银铬电光紫拍立得 · 黑紫扫描纹 + 全息棱镜 + 液态银铬封签 + CCD 取景角框 + 青紫色散亮字）、**`velvet`**（福利私密专属 · 深酒红丝绒蕾丝 + 暗金缎带书签 + 绯红微光隐字封条）；
+  - 支持 `**重点高亮**`、`~~点击揭开隐藏真心话~~`（防误触翻页）以及点击时间栏原地编辑防穿帮；开启「福利图自动丝绒手札」时，默认 `note` 手札若对应提示词含 `nsfw/explicit` 会自动升级为 `velvet` 皮肤。
+- **极简图文绑定相册（`st_chatu8_bound_vault_v1` / `saved_cards`）**（`src/storage/bound-vault.js` / `chatu8-folio.js`）：
+  - 手札卡与推文卡底部均提供 `⭐ 收藏` + `📖 相册` 入口，图鉴状态页同步提供 `📖 藏品相册` 入口（不挤占手机底栏 Tab）；
+  - 每条收藏仅占 1~2 KB 纯文本 + 本地图片 URL 引用，相册内点击可直接原汁原味翻页/揭字/换肤/看推文盖楼；顶部「同时读取智绘姬原生纯图相册」开关默认严格关闭（`false`），常态 0 扫描开销。
+- **全预设通用「彩蛋数量」自定义 & 自动变量联动注入**（`src/director/controls.js` / `dual-core.js` / `bridge.js` / `eggs/egg-engine.js` / `egg-ui.js` / `tavern-worldbook.js`）：
+  - 彩蛋页直接开放 `每轮注入条数（1–5 条）` 自定义与「跟随预设彩蛋数量变量」开关，支持任意预设多条不重样彩蛋灵感批量写入世界书；
+  - 预设页通用适配器与双核适配器同步识别任意预设中的 `彩蛋数量 / 彩蛋张数 / egg_count / eggCount / bonus_count` 变量，修改预设变量时立刻同步调整世界书注入条数。
+- **内置导演台全面升级适配 `pri双核全体验15`（对齐脚本 v2.5，向下兼容双核 4–14）**（`src/director/dual-core.js` / `panel.js` / `help-data.js`）：
+  - 新增 `单格_手札` 与 `多格_手札`（14 模式 / 79 门控 / 17 互斥组），新增 `folio` / `m_folio` 轮换项、`tweet ⊗ folio` 物理单协议互斥、4 条多行前端协议变量同步与 25 项 `?` 详解目录。
+
 # v6.5.3 修复浅色主题输入框变黑与新增主动更新提醒
 
 - **彻底修复浅色主题输入框黑底黑字不可见问题**（`src/director/director.css` / `src/ui/styles.css`）：

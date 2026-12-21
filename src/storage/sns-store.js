@@ -38,6 +38,22 @@
     }
 
     function encodeCardForExtra(card) {
+      if (card.folio) {
+        const f = card.folio;
+        return {
+          k: 'f',
+          id: card.id,
+          td: card.tagDigest,
+          nd: card.normDigest,
+          ld: card.looseDigest || '',
+          sd: card.sceneDigest || '',
+          ad: card.anchorDigest || '',
+          sz: card.size || '',
+          sk: card.skinOverride || '',
+          to: card.timeOverride != null ? card.timeOverride : '',
+          fo: [f.skin, f.code, f.time, f.title, f.author, f.upperSub, f.upperParas || [], f.lowerSub, f.lowerParas || [], f.ps, f.stamp],
+        };
+      }
       const p = card.sns?.poster;
       const poster = p ? [p.name, p.handle, p.verified ? 1 : 0, p.time, p.stats] : null;
       const replies = (card.sns?.replies || []).map(r => [
@@ -59,6 +75,36 @@
 
     function decodeCardFromExtra(raw) {
       if (!raw || typeof raw !== 'object' || (!raw.td && !raw.nd && !raw.ld)) return null;
+      if (raw.k === 'f' && Array.isArray(raw.fo)) {
+        const fo = raw.fo;
+        const folio = {
+          skin: String(fo[0] || 'note'),
+          code: String(fo[1] || ''),
+          time: String(fo[2] || ''),
+          title: String(fo[3] || '秘藏观察手札'),
+          author: String(fo[4] || ''),
+          upperSub: String(fo[5] || '上半页 · 现场纪事'),
+          upperParas: Array.isArray(fo[6]) ? fo[6].map(String) : [],
+          lowerSub: String(fo[7] || '下半页 · 夹页私语'),
+          lowerParas: Array.isArray(fo[8]) ? fo[8].map(String) : [],
+          ps: String(fo[9] || ''),
+          stamp: String(fo[10] || ''),
+        };
+        if (!folio.upperParas.length && !folio.lowerParas.length) return null;
+        return {
+          id: String(raw.id || ('f_' + (raw.ld || raw.nd || raw.td).slice(0, 10))),
+          tagDigest: String(raw.td || ''),
+          normDigest: String(raw.nd || ''),
+          looseDigest: String(raw.ld || ''),
+          sceneDigest: String(raw.sd || ''),
+          anchorDigest: String(raw.ad || ''),
+          size: String(raw.sz || ''),
+          skinOverride: raw.sk ? String(raw.sk) : '',
+          timeOverride: raw.to ? String(raw.to) : '',
+          folio,
+          sns: null,
+        };
+      }
       const poster = Array.isArray(raw.p) ? {
         name: String(raw.p[0] || '匿名用户'),
         handle: String(raw.p[1] || ''),
@@ -85,6 +131,7 @@
         anchorDigest: String(raw.ad || ''),
         size: String(raw.sz || ''),
         theme: raw.th === 'dark' || raw.th === 'light' ? raw.th : '',
+        folio: null,
         sns: { poster, replies },
       };
     }
@@ -149,6 +196,18 @@
       if (!box || !Array.isArray(box.cards)) return;
       const found = box.cards.find(c => c && c.id === cardId);
       if (found && found.th !== theme) found.th = theme;
+    }
+
+    function updateMessageCardFolioMeta(ctx, mesId, cardId, { skinOverride, timeOverride } = {}) {
+      const msg = ctx?.chat?.[mesId];
+      const box = msg?.extra?.fg_sns_replies;
+      if (!box || !Array.isArray(box.cards)) return;
+      const found = box.cards.find(c => c && c.id === cardId);
+      if (!found) return;
+      let changed = false;
+      if (typeof skinOverride === 'string' && found.sk !== skinOverride) { found.sk = skinOverride; changed = true; }
+      if (typeof timeOverride === 'string' && found.to !== timeOverride) { found.to = timeOverride; changed = true; }
+      if (changed) scheduleChatSave(getCurrentChatKey(ctx), chatSessionEpoch);
     }
 
     function scheduleChatSave(chatKey, expectedChatEpoch = chatSessionEpoch, delayMs = 900) {
@@ -408,6 +467,7 @@
       readMessageCards,
       writeMessageCard,
       updateMessageCardTheme,
+      updateMessageCardFolioMeta,
       getMemCard,
       getIdbCard,
       hasIdbCardsForChat,

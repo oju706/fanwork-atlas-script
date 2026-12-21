@@ -334,8 +334,21 @@
       bagStats: { ...eggBagStats },
     };
   }
+  function eggResolveDesiredCount(overrideCount) {
+    if (overrideCount !== undefined && overrideCount !== null) {
+      return Math.max(1, Math.min(5, Number(overrideCount) || 1));
+    }
+    if (eggCfg.followPresetEggCount !== false && typeof DirectorBridge !== 'undefined' && typeof DirectorBridge.getPresetEggCount === 'function') {
+      try {
+        const pCnt = DirectorBridge.getPresetEggCount();
+        if (Number.isInteger(pCnt) && pCnt >= 1 && pCnt <= 5) return pCnt;
+      } catch {}
+    }
+    return Math.max(1, Math.min(5, Number(eggCfg.bundleCount) || 1));
+  }
+
   async function eggRollBatch(count, sourceLabel) {
-    const n = Math.max(1, Math.min(5, Number(count || eggCfg.bundleCount) || 1));
+    const n = eggResolveDesiredCount(count);
     const out = [];
     const seen = new Set();
     for (let i = 0; i < n; i++) {
@@ -355,6 +368,21 @@
   function eggGetActiveBundle() {
     if (eggActiveBundle.length) return eggActiveBundle.slice();
     return eggActiveCurrent ? [eggActiveCurrent] : [];
+  }
+
+  function buildEggWorldbookBundleContent(target) {
+    const list = Array.isArray(target) ? target.filter(Boolean) : (target ? [target] : []);
+    if (!list.length) return '';
+    if (list.length === 1) return buildEggWorldbookContent(list[0]);
+    const head = [
+      `【本轮彩蛋灵感（共 ${list.length} 条，按顺序分别用于末尾 ${list.length} 张彩蛋图，不回流正文）】`,
+      `使用说明：${eggCfg.guidePrompt || DEFAULT_EGG_GUIDE}`,
+    ];
+    const parts = list.map((egg, idx) => {
+      const singleLines = buildEggWorldbookContent(egg).split('\n').slice(2);
+      return `=== 彩蛋 #${idx + 1} ===\n${singleLines.join('\n')}`;
+    });
+    return head.join('\n') + '\n\n' + parts.join('\n\n');
   }
 
   // 实际写入【同人图鉴_动态绿灯】的原文（绝不带原作者名！纯中文保留，中英对照只发英文）
@@ -391,12 +419,23 @@
 
   async function ensureActiveEggForSync(forceRoll) {
     if (!eggCfg.enabled) { eggActiveCurrent = null; eggActiveBundle = []; return null; }
-    if (!forceRoll && eggActiveCurrent && eggLocked) return eggActiveCurrent;
-    if (forceRoll || !eggActiveCurrent) {
-      eggActiveCurrent = await eggRollOne(forceRoll ? '自动轮换' : '初始上膛');
-      eggActiveBundle = eggActiveCurrent ? [eggActiveCurrent] : [];
+    const want = eggResolveDesiredCount();
+    const curList = eggGetActiveBundle();
+    if (!forceRoll && eggActiveCurrent && eggLocked && curList.length === want) return eggActiveCurrent;
+    if (forceRoll || !eggActiveCurrent || curList.length !== want) {
+      await eggRollBatch(want, forceRoll ? '自动轮换' : (curList.length ? '同步彩蛋数量' : '初始上膛'));
     }
     return eggActiveCurrent;
+  }
+
+  async function eggSyncWithPresetCount(reason = '预设彩蛋数量联动') {
+    if (!eggCfg.enabled || eggLocked || isDestroyed) return false;
+    const want = eggResolveDesiredCount();
+    if (eggGetActiveBundle().length === want) return false;
+    await eggRollBatch(want, reason);
+    try { await runSync(true, reason); } catch {}
+    if (activeTab === 'eggs') renderEggTab();
+    return true;
   }
 
   async function eggRotateAndSyncNow(reason) {
@@ -404,7 +443,7 @@
     eggRotateInFlight = true;
     try {
       eggLastRotateAt = Date.now();
-      const nextBatch = await eggRollBatch(eggCfg.bundleCount || 1, reason);
+      const nextBatch = await eggRollBatch(eggResolveDesiredCount(), reason);
       if (!nextBatch.length) return false;
       try { await runSync(true, `彩蛋轮换(${reason})`); } catch {}
       if (activeTab === 'eggs') renderEggTab();

@@ -373,10 +373,12 @@ test('assembler & dist 产物等价验收: 模块完整性校验 + dist 单文�
   // 1. 校验全部子模块、双端交互、皮肤样式与独立 Worker
   const check = validateAllModules();
   assert.equal(check.moduleCount, MODULE_MANIFEST.length);
-  assert.equal(MODULE_MANIFEST.length, 49);
+  assert.equal(MODULE_MANIFEST.length, 51);
   for (const name of ['bridge', 'controls', 'dual-core', 'help-data', 'nai-text', 'panel']) assert.ok(MODULE_MANIFEST.includes(`director/${name}.js`));
   assert.ok(MODULE_MANIFEST.includes('integrations/chatu8-sns-protocol.js'));
   assert.ok(MODULE_MANIFEST.includes('storage/sns-store.js'));
+  assert.ok(MODULE_MANIFEST.includes('storage/bound-vault.js'));
+  assert.ok(MODULE_MANIFEST.includes('integrations/chatu8-folio.js'));
   assert.ok(MODULE_MANIFEST.includes('integrations/chatu8-sns.js'));
   assert.ok(MODULE_MANIFEST.includes('platform/st-adapter.js'));
   assert.ok(MODULE_MANIFEST.includes('entry/native-extension.js'));

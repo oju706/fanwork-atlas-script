@@ -110,6 +110,9 @@
           </div>
           <section class="fg-director" id="fg_status_director_quick" aria-label="正文生图预设快捷卡" hidden></section>
           <div class="fg-dir-feedback" id="fg_director_quick_feedback" role="status" hidden></div>
+          <div style="display:flex;justify-content:flex-end;margin:-2px 0 6px;">
+            <button id="fg_open_bound_album" class="fg-btn sm sec" type="button" title="查看收藏的手札与推文图文卡片（原生相册默认关闭零开销）">📖 藏品相册</button>
+          </div>
           <div class="fg-status-workbench">
             <div class="fg-status-col-left">
               <div class="fg-card">
@@ -569,7 +572,8 @@
               <label><input id="fg_chatu8_regex" type="checkbox" /> 优先用智绘姬正则洗正文</label>
               <label title="纯只读监听智绘姬官方事件，绕过测试页 3 万字预览截断（不改智绘姬任何代码与设置，默认关闭）"><input id="fg_chatu8_full_reply" type="checkbox" /> 智绘姬 AI 回复看全文</label>
               <label title="不改智绘姬源码：在 NovelAI 发图出口自动恢复 Text:/teXt: 后的双换行空行、修复 .Text: 粘连，并将误拼在 Text: 后的画风/质量后缀移回 Text: 之前"><input id="fg_fix_nai_text" type="checkbox" /> NAI Text: 换行修复</label>
-              <label title="不改智绘姬：按 <sns_replies> 在原图下方无缝拼接评论区（不压原图，常态零开销）"><input id="fg_enable_sns_replies" type="checkbox" /> 推文评论区无缝拼接</label>
+              <label title="不改智绘姬：按 <sns_replies> / <folio_note> 无侵入渲染推文评论区与三页掀页手札（无标签时零开销）"><input id="fg_enable_sns_replies" type="checkbox" /> 推文评论 & 三页手札</label>
+              <label title="当默认手札（note）对应的生图提示词含 nsfw / explicit 时自动升级为绯夜丝绒蕾丝皮肤"><input id="fg_folio_auto_velvet" type="checkbox" /> 福利图自动丝绒手札</label>
               <button id="fg_clear_sns_cache_btn" type="button" class="fg-btn" style="padding:2px 8px;font-size:12px;">清推文缓存</button>
               <label><input id="fg_clean_text" type="checkbox" /> 清洗思维链/HTML</label>
             </div>
@@ -2161,6 +2165,12 @@
       cfg.fixNaiTextNewlines = e.target.checked; saveCfg();
     });
     modal.querySelector('#fg_enable_sns_replies')?.addEventListener('change', (e) => Chatu8SnsRuntime.setEnabled(e.target.checked));
+    modal.querySelector('#fg_folio_auto_velvet')?.addEventListener('change', (e) => {
+      cfg.folioAutoVelvet = e.target.checked; saveCfg();
+    });
+    modal.querySelector('#fg_open_bound_album')?.addEventListener('click', () => {
+      if (typeof Chatu8FolioRuntime !== 'undefined') Chatu8FolioRuntime.openBoundAlbumModal();
+    });
     modal.querySelector('#fg_clear_sns_cache_btn')?.addEventListener('click', () => Chatu8SnsRuntime.clearCacheWithToast());
     modal.querySelector('#fg_clean_text').addEventListener('change', (e) => {
       cfg.cleanText = e.target.checked; saveCfg(); runSync(true, '切换文本清洗');

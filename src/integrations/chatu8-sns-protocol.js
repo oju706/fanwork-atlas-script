@@ -4,6 +4,14 @@
     const MAX_TEXT_LEN = 400;
     const MAX_FIELD_LEN = 120;
     const MAX_CARD_BYTES = 16 * 1024;
+    const FOLIO_SKINS = ['note', 'wax', 'talisman', 'classified', 'sakura', 'lavender', 'velvet'];
+    const FOLIO_SKIN_SET = new Set(FOLIO_SKINS);
+    const FOLIO_SKIN_ALIASES = {
+      pink: 'sakura', gyaru: 'sakura', gal: 'sakura', purikura: 'sakura',
+      purple: 'lavender', neon: 'lavender', cyber: 'lavender', y2k: 'lavender',
+      rose: 'velvet', nsfw: 'velvet', boudoir: 'velvet', lace: 'velvet', secret: 'velvet',
+    };
+    const FOLIO_NSFW_RE = /(?:^|[\s,;>])(?:nsfw|explicit|rating:\s*explicit)(?:[\s,;<]|$)/i;
     const LOOSE_FW_MAP = { '；': ';', '：': ':', '，': ',', '（': '(', '）': ')', '！': '!', '？': '?', '《': '<', '》': '>' };
 
     function fnv1aHex(str) {
@@ -232,6 +240,107 @@
       return { poster, replies };
     }
 
+    function resolveFolioSkin(rawSkin, rawPromptsXml = '', autoVelvet = true) {
+      const k = String(rawSkin || '').trim().toLowerCase();
+      let skin = FOLIO_SKIN_SET.has(k) ? k : (FOLIO_SKIN_ALIASES[k] || 'note');
+      if (skin === 'note' && autoVelvet && typeof rawPromptsXml === 'string' && FOLIO_NSFW_RE.test(rawPromptsXml)) {
+        skin = 'velvet';
+      }
+      return skin;
+    }
+
+    function parseFolioNoteFromXml(rawInput, { requireAfterPrompts = false, rawPromptsXml = '', autoVelvet = true } = {}) {
+      if (typeof rawInput !== 'string' || !rawInput) return null;
+      let scope = rawInput;
+      if (requireAfterPrompts) {
+        const promptsEnd = rawInput.search(/<\/prompts>/i);
+        if (promptsEnd === -1) return null;
+        scope = rawInput.slice(promptsEnd + 10);
+      }
+      const m = scope.match(/<folio_note>([\s\S]*?)<\/folio_note>/i);
+      if (!m && requireAfterPrompts) return null;
+      const body = m ? m[1] : (/@(?:cover|upper|lower)\s*[|｜]/i.test(scope) ? scope : '');
+      if (!body.trim()) return null;
+
+      const data = {
+        rawBlock: m ? m[0] : `<folio_note>\n${body.trim()}\n</folio_note>`,
+        skin: resolveFolioSkin('note', rawPromptsXml, autoVelvet),
+        code: 'FOLIO // 01',
+        time: '',
+        title: '秘藏观察手札',
+        author: '',
+        upperSub: '上半页 · 现场纪事',
+        upperParas: [],
+        lowerSub: '下半页 · 夹页私语',
+        lowerParas: [],
+        ps: '',
+        stamp: '私藏',
+      };
+
+      const lines = body
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .split(/\r?\n/)
+        .map(s => s.trim())
+        .filter(Boolean);
+      const cleanDash = (v, max = MAX_FIELD_LEN) => {
+        const s = trimCap(v, max);
+        return s === '-' ? '' : s;
+      };
+      for (const line of lines) {
+        const parts = line.split(/[|｜]/);
+        const kind = (parts[0] || '').trim().toLowerCase();
+        if (kind === '@cover') {
+          data.skin = resolveFolioSkin(parts[1] || 'note', rawPromptsXml, autoVelvet);
+          data.code = cleanDash(parts[2] || '', 40);
+          data.time = cleanDash(parts[3] || '', 60);
+          const t = cleanDash(parts[4] || '', 120);
+          if (t) data.title = t;
+          data.author = cleanDash(parts.slice(5).join(' | '), 100);
+        } else if (kind === '@upper') {
+          const sub = cleanDash(parts[1] || '', 80);
+          if (sub) data.upperSub = sub;
+          const text = trimCap(parts.slice(2).join(' | '), 600);
+          if (text && data.upperParas.length < 6) data.upperParas.push(text);
+        } else if (kind === '@lower') {
+          const sub = cleanDash(parts[1] || '', 80);
+          if (sub) data.lowerSub = sub;
+          const text = trimCap(parts.slice(2).join(' | '), 600);
+          if (text && data.lowerParas.length < 6) data.lowerParas.push(text);
+        } else if (kind === '@seal') {
+          data.ps = cleanDash(parts[1] || '', 160);
+          data.stamp = cleanDash(parts[2] || '', 40);
+        }
+      }
+      if (!data.upperParas.length && !data.lowerParas.length) return null;
+      return data;
+    }
+
+    function serializeFolioNoteToXml(folio, { skinOverride = null, timeOverride = null } = {}) {
+      if (!folio) return '';
+      const skin = skinOverride || folio.skin || 'note';
+      const time = timeOverride != null ? timeOverride : (folio.time || '');
+      const lines = [
+        `@cover|${skin}|${folio.code || '-'}|${time || '-'}|${folio.title || '秘藏观察手札'}|${folio.author || '-'}`,
+        ...(folio.upperParas || []).map(p => `@upper|${folio.upperSub || '-'}|${p}`),
+        ...(folio.lowerParas || []).map(p => `@lower|${folio.lowerSub || '-'}|${p}`),
+        `@seal|${folio.ps || '-'}|${folio.stamp || '-'}`,
+      ];
+      return `<folio_note>\n${lines.join('\n')}\n</folio_note>`;
+    }
+
+    function serializeSnsRepliesToXml(sns) {
+      if (!sns) return '';
+      const lines = [];
+      if (sns.poster) {
+        const p = sns.poster;
+        lines.push(`@poster|${p.name}|${p.handle || '-'}|${p.verified ? 'v' : '-'}|${p.time || '刚刚'}|${p.stats || ''}`);
+      }
+      for (const r of (sns.replies || [])) {
+        lines.push(`@reply|${r.name}|${r.handle || '-'}|${r.verified ? 'v' : '-'}|${r.time || ''}|${r.replyTo || '-'}|${r.text}|♡ ${r.likesNum}`);
+      }
+      return `<sns_replies>\n${lines.join('\n')}\n</sns_replies>`;
+    }
+
     function snsSignature(sns) {
       if (!sns) return '';
       const p = sns.poster ? `${sns.poster.name}|${sns.poster.handle}|${sns.poster.stats}` : '';
@@ -239,14 +348,20 @@
       return fnv1aHex(p + '\n' + r);
     }
 
+    function folioSignature(folio) {
+      if (!folio) return '';
+      return fnv1aHex([folio.skin, folio.code, folio.title, ...(folio.upperParas || []), ...(folio.lowerParas || [])].join('\n'));
+    }
+
     function extractChatu8ImageBlocks(rawLlmText) {
-      if (typeof rawLlmText !== 'string' || !/<sns_replies>/i.test(rawLlmText)) return [];
+      if (typeof rawLlmText !== 'string' || !/<(?:sns_replies|folio_note)>/i.test(rawLlmText)) return [];
       const cleaned = stripCommentsAndThinking(rawLlmText);
       let targetText = cleaned;
       const containerMatches = [...cleaned.matchAll(/<images\b[^>]*>([\s\S]*?)<\/images>/gi)];
       if (containerMatches.length > 0) {
         targetText = containerMatches[containerMatches.length - 1][1];
       }
+      const autoVelvet = typeof cfg === 'undefined' ? true : (cfg.folioAutoVelvet !== false);
       const blocks = [];
       const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>/gi;
       let m;
@@ -256,7 +371,8 @@
         const anchorText = trimCap(inner.match(/<regex>([\s\S]*?)<\/regex>/i)?.[1] || '', 300);
         const title = trimCap(inner.match(/<title_styled>([\s\S]*?)<\/title_styled>/i)?.[1] || '', 160);
         const proj = projectChatu8ImageBlock(inner);
-        const sns = parseSnsRepliesFromXml(inner, { requireAfterPrompts: true });
+        const folio = parseFolioNoteFromXml(inner, { requireAfterPrompts: true, rawPromptsXml: inner, autoVelvet });
+        const sns = folio ? null : parseSnsRepliesFromXml(inner, { requireAfterPrompts: true });
         blocks.push({
           sourceIndex,
           anchorText,
@@ -269,8 +385,9 @@
           normDigest: proj.normDigest,
           looseDigest: proj.looseDigest,
           sceneDigest: proj.sceneDigest,
+          folio,
           sns,
-          snsSig: sns ? snsSignature(sns) : '',
+          snsSig: folio ? ('f:' + folioSignature(folio)) : (sns ? ('s:' + snsSignature(sns)) : ''),
           ambiguous: false,
         });
         sourceIndex++;
@@ -306,6 +423,7 @@
     }
 
     return {
+      FOLIO_SKINS,
       fnv1aHex,
       normalizeChatu8PromptTag,
       compactPromptForDigest,
@@ -313,8 +431,13 @@
       parseOrientFromSize,
       projectChatu8ImageBlock,
       parseSnsRepliesFromXml,
+      resolveFolioSkin,
+      parseFolioNoteFromXml,
+      serializeFolioNoteToXml,
+      serializeSnsRepliesToXml,
       extractChatu8ImageBlocks,
       digestChatu8ButtonLink,
       snsSignature,
+      folioSignature,
     };
   })();

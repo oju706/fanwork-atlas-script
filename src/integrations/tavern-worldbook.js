@@ -250,12 +250,19 @@
 
     const eggTarget = (eggOverride !== undefined)
       ? eggOverride
-      : (typeof eggActiveCurrent !== 'undefined' ? eggActiveCurrent : null);
-    if (typeof eggCfg !== 'undefined' && eggCfg.enabled && eggTarget) {
+      : (typeof eggGetActiveBundle === 'function' ? eggGetActiveBundle() : (typeof eggActiveCurrent !== 'undefined' ? eggActiveCurrent : null));
+    const eggList = Array.isArray(eggTarget) ? eggTarget.filter(Boolean) : (eggTarget ? [eggTarget] : []);
+    if (typeof eggCfg !== 'undefined' && eggCfg.enabled && eggList.length > 0) {
       const eggUid = items.length + (outfitItems || []).length + 1;
+      const eggTitle = eggList.length > 1
+        ? `[彩蛋×${eggList.length}] ${eggList.map(e => e.title).join(' / ').slice(0, 48)}`
+        : `[彩蛋] ${eggList[0].title}`;
+      const eggContent = typeof buildEggWorldbookBundleContent === 'function'
+        ? buildEggWorldbookBundleContent(eggList)
+        : buildEggWorldbookContent(eggList[0]);
       entries.push({
         uid: eggUid,
-        name: `[彩蛋] ${eggTarget.title}`,
+        name: eggTitle,
         enabled: true,
         strategy: {
           type: 'constant',
@@ -265,7 +272,7 @@
         },
         position: makeEntryPosition(300 + eggUid),
         ...extraOutletProps,
-        content: buildEggWorldbookContent(eggTarget),
+        content: eggContent,
         probability: 100,
         recursion: { prevent_incoming: true, prevent_outgoing: true, delay_until: null },
         effect: { sticky: null, cooldown: null, delay: null },

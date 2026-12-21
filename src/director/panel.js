@@ -35,10 +35,11 @@
     const engines = ['单格', '多格'];
     const stepper = (what, label, compact = false) => {
       const count = what === 'count';
+      const eggC = what === 'eggCount';
       return `<div class="fg-dir-step"${compact ? ' data-dir-show="dualHeadStep"' : ''}>
         ${button('step', '-1', '−', `data-dir-number="${what}" aria-label="减少${label}"`)}
         ${compact ? '<b data-dir-text="count"></b>' :
-          `<input type="number" inputmode="numeric" step="1" data-dir-input="${what}" aria-label="${label}" min="${count ? 1 : 0}" max="${count ? 30 : 15}">`}
+          `<input type="number" inputmode="numeric" step="1" data-dir-input="${what}" aria-label="${label}" min="${count || eggC ? 1 : 0}" max="${count ? 30 : (eggC ? 5 : 15)}">`}
         ${button('step', '1', '+', `data-dir-number="${what}" aria-label="增加${label}"`)}
       </div>`;
     };
@@ -52,7 +53,12 @@
       <div class="fg-dir-rail" id="fg_dir_quick_bar" data-dir-show="dualExpanded">
         <div class="fg-dir-segment">${engines.map(engine => button('engine', engine, engine)).join('')}</div>
         ${engines.map(engine => `<div class="fg-dir-row" data-dir-show="${engine}">
-          ${MODES.filter(m => m.engine === engine).map(m => button('mode', m.key, m.key.split('_')[1], `title="${m.desc}"${m.key === '单格_推文' ? ' data-dir-cap="tweet"' : (m.key === '单格_杂志' ? ' data-dir-cap="magazine"' : '')}`)).join('')}
+          ${MODES.filter(m => m.engine === engine).map(m => {
+            const capAttr = m.key === '单格_推文' ? ' data-dir-cap="tweet"'
+              : (m.key === '单格_杂志' ? ' data-dir-cap="magazine"'
+                : ((m.key === '单格_手札' || m.key === '多格_手札') ? ' data-dir-cap="folio"' : ''));
+            return button('mode', m.key, m.key.split('_')[1], `title="${m.desc}"${capAttr}`);
+          }).join('')}
         </div>`).join('')}
         ${toggles.map(([kind, , short]) => button(kind, '', short)).join('')}
       </div>
@@ -69,7 +75,11 @@
         </div>
         <div class="fg-dir-pool" data-dir-show="${scope}Pool">
           ${mixButton('base', single ? '纯插图底图' : '纯漫画底图')}
-          ${catalog.map(c => button('mix', c.id, c.short, `data-dir-scope="${scope}"${c.id === 'tweet' ? ' data-dir-cap="tweet"' : ''}`)).join('')}
+          ${catalog.map(c => {
+            const capAttr = c.id === 'tweet' ? ' data-dir-cap="tweet"'
+              : ((c.id === 'folio' || c.id === 'm_folio') ? ' data-dir-cap="folio"' : '');
+            return button('mix', c.id, c.short, `data-dir-scope="${scope}"${capAttr}`);
+          }).join('')}
         </div>
         <div data-dir-show="${scope}Ratio">
           <div class="fg-dir-row"><b>底图与载体配比</b>${question('mix_ratio')}</div>
@@ -103,8 +113,12 @@
           <div class="fg-dir-engines">${engines.map((engine, i) =>
             `<div class="fg-dir-pair">${button('engine', engine, engine)}${question(i ? 'engine_manga' : 'engine_single')}</div>`).join('')}</div>
           ${engines.map(engine => `<div class="fg-dir-modes" data-dir-show="${engine}">
-            ${MODES.filter(m => m.engine === engine).map(m =>
-              `<div class="fg-dir-pair"${m.key === '单格_推文' ? ' data-dir-cap="tweet"' : (m.key === '单格_杂志' ? ' data-dir-cap="magazine"' : '')}>${button('mode', m.key, m.icon + ' ' + m.label, `title="${m.desc}"`)}${question('mode_' + m.key)}</div>`).join('')}
+            ${MODES.filter(m => m.engine === engine).map(m => {
+              const capAttr = m.key === '单格_推文' ? ' data-dir-cap="tweet"'
+                : (m.key === '单格_杂志' ? ' data-dir-cap="magazine"'
+                  : ((m.key === '单格_手札' || m.key === '多格_手札') ? ' data-dir-cap="folio"' : ''));
+              return `<div class="fg-dir-pair"${capAttr}>${button('mode', m.key, m.icon + ' ' + m.label, `title="${m.desc}"`)}${question('mode_' + m.key)}</div>`;
+            }).join('')}
           </div>`).join('')}
           <div class="fg-dir-caption" data-dir-text="description"></div>
           ${mixDrawer('s')}${mixDrawer('m')}
@@ -126,6 +140,10 @@
               <div class="fg-dir-row"><h3>${label}</h3>${question('ctrl_' + kind)}${kind === 'bubble' ? '<span class="fg-dir-badge" data-dir-show="bubMuted" hidden>纯净无字静默</span>' : ''}</div>
               ${button(kind, '', '', `aria-label="${label}" data-dir-text="${kind}"`)}
             </div>`).join('')}
+            <div class="fg-dir-top fg-dir-divider" data-dir-show="eggCount" hidden>
+              <div class="fg-dir-row"><b>🎁 彩蛋数量</b><span>1–5 张 · 同步注入</span></div>
+              ${stepper('eggCount', '彩蛋数量')}
+            </div>
             <div class="fg-dir-divider" data-dir-show="polaroidStyle" hidden>
               <div class="fg-dir-row"><b>📸 拍立得款式</b>${question('ctrl_polaroid')}<span class="fg-dir-badge" data-dir-show="polCustom" hidden>自定义风味</span></div>
               <div class="fg-dir-pol-tiers">${POLAROID_TIERS.map(t => button('polaroid', t.key, t.label, `title="${t.toast}"`)).join('')}</div>
@@ -226,8 +244,9 @@
       for (const c of controls) {
         const cid = escapeHtml(c.id);
         if (c.kind === 'count') {
-          parts.push(`<div class="fg-dir-row">${GENERIC_COUNT_CHIPS.map(chip =>
-            `<button type="button" data-dir-action="ctrl-count" data-dir-ctrl="${cid}" data-dir-value="${chip}" aria-pressed="${c.value === chip}"${dis}>${chip}</button>`
+          const chips = Array.isArray(c.chips) && c.chips.length ? c.chips : GENERIC_COUNT_CHIPS;
+          parts.push(`<div class="fg-dir-row">${chips.map(chip =>
+            `<button type="button" data-dir-action="ctrl-count" data-dir-ctrl="${cid}" data-dir-value="${chip}" aria-pressed="${c.value === chip}"${dis}>${c.isEggCount ? '🎁' + chip : chip}</button>`
           ).join('')}${c.originalValue && c.value !== c.originalValue
             ? `<button type="button" data-dir-action="ctrl-restore-original" data-dir-ctrl="${cid}"${dis}>恢复原值</button>` : ''}</div>`);
         } else if (c.kind === 'exclusive') {
@@ -253,10 +272,11 @@
       for (const c of controls) {
         const cid = escapeHtml(c.id);
         if (c.kind === 'count') {
+          const chips = Array.isArray(c.chips) && c.chips.length ? c.chips : GENERIC_COUNT_CHIPS;
           const isCustomOpen = customCountOpenId === c.id;
           const isLong = c.value.length > 10;
           const modified = Boolean(c.originalValue && c.value !== c.originalValue);
-          const customPressed = isCustomOpen || !GENERIC_COUNT_CHIPS.includes(c.value);
+          const customPressed = isCustomOpen || !chips.includes(c.value);
           cards.push(`<section class="fg-dir-card">
             <div class="fg-dir-top">
               <h3>${escapeHtml(c.label)}</h3>
@@ -264,7 +284,7 @@
             </div>
             ${isLong ? `<div class="fg-dir-caption fg-dir-quote">${escapeHtml(c.value)}</div>` : ''}
             <div class="fg-dir-gen-chips">
-              ${GENERIC_COUNT_CHIPS.map(chip =>
+              ${chips.map(chip =>
                 `<button type="button" data-dir-action="ctrl-count" data-dir-ctrl="${cid}" data-dir-value="${chip}" aria-pressed="${c.value === chip}"${dis}>${chip}</button>`
               ).join('')}
               <button type="button" data-dir-action="ctrl-custom-open" data-dir-ctrl="${cid}" aria-pressed="${customPressed}"${dis}>自定义</button>
@@ -280,6 +300,7 @@
               <span class="fg-dir-note">原值：${escapeHtml(c.originalValue.length > 26 ? c.originalValue.slice(0, 26) + '…' : c.originalValue)}</span>
               <button type="button" data-dir-action="ctrl-restore-original" data-dir-ctrl="${cid}"${dis}>恢复原策略</button>
             </div>` : ''}
+            ${c.isEggCount ? `<div class="fg-dir-note">✨ 修改后将自动同步图鉴彩蛋池抽取对应条数注入世界书。</div>` : ''}
             ${c.hasProseRuleHint ? `<div class="fg-dir-note">ⓘ 该预设另有正文数量规则，修改变量可能无法完全决定最终张数。</div>` : ''}
           </section>`);
         } else if (c.kind === 'egg-setup') {
@@ -362,8 +383,8 @@
         collapse.setAttribute('aria-expanded', String(!collapsed));
         collapse.setAttribute('aria-label', collapsed ? '展开预设快捷卡' : '收起预设快捷卡');
       }
-      const genCountCtrl = isGen ? (view.controls || []).find(c => c.kind === 'count') : null;
-      const cap = isDual ? capabilities(gen) : { magazine: false, mix: false, polaroidStyle: false, tweet: false };
+      const genCountCtrl = isGen ? (view.controls || []).find(c => c.kind === 'count' && !c.isEggCount) : null;
+      const cap = isDual ? capabilities(gen) : { magazine: false, mix: false, polaroidStyle: false, tweet: false, folio: false };
       const bubMuted = isDual && cap.polaroidStyle && mode === '单格_拍立得' && view.polaroidStyle === '纯净无字' && view.bubble === '开';
       const show = {
         dualOnly: isDual || !connected,
@@ -379,6 +400,7 @@
         单格: isDual && !manga,
         多格: isDual && manga,
         climax: isDual && manga && climax !== null,
+        eggCount: isDual && view.eggCount !== null && view.eggCount !== undefined,
         polaroidStyle: isDual && cap.polaroidStyle,
         polCustom: isDual && Boolean(view.polaroidCustom),
         bubMuted,
@@ -451,7 +473,10 @@
           if (kind === 'count') selected = count === Number(value);
           if (kind === 'step') {
             const isCount = dirNumber === 'count';
-            b.disabled ||= Number(value) < 0 ? view[dirNumber] <= (isCount ? 1 : 0) : view[dirNumber] >= (isCount ? 30 : max);
+            const isEggC = dirNumber === 'eggCount';
+            const lo = (isCount || isEggC) ? 1 : 0;
+            const hi = isCount ? 30 : (isEggC ? 5 : max);
+            b.disabled ||= Number(value) < 0 ? view[dirNumber] <= lo : view[dirNumber] >= hi;
           }
           if (kind === 'mix' && mix) {
             b.disabled ||= view.custom.includes(s) && value !== 'reset';
@@ -483,6 +508,9 @@
       if (result.ok) {
         if (action.kind === 'ctrl-count' || action.kind === 'ctrl-restore-original' || action.kind === 'ctrl-undo') customCountOpenId = '';
         if (action.kind === 'ctrl-egg-setup' || action.kind === 'ctrl-undo') eggSetupOpenId = '';
+        if ((action.kind === 'eggCount' || action.kind === 'ctrl-count' || action.kind === 'ctrl-restore-original') && typeof eggSyncWithPresetCount === 'function') {
+          eggSyncWithPresetCount('预设彩蛋数量变更').catch(() => {});
+        }
       }
       sync(result.view);
       flash(result.message, !result.ok);

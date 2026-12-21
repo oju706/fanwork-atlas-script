@@ -1,22 +1,26 @@
-  // pri 双核 4–9 与 14。目录、配额文本、拍立得三档与门控语义对齐导演台 v2.4。计算阶段不改动宿主对象。
+  // pri 双核 4–9、14 与 15。目录、配额文本、拍立得三档、手札双栖与门控语义对齐导演台 v2.5。计算阶段不改动宿主对象。
   const DirectorDualCore = (() => {
     const SV_OPEN = '{@' + 'setvar::';
     const SV_CLOSE = '@}';
     const REQUIRED_DUAL_VARS = ['引擎', '创作模式', '生图数量', '气泡开关', '彩蛋开关'];
     const POLAROID_FIELDS = ['拍立得风味档位', '拍立得导演风味说明', '拍立得正向风味Tag', '拍立得轮换文字指令', '拍立得负面追加Tag'];
+    const PROTOCOL_FIELDS = ['单格轮换前端附加协议', '多格轮换前端附加协议', '多格手札文字指令', '多格手札前端附加协议'];
+    const MULTILINE_FIELDS = new Set(PROTOCOL_FIELDS);
     const MODES = [
       { key: '单格_轮换', engine: '单格', group: '单格', icon: '🎲', short: '单格·定制轮换', label: '定制轮换 (可勾选种类)', desc: '自由勾选下方想参与轮换的载体种类！脚本按 4:3 等配比自动算好精确张数并封杀未勾选项' },
       { key: '单格_推文', engine: '单格', group: '单格', icon: '🐦', short: '单格·动态推文帖', label: '动态推文帖', desc: '把剧情画面做成动态推文卡片：80%高清大图 + 极简头像红心栏 + 本人营业/损友偷拍/吃瓜号三视角配文与底部互动评论流' },
+      { key: '单格_手札', engine: '单格', group: '单格', icon: '📔', short: '单格·秘藏手札', label: '秘藏手札', desc: '四题材和纸胶带/羊皮/宣纸/卷宗手账贴画专场 + <folio_note>前端三页真掀页（封面➔原画➔上下双页小作文，防瞎编时间）' },
       { key: '单格_纯插图', engine: '单格', group: '单格', icon: '🖼️', short: '单格·纯插图', label: '纯插图', desc: '100% 纯净无外框单格插画/单格彩漫，关闭一切相卡、推文、刊头与黑边 UI（约 5:2 竖主横辅）' },
       { key: '单格_ADV', engine: '单格', group: '单格', icon: '🎮', short: '单格·ADV', label: 'ADV台词栏', desc: 'Galgame 视觉小说底部半透明台词栏专场，无圆气泡（约 5:2 端游横CG + 手游竖屏ADV双栖）' },
-      { key: '单格_拍立得', engine: '单格', group: '单格', icon: '📸', short: '单格·拍立得', label: '拍立得', desc: '三窄一宽白边荧光涂鸦拍立得专场，双核 14 支持一键切换轻小表情 / 浓Emo / 纯无字三档款式' },
+      { key: '单格_拍立得', engine: '单格', group: '单格', icon: '📸', short: '单格·拍立得', label: '拍立得', desc: '三窄一宽白边荧光涂鸦拍立得专场，双核 14+ 支持一键切换轻小表情 / 浓Emo / 纯无字三档款式' },
       { key: '单格_明信片', engine: '单格', group: '单格', icon: '✉️', short: '单格·明信片', label: '明信片', desc: '四边窄白卡纪念明信片专场，角落邮戳/奇幻纹章 + 下角清晰适中字号手写寄语（约 5:2 横竖混排）' },
       { key: '单格_剧场版', engine: '单格', group: '单格', icon: '🎬', short: '单格·剧场版', label: '剧场版黑边', desc: 'letterboxed 上下电影黑遮幅 + 居中白字电影台词字幕专场（宽银幕为主穿插竖特写）' },
       { key: '单格_杂志', engine: '单格', group: '单格', icon: '📕', short: '单格·杂志特刊', label: '风味杂志特刊', desc: '单格专属全题材真杂志：随剧情起八卦拱火/暧昧/燃系风味大标题 + 动态配色特色艺术字体（5:2 竖封面+横跨页）' },
       { key: '多格_轮换', engine: '多格', group: '多格', icon: '🎲', short: '漫画·定制轮换', label: '定制轮换 (可勾选)', desc: '自由勾选下方想穿插的多格载体页！默认按 4:3 配比在漫画中穿插所选载体页，未勾选项严禁出现' },
       { key: '多格_纯漫画', engine: '多格', group: '多格', icon: '📖', short: '漫画·纯漫画', label: '纯漫画', desc: '100% 纯正黑白沟槽漫画分格与气泡，彻底关闭拍立得、明信片等外置载体' },
-      { key: '多格_拍立得', engine: '多格', group: '多格', icon: '📸', short: '漫画·拍立得集', label: '拍立得集', desc: '整话每页均为 2~3 张白边拍立得相卡叠放连拍拼贴 + 底边手写字专场（双核 14 同步联动拍立得三档）' },
+      { key: '多格_拍立得', engine: '多格', group: '多格', icon: '📸', short: '漫画·拍立得集', label: '拍立得集', desc: '整话每页均为 2~3 张白边拍立得相卡叠放连拍拼贴 + 底边手写字专场（双核 14+ 同步联动拍立得三档）' },
       { key: '多格_明信片', engine: '多格', group: '多格', icon: '✉️', short: '漫画·明信片集', label: '明信片集', desc: '整话每页均为 2~3 张四边窄白卡明信片错落陈列 + 清晰适中字号手写寄语专场' },
+      { key: '多格_手札', engine: '多格', group: '多格', icon: '📔', short: '漫画·手札拼贴集', label: '手札拼贴', desc: '整话每页均为 2~3 张防重叠和纸胶带手账贴画拼贴 + <folio_note>前端三页真掀页事后复盘双页小作文' },
     ];
 
     const POLAROID_TIERS = [
@@ -38,16 +42,24 @@
       { id: 'polaroid', icon: '📸', short: '拍立得', wl: '①拍立得荧光涂鸦相卡(polaroid photo)', bl: '①拍立得相卡(polaroid photo)' },
       ...SINGLE_MIX_COMMON_TAIL,
     ];
-    const SINGLE_MIX_CATALOG = [
+    const SINGLE_MIX_CATALOG_V14 = [
       { id: 'polaroid', icon: '📸', short: '拍立得', wl: '①拍立得相卡(polaroid photo)', bl: '①拍立得相卡(polaroid photo)' },
       ...SINGLE_MIX_COMMON_TAIL,
       { id: 'tweet', icon: '🐦', short: '动态推文帖', wl: '⑦动态推文社交帖卡片(fake phone screenshot, social media post)', bl: '⑦动态推文社交帖卡片(social media post)' },
     ];
+    const SINGLE_MIX_CATALOG = [
+      ...SINGLE_MIX_CATALOG_V14,
+      { id: 'folio', icon: '📔', short: '秘藏手札', wl: '⑧秘藏手札和纸胶带贴画页(scrapbook, pastel washi tape corners)', bl: '⑧秘藏手札贴画页(scrapbook)' },
+    ];
 
-    const MANGA_MIX_CATALOG = [
+    const MANGA_MIX_CATALOG_V14 = [
       { id: 'm_polaroid', icon: '📸', short: '拍立得拼贴页', wl: '①整页多格拍立得连拍拼贴页(或单幅拍立得高潮页)', bl: '①拍立得相卡页(polaroid photo)' },
       { id: 'm_postcard', icon: '✉️', short: '明信片集锦页', wl: '②整页多格明信片旅途集锦页(或单幅明信片高潮页)', bl: '②明信片集锦页(postcard)' },
       { id: 'm_movie', icon: '🎬', short: '电影黑边高潮页', wl: '③电影上下黑遮幅(letterboxed)宽银幕高潮页', bl: '③电影黑遮幅页(letterboxed)' },
+    ];
+    const MANGA_MIX_CATALOG = [
+      ...MANGA_MIX_CATALOG_V14,
+      { id: 'm_folio', icon: '📔', short: '手札拼贴页', wl: '④整页多格秘藏手札和纸胶带拼贴页(scrapbook mounted prints)', bl: '④秘藏手札拼贴页(scrapbook)' },
     ];
 
     const RATIO_TIERS = [
@@ -62,13 +74,20 @@
       return {
         magazine: gen >= 5,
         mix: gen >= 8,
-        polaroidStyle: gen === 14,
-        tweet: gen === 14,
+        polaroidStyle: gen >= 14,
+        tweet: gen >= 14,
+        folio: gen >= 15,
       };
     }
 
     function getSingleCatalog(gen) {
-      return gen === 14 ? SINGLE_MIX_CATALOG : SINGLE_MIX_CATALOG_V8;
+      if (gen >= 15) return SINGLE_MIX_CATALOG;
+      if (gen === 14) return SINGLE_MIX_CATALOG_V14;
+      return SINGLE_MIX_CATALOG_V8;
+    }
+
+    function getMangaCatalog(gen) {
+      return gen >= 15 ? MANGA_MIX_CATALOG : MANGA_MIX_CATALOG_V14;
     }
 
     function buildPolaroidFlavorVars(tierKey) {
@@ -104,7 +123,8 @@
       const allowed = new Set(getSingleCatalog(gen).map(c => c.id));
       mixObj.sCarriers = [...new Set(mixObj.sCarriers.filter(id => allowed.has(id)))];
       if (mixObj.sCarriers.includes('tweet')) {
-        if (gen !== 14 || mixObj.sBase || mixObj.sCarriers.length !== 2) {
+        // 推文与秘藏手札(<folio_note>)严格物理互斥，绝不同时开启两种前端标签协议。
+        if (gen < 14 || mixObj.sBase || mixObj.sCarriers.length !== 2 || mixObj.sCarriers.includes('folio')) {
           mixObj.sCarriers = mixObj.sCarriers.filter(id => id !== 'tweet');
           if (!mixObj.sBase && mixObj.sCarriers.length === 0) mixObj.sBase = true;
         }
@@ -119,17 +139,52 @@
       if (ids.length !== mixObj.sCarriers.length || ids.some(id => !allowed.has(id))) return false;
       if (!mixObj.sBase && ids.length === 0) return false;
       if (!ids.includes('tweet')) return true;
-      return gen === 14 && !mixObj.sBase && ids.length === 2;
+      return gen >= 14 && !mixObj.sBase && ids.length === 2 && !ids.includes('folio');
     }
 
-    function defaultMixPref() {
+    function defaultMixPref(gen = 14) {
       return {
         sBase: true,
-        sCarriers: CLASSIC_SINGLE_IDS.slice(),
+        sCarriers: gen >= 15 ? [...CLASSIC_SINGLE_IDS, 'folio'] : CLASSIC_SINGLE_IDS.slice(),
         sRatio: '4:3',
         mBase: true,
-        mCarriers: ['m_polaroid', 'm_postcard', 'm_movie'],
+        mCarriers: gen >= 15 ? ['m_polaroid', 'm_postcard', 'm_movie', 'm_folio'] : ['m_polaroid', 'm_postcard', 'm_movie'],
         mRatio: '4:3',
+      };
+    }
+
+    function buildSingleProtocolVars(mix, bubbleFlag = '开', activeMode = '单格_轮换') {
+      const isBubOn = bubbleFlag !== '关';
+      if (activeMode === '单格_推文') {
+        return {
+          '单格轮换前端附加协议': '<!-- 当前为推文专场 -->',
+          '多格轮换前端附加协议': '<!-- 当前为推文专场 -->',
+          '多格手札文字指令': '当前未激活多格手札',
+          '多格手札前端附加协议': '<!-- 当前为推文专场 -->',
+        };
+      }
+      let sProto = '<!-- 本轮无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image> -->';
+      if (isBubOn && Array.isArray(mix?.sCarriers)) {
+        if (mix.sCarriers.includes('tweet')) {
+          sProto = '<!-- ⚠️当前为推文纯双载体混拼（已封杀手札防串台）：仅当本张图抽中⑦动态推文帖时，char_1 设为左上独立Q版头像槽、char_2+ 设为主照片正比角色槽，并在 </prompts> 后、</image> 前输出 <sns_replies>（@poster|... + 2~4行 @reply|...）；另一搭档载体严禁拆头像槽或输出 <sns_replies>！ -->';
+        } else if (mix.sCarriers.includes('folio')) {
+          sProto = '<!-- 【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>！ -->';
+        }
+      }
+      const mProto = (isBubOn && Array.isArray(mix?.mCarriers) && mix.mCarriers.includes('m_folio'))
+        ? '<!-- 【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余漫画或非手札页直接闭合 </image>！ -->'
+        : '<!-- 本轮无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image> -->';
+      const mFolioTextRule = isBubOn
+        ? '当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整心路历程留给第 3 页双页小作文'
+        : '⛔当前全局文字已【关闭】：省去第 4 行 `chinese text, text.` 与全部 `Text:`，全员 `<uc>` 必加 `text, chinese text, english text`，输出纯净无字手账贴画拼贴';
+      const mFolioProto = isBubOn
+        ? '<folio_note>\n@cover|题材底皮(note/wax/talisman/classified)|编号(如 NO.01)|情境时点(⚠️原文无明确日历时严禁瞎编X月X日，改写纯情境时点如 阵雨初歇的午后 或填 -)|本页手札封面标题(6~16字)|执笔人署名\n@upper|上半页小标题(如 现场观察速记)|50~95字对应上半页画面的表面经过或嘴硬纪事(可用 **重点词** 荧光划线)\n@lower|下半页小标题(如 夹页事后私语)|50~95字对应下半页反转的事后复盘或内心独白(可用 ~~涂黑真心话~~ 做点击褪墨字迹)\n@seal|页尾简短PS(或填 -)|2~6字方印词(如 私藏禁阅 / 火漆秘封 / 敕封 / SECRET)\n</folio_note>'
+        : '<!-- 当前文字开关为关：直接闭合 </image>，严禁输出 <folio_note> -->';
+      return {
+        '单格轮换前端附加协议': sProto,
+        '多格轮换前端附加协议': mProto,
+        '多格手札文字指令': mFolioTextRule,
+        '多格手札前端附加协议': mFolioProto,
       };
     }
 
@@ -165,9 +220,10 @@
         ? `${sBanned.map(c => c.bl).join('、')}，以及烫金闪卡框(ornate border)（以上未勾选载体本轮 100% 严禁出现！）`
         : '无未勾选特殊载体（仅永久禁用烫金闪卡框 ornate border）';
 
+      const mCatalog = getMangaCatalog(gen);
       const mTier = RATIO_TIERS.find(r => r.key === mix.mRatio) || RATIO_TIERS[1];
-      const mPicked = MANGA_MIX_CATALOG.filter(c => mix.mCarriers.includes(c.id));
-      const mBanned = MANGA_MIX_CATALOG.filter(c => !mix.mCarriers.includes(c.id));
+      const mPicked = mCatalog.filter(c => mix.mCarriers.includes(c.id));
+      const mBanned = mCatalog.filter(c => !mix.mCarriers.includes(c.id));
 
       let mPlainCnt = 0;
       let mCarrierCnt = 0;
@@ -271,6 +327,11 @@
 
     function detectContainerGen(entriesArr, entry0Content) {
       if (!Array.isArray(entriesArr)) return 0;
+      const hasFolioGate = entriesArr.some(x => x && typeof x.id === 'string' && (x.id.startsWith('zhjgate__smode_bub_单格_手札_') || x.id.startsWith('zhjgate__mode_多格_手札')));
+      const hasProtoVar = typeof entry0Content === 'string' && PROTOCOL_FIELDS.some(k => entry0Content.includes(SV_OPEN + k + '::'));
+      if (hasFolioGate || hasProtoVar || (typeof entry0Content === 'string' && /pri双核全体验\s*15\b/.test(entry0Content))) {
+        return 15;
+      }
       const hasTweetGate = entriesArr.some(x => x && typeof x.id === 'string' && x.id.startsWith('zhjgate__smode_bub_单格_推文_'));
       const hasPolVar = typeof entry0Content === 'string' && POLAROID_FIELDS.some(k => entry0Content.includes(SV_OPEN + k + '::'));
       if (hasTweetGate || hasPolVar || (typeof entry0Content === 'string' && /pri双核全体验\s*14\b/.test(entry0Content))) {
@@ -288,7 +349,7 @@
     const engines = { s: '单格', m: '多格' };
     const mixKeys = scope => ['轮换配比说明', '允许载体白名单', '禁用载体黑名单'].map(suffix => engines[scope] + suffix);
     const MIX_FIELDS = [...mixKeys('s'), ...mixKeys('m')];
-    const ALL_FIELDS = [...REQUIRED_DUAL_VARS, '高潮页数量', ...MIX_FIELDS, ...POLAROID_FIELDS];
+    const ALL_FIELDS = [...REQUIRED_DUAL_VARS, '高潮页数量', '彩蛋数量', ...MIX_FIELDS, ...POLAROID_FIELDS, ...PROTOCOL_FIELDS];
     const invalid = '双核配置或互斥组不完整，已暂停写入。请在智绘姬检查后刷新。';
 
     // 仅接受配置中心独立、唯一的声明，保存原始区间，保留空白、注释及换行。
@@ -304,7 +365,12 @@
             content.slice(content.lastIndexOf('\n', pos) + 1, pos).trim()) return null;
         const raw = content.slice(start, end);
         const value = raw.trim();
-        if (!value || /[{}]|\r|\n/.test(value)) return null;
+        if (!value) return null;
+        if (MULTILINE_FIELDS.has(key)) {
+          if (/\{@|@\}/.test(value)) return null;
+        } else if (/[{}]|\r|\n/.test(value)) {
+          return null;
+        }
         const offset = start + raw.indexOf(value);
         slots.set(key, { value, start: offset, end: offset + value.length });
       }
@@ -330,7 +396,8 @@
       const cap = capabilities(gen);
       const modes = MODES.filter(m =>
         (cap.magazine || m.key !== '单格_杂志') &&
-        (cap.tweet || m.key !== '单格_推文')
+        (cap.tweet || m.key !== '单格_推文') &&
+        (cap.folio || (m.key !== '单格_手札' && m.key !== '多格_手札'))
       ).flatMap(m =>
         m.engine === '多格' || m.key === '单格_ADV' ? ['mode_' + m.key] :
           ['smode_bub_' + m.key + '_开', 'smode_bub_' + m.key + '_关']);
@@ -366,13 +433,18 @@
     const ORIG_V14_S_BLACK = '⑦动态推文社交帖卡片(social media post / social network)，以及烫金闪卡框(ornate border)（推文帖不进常规原画轮换与≥3载体混拼，当前本轮 100% 严禁出现！）';
     const ORIG_V14_M_WHITE = '①整页多格拍立得连拍拼贴页(或单幅拍立得高潮页)、②整页多格明信片旅途集锦页(或单幅明信片高潮页)、③电影上下黑遮幅(letterboxed)宽银幕高潮页（仅限从这 3 种载体页中选取！）';
     const ORIG_V14_M_BLACK = '无未勾选多格载体（永久禁用烫金闪卡框 ornate border 与杂志刊头）';
+    const ORIG_V15_S_WHITE = '①拍立得相卡(polaroid photo)、②特典纪念明信片(postcard)、③剧场版电影黑遮幅(letterboxed)、④视觉小说事件CG底部台词栏(visual novel cg, dialogue box)、⑤全题材主编风味杂志封面/宽幅画报(fake magazine cover)、⑥大头贴贴纸框(purikura)或取景框/起雾玻璃划字、⑧秘藏手札和纸胶带贴画页(scrapbook, pastel washi tape corners)（仅限从这 7 种已勾选载体中选取！）';
+    const ORIG_V15_S_BLACK = '⑦动态推文社交帖卡片(social media post)，以及烫金闪卡框(ornate border)（推文与手札物理互斥且推文不进常规原画轮换，本轮 100% 严禁出现！）';
+    const ORIG_V15_M_WHITE = '①整页多格拍立得连拍拼贴页(或单幅拍立得高潮页)、②整页多格明信片旅途集锦页(或单幅明信片高潮页)、③电影上下黑遮幅(letterboxed)宽银幕高潮页、④整页多格秘藏手札和纸胶带拼贴页(scrapbook mounted prints)（仅限从这 4 种载体页中选取！）';
+    const ORIG_V15_M_BLACK = ORIG_V14_M_BLACK;
 
     // 白名单是当前预设的真实选择。底图或载体独占时，配额不含档位，才使用本地记忆。
     function readMix(slots, count, pref, gen = 8) {
-      const mix = defaultMixPref();
+      const mix = defaultMixPref(gen);
       const custom = [];
       const sCatalog = getSingleCatalog(gen);
-      const catalogs = { s: sCatalog, m: MANGA_MIX_CATALOG };
+      const mCatalog = getMangaCatalog(gen);
+      const catalogs = { s: sCatalog, m: mCatalog };
       for (const scope of ['s', 'm']) {
         const [q, w, b] = mixKeys(scope);
         const quota = slots.get(q).value;
@@ -386,8 +458,8 @@
           RATIO_TIERS.find(t => t.key === pref?.[ratio])?.key || '4:3';
         const vars = buildMixVariablesAndPreview(count, mix, gen).vars;
         const origQuotaRe = scope === 's'
-          ? /^本轮共 \d+ 张图，严格按 4:3 黄金炫技比输出：\d+ 张【纯净无框原画】主力底盘 \+ \d+ 张从下方【单格允许载体白名单】中轮换穿插（所选载体尽量互不重样、打散穿插不连刷！）$/
-          : /^以基准 \d+ 页计，严格按 4:3 黄金炫技比输出：\d+ 页【常规黑白沟槽漫画切法】主力底盘 \+ \d+ 页从下方【多格允许载体白名单】中轮换穿插（若长文阶梯扩页则同比例分配，载体页打散不连刷！）$/;
+          ? /^本轮共 \d+ 张图，(?:必须)?严格按 4:3(?: 黄金炫技比| 配比)输出：\d+ 张【纯净无框原画】主力底盘 \+ \d+ 张从下方【单格允许载体白名单】中轮换穿插/
+          : /^以基准 \d+ 页计，(?:必须)?严格按 4:3(?: 黄金炫技比| 配比)输出：\d+ 页【常规黑白沟槽漫画切法】主力底盘 \+ \d+ 页从下方【多格允许载体白名单】中轮换穿插/;
         const quotaStandard = quota === vars[q] || origQuotaRe.test(quota);
         const v8InitialList = gen < 14 && ids.length === catalogs[scope].length && black.startsWith('无（当前已勾选全部');
         const v14InitialList = gen === 14 && (
@@ -395,9 +467,14 @@
             ? (white === ORIG_V14_S_WHITE && black === ORIG_V14_S_BLACK)
             : (white === ORIG_V14_M_WHITE && black === ORIG_V14_M_BLACK)
         );
+        const v15InitialList = gen >= 15 && (
+          scope === 's'
+            ? (white === ORIG_V15_S_WHITE && black === ORIG_V15_S_BLACK)
+            : (white === ORIG_V15_M_WHITE && black === ORIG_V15_M_BLACK)
+        );
         const exactGenerated = white === vars[w] && black === vars[b];
         const validMix = scope === 's' ? isValidTweetMix(mix, gen) : (mix.mBase || ids.length > 0);
-        if (!validMix || !quotaStandard || !(v8InitialList || v14InitialList || exactGenerated)) {
+        if (!validMix || !quotaStandard || !(v8InitialList || v14InitialList || v15InitialList || exactGenerated)) {
           custom.push(scope);
         }
       }
@@ -442,16 +519,21 @@
       const bubble = value('气泡开关');
       const count = Number(value('生图数量'));
       const climax = slots.has('高潮页数量') ? Number(value('高潮页数量')) : null;
+      const eggCount = slots.has('彩蛋数量') ? Number(value('彩蛋数量')) : null;
       if (!MODE_MAP.has(mode) || MODE_MAP.get(mode).engine !== engine ||
           (!cap.magazine && mode === '单格_杂志') ||
           (!cap.tweet && mode === '单格_推文') ||
+          (!cap.folio && (mode === '单格_手札' || mode === '多格_手札')) ||
           !['开', '关'].includes(egg) || !['开', '关'].includes(bubble) ||
           !Number.isInteger(count) || count < 1 || count > 30 ||
-          (climax !== null && (!Number.isInteger(climax) || climax < 0))) return { error: invalid };
+          (climax !== null && (!Number.isInteger(climax) || climax < 0)) ||
+          (eggCount !== null && (!Number.isInteger(eggCount) || eggCount < 1 || eggCount > 5))) return { error: invalid };
       const mixCount = MIX_FIELDS.filter(k => slots.has(k)).length;
       const polCount = POLAROID_FIELDS.filter(k => slots.has(k)).length;
+      const protoCount = PROTOCOL_FIELDS.filter(k => slots.has(k)).length;
       if ((cap.mix && (mixCount !== 6 || climax === null)) || (!cap.mix && mixCount)) return { error: invalid };
       if ((cap.polaroidStyle && polCount !== 5) || (!cap.polaroidStyle && polCount)) return { error: invalid };
+      if ((cap.folio && protoCount !== 4) || (!cap.folio && protoCount)) return { error: invalid };
 
       let polaroidStyle = null;
       let polaroidCustom = false;
@@ -463,7 +545,7 @@
       }
 
       const state = {
-        gen, engine, mode, bubble, egg, count, climax, activeEntries, totalEntries: entries.length,
+        gen, engine, mode, bubble, egg, count, climax, eggCount, activeEntries, totalEntries: entries.length,
         polaroidStyle, polaroidCustom,
         ...(cap.mix ? readMix(slots, count, pref, gen) : { mix: null, custom: [] }),
       };
@@ -474,14 +556,16 @@
     function changeMix(mix, scope, value, gen = 8) {
       const cap = capabilities(gen);
       const sCatalog = getSingleCatalog(gen);
-      const pool = scope === 's' ? sCatalog.map(c => c.id) : MANGA_MIX_CATALOG.map(c => c.id);
+      const mCatalog = getMangaCatalog(gen);
+      const pool = scope === 's' ? sCatalog.map(c => c.id) : mCatalog.map(c => c.id);
       const classicSingle = CLASSIC_SINGLE_IDS.slice();
+      const nonTweetSingle = cap.folio ? [...classicSingle, 'folio'] : classicSingle;
       const base = scope + 'Base', list = scope + 'Carriers', ratio = scope + 'Ratio';
       const ids = mix[list].slice();
 
       if (scope === 's' && value === 'tweet_dual') {
-        if (!cap.tweet) throw new Error('当前预设不含推文双拼能力，请导入并选中「pri双核全体验14」。');
-        const partner = ids.find(id => id !== 'tweet' && classicSingle.includes(id)) || 'polaroid';
+        if (!cap.tweet) throw new Error('当前预设不含推文双拼能力，请导入并选中「pri双核全体验14」或「15」。');
+        const partner = ids.find(id => id !== 'tweet' && id !== 'folio' && classicSingle.includes(id)) || 'polaroid';
         mix.sBase = false;
         mix.sCarriers = [partner, 'tweet'];
       } else if (value === 'base') {
@@ -489,7 +573,7 @@
         if (scope === 's' && mix.sBase) enforceTweetDualMixRule(mix, gen);
       } else if (value === 'all' || value === 'reset') {
         mix[base] = true;
-        mix[list] = scope === 's' ? classicSingle : pool.slice();
+        mix[list] = scope === 's' ? nonTweetSingle.slice() : pool.slice();
         if (value === 'reset') mix[ratio] = '4:3';
       } else if (value === 'plain') {
         mix[base] = true;
@@ -497,19 +581,28 @@
       } else if (value === 'carriers') {
         mix[base] = false;
         if (scope === 's') {
-          const clean = ids.filter(id => id !== 'tweet' && classicSingle.includes(id));
+          const clean = ids.filter(id => id !== 'tweet' && nonTweetSingle.includes(id));
           mix.sCarriers = clean.length ? clean : ['polaroid', 'magazine', 'postcard'];
         } else if (!ids.length) {
           mix[list] = ['m_polaroid', 'm_postcard'];
         }
       } else if (scope === 's' && value === 'tweet') {
-        if (!cap.tweet) throw new Error('当前预设不含动态推文帖载体，请导入并选中「pri双核全体验14」。');
+        if (!cap.tweet) throw new Error('当前预设不含动态推文帖载体，请导入并选中「pri双核全体验14」或「15」。');
         if (ids.includes('tweet')) {
           mix.sCarriers = ids.filter(id => id !== 'tweet');
         } else {
-          const partner = ids.find(id => id !== 'tweet' && classicSingle.includes(id)) || 'polaroid';
+          const partner = ids.find(id => id !== 'tweet' && id !== 'folio' && classicSingle.includes(id)) || 'polaroid';
           mix.sBase = false;
           mix.sCarriers = [partner, 'tweet'];
+        }
+      } else if (scope === 's' && value === 'folio') {
+        if (!cap.folio) throw new Error('当前预设不含秘藏手札载体，请导入并选中「pri双核全体验15」。');
+        if (ids.includes('tweet')) {
+          // 推文与手札严格单协议互斥：切手札时自动退出推文双拼
+          const rest = ids.filter(id => id !== 'tweet');
+          mix.sCarriers = [...new Set([...rest, 'folio'])];
+        } else {
+          mix.sCarriers = ids.includes('folio') ? ids.filter(id => id !== 'folio') : [...ids, 'folio'];
         }
       } else if (pool.includes(value)) {
         if (scope === 's' && ids.includes('tweet')) {
@@ -547,14 +640,17 @@
       };
       if (kind === 'mode') {
         if (!MODE_MAP.has(value)) throw new Error(invalid);
-        if (value === '单格_杂志' && !cap.magazine) throw new Error('当前预设不含杂志条目，请导入并选中「pri双核全体验9」或「14」。');
-        if (value === '单格_推文' && !cap.tweet) throw new Error('当前预设不含动态推文帖条目，请导入并选中「pri双核全体验14」。');
+        if (value === '单格_杂志' && !cap.magazine) throw new Error('当前预设不含杂志条目，请导入并选中「pri双核全体验9」以上。');
+        if (value === '单格_推文' && !cap.tweet) throw new Error('当前预设不含动态推文帖条目，请导入并选中「pri双核全体验14」或「15」。');
+        if ((value === '单格_手札' || value === '多格_手札') && !cap.folio) throw new Error('当前预设不含秘藏手札条目，请导入并选中「pri双核全体验15」。');
         patch['引擎'] = next.engine = MODE_MAP.get(value).engine;
         patch['创作模式'] = next.mode = value;
       } else if (kind === 'bubble' || kind === 'egg') {
         patch[kind === 'bubble' ? '气泡开关' : '彩蛋开关'] = next[kind] = state[kind] === '开' ? '关' : '开';
+      } else if (kind === 'eggCount' && state.eggCount !== null) {
+        patch['彩蛋数量'] = next.eggCount = integer(1, 5);
       } else if (kind === 'polaroid') {
-        if (!cap.polaroidStyle) throw new Error('当前预设不含拍立得三档款式，请导入并选中「pri双核全体验14」。');
+        if (!cap.polaroidStyle) throw new Error('当前预设不含拍立得三档款式，请导入并选中「pri双核全体验14」或「15」。');
         if (!POLAROID_TIER_KEYS.includes(value)) throw new Error('无法识别该拍立得款式。');
         const polVars = buildPolaroidFlavorVars(value);
         for (const key of POLAROID_FIELDS) patch[key] = polVars[key];
@@ -581,6 +677,10 @@
         // 数量变化只动两条配额说明，名单本身逐字保留。
         for (const s of ['s', 'm']) patch[mixKeys(s)[0]] = vars[mixKeys(s)[0]];
       }
+      if (cap.folio && (kind === 'mode' || kind === 'bubble' || kind === 'mix') && PROTOCOL_FIELDS.every(k => slots.has(k))) {
+        const pVars = buildSingleProtocolVars(next.mix || state.mix || defaultMixPref(state.gen), next.bubble, next.mode);
+        for (const key of PROTOCOL_FIELDS) patch[key] = pVars[key];
+      }
       const updated = replaceValues(content, slots, patch);
       const changes = syncContainerGatesFromEntry0(gates, next);
       if (updated !== content) changes.unshift({ item: center, key: 'content', value: updated });
@@ -588,7 +688,8 @@
     }
 
     return { MODES, POLAROID_TIERS, SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS,
-      capabilities, getSingleCatalog, buildPolaroidFlavorVars, enforceTweetDualMixRule, isValidTweetMix,
+      capabilities, getSingleCatalog, getMangaCatalog, buildPolaroidFlavorVars, buildSingleProtocolVars,
+      enforceTweetDualMixRule, isValidTweetMix,
       defaultMixPref, buildMixVariablesAndPreview, parseGateMeta, effectiveBubble, evalGateMeta,
       detectContainerGen, syncContainerGatesFromEntry0, inspect, plan };
   })();

@@ -208,16 +208,18 @@
       const outfitContentMap = mergedOutfits.length > 0 ? await fetchOutfitContentsByIndices(mergedOutfits.map((x) => x.idx)) : null;
           if (typeof ensureActiveEggForSync === 'function') await ensureActiveEggForSync(false);
           if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
-          const sentEggSnap = (typeof eggCfg !== 'undefined' && eggCfg.enabled && typeof eggActiveCurrent !== 'undefined' && eggActiveCurrent && typeof eggCloneSnapshot === 'function')
-            ? eggCloneSnapshot(eggActiveCurrent)
-            : null;
-          const entries = buildRelayWorldbookEntries(merged, mergedOutfits, contentMap, outfitContentMap, sentEggSnap);
+          const activeEggBundle = (typeof eggCfg !== 'undefined' && eggCfg.enabled && typeof eggGetActiveBundle === 'function')
+            ? eggGetActiveBundle().map(x => (typeof eggCloneSnapshot === 'function' ? eggCloneSnapshot(x) : x)).filter(Boolean)
+            : [];
+          const sentEggSnap = activeEggBundle[0] || null;
+          const sentEggArg = activeEggBundle.length > 1 ? activeEggBundle : sentEggSnap;
+          const entries = buildRelayWorldbookEntries(merged, mergedOutfits, contentMap, outfitContentMap, sentEggArg);
           const sentEggEntry = sentEggSnap && Array.isArray(entries)
             ? entries.find((e) => e && e.strategy && Array.isArray(e.strategy.keys) && e.strategy.keys.includes('__同人图鉴_生图彩蛋__'))
             : null;
           const sentEggPayload = sentEggEntry && sentEggEntry.content
             ? sentEggEntry.content
-            : (sentEggSnap ? buildEggWorldbookContent(sentEggSnap) : '');
+            : (activeEggBundle.length ? (typeof buildEggWorldbookBundleContent === 'function' ? buildEggWorldbookBundleContent(activeEggBundle) : buildEggWorldbookContent(sentEggSnap)) : '');
       if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
       await writeRelayWorldbook(entries);
       if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;

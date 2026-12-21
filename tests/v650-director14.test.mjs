@@ -92,8 +92,9 @@ test('v650_director14_full_144_combos_and_polaroid_effbub: 双核14全144组合�
   assert.equal(inspected.gates.length, 73);
   if (isReal) assert.equal(inspected.state.activeEntries, 46);
 
+  const v14Modes = dc.MODES.filter(m => !['单格_手札', '多格_手札'].includes(m.key));
   let comboCount = 0;
-  for (const m of dc.MODES) {
+  for (const m of v14Modes) {
     for (const bubble of ['开', '关']) {
       for (const egg of ['开', '关']) {
         for (const polaroidStyle of ['轻小表情', '浓Emo贴纸', '纯净无字']) {

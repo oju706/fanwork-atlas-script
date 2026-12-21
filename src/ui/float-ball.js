@@ -100,6 +100,9 @@
       'fg_c8_full_reply_modal',
       'fg_egg_extra_css',
       'fg_chatu8_bi_host',
+      'fg_bound_album_mask',
+      'fg_folio_host_style_v1',
+      'fg_folio_album_style_v1',
     ]) {
       const el = topDoc.getElementById(id);
       if (el && el.parentNode) el.parentNode.removeChild(el);

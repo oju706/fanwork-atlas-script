@@ -30,6 +30,7 @@ const MOYUTAI_CSS_REL_PATH = 'eggs/moyutai.css';
 const NATIVE_STYLE = 'ui/native-extension.css';
 const DIRECTOR_STYLE = 'director/director.css';
 const SNS_STYLE = 'integrations/chatu8-sns.css';
+const FOLIO_STYLE = 'integrations/chatu8-folio.css';
 const UI_STYLES = [STYLES_REL_PATH, 'ui/interface.css', 'ui/appearance.css', MOYUTAI_CSS_REL_PATH, DIRECTOR_STYLE];
 
 const readSource = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
@@ -302,6 +303,22 @@ const readSnsStyles = (dir, { minify = true } = {}) => {
   };
 };
 
+const readFolioStyles = (dir, { minify = true } = {}) => {
+  const raw = readSource(path.join(dir, FOLIO_STYLE));
+  const sepFolio = '/* === FOLIO === */';
+  const sepAlbum = '/* === ALBUM === */';
+  const iF = raw.indexOf(sepFolio);
+  const iA = raw.indexOf(sepAlbum);
+  const hostRaw = iF >= 0 ? raw.slice(0, iF) : raw;
+  const cardRaw = iF >= 0 ? raw.slice(iF + sepFolio.length, iA >= 0 ? iA : raw.length) : '';
+  const albumRaw = iA >= 0 ? raw.slice(iA + sepAlbum.length) : '';
+  return {
+    hostCss: minify ? minifyCssSafe(hostRaw) : hostRaw,
+    cardCss: minify ? minifyCssSafe(cardRaw) : cardRaw,
+    albumCss: minify ? minifyCssSafe(albumRaw) : albumRaw,
+  };
+};
+
 function assembleWorkerSource(srcDir = SRC_ROOT, { slim = true } = {}) {
   const scanCoreSrc = readSource(path.join(srcDir, SCAN_CORE_REL_PATH));
   const workerTemplate = readSource(path.join(srcDir, WORKER_REL_PATH));
@@ -370,6 +387,8 @@ const MODULE_MANIFEST = [
   'integrations/chatu8-bilingual.js',
   'integrations/chatu8-sns-protocol.js',
   'storage/sns-store.js',
+  'storage/bound-vault.js',
+  'integrations/chatu8-folio.js',
   'integrations/chatu8-sns.js',
   'integrations/baibai.js',
   'integrations/sync-controller.js',
@@ -394,6 +413,10 @@ function validateAllModules(srcDir = SRC_ROOT) {
   const snsStyles = readSnsStyles(srcDir, { minify: true });
   if (!snsStyles.hostCss || !snsStyles.threadCss) {
     throw new Error(`${SNS_STYLE} 缺少宿主或 Shadow 样式段`);
+  }
+  const folioStyles = readFolioStyles(srcDir, { minify: true });
+  if (!folioStyles.hostCss || !folioStyles.cardCss || !folioStyles.albumCss) {
+    throw new Error(`${FOLIO_STYLE} 缺少宿主、手札或相册样式段`);
   }
   for (const token of ['__FLOAT_ID__', '__TOAST_ID__', '__BACKDROP_ID__', '__MODAL_ID__']) {
     if (!stylesCss.includes(token)) {
@@ -421,6 +444,7 @@ function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true, target = 'jsr' } 
   const workerCode = assembleWorkerSource(srcDir, { slim });
   const stylesCss = readUiStyles(srcDir, { minify: slim, target });
   const snsStyles = readSnsStyles(srcDir, { minify: slim });
+  const folioStyles = readFolioStyles(srcDir, { minify: slim });
 
   const bodyChunks = [];
   for (const rel of MODULE_MANIFEST) {
@@ -446,6 +470,15 @@ function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true, target = 'jsr' } 
     if (part.includes('__INJECTED_SNS_THREAD_CSS__')) {
       part = part.replace('__INJECTED_SNS_THREAD_CSS__', () => JSON.stringify(snsStyles.threadCss));
     }
+    if (part.includes('__INJECTED_FOLIO_HOST_CSS__')) {
+      part = part.replace('__INJECTED_FOLIO_HOST_CSS__', () => JSON.stringify(folioStyles.hostCss));
+    }
+    if (part.includes('__INJECTED_FOLIO_CARD_CSS__')) {
+      part = part.replace('__INJECTED_FOLIO_CARD_CSS__', () => JSON.stringify(folioStyles.cardCss));
+    }
+    if (part.includes('__INJECTED_FOLIO_ALBUM_CSS__')) {
+      part = part.replace('__INJECTED_FOLIO_ALBUM_CSS__', () => JSON.stringify(folioStyles.albumCss));
+    }
     bodyChunks.push(slim ? slimJsSafe(part, { compact: true }) : part);
   }
 
@@ -458,6 +491,9 @@ function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true, target = 'jsr' } 
     assembled.includes('__INJECTED_STYLES_CSS__') ||
     assembled.includes('__INJECTED_SNS_HOST_CSS__') ||
     assembled.includes('__INJECTED_SNS_THREAD_CSS__') ||
+    assembled.includes('__INJECTED_FOLIO_HOST_CSS__') ||
+    assembled.includes('__INJECTED_FOLIO_CARD_CSS__') ||
+    assembled.includes('__INJECTED_FOLIO_ALBUM_CSS__') ||
     assembled.includes('__INJECTED_SCAN_CORE_SRC__')
   ) {
     throw new Error('构建产物仍残留未替换的 __INJECTED_* 占位符');
@@ -477,7 +513,9 @@ module.exports = {
   UI_STYLES,
   MODULE_MANIFEST,
   SNS_STYLE,
+  FOLIO_STYLE,
   readSnsStyles,
+  readFolioStyles,
   minifyCssSafe,
   slimJsSafe,
   assembleWorkerSource,

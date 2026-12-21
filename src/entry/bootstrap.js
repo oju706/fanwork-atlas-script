@@ -15,6 +15,8 @@
     try { if (typeof stopChatu8BilingualObserver === 'function') stopChatu8BilingualObserver(); } catch {}
     try { if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime.stop({ restoreDom: true }); } catch {}
     try { if (typeof Chatu8SnsStore !== 'undefined') Chatu8SnsStore.closeSnsDb(); } catch {}
+    try { if (typeof Chatu8FolioRuntime !== 'undefined') Chatu8FolioRuntime.closeBoundAlbumModal(); } catch {}
+    try { if (typeof Chatu8BoundVault !== 'undefined') Chatu8BoundVault.closeDb(); } catch {}
     try { if (typeof cleanupMoyutai === 'function') cleanupMoyutai(); } catch {}
     try { if (typeof closeEggDB === 'function') closeEggDB(); } catch {}
     if (legacyMigrateTimer) { clearTimeout(legacyMigrateTimer); legacyMigrateTimer = null; }
@@ -87,7 +89,8 @@
     module.exports = {
       stAdapter,
       DirectorDualCore, DirectorControls, DirectorBridge, DirectorHelp, renderDirectorTab, directorEggLinkHtml,
-      Chatu8SnsProtocol, Chatu8SnsStore, Chatu8SnsRuntime,
+      Chatu8SnsProtocol, Chatu8SnsStore, Chatu8SnsRuntime, Chatu8FolioRuntime, Chatu8BoundVault,
+      eggResolveDesiredCount, buildEggWorldbookBundleContent, eggSyncWithPresetCount,
       RELAY_BOOK_NAME,
       RELAY_OUTLET_NAME,
       cleanTavernText,
