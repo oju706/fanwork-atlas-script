@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.5.1';
+const SCRIPT_VERSION = '6.5.2';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -29159,9 +29159,8 @@ if (!msg || typeof msg !== 'object') return [];
 const swipeId = getSwipeId(msg);
 const fromDirect = msg.extra?.fg_sns_replies;
 const fromSwipe = Array.isArray(msg.swipe_info) ? msg.swipe_info[swipeId]?.extra?.fg_sns_replies :null;
-const box = (fromDirect && (fromDirect.swipeId == null || fromDirect.swipeId === swipeId))
-? fromDirect
-:(fromSwipe || fromDirect);
+const directMatches = Boolean(fromDirect && (fromDirect.swipeId == null || fromDirect.swipeId === swipeId));
+const box = directMatches ? fromDirect :(fromSwipe || null);
 if (!box || !Array.isArray(box.cards) || !box.cards.length) return [];
 const out = [];
 for (const raw of box.cards) {
@@ -29200,7 +29199,7 @@ msg.swipe_info[swipeId].extra.fg_sns_replies = nextBox;
 const ck = chatKey || getCurrentChatKey(ctx);
 putMemCard(ck,swipeId,card);
 putIdbCard(ck,uid,swipeId,card).catch(() => {});
-if (persist) scheduleChatSave(ck,epoch ?? chatSessionEpoch);
+if (persist) scheduleChatSave(ck,chatSessionEpoch);
 return uid;
 }
 function updateMessageCardTheme(ctx,mesId,cardId,theme) {
@@ -29211,9 +29210,9 @@ if (!box || !Array.isArray(box.cards)) return;
 const found = box.cards.find(c => c && c.id === cardId);
 if (found && found.th !== theme) found.th = theme;
 }
-function scheduleChatSave(chatKey,epoch) {
+function scheduleChatSave(chatKey,expectedChatEpoch = chatSessionEpoch,delayMs = 900) {
 if (isDestroyed || !stAdapter.canSaveChat()) return;
-pendingSaveMeta = {chatKey,epoch};
+pendingSaveMeta = {chatKey,expectedChatEpoch};
 clearTimeout(saveChatTimer);
 saveChatTimer = setTimeout(() => {
 saveChatTimer = null;
@@ -29221,9 +29220,21 @@ const meta = pendingSaveMeta;
 pendingSaveMeta = null;
 if (!meta || isDestroyed) return;
 const ctx = stAdapter.getContext();
-if (!ctx || epoch !== chatSessionEpoch || (meta.chatKey && getCurrentChatKey(ctx) !== meta.chatKey)) return;
+if (!ctx || meta.expectedChatEpoch !== chatSessionEpoch || (meta.chatKey && getCurrentChatKey(ctx) !== meta.chatKey)) return;
 Promise.resolve(stAdapter.saveChat(ctx)).catch(() => {});
-},1000);
+},delayMs);
+}
+async function hasIdbCardsForChat(chatKey) {
+const db = await openSnsDb();
+if (!db || !chatKey) return false;
+return new Promise((resolve) => {
+try {
+const tx = db.transaction(STORE_CARDS,'readonly');
+const req = tx.objectStore(STORE_CARDS).index('chatKey').count(chatKey);
+req.onsuccess = () => resolve(Number(req.result || 0) > 0);
+req.onerror = () => resolve(false);
+} catch {resolve(false);}
+});
 }
 function memKey(chatKey,swipeId,digest) {
 return `${chatKey}|s${swipeId}|${digest}`;
@@ -29444,6 +29455,8 @@ writeMessageCard,
 updateMessageCardTheme,
 getMemCard,
 getIdbCard,
+hasIdbCardsForChat,
+scheduleChatSave,
 getPrefSync,
 loadPref,
 savePref,
@@ -29467,6 +29480,7 @@ let snsAbort = null;
 let unsubs = [];
 let retryTimers = [];
 let hydrateTimers = [];
+const imgRespTimers = new Set();
 let spanReplaceObserver = null;
 const watchedSpans = new Set();
 let rafHandle = 0;
@@ -29850,11 +29864,11 @@ theme:'',
 sns:b.sns,
 };
 }
-function prebindButtonsInElement(mesEl,mesId,ctx,chatKey) {
-if (!mesEl || mesId < 0 || pendingBatches.size === 0) return 0;
+function prebindButtonsInDoc(rootEl,mesId,ctx,chatKey) {
+if (!rootEl) return 0;
 const msg = ctx?.chat?.[mesId];
 if (!msg) return 0;
-const btns = mesEl.querySelectorAll?.('.image-tag-button') || [];
+const btns = rootEl.querySelectorAll?.('.image-tag-button') || [];
 let boundNow = 0;
 for (const btn of btns) {
 const rawLink = btn?.dataset?.link || '';
@@ -29868,9 +29882,20 @@ if (matched.ambiguous) {stats.ignoredAmbiguous++;continue;}
 if (matched.block && matched.block.sns) {
 const card = createCardFromBlock(matched.block);
 matched.block.bound = true;
-Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,epoch:snsEpoch,persist:true});
+Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
 boundNow++;
 }
+}
+return boundNow;
+}
+function prebindButtonsInElement(mesEl,mesId,ctx,chatKey) {
+if (!mesEl || mesId < 0 || pendingBatches.size === 0) return 0;
+let boundNow = prebindButtonsInDoc(mesEl,mesId,ctx,chatKey);
+const iframes = mesEl.querySelectorAll?.('iframe') || [];
+for (const fr of iframes) {
+try {
+if (fr.contentDocument) boundNow += prebindButtonsInDoc(fr.contentDocument,mesId,ctx,chatKey);
+} catch {}
 }
 if (boundNow > 0) pruneStaleBatches();
 return boundNow;
@@ -29903,7 +29928,7 @@ if (matched.block && matched.block.sns) {
 const card = createCardFromBlock(matched.block);
 matched.block.bound = true;
 if (msg && mesId >= 0) {
-Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,epoch:snsEpoch,persist:true});
+Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
 }
 pruneStaleBatches();
 return mountCardOnContainer(img,container,card,ctx,mesId);
@@ -30023,6 +30048,19 @@ function clearHydrateTimers() {
 for (const t of hydrateTimers) clearTimeout(t);
 hydrateTimers = [];
 }
+function clearImgRespTimers() {
+for (const t of imgRespTimers) clearTimeout(t);
+imgRespTimers.clear();
+}
+function probeIdbWorkIfIdle() {
+if (hasWork || !active || !isEnabled() || !activeChatKey) return;
+const capEpoch = snsEpoch;
+Chatu8SnsStore.hasIdbCardsForChat(activeChatKey).then((found) => {
+if (!found || !active || !isEnabled() || capEpoch !== snsEpoch) return;
+hasWork = true;
+scheduleHydrationSweep();
+}).catch(() => {});
+}
 function onLlmRequest(payload) {
 if (!active || !isEnabled() || !payload || typeof payload !== 'object') return;
 const reqId = payload.id || payload.requestId;
@@ -30094,12 +30132,14 @@ function onChatChanged() {
 snsEpoch++;
 clearRetryTimers();
 clearHydrateTimers();
+clearImgRespTimers();
 clearWatchedSpans();
 pendingBatches.clear();
 pendingImgQueue.clear();
 activeChatKey = Chatu8SnsStore.getCurrentChatKey();
 refreshHasWorkFlag();
 if (hasWork) scheduleHydrationSweep();
+else probeIdbWorkIfIdle();
 }
 function onMessageRendered(mesId) {
 if (!active || !isEnabled()) return;
@@ -30129,6 +30169,7 @@ const capturedEpoch = snsEpoch;
 let done = false;
 for (const delay of [30,180,500,1200]) {
 const t = setTimeout(() => {
+imgRespTimers.delete(t);
 if (done || !active || !isEnabled() || capturedEpoch !== snsEpoch) return;
 if (reqId && topDoc?.querySelectorAll) {
 const esc = typeof topWin?.CSS?.escape === 'function' ? topWin.CSS.escape(reqId) :reqId.replace(/"/g,'\\"');
@@ -30141,7 +30182,7 @@ return;
 }
 sweepKnownSnsFloors();
 },delay);
-hydrateTimers.push(t);
+imgRespTimers.add(t);
 }
 }
 function unmountAllCards() {
@@ -30173,12 +30214,15 @@ refreshHasWorkFlag();
 if (hasWork) {
 sweepKnownSnsFloors();
 scheduleHydrationSweep();
+} else {
+probeIdbWorkIfIdle();
 }
 }
 function stop({restoreDom = true} = {}) {
 active = false;
 clearRetryTimers();
 clearHydrateTimers();
+clearImgRespTimers();
 clearWatchedSpans();
 if (rafHandle) {
 try {(topWin?.cancelAnimationFrame || clearTimeout)(rafHandle);} catch {}

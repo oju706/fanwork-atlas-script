@@ -14,6 +14,7 @@
     let unsubs = [];
     let retryTimers = [];
     let hydrateTimers = [];
+    const imgRespTimers = new Set();
     let spanReplaceObserver = null;
     const watchedSpans = new Set();
     let rafHandle = 0;
@@ -439,12 +440,11 @@
       };
     }
 
-    // 按钮落地即提前将待绑定批次持久化进 extra + IDB（不等漫长生图完成，防止刷屏/切聊天/手动稍后点击丢评）
-    function prebindButtonsInElement(mesEl, mesId, ctx, chatKey) {
-      if (!mesEl || mesId < 0 || pendingBatches.size === 0) return 0;
+    function prebindButtonsInDoc(rootEl, mesId, ctx, chatKey) {
+      if (!rootEl) return 0;
       const msg = ctx?.chat?.[mesId];
       if (!msg) return 0;
-      const btns = mesEl.querySelectorAll?.('.image-tag-button') || [];
+      const btns = rootEl.querySelectorAll?.('.image-tag-button') || [];
       let boundNow = 0;
       for (const btn of btns) {
         const rawLink = btn?.dataset?.link || '';
@@ -458,9 +458,22 @@
         if (matched.block && matched.block.sns) {
           const card = createCardFromBlock(matched.block);
           matched.block.bound = true;
-          Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, epoch: snsEpoch, persist: true });
+          Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, persist: true });
           boundNow++;
         }
+      }
+      return boundNow;
+    }
+
+    // 按钮落地即提前将待绑定批次持久化进 extra + IDB（不等漫长生图完成，防止刷屏/切聊天/手动稍后点击丢评）
+    function prebindButtonsInElement(mesEl, mesId, ctx, chatKey) {
+      if (!mesEl || mesId < 0 || pendingBatches.size === 0) return 0;
+      let boundNow = prebindButtonsInDoc(mesEl, mesId, ctx, chatKey);
+      const iframes = mesEl.querySelectorAll?.('iframe') || [];
+      for (const fr of iframes) {
+        try {
+          if (fr.contentDocument) boundNow += prebindButtonsInDoc(fr.contentDocument, mesId, ctx, chatKey);
+        } catch {}
       }
       if (boundNow > 0) pruneStaleBatches();
       return boundNow;
@@ -499,7 +512,7 @@
         const card = createCardFromBlock(matched.block);
         matched.block.bound = true;
         if (msg && mesId >= 0) {
-          Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, epoch: snsEpoch, persist: true });
+          Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, persist: true });
         }
         pruneStaleBatches();
         return mountCardOnContainer(img, container, card, ctx, mesId);
@@ -636,6 +649,21 @@
       hydrateTimers = [];
     }
 
+    function clearImgRespTimers() {
+      for (const t of imgRespTimers) clearTimeout(t);
+      imgRespTimers.clear();
+    }
+
+    function probeIdbWorkIfIdle() {
+      if (hasWork || !active || !isEnabled() || !activeChatKey) return;
+      const capEpoch = snsEpoch;
+      Chatu8SnsStore.hasIdbCardsForChat(activeChatKey).then((found) => {
+        if (!found || !active || !isEnabled() || capEpoch !== snsEpoch) return;
+        hasWork = true;
+        scheduleHydrationSweep();
+      }).catch(() => {});
+    }
+
     function onLlmRequest(payload) {
       if (!active || !isEnabled() || !payload || typeof payload !== 'object') return;
       const reqId = payload.id || payload.requestId;
@@ -715,6 +743,7 @@
       snsEpoch++;
       clearRetryTimers();
       clearHydrateTimers();
+      clearImgRespTimers();
       clearWatchedSpans();
       pendingBatches.clear();
       // 故意保留 reqMetaMap（由 TTL/上限清理），以便识别切聊天后才迟到的旧 llmRequestId 响应并丢弃！
@@ -722,6 +751,7 @@
       activeChatKey = Chatu8SnsStore.getCurrentChatKey();
       refreshHasWorkFlag();
       if (hasWork) scheduleHydrationSweep();
+      else probeIdbWorkIfIdle();
     }
 
     function onMessageRendered(mesId) {
@@ -753,6 +783,7 @@
       let done = false;
       for (const delay of [30, 180, 500, 1200]) {
         const t = setTimeout(() => {
+          imgRespTimers.delete(t);
           if (done || !active || !isEnabled() || capturedEpoch !== snsEpoch) return;
           if (reqId && topDoc?.querySelectorAll) {
             const esc = typeof topWin?.CSS?.escape === 'function' ? topWin.CSS.escape(reqId) : reqId.replace(/"/g, '\\"');
@@ -765,7 +796,7 @@
           }
           sweepKnownSnsFloors();
         }, delay);
-        hydrateTimers.push(t);
+        imgRespTimers.add(t);
       }
     }
 
@@ -799,6 +830,8 @@
       if (hasWork) {
         sweepKnownSnsFloors();
         scheduleHydrationSweep();
+      } else {
+        probeIdbWorkIfIdle();
       }
     }
 
@@ -806,6 +839,7 @@
       active = false;
       clearRetryTimers();
       clearHydrateTimers();
+      clearImgRespTimers();
       clearWatchedSpans();
       if (rafHandle) {
         try { (topWin?.cancelAnimationFrame || clearTimeout)(rafHandle); } catch {}

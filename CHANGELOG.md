@@ -1,3 +1,9 @@
+# v6.5.2 修复刷新丢评的保存拦截 Bug、Swipe 串台与并发出图定时器冲突
+
+- **修复 `saveChat()` 被静默取消导致的刷新丢评（P0）**（`src/storage/sns-store.js` / `src/integrations/chatu8-sns.js`）：此前 `writeMessageCard` 误将局部 `snsEpoch`（初始为 `1`）传入 `scheduleChatSave`，与全局 `chatSessionEpoch`（初始为 `0`）比对恒不等，导致 `extra.fg_sns_replies` 写盘被静默取消。现已统一按 `chatSessionEpoch` 核对并补充防抖实测断言，确保绑定后可靠落盘到聊天文件。
+- **修复切换 Swipe 时旧 Swipe 评论误串台**（`src/storage/sns-store.js`）：`readMessageCards` 在目标 Swipe 无记录时不再回退读取不匹配的 `fromDirect`，严格保持各 Swipe 分支隔离。
+- **隔离并发出图定时器 & 纯 IDB 兜底唤醒**（`src/integrations/chatu8-sns.js` / `sns-store.js`）：`onGenerateImageResponse` 改用独立 `imgRespTimers` 集合不再被水合扫表误清；并补充 O(1) 异步 `hasIdbCardsForChat` 探测，即使第三方插件清掉 `extra` 也能从本机 `ST_Fanwork_SNS_DB` 唤醒恢复；同源 `iframe` 按钮同样支持提前绑定。
+
 # v6.5.1 修复推文评论偶发丢失与重绘/刷新漏挂问题
 
 - **修复标签投影与智绘姬实产 `dataset.link` 差异导致的丢评**（`src/integrations/chatu8-sns-protocol.js`）：

@@ -94,9 +94,8 @@
       const swipeId = getSwipeId(msg);
       const fromDirect = msg.extra?.fg_sns_replies;
       const fromSwipe = Array.isArray(msg.swipe_info) ? msg.swipe_info[swipeId]?.extra?.fg_sns_replies : null;
-      const box = (fromDirect && (fromDirect.swipeId == null || fromDirect.swipeId === swipeId))
-        ? fromDirect
-        : (fromSwipe || fromDirect);
+      const directMatches = Boolean(fromDirect && (fromDirect.swipeId == null || fromDirect.swipeId === swipeId));
+      const box = directMatches ? fromDirect : (fromSwipe || null);
       if (!box || !Array.isArray(box.cards) || !box.cards.length) return [];
       const out = [];
       for (const raw of box.cards) {
@@ -139,7 +138,7 @@
       const ck = chatKey || getCurrentChatKey(ctx);
       putMemCard(ck, swipeId, card);
       putIdbCard(ck, uid, swipeId, card).catch(() => {});
-      if (persist) scheduleChatSave(ck, epoch ?? chatSessionEpoch);
+      if (persist) scheduleChatSave(ck, chatSessionEpoch);
       return uid;
     }
 
@@ -152,9 +151,9 @@
       if (found && found.th !== theme) found.th = theme;
     }
 
-    function scheduleChatSave(chatKey, epoch) {
+    function scheduleChatSave(chatKey, expectedChatEpoch = chatSessionEpoch, delayMs = 900) {
       if (isDestroyed || !stAdapter.canSaveChat()) return;
-      pendingSaveMeta = { chatKey, epoch };
+      pendingSaveMeta = { chatKey, expectedChatEpoch };
       clearTimeout(saveChatTimer);
       saveChatTimer = setTimeout(() => {
         saveChatTimer = null;
@@ -162,9 +161,22 @@
         pendingSaveMeta = null;
         if (!meta || isDestroyed) return;
         const ctx = stAdapter.getContext();
-        if (!ctx || epoch !== chatSessionEpoch || (meta.chatKey && getCurrentChatKey(ctx) !== meta.chatKey)) return;
+        if (!ctx || meta.expectedChatEpoch !== chatSessionEpoch || (meta.chatKey && getCurrentChatKey(ctx) !== meta.chatKey)) return;
         Promise.resolve(stAdapter.saveChat(ctx)).catch(() => {});
-      }, 1000);
+      }, delayMs);
+    }
+
+    async function hasIdbCardsForChat(chatKey) {
+      const db = await openSnsDb();
+      if (!db || !chatKey) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_CARDS, 'readonly');
+          const req = tx.objectStore(STORE_CARDS).index('chatKey').count(chatKey);
+          req.onsuccess = () => resolve(Number(req.result || 0) > 0);
+          req.onerror = () => resolve(false);
+        } catch { resolve(false); }
+      });
     }
 
     function memKey(chatKey, swipeId, digest) {
@@ -398,6 +410,8 @@
       updateMessageCardTheme,
       getMemCard,
       getIdbCard,
+      hasIdbCardsForChat,
+      scheduleChatSave,
       getPrefSync,
       loadPref,
       savePref,

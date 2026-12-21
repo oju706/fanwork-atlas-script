@@ -1,7 +1,7 @@
 {
-  "version": "6.5.1",
+  "version": "6.5.2",
   "id": "st-fanwork-greenlight-chatu8-v1",
-  "info": "同人图鉴 v6.5.1。修复推文评论偶发丢失的 6 项根因（精确对齐智绘姬空 |centers:; 与尾逗号/中文标点投影、新增宽松指纹与 Scene 唯一兜底、补齐 ch-llm-execute-response 通道、按钮落地提前落盘、刷新/异步出图有限次水合补扫，以及仅对已绑定推文 span 挂浅层观察器防止重绘/切历史图冲掉评论区）。",
+  "info": "同人图鉴 v6.5.2。修复 3 项关键隐藏 Bug：修复 snsEpoch 与 chatSessionEpoch 错位导致防抖 saveChat() 被静默取消从而刷新丢评；修复切换 Swipe 时误回退读取旧 Swipe 评论；隔离并发出图定时器并补充纯 IDB 兜底唤醒，彻底保证刷新、切 Swipe、并发出图不丢不串评。",
   "button": {
     "enabled": true,
     "buttons": [

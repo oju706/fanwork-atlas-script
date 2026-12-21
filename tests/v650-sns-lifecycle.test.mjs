@@ -166,6 +166,16 @@ test('v650_sns_lifecycle_independent_zero_overhead_and_swipe: 看全文关闭时
   assert.ok(chat[0].swipe_info[0].extra.fg_sns_replies?.cards?.length === 1);
   assert.equal(chat[0].swipe_info[1].extra.fg_sns_replies, undefined, '不同 Swipe 必须隔离');
 
+  // v6.5.2 回归 1：切到 Swipe 1 时 readMessageCards 绝不能回退读出 Swipe 0 的评论！
+  chat[0].swipe_id = 1;
+  assert.deepEqual(atlas.Chatu8SnsStore.readMessageCards(chat[0]), [], 'Swipe 1 不得串读 Swipe 0 评论');
+  chat[0].swipe_id = 0;
+  assert.equal(atlas.Chatu8SnsStore.readMessageCards(chat[0]).length, 1);
+
+  // v6.5.2 回归 2：验证防抖后 stAdapter.saveChat 真正落盘被调用（修复 snsEpoch !== chatSessionEpoch 静默拦截 Bug）
+  await new Promise(r => setTimeout(r, 1050));
+  assert.equal(saveChatCount, 1, '绑定推文评论后防抖期满必须真正调用一次 saveChat 落盘');
+
   // 4. 重复调用不重复挂载，点赞与展开正常工作
   const thread = container.querySelector('.fg-sns-thread');
   assert.ok(thread);
