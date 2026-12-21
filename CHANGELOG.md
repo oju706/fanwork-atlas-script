@@ -1,3 +1,11 @@
+# v6.5.3 修复浅色主题输入框变黑与新增主动更新提醒
+
+- **彻底修复浅色主题输入框黑底黑字不可见问题**（`src/director/director.css` / `src/ui/styles.css`）：
+  - 在预设（导演台）页的 `基准页数`、`★ 高潮单格页` 数字输入框与自定义变量输入框、以及图鉴主弹窗内全部非复选/滑块类 `<input>` / `<textarea>` / `<select>` 上强制声明 `background` / `background-color` / `color` / `-webkit-text-fill-color` / `caret-color` 与 `color-scheme` 隔离，彻底免疫酒馆/TT 暗色全局表单样式穿透；同时显式保住 `::placeholder` 浅灰对比度。
+- **新增零卡顿主动更新提醒体系**（`src/ui/updates.js` / `src/ui/modal-mount.js` / `src/ui/appearance.css` / `src/ui/panel-status.js` / `src/entry/bootstrap.js`）：
+  - 启动 2.5 秒后按 24 小时缓存节流静默检查一次 GitHub 正式版（严格保持启动期 0 次 `/api/extensions/version` 后端 Git 调用）；
+  - 发现新版后同步点亮：**悬浮球红点角标**（且随扫描刷新不丢失）、**状态页顶部可点击更新横幅**（支持「前往更新」直达设置更新区或「跳过」关闭此版提醒）以及**每版仅弹一次的轻量 Toast 提示**，并兼容原生扩展与酒馆助手双端。
+
 # v6.5.2 修复刷新丢评的保存拦截 Bug、Swipe 串台与并发出图定时器冲突
 
 - **修复 `saveChat()` 被静默取消导致的刷新丢评（P0）**（`src/storage/sns-store.js` / `src/integrations/chatu8-sns.js`）：此前 `writeMessageCard` 误将局部 `snsEpoch`（初始为 `1`）传入 `scheduleChatSave`，与全局 `chatSessionEpoch`（初始为 `0`）比对恒不等，导致 `extra.fg_sns_replies` 写盘被静默取消。现已统一按 `chatSessionEpoch` 核对并补充防抖实测断言，确保绑定后可靠落盘到聊天文件。

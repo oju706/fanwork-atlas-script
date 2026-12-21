@@ -18,6 +18,19 @@
   background:var(--fg-card); font:inherit; font-size:var(--fg-small); line-height:1.35;
   text-align:center; cursor:pointer; touch-action:manipulation;
 }
+#__MODAL_ID__ .fg-director input {
+  background:var(--fg-input,var(--fg-card))!important;
+  background-color:var(--fg-input,var(--fg-card))!important;
+  color:var(--fg-text)!important;
+  -webkit-text-fill-color:var(--fg-text)!important;
+  caret-color:var(--fg-text)!important;
+  box-shadow:none!important;
+}
+#__MODAL_ID__ .fg-director input::placeholder {
+  color:var(--fg-muted)!important;
+  -webkit-text-fill-color:var(--fg-muted)!important;
+  opacity:.82;
+}
 #__MODAL_ID__ .fg-director button:disabled {cursor:default;opacity:.55}
 #__MODAL_ID__ .fg-director button[aria-pressed="true"],
 #__MODAL_ID__ .fg-director button[aria-current="true"] {

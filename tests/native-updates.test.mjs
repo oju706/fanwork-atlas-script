@@ -267,15 +267,31 @@ test('原生扩展内置 24h 更新红点、一键拉取更新、一键回退 pr
   assert.equal(revertBtn.textContent, '回退上一稳定版');
   assert.equal(reloadBtn.hidden, true);
 
-  // 2) 手动检查 GitHub 正式版 -> 点亮设置红点与手机端齿轮红点
+  // 2) 手动检查 GitHub 正式版 -> 点亮设置红点、手机端齿轮红点、悬浮球红点、状态页更新横幅与一次性 Toast
   doc.getElementById('fg_release_check').click();
   await flushAsync();
   assert.equal(doc.getElementById('fg_release_offer').hidden, false);
   assert.ok(doc.getElementById('fg_release_title').textContent.includes('v9.9.9'));
   assert.equal(doc.getElementById('fg_mobile_settings').classList.contains('fg-has-update'), true);
   assert.equal(doc.querySelector('.fg-tab[data-tab="settings"]').classList.contains('fg-has-update'), true);
+  const floatBtn = doc.getElementById('st_fanwork_greenlight_v1_float');
+  assert.equal(floatBtn.classList.contains('fg-has-update'), true);
+  assert.ok(floatBtn.title.includes('v9.9.9'));
+  const banner = doc.getElementById('fg_update_banner');
+  assert.equal(banner.hidden, false);
+  assert.ok(doc.getElementById('fg_update_banner_txt').textContent.includes('v9.9.9'));
+  const toastEl = doc.getElementById('st_fanwork_greenlight_v1_toast');
+  assert.ok(toastEl.textContent.includes('v9.9.9'));
+  const cacheAfterCheck = JSON.parse(localMap.get('st_fanwork_greenlight_v1_release_v1'));
+  assert.equal(cacheAfterCheck.notified, '9.9.9');
+  // 横幅「前往更新」按钮应跳转至设置页；再次点击不会重复触发 Toast
+  toastEl.textContent = '';
+  doc.querySelector('.fg-tab[data-tab="status"]').click();
+  doc.getElementById('fg_update_banner_go').click();
+  assert.equal(doc.querySelector('.fg-tab[data-tab="settings"]').classList.contains('active'), true);
+  assert.equal(toastEl.textContent, '');
 
-  // 3) 点击「更新到此版」-> 调用 /api/extensions/update 并带 CSRF Header，展示「立即刷新页面」
+  // 3) 点击「更新到此版」-> 调用 /api/extensions/update 并带 CSRF Header，展示「立即刷新页面」并清除所有更新角标与横幅
   doc.getElementById('fg_release_install').click();
   await flushAsync();
   const updateCall = apiCalls.find((c) => c.url === '/api/extensions/update');
@@ -284,6 +300,8 @@ test('原生扩展内置 24h 更新红点、一键拉取更新、一键回退 pr
   assert.equal(updateCall.body.extensionName, 'fanwork-atlas-script');
   assert.equal(doc.getElementById('fg_release_offer').hidden, true);
   assert.equal(doc.getElementById('fg_mobile_settings').classList.contains('fg-has-update'), false);
+  assert.equal(floatBtn.classList.contains('fg-has-update'), false);
+  assert.equal(banner.hidden, true);
   assert.equal(reloadBtn.hidden, false);
   assert.ok(doc.getElementById('fg_release_status').textContent.includes('999aaaa'));
 

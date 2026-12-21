@@ -56,6 +56,7 @@
       const floatSkin = getSkinObj(cfg.skin).id;
       floatBtn.setAttribute('data-skin', floatSkin);
       floatBtn.classList.toggle('skin-subtle', floatSkin !== 'prichan-live');
+      if (typeof syncFloatUpdateBadge === 'function') syncFloatUpdateBadge(floatBtn);
       floatBtn.style.top = `${cfg.floatTopPct}%`;
       if (cfg.floatMode === 'pill') {
         floatBtn.textContent = records.length === 0 ? '⚪ 导入图鉴' : (cnt > 0 ? `🟢 图鉴 ${cnt}` : '⚪ 图鉴 0');

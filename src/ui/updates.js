@@ -7,6 +7,8 @@
   let releasePanel = null;
   let releaseRequest = null;
   let releaseHandoffTimer = null;
+  let releaseBootTimer = null;
+  let currentReleaseOffer = null;
   function resolveScriptHostWin() {
     return (typeof window !== 'undefined' && typeof window.getScriptId === 'function')
       ? window
@@ -210,6 +212,16 @@
     replaceAtlasScript(target, next, offer.version, false);
   }
 
+  function syncFloatUpdateBadge(btn) {
+    const floatBtn = btn || topDoc.getElementById(FLOAT_ID);
+    if (!floatBtn) return;
+    const has = Boolean(currentReleaseOffer);
+    floatBtn.classList.toggle('fg-has-update', has);
+    floatBtn.title = has
+      ? ('同人图鉴 · 发现新版本 v' + currentReleaseOffer.version + '（点击打开面板一键更新）')
+      : '同人图鉴 · 绿灯联动（可上下拖动，或在面板彻底隐藏）';
+  }
+
   function cancelScriptCheck() {
     releaseRequest?.abort();
     releaseRequest = null;
@@ -217,11 +229,25 @@
       clearTimeout(releaseHandoffTimer);
       releaseHandoffTimer = null;
     }
+    if (releaseBootTimer) {
+      clearTimeout(releaseBootTimer);
+      releaseBootTimer = null;
+    }
+    currentReleaseOffer = null;
     releasePanel = null;
   }
 
   function checkScriptRelease() {
     if (cfg.autoCheckScript) releasePanel?.check(false);
+  }
+
+  function scheduleBootReleaseCheck() {
+    if (releaseBootTimer) { clearTimeout(releaseBootTimer); releaseBootTimer = null; }
+    if (!cfg.autoCheckScript || isDestroyed) return;
+    releaseBootTimer = setTimeout(() => {
+      releaseBootTimer = null;
+      if (!isDestroyed) checkScriptRelease();
+    }, 2500);
   }
 
   function setupScriptUpdates(modal) {
@@ -244,13 +270,26 @@
     }
     function showOffer(release) {
       offer = release && newerScriptVersion(release.version, SCRIPT_VERSION) && release.version !== cache.skip ? release : null;
+      currentReleaseOffer = offer;
       el('offer').hidden = !offer;
       modal.querySelectorAll('.fg-tab[data-tab="settings"], #fg_mobile_settings').forEach(btn => {
         btn.classList.toggle('fg-has-update', Boolean(offer));
       });
+      syncFloatUpdateBadge();
+      const banner = modal.querySelector('#fg_update_banner');
+      if (banner) {
+        banner.hidden = !offer;
+        const btxt = modal.querySelector('#fg_update_banner_txt');
+        if (btxt && offer) btxt.textContent = '发现新版本 v' + offer.version + ' · 可前往设置一键更新';
+      }
       if (offer) {
         el('title').textContent = '发现新版 v' + offer.version;
         el('notes').textContent = offer.notes || '';
+        if (cache.notified !== offer.version) {
+          cache.notified = offer.version;
+          save();
+          if (typeof showToast === 'function') showToast('🆕 同人图鉴发现新版本 v' + offer.version + '，打开面板可一键更新');
+        }
       }
     }
     async function check(manual) {
@@ -286,12 +325,18 @@
       if (auto.checked) check(false);
     });
     el('check').addEventListener('click', () => check(true));
-    el('skip').addEventListener('click', () => {
+    function skipCurrentOffer() {
       if (busy || !offer) return;
       cache.skip = offer.version;
       save();
       showOffer(null);
       status.textContent = '已跳过此版，手动检查可重新显示。';
+    }
+    el('skip').addEventListener('click', skipCurrentOffer);
+    modal.querySelector('#fg_update_banner_skip')?.addEventListener('click', skipCurrentOffer);
+    modal.querySelector('#fg_update_banner_go')?.addEventListener('click', () => {
+      modal.querySelector('.fg-tab[data-tab="settings"]')?.click();
+      el('card')?.scrollIntoView?.({ block: 'start' });
     });
     showOffer(cache.latest);
     status.textContent = cache.failed ? '上次检查失败，可手动重试。' :

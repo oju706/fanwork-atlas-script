@@ -86,6 +86,14 @@
       <div class="fg-body">
         <!-- TAB 1: 实时状态 -->
         <div class="fg-pane active" data-pane="status">
+          <div id="fg_update_banner" class="fg-update-banner" role="status" hidden>
+            <span class="fg-ub-dot" aria-hidden="true"></span>
+            <span id="fg_update_banner_txt" class="fg-ub-txt"></span>
+            <div class="fg-ub-acts">
+              <button id="fg_update_banner_go" class="fg-btn sm" type="button">前往更新</button>
+              <button id="fg_update_banner_skip" class="fg-btn sm sec" type="button" title="跳过此版提醒">跳过</button>
+            </div>
+          </div>
           <div class="fg-kpi-grid">
             <button id="fg_kpi_btn_works" class="fg-kpi" type="button" title="点击直达作品与角色库">
               <span class="fg-stamp">${atlasIcon('book')}</span><span class="fg-stub">${atlasIcon('arrow')}</span><span class="fg-kpi-label">角色库</span>

@@ -1844,7 +1844,9 @@
   border: 1px solid rgba(164, 152, 232, 0.22) !important;
 }
 
-/* 彻底消除非白主题下的纯白按钮/标签/输入残留 */
+/* 彻底消除非白主题下的纯白按钮/标签/输入残留，并隔绝酒馆暗色表单全局样式污染 */
+#__MODAL_ID__ { color-scheme: light; }
+#__MODAL_ID__.dark { color-scheme: dark; }
 #__MODAL_ID__ .fg-tab.active,
 #__MODAL_ID__ .fg-input,
 #__MODAL_ID__ .fg-select,
@@ -1853,8 +1855,21 @@
   color: var(--fg-text) !important;
 }
 #__MODAL_ID__ .fg-input,
-#__MODAL_ID__ .fg-select {
-  background: var(--fg-input) !important;
+#__MODAL_ID__ .fg-select,
+#__MODAL_ID__ .fg-textarea,
+#__MODAL_ID__ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]),
+#__MODAL_ID__ textarea,
+#__MODAL_ID__ select {
+  background: var(--fg-input, var(--fg-card)) !important;
+  background-color: var(--fg-input, var(--fg-card)) !important;
+  color: var(--fg-text) !important;
+  -webkit-text-fill-color: var(--fg-text) !important;
+  caret-color: var(--fg-text) !important;
+}
+#__MODAL_ID__ :is(input,textarea)::placeholder {
+  color: var(--fg-muted) !important;
+  -webkit-text-fill-color: var(--fg-muted) !important;
+  opacity: .82;
 }
 #__MODAL_ID__ .fg-tabs {
   background: var(--fg-card-soft) !important;

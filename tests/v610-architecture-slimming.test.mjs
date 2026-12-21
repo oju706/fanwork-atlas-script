@@ -249,10 +249,15 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   for (const chunk of snsChunks) assert.ok(chunk.length && distContent.includes(chunk), '只能扣除实际内联的 SNS 模块代码');
   const snsBytes = Buffer.byteLength(snsChunks.join(''), 'utf8');
 
+  const updatesChunk = slimJsSafe(source('ui/updates.js'), { compact: true });
+  assert.ok(updatesChunk.length && distContent.includes(updatesChunk), '只能扣除实际内联的更新提醒模块代码');
+  const updatesBytes = Buffer.byteLength(updatesChunk, 'utf8');
+
   const distBytes = Buffer.byteLength(distContent, 'utf8');
-  const savedBytes = V600_BASELINE_BYTES - (distBytes - directorBytes - snsBytes);
+  const savedBytes = V600_BASELINE_BYTES - (distBytes - directorBytes - snsBytes - updatesBytes);
   assert.ok(directorBytes <= 136 * 1024, '导演台（含双核 14、23 项说明、通用精简适配、Schema v1 和样式）预算 136 KB，实际 ' + directorBytes);
   assert.ok(snsBytes <= 56 * 1024, 'SNS 完整模块（含协议、双写存储、运行时与懒注入 CSS）预算 56 KB，实际 ' + snsBytes);
+  assert.ok(updatesBytes <= 16 * 1024, '更新检查与主动提醒模块预算 16 KB，实际 ' + updatesBytes);
   assert.ok(savedBytes >= 180 * 1024, `原图鉴应较 v6.0.0 至少瘦身 180 KB，实际 ${(savedBytes / 1024).toFixed(1)} KB`);
 
   assert.match(distContent, /const\s+RE_SKIN_PAREN_GLOBAL\s*=/);

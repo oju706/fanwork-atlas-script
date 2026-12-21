@@ -56,6 +56,7 @@
     mountUI();
     bindEvents();
     if (isNativeBuild) mountNativeExtension();
+    if (typeof scheduleBootReleaseCheck === 'function') scheduleBootReleaseCheck();
     if (eggCfg.enabled) startEggImageObserver();
     try { if (typeof startChatu8BilingualObserver === 'function') startChatu8BilingualObserver(); } catch {}
     try { if (typeof Chatu8SnsRuntime !== 'undefined' && cfg.enableSnsReplies !== false) Chatu8SnsRuntime.start(); } catch {}
