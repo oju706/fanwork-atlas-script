@@ -871,3 +871,38 @@ test('v6.8.1 导演台生图数量加减按钮防抖合并：连点 5 次即时�
   assert.equal(saveCalls, 1, '关闭弹窗时应一次性落盘');
   assert.equal(atlas.DirectorBridge.capture().count, 12, '持久化后的生图数量应精确为 12');
 });
+
+test('v6.8.2 中英文 11 色瞳色解析、DNA/正文提取与智能推荐发色+瞳色精准优先匹配', async t => {
+  const { atlas, W, key } = fixture(t);
+  assert.ok(W.eyeMaskOf('绿瞳') > 0);
+  assert.ok(W.eyeMaskOf('亮粉色竖瞳') > 0);
+  assert.equal(W.eyeMaskOf('异色瞳'), 1 << 24);
+  assert.equal(W.eyeMaskOf('蓝瞳'), 1 << 14);
+  assert.ok(W.eyeMaskOf('amber') > 0);
+  assert.equal(W.eyeMaskOf('红发黑裙'), 0, '非瞳色词不应误判为瞳色');
+
+  // 构造 10 名紫发女角，其中仅第 1 名为红瞳，其余为蓝瞳
+  const recs = Array.from({ length: 10 }, (_, i) => {
+    const eyeTag = i === 0 ? 'red_eyes' : 'blue_eyes';
+    const text = `角色的tag是eye_actor_${i}，作品名是eye_work_${i}。角色的外貌tag是purple_hair, ${eyeTag}。角色性别：女。`;
+    return ['瞳测试' + i, ['瞳测试' + i], [], text, 0, 0, 'eye_actor_' + i, 'eye_work_' + i, 'cid_eye_' + i];
+  });
+  atlas.buildIndex({ volumes: ['瞳测试'], version: 'v682-eye', outfits: [], records: recs });
+
+  // 1) 通过 DNA 中文头部DNA「紫发、绯红竖瞳」提取性别/发色/瞳色
+  const hints = W.getRoleTraitHints(
+    W.createRole({ genderHint: '女' }),
+    { 头部DNA: '紫发、绯红竖瞳' },
+  );
+  assert.ok(hints.genderMask === 1 && hints.hairMask > 0 && hints.eyeMask > 0);
+  const smart = await W.sampleCastingCandidates({
+    chatKey: key, seedKey: '绯瞳角色', genderMask: hints.genderMask, hairMask: hints.hairMask, eyeMask: hints.eyeMask, limit: 8,
+  });
+  assert.equal(smart[0].cid, 'cid_eye_0', '性别+发色+红瞳全中候选必须排在智能推荐首位');
+
+  // 2) 无 DNA 时直接从正文「{紫月}(银紫长发、红瞳)「你好」」提取中文瞳色并精准置顶
+  const payload = await W.buildWardrobeRelayPayloadAsync({
+    chatKey: key, scanText: '{紫月}(紫发红瞳的少女)「你好」', dnaRecords: null,
+  });
+  assert.match(payload.entryText, /#C01 \| 0\.8::eye_actor_0, eye_work_0::/);
+});

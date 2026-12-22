@@ -42,7 +42,7 @@
         identityMode: 'auto', castStatus: 'pending', boundCanonCid: '', castingPrimaryCid: '', castingSecondaryCid: '',
         rerollNonce: 0, keepSkinTraits: false, outfitOverride: 'follow', hardLockOutfit: false,
         basePrompt: '', eroticPrompt: '', eroticBaseHash: '', eroticDirty: false, swimsuitPrompt: '', swimsuitDirty: false,
-        lastSeenFloor: 0, genderHint: '', hairHint: '', ...patch,
+        lastSeenFloor: 0, genderHint: '', hairHint: '', eyeHint: '', ...patch,
       };
     }
 
@@ -207,6 +207,7 @@
     const HAIR_KEYS = ['black', 'brown', 'blonde', 'white', 'blue', 'pink', 'red', 'purple', 'green', 'orange', 'multicolored'];
     const HAIR_CN = ['黑', '棕褐栗茶', '金黄', '白银灰', '蓝青', '粉', '红赤', '紫', '绿', '橙', '彩'];
     const EYE_KEYS = ['blue', 'brown', 'red', 'green', 'purple', 'gold', 'black', 'pink', 'grey', 'orange', 'heterochromia'];
+    const EYE_CN = ['蓝青', '棕褐茶', '红赤绯血', '绿翠碧', '紫堇', '金黄琥', '黑墨', '粉桃玫', '灰银', '橙橘', '异双'];
     const workAt = i => recordWorkTag[i] || records[i]?.[7] || '';
     const postsAt = i => (recordPosts && i < recordPosts.length) ? recordPosts[i] : 0;
     function traitAt(i) {
@@ -236,6 +237,34 @@
       return bits;
     }
 
+    function extractChineseEye(text) {
+      const s = String(text || '');
+      const hetero = s.match(/(?:异色瞳|双色瞳|异瞳|阴阳眼)/);
+      if (hetero) return hetero[0];
+      return s.match(/(?:浅|深|淡|亮|暗|冰|血|鲜|翠|碧|琥珀)?[蓝青棕褐茶红赤绯血绿翠碧紫堇金黄琥黑墨粉桃玫灰银橙橘](?:色|珀)?(?:竖|圆|猫|狐|双)?(?:瞳|眸|眼)/)?.[0] || '';
+    }
+
+    function eyeMaskOf(value) {
+      const text = String(value || '').trim().toLowerCase();
+      if (!text) return 0;
+      let bits = extractCharTraits(text) & EYE_MASK;
+      for (const part of text.split(/[,，、/|+]/)) {
+        const color = part.trim();
+        if (!color) continue;
+        if (/^(?:heterochromia|异色瞳|双色瞳|异瞳|阴阳眼|异色|双色)$/i.test(color)) {
+          bits |= EYE_BITS[10][0];
+          continue;
+        }
+        if (/^[a-z-]+$/.test(color)) bits |= extractCharTraits(color + ' eyes') & EYE_MASK;
+        const cn = color.match(/^(?:浅|深|淡|亮|暗|冰|血|鲜)?([蓝青棕褐茶红赤绯血绿翠碧紫堇金黄琥黑墨粉桃玫灰银橙橘])(?:色|珀)?(?:竖|圆|猫|狐|双)?(?:瞳|眸|眼|眼睛)?$/);
+        if (cn) {
+          const idx = EYE_CN.findIndex(chars => chars.includes(cn[1]));
+          if (idx >= 0) bits |= EYE_BITS[idx][0];
+        }
+      }
+      return bits;
+    }
+
     function dnaAliases(rec) {
       if (!rec || typeof rec !== 'object') return [];
       const raw = rec['别称'] || rec.aliases || rec.alias || '';
@@ -259,11 +288,23 @@
       const hair = rec.hairColor || rec.hair || rec.hairHint || rec['发色'] || core['发色'] ||
         String(core).match(/发色\s*\{([^}]*)\}/)?.[1] ||
         String(head + ' ' + look).match(/[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩]色?(?:长|短)?发/)?.[0] || '';
+      const eye = rec.eyeColor || rec.eyes || rec.eyeHint || rec['瞳色'] || rec['眼色'] || core['瞳色'] ||
+        String(core).match(/(?:瞳色|眼色)\s*\{([^}]*)\}/)?.[1] ||
+        extractChineseEye(head + ' ' + look);
       const appearance = [rec['外貌串'], rec.appearance, head, upper, lower, look].filter(Boolean).join(', ');
       const gender = genderMaskOf(rec['性别/年龄'] || rec['性别'] || rec.gender || rec.genderHint ||
         appearance.match(/\b(girl|boy|female|male)\b/i)?.[1]);
       const trait = extractCharTraits(String(core) + ', ' + appearance);
-      return gender | (hairMaskOf(hair) || (trait & HAIR_MASK)) | (trait & EYE_MASK);
+      return gender | (hairMaskOf(hair) || (trait & HAIR_MASK)) | (eyeMaskOf(eye) || (trait & EYE_MASK));
+    }
+
+    function getRoleTraitHints(role = null, dna = null) {
+      const trait = dnaTraits(dna);
+      return {
+        genderMask: genderMaskOf(role?.genderHint) || (trait & 3),
+        hairMask: hairMaskOf(role?.hairHint) || (trait & HAIR_MASK),
+        eyeMask: eyeMaskOf(role?.eyeHint) || (trait & EYE_MASK),
+      };
     }
 
     function readChatu8DnaRecords(stCtx = stAdapter.getContext()) {
@@ -615,7 +656,9 @@
           role.castingPrimaryCid = '';
           const [next] = pickIndices(store, {
             greenlightHits: reserved, seedKey: name, rerollNonce: ++role.rerollNonce,
-            genderMask: (trait & 3) || genderMaskOf(role.genderHint), hairMask: (trait & HAIR_MASK) || hairMaskOf(role.hairHint),
+            genderMask: (trait & 3) || genderMaskOf(role.genderHint),
+            hairMask: (trait & HAIR_MASK) || hairMaskOf(role.hairHint),
+            eyeMask: (trait & EYE_MASK) || eyeMaskOf(role.eyeHint),
           }, true);
           role.castingPrimaryCid = recordIds[next] || '';
           role.castStatus = role.castingPrimaryCid ? 'bound' : 'pending';
@@ -696,12 +739,13 @@
         const role = store.roles[name];
         const trait = dnaTraits(dna?.[name]);
         const start = text.indexOf(name);
-        const local = start < 0 ? '' : text.slice(Math.max(0, start - 12), start + name.length + 18);
+        const local = start < 0 ? '' : text.slice(Math.max(0, start - 20), start + name.length + 36);
         const chineseHair = local.match(/[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩]色?(?:长|短)?发/)?.[0];
+        const chineseEye = extractChineseEye(local);
         const g = local.match(/(女|男)(?:性|生|孩|人|子|士|角)/)?.[1];
         genderMask |= genderMaskOf(role?.genderHint) || (trait & 3) || genderMaskOf(g);
         hairMask |= hairMaskOf(role?.hairHint) || (trait & HAIR_MASK) || hairMaskOf(chineseHair);
-        eyeMask |= trait & EYE_MASK;
+        eyeMask |= eyeMaskOf(role?.eyeHint) || (trait & EYE_MASK) || eyeMaskOf(chineseEye);
         nonces.push(role?.rerollNonce || 0);
       }
       return { genderMask, hairMask, eyeMask, seedKey: names.join('|') || 'manual', rerollNonce: nonces.join(',') || 0 };
@@ -990,7 +1034,7 @@
 
     return {
       getConfig, updateConfig, createRole, createChatStore, loadChatStore, saveChatStore, onChatChanged, closeDb, getRecentCastLru,
-      captureCandidateMap, setRoleCanonicalCid, bindRoleSkin, resolveBoundCanonHits,
+      captureCandidateMap, setRoleCanonicalCid, bindRoleSkin, resolveBoundCanonHits, eyeMaskOf, getRoleTraitHints,
       buildCastingExclusionSets, evictCollidingOcSkinsWhenCanonArrives, filterGreenlightHits,
       sampleCastingCandidates, queryCastingCatalog, readChatu8DnaRecords, computeCoarseGarmentHash,
       detectPresentAndNewRoles, buildWardrobeRelayPayloadAsync, parseAndApplyWardrobeSave,
