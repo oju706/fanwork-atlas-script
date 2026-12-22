@@ -171,6 +171,7 @@
         const p = sns.poster;
         const metaBar = elText(doc, 'div', 'sns-meta');
         const left = elText(doc, 'span', 'sns-poster');
+        if (card.isBonusEgg) left.appendChild(elText(doc, 'span', 'sns-bonus-pill', '🎲 番外特典'));
         left.appendChild(elText(doc, 'span', 'sns-name', p.name));
         if (p.verified) left.appendChild(createBlueVIcon(doc));
         if (p.handle) left.appendChild(elText(doc, 'span', 'sns-handle', p.handle));
@@ -501,6 +502,7 @@
         sceneDigest: b.sceneDigest || '',
         anchorDigest: b.anchorDigest,
         size: b.size,
+        isBonusEgg: Boolean(b.isBonusEgg),
         theme: '',
         skinOverride: '',
         timeOverride: '',

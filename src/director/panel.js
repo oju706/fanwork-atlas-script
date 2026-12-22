@@ -25,7 +25,8 @@
     const quick = modal.querySelector('#fg_status_director_quick');
     const pane = modal.querySelector('#fg_pane_director');
     const quickFeedback = modal.querySelector('#fg_director_quick_feedback');
-    const { MODES, POLAROID_TIERS, SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS, capabilities, buildMixVariablesAndPreview } = DirectorDualCore;
+    const { MODES, POLAROID_TIERS, FOLIO_LAYOUT_TIERS, EGG_INTERACT_TIERS, EGG_ROTATION_POOL,
+      SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS, capabilities, buildMixVariablesAndPreview } = DirectorDualCore;
     const { HELP_CATALOG, HELP_INDEX_MAP, buildLiveHelpHint } = DirectorHelp;
     const GENERIC_COUNT_CHIPS = ['1', '2', '3', '3-4'];
     const button = (action, value, label, attrs = '') =>
@@ -141,8 +142,16 @@
               ${button(kind, '', '', `aria-label="${label}" data-dir-text="${kind}"`)}
             </div>`).join('')}
             <div class="fg-dir-top fg-dir-divider" data-dir-show="eggCount" hidden>
-              <div class="fg-dir-row"><b>🎁 彩蛋数量</b><span>1–5 张 · 同步注入</span></div>
+              <div class="fg-dir-row"><b>🎁 彩蛋数量</b>${question('ctrl_egg_count')}<span>1–5 张 · 同步注入</span></div>
               ${stepper('eggCount', '彩蛋数量')}
+            </div>
+            <div class="fg-dir-divider" data-dir-show="eggMode" hidden>
+              <div class="fg-dir-row"><b>🎁 彩蛋互动</b>${question('ctrl_egg_mode')}<span class="fg-dir-badge" data-dir-show="eggRotBadge" data-dir-text="eggRotText" hidden></span></div>
+              <div class="fg-dir-egg-tiers">${EGG_INTERACT_TIERS.map(t => button('eggMode', t.key, t.label, `title="${t.toast}"`)).join('')}</div>
+            </div>
+            <div class="fg-dir-divider" data-dir-show="folioLayout" hidden>
+              <div class="fg-dir-row"><b>✒️ 手札版式</b>${question('ctrl_folio_layout')}</div>
+              <div class="fg-dir-pol-tiers">${FOLIO_LAYOUT_TIERS.map(t => button('folioLayout', t.key, t.label, `title="${t.toast}"`)).join('')}</div>
             </div>
             <div class="fg-dir-divider" data-dir-show="polaroidStyle" hidden>
               <div class="fg-dir-row"><b>📸 拍立得款式</b>${question('ctrl_polaroid')}<span class="fg-dir-badge" data-dir-show="polCustom" hidden>自定义风味</span></div>
@@ -384,8 +393,9 @@
         collapse.setAttribute('aria-label', collapsed ? '展开预设快捷卡' : '收起预设快捷卡');
       }
       const genCountCtrl = isGen ? (view.controls || []).find(c => c.kind === 'count' && !c.isEggCount) : null;
-      const cap = isDual ? capabilities(gen) : { magazine: false, mix: false, polaroidStyle: false, tweet: false, folio: false };
+      const cap = isDual ? capabilities(gen) : { magazine: false, mix: false, polaroidStyle: false, tweet: false, folio: false, folioLayout: false, eggInteract: false, v17: false };
       const bubMuted = isDual && cap.polaroidStyle && mode === '单格_拍立得' && view.polaroidStyle === '纯净无字' && view.bubble === '开';
+      const eggRotOn = isDual && cap.eggInteract && view.egg === '开' && Boolean(cfg.directorEggAutoRotate);
       const show = {
         dualOnly: isDual || !connected,
         genOnly: isGen,
@@ -400,7 +410,10 @@
         单格: isDual && !manga,
         多格: isDual && manga,
         climax: isDual && manga && climax !== null,
-        eggCount: isDual && view.eggCount !== null && view.eggCount !== undefined,
+        eggCount: isDual && view.eggCount !== null && view.eggCount !== undefined && view.egg === '开',
+        eggMode: isDual && cap.eggInteract && view.egg === '开',
+        eggRotBadge: eggRotOn,
+        folioLayout: isDual && cap.folioLayout,
         polaroidStyle: isDual && cap.polaroidStyle,
         polCustom: isDual && Boolean(view.polaroidCustom),
         bubMuted,
@@ -434,6 +447,7 @@
         description: meta ? meta.short + ' · ' + meta.desc : '',
         bubble: isDual ? (view.bubble === '开' ? '已开启' : '已关闭') : '',
         egg: isDual ? (view.egg === '开' ? '已开启' : '已关闭') : '',
+        eggRotText: eggRotOn ? `轮抽中 · ${view.eggMode || EGG_ROTATION_POOL[cfg.directorEggRotIdx || 0]}` : '',
         atlasEgg: '图鉴彩蛋注入 · ' + (eggCfg.enabled ? '已开启' : '未开启'),
       };
       if (isDual && mix) {
@@ -470,6 +484,8 @@
           if (kind === 'mode') selected = mode === value;
           if (kind === 'bubble' || kind === 'egg') selected = view[kind] === '开';
           if (kind === 'polaroid') selected = view.polaroidStyle === value;
+          if (kind === 'folioLayout') selected = view.folioLayout === value;
+          if (kind === 'eggMode') selected = cfg.directorEggAutoRotate ? value === '自动轮抽' : view.eggMode === value;
           if (kind === 'count') selected = count === Number(value);
           if (kind === 'step') {
             const isCount = dirNumber === 'count';
@@ -577,6 +593,21 @@
         if (rail) rail.scrollLeft = 0;
       } else if (kind === 'step') {
         apply({ kind: dirNumber, value: view[dirNumber] + Number(value) });
+      } else if (kind === 'eggMode') {
+        if (value === '自动轮抽') {
+          const already = Boolean(cfg.directorEggAutoRotate);
+          cfg.directorEggAutoRotate = true;
+          cfg.directorEggRotIdx = ((cfg.directorEggRotIdx || 0) + (already ? 1 : 0)) % EGG_ROTATION_POOL.length;
+          saveCfgDebounced();
+          const picked = EGG_ROTATION_POOL[cfg.directorEggRotIdx];
+          const res = DirectorBridge.commit(view, { kind: 'eggMode', value: picked });
+          sync(res.view);
+          flash(res.ok ? `🎲 彩蛋自动轮抽已开启（本轮预抽：${picked}）` : res.message, !res.ok);
+        } else {
+          cfg.directorEggAutoRotate = false;
+          saveCfgDebounced();
+          apply({ kind: 'eggMode', value });
+        }
       } else {
         if (kind === 'mix' && value === 'reset' && view.custom.includes(scope) &&
             !topWin.confirm('恢复默认将替换当前轮换池的自定义配额和黑白名单，是否继续？')) return;

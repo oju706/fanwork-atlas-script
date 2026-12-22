@@ -20,6 +20,99 @@
 
     const styledHostDocs = new Set();
     const boundFolios = new WeakMap(); // container -> { cardId, boundSrc, hostEl, imgEl, mesId }
+    let edgeCanvas = null;
+
+    function sampleArtEdgePalette(imgEl) {
+      try {
+        const w = imgEl?.naturalWidth || 0;
+        const h = imgEl?.naturalHeight || 0;
+        if (!w || !h) return null;
+        const doc = imgEl.ownerDocument || topDoc;
+        if (!edgeCanvas || edgeCanvas.ownerDocument !== doc) {
+          edgeCanvas = doc.createElement('canvas');
+          edgeCanvas.width = 4;
+          edgeCanvas.height = 2;
+        }
+        const c2 = edgeCanvas.getContext?.('2d', { willReadFrequently: true });
+        if (!c2) return null;
+        const padX = Math.max(1, Math.min(8, Math.floor(w * 0.02)));
+        const padY = Math.max(1, Math.min(8, Math.floor(h * 0.02)));
+        // 第一行：上/左/右/左上中四点估算整体边缘主色；第二行：底边三点+右下点估算底部签条底色
+        const pts = [
+          [Math.floor(w * 0.5), padY, 0, 0],
+          [padX, Math.floor(h * 0.5), 1, 0],
+          [Math.max(0, w - 1 - padX), Math.floor(h * 0.5), 2, 0],
+          [Math.floor(w * 0.25), padY, 3, 0],
+          [Math.floor(w * 0.2), Math.max(0, h - 1 - padY), 0, 1],
+          [Math.floor(w * 0.5), Math.max(0, h - 1 - padY), 1, 1],
+          [Math.floor(w * 0.8), Math.max(0, h - 1 - padY), 2, 1],
+          [Math.max(0, w - 1 - padX), Math.max(0, h - 1 - padY), 3, 1],
+        ];
+        for (const [sx, sy, dx, dy] of pts) c2.drawImage(imgEl, sx, sy, 1, 1, dx, dy, 1, 1);
+        const d = c2.getImageData(0, 0, 4, 2).data;
+        const avg = (from, to) => {
+          let r = 0, g = 0, b = 0, n = 0;
+          for (let i = from; i < to; i++) {
+            const o = i * 4;
+            if (d[o + 3] < 16) continue;
+            r += d[o]; g += d[o + 1]; b += d[o + 2]; n++;
+          }
+          if (!n) return null;
+          r = Math.round(r / n); g = Math.round(g / n); b = Math.round(b / n);
+          const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          return { r, g, b, lum };
+        };
+        const edge = avg(0, 8);
+        const foot = avg(4, 8) || edge;
+        if (!edge || !foot) return null;
+        return { edge, foot, isLightEdge: edge.lum >= 158, isLightFoot: foot.lum >= 152 };
+      } catch {
+        edgeCanvas = null;
+        return null;
+      }
+    }
+
+    function applyAdaptiveArtColors(artSheet, pal) {
+      if (!artSheet || !pal) return;
+      const { edge, foot, isLightEdge, isLightFoot } = pal;
+      const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
+      const eR = edge.r, eG = edge.g, eB = edge.b;
+      const fR = foot.r, fG = foot.g, fB = foot.b;
+      artSheet.classList.toggle('art-tone-light', isLightEdge);
+      artSheet.classList.toggle('art-foot-light', isLightFoot);
+      artSheet.style.setProperty('--art-bg', `rgb(${eR},${eG},${eB})`);
+      artSheet.style.setProperty('--mt-edge-tint', `rgba(${eR},${eG},${eB},${isLightEdge ? 0.55 : 0.48})`);
+      artSheet.style.setProperty(
+        '--mt-auto-line',
+        isLightEdge
+          ? `rgba(${clamp(eR * 0.52)},${clamp(eG * 0.48)},${clamp(eB * 0.44)},0.34)`
+          : `rgba(${clamp(eR + 95)},${clamp(eG + 95)},${clamp(eB + 95)},0.36)`,
+      );
+      artSheet.style.setProperty(
+        '--mt-auto-corner',
+        isLightEdge
+          ? `rgba(${clamp(eR * 0.42)},${clamp(eG * 0.36)},${clamp(eB * 0.32)},0.74)`
+          : `rgba(${clamp(eR + 130)},${clamp(eG + 125)},${clamp(eB + 115)},0.82)`,
+      );
+      artSheet.style.setProperty(
+        '--mt-auto-foot',
+        isLightFoot
+          ? `rgba(${fR},${fG},${fB},0.84)`
+          : `rgba(${clamp(fR * 0.45)},${clamp(fG * 0.45)},${clamp(fB * 0.48)},0.82)`,
+      );
+      artSheet.style.setProperty(
+        '--mt-auto-foot-mid',
+        isLightFoot
+          ? `rgba(${fR},${fG},${fB},0.34)`
+          : `rgba(${clamp(fR * 0.45)},${clamp(fG * 0.45)},${clamp(fB * 0.48)},0.24)`,
+      );
+      artSheet.style.setProperty(
+        '--mt-auto-foot-fg',
+        isLightFoot
+          ? `rgb(${clamp(fR * 0.24)},${clamp(fG * 0.2)},${clamp(fB * 0.18)})`
+          : 'rgba(255,250,246,0.95)',
+      );
+    }
 
     function escHtml(str) {
       return String(str ?? '')
@@ -83,6 +176,7 @@
       let isLandscape = opts.orient ? (opts.orient === 'landscape') : (Chatu8SnsProtocol.parseOrientFromSize(sizeStr) === 'landscape');
       let page = 1;
       let savedRecId = '';
+      let sampledArtPalette = null;
 
       const wrap = doc.createElement('div');
       wrap.className = 'zhj-folio-wrap';
@@ -95,11 +189,16 @@
       function renderInner() {
         const meta = SKIN_MAP.get(curSkin) || SKIN_META[0];
         const isDeco = DECO_SKINS.has(curSkin);
+        const isLetter = folioData.layout === 'letter' && Array.isArray(folioData.letterParas) && folioData.letterParas.length > 0;
+        const isBonus = Boolean(opts.isBonusEgg);
         syncWrapClasses();
         const timeText = curTime.trim();
-        const codeHtml = folioData.code ? `<span class="cov-code">${escHtml(folioData.code)}</span>` : '<span></span>';
+        const bonusHtml = isBonus ? '<span class="cov-bonus-pill">🎲 番外特典</span>' : '';
+        const codeHtml = `<span class="cov-top-l">${folioData.code ? `<span class="cov-code">${escHtml(folioData.code)}</span>` : ''}${bonusHtml}</span>`;
         const timeHtml = `<span class="cov-time" data-editable-time="1" title="点击修改情境时间"${timeText ? '' : ' hidden'}>${escHtml(timeText)}</span>`;
         const stampBadge = folioData.stamp ? `<span class="cov-emblem">${escHtml(folioData.stamp)}</span>` : '';
+        const coverHintText = isLetter ? '整页连贯信笺 · 点右侧拆阅 ➔' : '轻点右侧掀开 ▸';
+        const p3Short = isLetter ? '信笺' : '手记';
 
         const coverHtml = isDeco
           ? `<div class="print">
@@ -110,9 +209,9 @@
                   <h3 class="cov-title">${escHtml(folioData.title)}</h3>
                   ${folioData.author ? `<div class="cov-author">${escHtml(folioData.author)}</div>` : ''}
                 </div>
-                <div class="cov-hint">轻点右侧掀开 ▸</div>
+                <div class="cov-hint">${coverHintText}</div>
               </div>
-              <div class="deco-stamp">${meta.stampL}<span>${escHtml(timeText || meta.stampR)}</span></div>
+              <div class="deco-stamp">${meta.stampL}<span>${escHtml(folioData.stamp || meta.stampR)}</span></div>
             </div>`
           : `<div class="cov-classic">
               <div class="cov-frame"></div>
@@ -123,32 +222,42 @@
                 <div class="cov-rule"></div>
                 ${folioData.author ? `<div class="cov-author">${escHtml(folioData.author)}</div>` : ''}
               </div>
-              <div class="cov-foot"><span class="cov-hint">轻点右侧掀开 ▸</span>${stampBadge}</div>
+              <div class="cov-foot"><span class="cov-hint">${coverHintText}</span>${stampBadge}</div>
             </div>`;
 
-        const artHtml = isDeco
-          ? `<div class="print">
-              <div class="view" style="overflow:hidden;"><img class="art-img-full" src="${escHtml(imgSrc)}" alt="${escHtml(folioData.title)}"/></div>
-              <div class="deco-stamp">${meta.stampL}<span>◂ 封面 / 手记 ▸</span></div>
-            </div>`
-          : `<img class="art-img-full" src="${escHtml(imgSrc)}" alt="${escHtml(folioData.title)}"/><span class="art-pill">◂ 封面 · 手记 ▸</span>`;
+        const artFootLeft = isDeco ? meta.stampL : (folioData.code ? `<span class="art-code">${escHtml(folioData.code)}</span>` : '<span></span>');
+        const artHtml = `<img class="art-img-full" src="${escHtml(imgSrc)}" alt="${escHtml(folioData.title)}"/><div class="art-mount" aria-hidden="true"></div><div class="art-foot">${artFootLeft}<span class="art-nav-hint">◂ 封面 · ${p3Short} ▸</span></div>`;
 
-        const upperHtml = (folioData.upperParas || []).map(p => `<p>${formatFolioInlineMarkup(p)}</p>`).join('');
-        const lowerHtml = (folioData.lowerParas || []).map(p => `<p>${formatFolioInlineMarkup(p)}</p>`).join('');
-        const essayHtml = `
-          <div class="essay-head"><span>${escHtml(folioData.code || 'FOLIO')}</span><span class="cov-time" data-editable-time="1" title="点击修改情境时间"${timeText ? '' : ' hidden'}>${escHtml(timeText)} ✎</span></div>
-          ${upperHtml ? `<div class="essay-leaf essay-upper"><div class="essay-sub">${escHtml(folioData.upperSub)}</div>${upperHtml}</div>` : ''}
-          ${lowerHtml ? `<div class="essay-leaf essay-lower"><div class="essay-sub">${escHtml(folioData.lowerSub)}</div>${lowerHtml}</div>` : ''}
-          ${(folioData.ps || folioData.stamp) ? `<div class="essay-foot"><div class="essay-ps">${escHtml(folioData.ps)}</div>${folioData.stamp ? `<div class="essay-stamp">${escHtml(folioData.stamp)}</div>` : ''}</div>` : ''}`;
+        let essayHtml = '';
+        if (isLetter) {
+          const letterBodyHtml = folioData.letterParas.map(p => `<p>${formatFolioInlineMarkup(p)}</p>`).join('');
+          const signName = folioData.signName || folioData.author || '';
+          const hasFoot = Boolean(folioData.ps || signName || folioData.stamp);
+          essayHtml = `
+            <div class="letter-top">
+              <div class="letter-head"><span>${escHtml(folioData.code || 'LETTER')}</span><span class="cov-time" data-editable-time="1" title="点击修改情境时间"${timeText ? '' : ' hidden'}>${escHtml(timeText)} ✎</span></div>
+              <h4 class="letter-title">${escHtml(folioData.title)}</h4>
+              <div class="letter-body">${letterBodyHtml}</div>
+            </div>
+            ${hasFoot ? `<div class="letter-foot"><div class="letter-ps">${escHtml(folioData.ps)}</div><div class="letter-sign-box">${signName ? `<span class="letter-sign">${escHtml(signName)}</span>` : ''}${folioData.stamp ? `<span class="essay-stamp letter-stamp">${escHtml(folioData.stamp)}</span>` : ''}</div></div>` : ''}`;
+        } else {
+          const upperHtml = (folioData.upperParas || []).map(p => `<p>${formatFolioInlineMarkup(p)}</p>`).join('');
+          const lowerHtml = (folioData.lowerParas || []).map(p => `<p>${formatFolioInlineMarkup(p)}</p>`).join('');
+          essayHtml = `
+            <div class="essay-head"><span>${escHtml(folioData.code || 'FOLIO')}</span><span class="cov-time" data-editable-time="1" title="点击修改情境时间"${timeText ? '' : ' hidden'}>${escHtml(timeText)} ✎</span></div>
+            ${upperHtml ? `<div class="essay-leaf essay-upper"><div class="essay-sub">${escHtml(folioData.upperSub)}</div>${upperHtml}</div>` : ''}
+            ${lowerHtml ? `<div class="essay-leaf essay-lower"><div class="essay-sub">${escHtml(folioData.lowerSub)}</div>${lowerHtml}</div>` : ''}
+            ${(folioData.ps || folioData.stamp) ? `<div class="essay-foot"><div class="essay-ps">${escHtml(folioData.ps)}</div>${folioData.stamp ? `<div class="essay-stamp">${escHtml(folioData.stamp)}</div>` : ''}</div>` : ''}`;
+        }
 
-        const pageLabels = ['1/3 封面', '2/3 原画', '3/3 手记'];
+        const pageLabels = ['1/3 封面', '2/3 原画', `3/3 ${p3Short}`];
         wrap.innerHTML = `
           <div class="zhj-folio-cradle">
             <div class="zhj-folio-stage">
               <img class="zhj-folio-sizer" src="${escHtml(imgSrc)}" alt="" aria-hidden="true"/>
               <div class="zhj-folio-sheet zhj-sheet-cover${page >= 2 ? ' is-turned' : ''}">${coverHtml}</div>
               <div class="zhj-folio-sheet zhj-sheet-art${page >= 3 ? ' is-turned' : ''}">${artHtml}</div>
-              <div class="zhj-folio-sheet zhj-sheet-essay">${essayHtml}</div>
+              <div class="zhj-folio-sheet zhj-sheet-essay${isLetter ? ' is-letter' : ''}">${essayHtml}</div>
             </div>
           </div>
           <div class="fg-folio-bar">
@@ -178,11 +287,14 @@
         const dots = wrap.querySelectorAll('.fg-folio-dot');
         dots.forEach((d, idx) => d.classList.toggle('on', idx + 1 === page));
         const lbl = wrap.querySelector('.fg-folio-pg-lbl');
-        if (lbl) lbl.textContent = ['1/3 封面', '2/3 原画', '3/3 手记'][page - 1];
+        const p3Short = (folioData.layout === 'letter' && Array.isArray(folioData.letterParas) && folioData.letterParas.length > 0) ? '信笺' : '手记';
+        if (lbl) lbl.textContent = ['1/3 封面', '2/3 原画', `3/3 ${p3Short}`][page - 1];
       }
 
       function bindEvents() {
         const sizer = wrap.querySelector('.zhj-folio-sizer');
+        const artSheet = wrap.querySelector('.zhj-sheet-art');
+        if (sampledArtPalette && artSheet) applyAdaptiveArtColors(artSheet, sampledArtPalette);
         if (sizer) {
           const syncOrientFromSizer = () => {
             if (!sizer.naturalWidth || !sizer.naturalHeight) return;
@@ -191,6 +303,10 @@
               isLandscape = nextLand;
               syncWrapClasses();
               if (typeof opts.onOrientDetected === 'function') opts.onOrientDetected(nextLand ? 'landscape' : 'portrait');
+            }
+            if (!sampledArtPalette) {
+              sampledArtPalette = sampleArtEdgePalette(sizer);
+              if (sampledArtPalette && artSheet) applyAdaptiveArtColors(artSheet, sampledArtPalette);
             }
           };
           if (sizer.complete && sizer.naturalWidth) syncOrientFromSizer();
@@ -354,6 +470,7 @@
       const hostEl = buildFolioCardElement(doc, imgSrc, card.size, card.folio, {
         cardId: card.id,
         orient,
+        isBonusEgg: Boolean(card.isBonusEgg),
         skinOverride: card.skinOverride || '',
         timeOverride: card.timeOverride || '',
         onOrientDetected(nextOrient) {
@@ -534,6 +651,7 @@
 
     return {
       SKIN_META,
+      sampleArtEdgePalette,
       formatFolioInlineMarkup,
       buildFolioCardElement,
       mountFolioOnContainer,

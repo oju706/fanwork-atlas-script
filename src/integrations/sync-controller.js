@@ -325,7 +325,17 @@
           scheduleSync(200, '收到AI回复');
         }
         if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
+        if (!events.GENERATION_ENDED && typeof DirectorBridge !== 'undefined') {
+          try { DirectorBridge.rotateEggFrontendIfAuto?.(); } catch {}
+        }
       });
+      if (events.GENERATION_ENDED) {
+        listen(events.GENERATION_ENDED, () => {
+          if (typeof DirectorBridge !== 'undefined') {
+            try { DirectorBridge.rotateEggFrontendIfAuto?.(); } catch {}
+          }
+        });
+      }
       listen(events.MESSAGE_SENT, () => {
         if (cfg.scanRole === 'all') scheduleSync(200, '发送消息');
         if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('发送消息');

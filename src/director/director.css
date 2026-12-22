@@ -130,8 +130,10 @@
 #__MODAL_ID__ .fg-dir-pool [aria-pressed]::before {content:"+"}
 #__MODAL_ID__ .fg-dir-pool [aria-pressed="true"]::before {content:"✓"}
 #__MODAL_ID__ .fg-dir-tiers, #__MODAL_ID__ .fg-dir-pol-tiers, #__MODAL_ID__ .fg-dir-counts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:5px}
+#__MODAL_ID__ .fg-dir-egg-tiers {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:5px}
 #__MODAL_ID__ .fg-dir-counts {grid-template-columns:repeat(6,minmax(0,1fr));margin:0}
-#__MODAL_ID__ :is(.fg-dir-tiers,.fg-dir-pol-tiers,.fg-dir-counts) button {padding-inline:3px}
+#__MODAL_ID__ :is(.fg-dir-tiers,.fg-dir-pol-tiers,.fg-dir-egg-tiers,.fg-dir-counts) button {padding-inline:3px}
+@media(max-width:480px) {#__MODAL_ID__ .fg-dir-egg-tiers {grid-template-columns:repeat(3,minmax(0,1fr))}}
 #__MODAL_ID__ .fg-dir-step {display:inline-flex;gap:4px;align-items:center;flex:none;font-variant-numeric:tabular-nums}
 #__MODAL_ID__ .fg-dir-step button {width:36px;padding:0;font-size:18px}
 #__MODAL_ID__ .fg-dir-step input {width:56px;font-size:16px;padding-inline:0;appearance:textfield;cursor:text}

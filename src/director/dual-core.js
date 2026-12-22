@@ -1,11 +1,13 @@
-  // pri 双核 4–9、14 与 15。目录、配额文本、拍立得三档、手札双栖与门控语义对齐导演台 v2.5。计算阶段不改动宿主对象。
+  // pri 双核 4–9、14、15 与 17。目录、配额文本、拍立得三档、手札/整页信笺版式、彩蛋互动5档与门控语义对齐导演台 v2.7。计算阶段不改动宿主对象。
   const DirectorDualCore = (() => {
     const SV_OPEN = '{@' + 'setvar::';
     const SV_CLOSE = '@}';
     const REQUIRED_DUAL_VARS = ['引擎', '创作模式', '生图数量', '气泡开关', '彩蛋开关'];
     const POLAROID_FIELDS = ['拍立得风味档位', '拍立得导演风味说明', '拍立得正向风味Tag', '拍立得轮换文字指令', '拍立得负面追加Tag'];
     const PROTOCOL_FIELDS = ['单格轮换前端附加协议', '多格轮换前端附加协议', '多格手札文字指令', '多格手札前端附加协议'];
-    const MULTILINE_FIELDS = new Set(PROTOCOL_FIELDS);
+    const FOLIO_LAYOUT_FIELDS = ['手札内页版式', '单格手札内页规则说明', '单格手札思维链提示', '单格手札前端附加协议'];
+    const EGG_MODE_FIELDS = ['彩蛋互动形态', '彩蛋形式与前端互动专规'];
+    const MULTILINE_FIELDS = new Set([...PROTOCOL_FIELDS, '单格手札内页规则说明', '单格手札前端附加协议', '彩蛋形式与前端互动专规']);
     const MODES = [
       { key: '单格_轮换', engine: '单格', group: '单格', icon: '🎲', short: '单格·定制轮换', label: '定制轮换 (可勾选种类)', desc: '自由勾选下方想参与轮换的载体种类！脚本按 4:3 等配比自动算好精确张数并封杀未勾选项' },
       { key: '单格_推文', engine: '单格', group: '单格', icon: '🐦', short: '单格·动态推文帖', label: '动态推文帖', desc: '把剧情画面做成动态推文卡片：80%高清大图 + 极简头像红心栏 + 本人营业/损友偷拍/吃瓜号三视角配文与底部互动评论流' },
@@ -29,6 +31,23 @@
       { key: '纯净无字', label: '🤍 纯无字', toast: '🤍纯净无字无涂鸦白框' },
     ];
     const POLAROID_TIER_KEYS = POLAROID_TIERS.map(t => t.key);
+
+    const FOLIO_LAYOUT_TIERS = [
+      { key: '双格手札', label: '📖 双格手札', toast: '📖上下双格反差手札（100~180字）' },
+      { key: '整页笔记', label: '✒️ 整页笔记', toast: '✒️整页连贯信笺笔记（150~350字）' },
+      { key: '交替混排', label: '🔀 交替混排', toast: '🔀同轮交替输出双格手札与整页信笺笔记' },
+    ];
+    const FOLIO_LAYOUT_KEYS = FOLIO_LAYOUT_TIERS.map(t => t.key);
+
+    const EGG_INTERACT_TIERS = [
+      { key: '纯画作', label: '🖼️ 纯图', toast: '🖼️纯画作彩蛋（无附加前端块）' },
+      { key: '番外推文', label: '📱 推文', toast: '📱平行番外动态推文+角色评论楼' },
+      { key: '双格手札', label: '📖 手札', toast: '📖平行番外三页双格反差手札' },
+      { key: '整页笔记', label: '✒️ 笔记', toast: '✒️平行番外150~350字整页信笺笔记' },
+      { key: '自动轮抽', label: '🎲 轮抽', toast: '🎲每轮自动单选轮抽（推文/手札/笔记）' },
+    ];
+    const CONCRETE_EGG_MODES = ['纯画作', '番外推文', '双格手札', '整页笔记'];
+    const EGG_ROTATION_POOL = ['整页笔记', '番外推文', '双格手札'];
 
     const CLASSIC_SINGLE_IDS = ['polaroid', 'postcard', 'movie', 'adv', 'magazine', 'funframe'];
     const SINGLE_MIX_COMMON_TAIL = [
@@ -77,6 +96,9 @@
         polaroidStyle: gen >= 14,
         tweet: gen >= 14,
         folio: gen >= 15,
+        folioLayout: gen >= 17,
+        eggInteract: gen >= 17,
+        v17: gen >= 17,
       };
     }
 
@@ -153,39 +175,175 @@
       };
     }
 
-    function buildSingleProtocolVars(mix, bubbleFlag = '开', activeMode = '单格_轮换') {
-      const isBubOn = bubbleFlag !== '关';
-      if (activeMode === '单格_推文') {
+    function buildFolioLayoutTemplates(layoutKey) {
+      const skins = 'note/wax/talisman/classified/sakura/lavender/velvet';
+      const skinDesc = '题材底皮(7选1：现代日常填 note / 西幻冒险填 wax / 东方古风填 talisman / 悬疑刑侦赛博填 classified / 日系辣妹甜系大头贴填 sakura / Y2K夜色霓虹CCD填 lavender / 福利私房深夜情欲或本图分级含 nsfw/explicit 时优先填 velvet)';
+      const timeDesc = '情境时点(⚠️防穿帮铁律：仅当原文明确写出具体日期/钟点时才原样摘抄；若原文未写或已被正则过滤，严禁瞎编 X月X日 或 XX:XX，一律改写纯情境时点如 阵雨初歇的午后 或填 - 由前端隐藏)';
+
+      if (layoutKey === '整页笔记') {
         return {
+          layout: '整页笔记',
+          rule14:
+            '     - **【前端三页真掀页 `<folio_note>` 协议（当前内页版式：✒️整页连贯信笺笔记 · 150~350字一气呵成）】**：\n' +
+            '       · 开启文字时，在 `</prompts>` **之后**、`</image>` **之前**输出 5 行整页连贯信笺版 `<folio_note>`（严禁塞进 `<prompts>` 内！单行竖线 `|` 分隔，禁止写 HTML 标签；总正文严格控制在 **150~350 字**，分 2~3 段连贯写成角色私密日记、未寄出的书信、深度心理独白或观察随笔）：\n' +
+            `         1. \`@cover|${skinDesc}|编号(如 LETTER.07)|${timeDesc}|信笺笔记标题(6~18字)|执笔人署名\`\n` +
+            '         2. `@p1|60~120字第一段（起笔定格画面现场与私密契机，可用 **重点词句** 标记荧光笔划线）`\n' +
+            '         3. `@p2|60~120字第二段（铺开心理拉扯、未说出口的细节或幕后隐情）`\n' +
+            '         4. `@p3|50~110字第三段（深夜落笔余韵或藏不住的真心话，可用 ~~涂改真心话~~ 标记前端点击显影句；若前两段已满160+字且意尽可填 @p3|-）`\n' +
+            '         5. `@sign|页尾简短P.S.(无则填 -)|落款署名|2~6字方印盖章词(如 私藏未寄 / 火漆秘封 / 敕封)`',
+          cot17: '输出 150~350 字整页连贯信笺版 `<folio_note>`（@cover + @p1/@p2/@p3 连贯随笔 + @sign 落款方印）',
+          xmlBlock:
+            '<folio_note>\n' +
+            '@cover|note(或wax/talisman/classified/sakura/lavender/velvet，福利私房或高尺度分级优先velvet)|编号(如 LETTER.01)|情境时点(原文无明确日历时严禁瞎编X月X日，写如 阵雨初歇的午后 或填 -)|6~18字信笺笔记标题|执笔人署名\n' +
+            '@p1|60~120字第一段（起笔现场细节与私密契机，可用 **重点词句** 荧光划线）\n' +
+            '@p2|60~120字第二段（连贯铺开心理拉扯或幕后隐情）\n' +
+            '@p3|50~110字第三段（落笔余韵或执念，可用 ~~涂改真心话~~ 做点击显影字；总长150~350字，两段意尽可填 -）\n' +
+            '@sign|页尾简短P.S.(或填 -)|落款署名|2~6字方印词(如 私藏未寄)\n' +
+            '</folio_note>',
+          mShortHint: `@cover|底皮(${skins})|编号|防瞎编情境时点|标题|署名 + @p1/@p2/@p3 连贯150~350字信笺随笔含**划线**与~~显影心声~~ + @sign|PS|落款|印章`,
+        };
+      }
+
+      if (layoutKey === '交替混排') {
+        return {
+          layout: '交替混排',
+          rule14:
+            '     - **【前端三页真掀页 `<folio_note>` 协议（当前内页版式：🔀双格反差手札 & 150~350字整页信笺笔记 同轮交替）】**：\n' +
+            `       · 开启文字时，在 \`</prompts>\` **之后**、\`</image>\` **之前**按单双序号交替使用 \`<folio_note>\` 的两种内页版式（首行均为 \`@cover|${skinDesc}|编号|${timeDesc}|标题|署名\`）：\n` +
+            '         - **奇数张（双格反差手札 100~180字）**：接 `@upper|小标题|50~95字表面纪事` + `@lower|小标题|50~95字事后真心话含~~涂黑字~~` + `@seal|PS|印章`；\n' +
+            '         - **偶数张（整页连贯信笺笔记 150~350字）**：接 `@p1|第一段` + `@p2|第二段` + `@p3|第三段含~~显影句~~(或填-)` + `@sign|PS|落款署名|印章`！',
+          cot17: '单双张交替输出双格反差版（@upper/@lower）与 150~350字整页连贯信笺版（@p1/@p2/@p3/@sign）`<folio_note>`',
+          xmlBlock:
+            '<folio_note>\n' +
+            '@cover|note(或wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|编号|情境时点(无明确日历禁瞎编)|标题|执笔署名\n' +
+            '[奇数张写 @upper|...|50~95字 + @lower|...|50~95字 + @seal|PS|印章 ；偶数张写 @p1|... + @p2|... + @p3|...(共150~350字连贯信笺) + @sign|PS|落款|印章]\n' +
+            '</folio_note>',
+          mShortHint: `奇数手札页用 @upper/@lower/@seal 双格反差，偶数手札页用 @p1/@p2/@p3/@sign 150~350字整页信笺（首行均为 @cover|底皮(${skins})|...）`,
+        };
+      }
+
+      return {
+        layout: '双格手札',
+        rule14:
+          '     - **【前端三页真掀页 `<folio_note>` 协议（当前内页版式：📖上下双格反差手札 · 100~180字）】**：\n' +
+          '       · 开启文字时，在 `</prompts>` **之后**、`</image>` **之前**输出 4 行双格反差版 `<folio_note>`（严禁塞进 `<prompts>` 内！单行竖线 `|` 分隔，禁止写 HTML 标签）：\n' +
+          `         1. \`@cover|${skinDesc}|编号(如 NO.014)|${timeDesc}|手札封面标题(6~16字)|执笔人署名\`\n` +
+          '         2. `@upper|上半页小标题(如 P.03 · 现场观察速记)|50~95字上半页表面纪事（可用 **重点词句** 荧光笔划线）`\n' +
+          '         3. `@lower|下半页小标题(如 P.04 · 事后夹页私语)|50~95字下半页事后复盘或内心独白（可用 ~~涂黑真心话~~ 点击刮开！）`\n' +
+          '         4. `@seal|页尾简短附注PS(无则填 -)|2~6字方印盖章词(如 私藏禁阅 / 火漆秘封 / 敕封)`',
+        cot17: '输出双格反差版 `<folio_note>`（@upper 表面纪事 50~95字 + @lower 事后真心话 50~95字）',
+        xmlBlock:
+          '<folio_note>\n' +
+          '@cover|note(或wax/talisman/classified/sakura/lavender/velvet，福利私房或高尺度分级优先velvet)|编号(如 NO.01)|情境时点(原文无明确日历时严禁瞎编X月X日，写如 阵雨初歇的午后 或填 -)|6~16字手札封面标题|执笔人署名\n' +
+          '@upper|上半页小标题(如 现场观察速记)|50~95字上半页表面纪事(可用 **重点词** 荧光划线)\n' +
+          '@lower|下半页小标题(如 夹页事后私语)|50~95字下半页事后复盘或内心独白(可用 ~~涂黑真心话~~ 点击褪墨字迹)\n' +
+          '@seal|页尾简短PS(或填 -)|2~6字方印词(如 私藏禁阅 / 火漆秘封 / 敕封 / SECRET)\n' +
+          '</folio_note>',
+        mShortHint: `@cover|底皮(${skins})|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章`,
+      };
+    }
+
+    function buildEggFrontendVars(concreteEggMode, bubbleFlag = '开') {
+      const isBubOn = bubbleFlag !== '关';
+      const mode = CONCRETE_EGG_MODES.includes(concreteEggMode) ? concreteEggMode : '纯画作';
+
+      if (mode === '番外推文') {
+        const snsTail = isBubOn
+          ? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 `<sns_replies>`（1 行 `@poster|发帖角色名|@账号ID|情境时点(无明确日历禁瞎编)|点赞数|转发数` + 2~4 行 `@reply|评论角色名|@账号ID|围观该番外彩蛋画面的角色吐槽/起哄/破防评论|点赞数`）！'
+          : '当前全局文字为【关】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。';
+        return {
+          '彩蛋互动形态': '番外推文',
+          '彩蛋形式与前端互动专规':
+            '【当前彩蛋锁定：📱平行番外动态推文帖 + 角色评论盖楼（仅作用于最末位彩蛋 `<image>` 块，严禁反向改动前面正片正常图的槽位结构！）】本轮彩蛋画面统一采用社交动态帖卡片装帧：主串禁写 `solo`（改用 `solo focus, chibi inset`），竖图 `832x1216` 写 `fake phone screenshot, social network, social media post, like and retweet, chibi inset, full-screen clean minimalist white or sleek dark-mode social media post card interface, subtle red heart like icon and retweet arrows along bottom bar`（横图 `1216x832` 换 `fake screenshot, full-width widescreen desktop social media post card interface spanning edge to edge`；西幻/古风换 `full-bleed fantasy adventurer guild crystal bulletin post card interface`）；【拆槽铁律】该彩蛋的 `<character_1>` 钉在左上 `{0.130,0.085}`（横 `{0.095,0.110}`）专画发帖人 Q 版圆头像（写 `girl/boy, chibi, chibi inset, circular profile picture icon, head only, face focus` + 极简发色瞳色Q版表情，禁塞全身调用串，UC 压 `1.4::torso, upper body, full body, breasts, arms, hands::, text`），`<character_2+>` 钉在 `{0.500,0.575}` 用正比角色 100% 忠实还原抽到的绿灯彩蛋词条画面（保原尺度/姿态/服装，UC 必加 `1.4::chibi, chibi inset::, speech bubble, text, comment section`）；' + snsTail,
+        };
+      }
+
+      if (mode === '双格手札') {
+        const folioTail = isBubOn
+          ? '画内底边仅签 `4~10` 字零引号短题（全员 UC 加 `speech bubble`），并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 4 行双格反差 `<folio_note>`：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|BONUS.01|情境时点(无明确日历禁瞎编，写如 零点落幕后 或填 -)|6~16字番外手札标题|执笔署名\n@upper|番外现场速记|50~95字平行番外表面经过或嘴硬纪事(可用 **重点划线**)\n@lower|暗格夹页私语|50~95字平行番外真实心声或失控复盘(可用 ~~点击刮开涂黑真心话~~)\n@seal|简短PS(无填-)|2~4字方印(如 深夜特典)\n</folio_note>'
+          : '当前全局文字为【关】：输出纯净无字手账/丝绒相册装裱彩蛋插画，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
+        return {
+          '彩蛋互动形态': '双格手札',
+          '彩蛋形式与前端互动专规':
+            '【当前彩蛋锁定：📖平行番外三页双格反差手札（仅作用于最末位彩蛋 `<image>` 块！）】本轮彩蛋采用单幅 7 题材手账/丝绒相册贴画装帧（主串带 `scrapbook`，按番外氛围选和纸胶带/羊皮火漆/宣纸朱砂/牛皮档案/甜系粉心贴纸/Y2K镭射胶带；若抽到的绿灯彩蛋含福利亲密或 `nsfw / explicit` 高尺度分级则优先选暗酒红丝绒金角 `intimate private photo print mounted on a clean dark wine-velvet album page border with gold-foil corner brackets` 并在 `@cover` 选 `velvet` 底皮！100% 保留绿灯词条原尺度与姿态，禁全局写 `paper texture`）；' + folioTail,
+        };
+      }
+
+      if (mode === '整页笔记') {
+        const letterTail = isBubOn
+          ? '画内底边仅签 `4~10` 字零引号短题（全员 UC 加 `speech bubble`），并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 5 行整页连贯信笺版 `<folio_note>`（总正文严格控制在 **150~350 字**：单张彩蛋推荐写满 220~340 字铺开平行 IF 微故事或深夜私密长日记，若彩蛋数量≥2 则每篇精炼在 150~220 字）：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|LETTER.EX|情境时点(无明确日历禁瞎编，写如 烛火微暗的深夜 或填 -)|6~18字番外信笺标题|执笔署名\n@p1|60~120字第一段（顺着抽到的绿灯彩蛋画面起笔定格私密契机与感官细节，可用 **重点划线**）\n@p2|60~120字第二段（连贯铺开平行番外里的心理拉扯、角色关系张力或幕后隐情）\n@p3|50~110字第三段（深夜落笔余韵或藏不住的真心话，可用 ~~点击显影涂改句~~；若前两段已满160+字且意尽可填 @p3|-）\n@sign|页尾简短P.S.(无填-)|落款署名|2~4字方印(如 孤本特典)\n</folio_note>'
+          : '当前全局文字为【关】：输出纯净无字手账/丝绒相册装裱彩蛋插画，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
+        return {
+          '彩蛋互动形态': '整页笔记',
+          '彩蛋形式与前端互动专规':
+            '【当前彩蛋锁定：✒️平行番外 150~350 字整页连贯信笺笔记（仅作用于最末位彩蛋 `<image>` 块！）】本轮彩蛋采用单幅 7 题材手账/丝绒相册贴画装帧（主串带 `scrapbook`，高尺度 `nsfw / explicit` 绿灯彩蛋优先选暗酒红丝绒金角 `dark wine-velvet album page border with gold-foil corner brackets` 并在 `@cover` 选 `velvet` 底皮！100% 保留绿灯词条原尺度与姿态，禁全局写 `paper texture`）；' + letterTail,
+        };
+      }
+
+      return {
+        '彩蛋互动形态': '纯画作',
+        '彩蛋形式与前端互动专规':
+          '【当前彩蛋互动形态：🖼️ 纯画作（无附加前端块）】彩蛋不强制画成多格漫画，完全按抽到的绿灯内容或画面张力自由选用**单图、二格或多格漫画、分屏或媒介 UI**；若选用单图则用 `This is a single borderless full-page panel` 或常规单图写法；若选用分格漫画，每格单帧定格、格间有视线/因果/时间联动、`<uc>` 中绝不排斥 `comic`；在 `</prompts>` 后直接闭合 `</image>`，不输出任何前端附加标签。',
+      };
+    }
+
+    function buildSingleProtocolVars(mix, bubbleFlag = '开', activeMode = '单格_轮换', folioLayoutKey = '双格手札', gen = 15) {
+      const isBubOn = bubbleFlag !== '关';
+      const isV17 = gen >= 17;
+      const tpl = isV17 ? buildFolioLayoutTemplates(folioLayoutKey) : null;
+      if (activeMode === '单格_推文') {
+        const base = {
           '单格轮换前端附加协议': '<!-- 当前为推文专场 -->',
           '多格轮换前端附加协议': '<!-- 当前为推文专场 -->',
           '多格手札文字指令': '当前未激活多格手札',
           '多格手札前端附加协议': '<!-- 当前为推文专场 -->',
         };
+        if (isV17) {
+          base['手札内页版式'] = tpl.layout;
+          base['单格手札内页规则说明'] = '<!-- 当前为推文专场 -->';
+          base['单格手札思维链提示'] = '当前为推文专场';
+          base['单格手札前端附加协议'] = '<!-- 当前为推文专场 -->';
+        }
+        return base;
       }
       let sProto = '<!-- 本轮无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image> -->';
       if (isBubOn && Array.isArray(mix?.sCarriers)) {
         if (mix.sCarriers.includes('tweet')) {
           sProto = '<!-- ⚠️当前为推文纯双载体混拼（已封杀手札防串台）：仅当本张图抽中⑦动态推文帖时，char_1 设为左上独立Q版头像槽、char_2+ 设为主照片正比角色槽，并在 </prompts> 后、</image> 前输出 <sns_replies>（@poster|... + 2~4行 @reply|...）；另一搭档载体严禁拆头像槽或输出 <sns_replies>！ -->';
         } else if (mix.sCarriers.includes('folio')) {
-          sProto = '<!-- 【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>！ -->';
+          sProto = isV17
+            ? `<!-- 【轮换前端附加协议（单协议隔离 · 当前版式：${tpl.layout}）】：仅当本轮文字开启且本张图选用【⑧秘藏手札/信笺贴画页】时，在 </prompts> 后、</image> 前追加以下 <folio_note>：\n${tpl.xmlBlock}\n本轮其余无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>！ -->`
+            : '<!-- 【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>！ -->';
         }
       }
       const mProto = (isBubOn && Array.isArray(mix?.mCarriers) && mix.mCarriers.includes('m_folio'))
-        ? '<!-- 【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余漫画或非手札页直接闭合 </image>！ -->'
+        ? (isV17
+          ? `<!-- 【多格轮换前端附加协议（当前版式：${tpl.layout}）】：仅当本页选用【④整页多格秘藏手札/笔记拼贴页】时，在 </prompts> 后、</image> 前追加 <folio_note>（${tpl.mShortHint}）；其余漫画或非手札页直接闭合 </image>！ -->`
+          : '<!-- 【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余漫画或非手札页直接闭合 </image>！ -->')
         : '<!-- 本轮无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image> -->';
       const mFolioTextRule = isBubOn
-        ? '当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整心路历程留给第 3 页双页小作文'
+        ? (isV17
+          ? '当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整叙事留给第 3 页手札/信笺笔记'
+          : '当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整心路历程留给第 3 页双页小作文')
         : '⛔当前全局文字已【关闭】：省去第 4 行 `chinese text, text.` 与全部 `Text:`，全员 `<uc>` 必加 `text, chinese text, english text`，输出纯净无字手账贴画拼贴';
       const mFolioProto = isBubOn
-        ? '<folio_note>\n@cover|题材底皮(note/wax/talisman/classified)|编号(如 NO.01)|情境时点(⚠️原文无明确日历时严禁瞎编X月X日，改写纯情境时点如 阵雨初歇的午后 或填 -)|本页手札封面标题(6~16字)|执笔人署名\n@upper|上半页小标题(如 现场观察速记)|50~95字对应上半页画面的表面经过或嘴硬纪事(可用 **重点词** 荧光划线)\n@lower|下半页小标题(如 夹页事后私语)|50~95字对应下半页反转的事后复盘或内心独白(可用 ~~涂黑真心话~~ 做点击褪墨字迹)\n@seal|页尾简短PS(或填 -)|2~6字方印词(如 私藏禁阅 / 火漆秘封 / 敕封 / SECRET)\n</folio_note>'
+        ? (isV17
+          ? tpl.xmlBlock
+          : '<folio_note>\n@cover|题材底皮(note/wax/talisman/classified)|编号(如 NO.01)|情境时点(⚠️原文无明确日历时严禁瞎编X月X日，改写纯情境时点如 阵雨初歇的午后 或填 -)|本页手札封面标题(6~16字)|执笔人署名\n@upper|上半页小标题(如 现场观察速记)|50~95字对应上半页画面的表面经过或嘴硬纪事(可用 **重点词** 荧光划线)\n@lower|下半页小标题(如 夹页事后私语)|50~95字对应下半页反转的事后复盘或内心独白(可用 ~~涂黑真心话~~ 做点击褪墨字迹)\n@seal|页尾简短PS(或填 -)|2~6字方印词(如 私藏禁阅 / 火漆秘封 / 敕封 / SECRET)\n</folio_note>')
         : '<!-- 当前文字开关为关：直接闭合 </image>，严禁输出 <folio_note> -->';
-      return {
+      const out = {
         '单格轮换前端附加协议': sProto,
         '多格轮换前端附加协议': mProto,
         '多格手札文字指令': mFolioTextRule,
         '多格手札前端附加协议': mFolioProto,
       };
+      if (isV17) {
+        out['手札内页版式'] = tpl.layout;
+        out['单格手札内页规则说明'] = tpl.rule14;
+        out['单格手札思维链提示'] = tpl.cot17;
+        out['单格手札前端附加协议'] = tpl.xmlBlock;
+      }
+      return out;
     }
 
     function buildMixVariablesAndPreview(totalCountNum, mix, gen = 8) {
@@ -327,6 +485,11 @@
 
     function detectContainerGen(entriesArr, entry0Content) {
       if (!Array.isArray(entriesArr)) return 0;
+      const hasV17Var = typeof entry0Content === 'string' &&
+        (entry0Content.includes(SV_OPEN + '手札内页版式::') || entry0Content.includes(SV_OPEN + '彩蛋互动形态::'));
+      if (hasV17Var || (typeof entry0Content === 'string' && /pri双核全体验\s*17\b/.test(entry0Content))) {
+        return 17;
+      }
       const hasFolioGate = entriesArr.some(x => x && typeof x.id === 'string' && (x.id.startsWith('zhjgate__smode_bub_单格_手札_') || x.id.startsWith('zhjgate__mode_多格_手札')));
       const hasProtoVar = typeof entry0Content === 'string' && PROTOCOL_FIELDS.some(k => entry0Content.includes(SV_OPEN + k + '::'));
       if (hasFolioGate || hasProtoVar || (typeof entry0Content === 'string' && /pri双核全体验\s*15\b/.test(entry0Content))) {
@@ -349,7 +512,11 @@
     const engines = { s: '单格', m: '多格' };
     const mixKeys = scope => ['轮换配比说明', '允许载体白名单', '禁用载体黑名单'].map(suffix => engines[scope] + suffix);
     const MIX_FIELDS = [...mixKeys('s'), ...mixKeys('m')];
-    const ALL_FIELDS = [...REQUIRED_DUAL_VARS, '高潮页数量', '彩蛋数量', ...MIX_FIELDS, ...POLAROID_FIELDS, ...PROTOCOL_FIELDS];
+    const ALL_FIELDS = [
+      ...REQUIRED_DUAL_VARS, '高潮页数量', '彩蛋数量',
+      ...EGG_MODE_FIELDS, ...MIX_FIELDS, ...POLAROID_FIELDS,
+      ...FOLIO_LAYOUT_FIELDS, ...PROTOCOL_FIELDS,
+    ];
     const invalid = '双核配置或互斥组不完整，已暂停写入。请在智绘姬检查后刷新。';
 
     // 仅接受配置中心独立、唯一的声明，保存原始区间，保留空白、注释及换行。
@@ -531,9 +698,13 @@
       const mixCount = MIX_FIELDS.filter(k => slots.has(k)).length;
       const polCount = POLAROID_FIELDS.filter(k => slots.has(k)).length;
       const protoCount = PROTOCOL_FIELDS.filter(k => slots.has(k)).length;
+      const folioLayoutCount = FOLIO_LAYOUT_FIELDS.filter(k => slots.has(k)).length;
+      const eggModeCount = EGG_MODE_FIELDS.filter(k => slots.has(k)).length;
       if ((cap.mix && (mixCount !== 6 || climax === null)) || (!cap.mix && mixCount)) return { error: invalid };
       if ((cap.polaroidStyle && polCount !== 5) || (!cap.polaroidStyle && polCount)) return { error: invalid };
       if ((cap.folio && protoCount !== 4) || (!cap.folio && protoCount)) return { error: invalid };
+      if ((cap.folioLayout && folioLayoutCount !== 4) || (!cap.folioLayout && folioLayoutCount)) return { error: invalid };
+      if ((cap.eggInteract && eggModeCount !== 2) || (!cap.eggInteract && eggModeCount)) return { error: invalid };
 
       let polaroidStyle = null;
       let polaroidCustom = false;
@@ -544,9 +715,21 @@
         polaroidCustom = POLAROID_FIELDS.some(k => value(k) !== expectedPol[k]);
       }
 
+      let folioLayout = null;
+      if (cap.folioLayout) {
+        folioLayout = value('手札内页版式');
+        if (!FOLIO_LAYOUT_KEYS.includes(folioLayout)) return { error: invalid };
+      }
+
+      let eggMode = null;
+      if (cap.eggInteract) {
+        eggMode = value('彩蛋互动形态');
+        if (!CONCRETE_EGG_MODES.includes(eggMode)) return { error: invalid };
+      }
+
       const state = {
         gen, engine, mode, bubble, egg, count, climax, eggCount, activeEntries, totalEntries: entries.length,
-        polaroidStyle, polaroidCustom,
+        polaroidStyle, polaroidCustom, folioLayout, eggMode,
         ...(cap.mix ? readMix(slots, count, pref, gen) : { mix: null, custom: [] }),
       };
       state.repairs = syncContainerGatesFromEntry0(gates, state).length;
@@ -649,6 +832,16 @@
         patch[kind === 'bubble' ? '气泡开关' : '彩蛋开关'] = next[kind] = state[kind] === '开' ? '关' : '开';
       } else if (kind === 'eggCount' && state.eggCount !== null) {
         patch['彩蛋数量'] = next.eggCount = integer(1, 5);
+      } else if (kind === 'folioLayout') {
+        if (!cap.folioLayout) throw new Error('当前预设不含手札内页版式，请导入并选中「pri双核全体验17」。');
+        if (!FOLIO_LAYOUT_KEYS.includes(value)) throw new Error('无法识别该手札内页版式。');
+        next.folioLayout = value;
+      } else if (kind === 'eggMode') {
+        if (!cap.eggInteract) throw new Error('当前预设不含彩蛋互动形态，请导入并选中「pri双核全体验17」。');
+        if (!CONCRETE_EGG_MODES.includes(value)) throw new Error('无法识别该彩蛋互动形态。');
+        next.eggMode = value;
+        const eggVars = buildEggFrontendVars(value, next.bubble);
+        for (const key of EGG_MODE_FIELDS) patch[key] = eggVars[key];
       } else if (kind === 'polaroid') {
         if (!cap.polaroidStyle) throw new Error('当前预设不含拍立得三档款式，请导入并选中「pri双核全体验14」或「15」。');
         if (!POLAROID_TIER_KEYS.includes(value)) throw new Error('无法识别该拍立得款式。');
@@ -677,9 +870,21 @@
         // 数量变化只动两条配额说明，名单本身逐字保留。
         for (const s of ['s', 'm']) patch[mixKeys(s)[0]] = vars[mixKeys(s)[0]];
       }
-      if (cap.folio && (kind === 'mode' || kind === 'bubble' || kind === 'mix') && PROTOCOL_FIELDS.every(k => slots.has(k))) {
-        const pVars = buildSingleProtocolVars(next.mix || state.mix || defaultMixPref(state.gen), next.bubble, next.mode);
-        for (const key of PROTOCOL_FIELDS) patch[key] = pVars[key];
+      if (cap.eggInteract && kind === 'bubble' && EGG_MODE_FIELDS.every(k => slots.has(k))) {
+        const eggVars = buildEggFrontendVars(next.eggMode || state.eggMode || '纯画作', next.bubble);
+        for (const key of EGG_MODE_FIELDS) patch[key] = eggVars[key];
+      }
+      if (cap.folio && (kind === 'mode' || kind === 'bubble' || kind === 'mix' || kind === 'folioLayout') && PROTOCOL_FIELDS.every(k => slots.has(k))) {
+        const pVars = buildSingleProtocolVars(
+          next.mix || state.mix || defaultMixPref(state.gen),
+          next.bubble,
+          next.mode,
+          next.folioLayout || state.folioLayout || '双格手札',
+          state.gen,
+        );
+        for (const key of Object.keys(pVars)) {
+          if (slots.has(key)) patch[key] = pVars[key];
+        }
       }
       const updated = replaceValues(content, slots, patch);
       const changes = syncContainerGatesFromEntry0(gates, next);
@@ -687,8 +892,10 @@
       return { changes, mix: kind === 'mix' ? next.mix : null };
     }
 
-    return { MODES, POLAROID_TIERS, SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS,
-      capabilities, getSingleCatalog, getMangaCatalog, buildPolaroidFlavorVars, buildSingleProtocolVars,
+    return { MODES, POLAROID_TIERS, FOLIO_LAYOUT_TIERS, EGG_INTERACT_TIERS, EGG_ROTATION_POOL,
+      SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS,
+      capabilities, getSingleCatalog, getMangaCatalog, buildPolaroidFlavorVars,
+      buildFolioLayoutTemplates, buildEggFrontendVars, buildSingleProtocolVars,
       enforceTweetDualMixRule, isValidTweetMix,
       defaultMixPref, buildMixVariablesAndPreview, parseGateMeta, effectiveBubble, evalGateMeta,
       detectContainerGen, syncContainerGatesFromEntry0, inspect, plan };

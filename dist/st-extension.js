@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.6.1';
+const SCRIPT_VERSION = '6.7.0';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -92,6 +92,8 @@ lastActiveTab:'status',
 directorQuickCollapsed:false,
 directorMix:null,
 directorOriginals:{},
+directorEggAutoRotate:false,
+directorEggRotIdx:0,
 fontScale:'auto',
 skin:'palette-05',
 autoCheckScript:true,
@@ -141,6 +143,8 @@ rememberLastTab:parsed.rememberLastTab === true,
 lastActiveTab:typeof parsed.lastActiveTab === 'string' ? parsed.lastActiveTab :'status',
 directorQuickCollapsed:parsed.directorQuickCollapsed === true,
 directorOriginals:(parsed.directorOriginals && typeof parsed.directorOriginals === 'object' && !Array.isArray(parsed.directorOriginals)) ? parsed.directorOriginals :{},
+directorEggAutoRotate:parsed.directorEggAutoRotate === true,
+directorEggRotIdx:Number.isFinite(Number(parsed.directorEggRotIdx)) ? Math.abs(Math.trunc(Number(parsed.directorEggRotIdx))) % 3 :0,
 fontScale:parsed.fontScale === 'auto' ? 'auto' :([0.9,1,1.12,1.25].includes(Number(parsed.fontScale)) ? Number(parsed.fontScale) :'auto'),
 scanRole:parsed.scanRole === 'all' ? 'all' :'assistant',
 scanDepth:clampInt(parsed.scanDepth,1,5,DEFAULT_CFG.scanDepth),
@@ -5875,7 +5879,9 @@ const SV_CLOSE = '@}';
 const REQUIRED_DUAL_VARS = ['引擎','创作模式','生图数量','气泡开关','彩蛋开关'];
 const POLAROID_FIELDS = ['拍立得风味档位','拍立得导演风味说明','拍立得正向风味Tag','拍立得轮换文字指令','拍立得负面追加Tag'];
 const PROTOCOL_FIELDS = ['单格轮换前端附加协议','多格轮换前端附加协议','多格手札文字指令','多格手札前端附加协议'];
-const MULTILINE_FIELDS = new Set(PROTOCOL_FIELDS);
+const FOLIO_LAYOUT_FIELDS = ['手札内页版式','单格手札内页规则说明','单格手札思维链提示','单格手札前端附加协议'];
+const EGG_MODE_FIELDS = ['彩蛋互动形态','彩蛋形式与前端互动专规'];
+const MULTILINE_FIELDS = new Set([...PROTOCOL_FIELDS,'单格手札内页规则说明','单格手札前端附加协议','彩蛋形式与前端互动专规']);
 const MODES = [
 {key:'单格_轮换',engine:'单格',group:'单格',icon:'🎲',short:'单格·定制轮换',label:'定制轮换 (可勾选种类)',desc:'自由勾选下方想参与轮换的载体种类！脚本按 4:3 等配比自动算好精确张数并封杀未勾选项'},
 {key:'单格_推文',engine:'单格',group:'单格',icon:'🐦',short:'单格·动态推文帖',label:'动态推文帖',desc:'把剧情画面做成动态推文卡片：80%高清大图 + 极简头像红心栏 + 本人营业/损友偷拍/吃瓜号三视角配文与底部互动评论流'},
@@ -5898,6 +5904,21 @@ const POLAROID_TIERS = [
 {key:'纯净无字',label:'🤍 纯无字',toast:'🤍纯净无字无涂鸦白框'},
 ];
 const POLAROID_TIER_KEYS = POLAROID_TIERS.map(t => t.key);
+const FOLIO_LAYOUT_TIERS = [
+{key:'双格手札',label:'📖 双格手札',toast:'📖上下双格反差手札（100~180字）'},
+{key:'整页笔记',label:'✒️ 整页笔记',toast:'✒️整页连贯信笺笔记（150~350字）'},
+{key:'交替混排',label:'🔀 交替混排',toast:'🔀同轮交替输出双格手札与整页信笺笔记'},
+];
+const FOLIO_LAYOUT_KEYS = FOLIO_LAYOUT_TIERS.map(t => t.key);
+const EGG_INTERACT_TIERS = [
+{key:'纯画作',label:'🖼️ 纯图',toast:'🖼️纯画作彩蛋（无附加前端块）'},
+{key:'番外推文',label:'📱 推文',toast:'📱平行番外动态推文+角色评论楼'},
+{key:'双格手札',label:'📖 手札',toast:'📖平行番外三页双格反差手札'},
+{key:'整页笔记',label:'✒️ 笔记',toast:'✒️平行番外150~350字整页信笺笔记'},
+{key:'自动轮抽',label:'🎲 轮抽',toast:'🎲每轮自动单选轮抽（推文/手札/笔记）'},
+];
+const CONCRETE_EGG_MODES = ['纯画作','番外推文','双格手札','整页笔记'];
+const EGG_ROTATION_POOL = ['整页笔记','番外推文','双格手札'];
 const CLASSIC_SINGLE_IDS = ['polaroid','postcard','movie','adv','magazine','funframe'];
 const SINGLE_MIX_COMMON_TAIL = [
 {id:'postcard',icon:'✉️',short:'明信片',wl:'②特典纪念明信片(postcard)',bl:'②纪念明信片(postcard)'},
@@ -5942,6 +5963,9 @@ mix:gen >= 8,
 polaroidStyle:gen >= 14,
 tweet:gen >= 14,
 folio:gen >= 15,
+folioLayout:gen >= 17,
+eggInteract:gen >= 17,
+v17:gen >= 17,
 };
 }
 function getSingleCatalog(gen) {
@@ -6010,39 +6034,166 @@ mCarriers:gen >= 15 ? ['m_polaroid','m_postcard','m_movie','m_folio'] :['m_polar
 mRatio:'4:3',
 };
 }
-function buildSingleProtocolVars(mix,bubbleFlag = '开',activeMode = '单格_轮换') {
-const isBubOn = bubbleFlag !== '关';
-if (activeMode === '单格_推文') {
+function buildFolioLayoutTemplates(layoutKey) {
+const skins = 'note/wax/talisman/classified/sakura/lavender/velvet';
+const skinDesc = '题材底皮(7选1：现代日常填 note / 西幻冒险填 wax / 东方古风填 talisman / 悬疑刑侦赛博填 classified / 日系辣妹甜系大头贴填 sakura / Y2K夜色霓虹CCD填 lavender / 福利私房深夜情欲或本图分级含 nsfw/explicit 时优先填 velvet)';
+const timeDesc = '情境时点(⚠️防穿帮铁律：仅当原文明确写出具体日期/钟点时才原样摘抄；若原文未写或已被正则过滤，严禁瞎编 X月X日 或 XX:XX，一律改写纯情境时点如 阵雨初歇的午后 或填 - 由前端隐藏)';
+if (layoutKey === '整页笔记') {
 return {
+layout:'整页笔记',
+rule14:
+'     - **【前端三页真掀页 `<folio_note>` 协议（当前内页版式：✒️整页连贯信笺笔记 · 150~350字一气呵成）】**：\n' +
+'       · 开启文字时，在 `</prompts>` **之后**、`</image>` **之前**输出 5 行整页连贯信笺版 `<folio_note>`（严禁塞进 `<prompts>` 内！单行竖线 `|` 分隔，禁止写 HTML 标签；总正文严格控制在 **150~350 字**，分 2~3 段连贯写成角色私密日记、未寄出的书信、深度心理独白或观察随笔）：\n' +
+`         1. \`@cover|${skinDesc}|编号(如 LETTER.07)|${timeDesc}|信笺笔记标题(6~18字)|执笔人署名\`\n` +
+'         2. `@p1|60~120字第一段（起笔定格画面现场与私密契机，可用 **重点词句** 标记荧光笔划线）`\n' +
+'         3. `@p2|60~120字第二段（铺开心理拉扯、未说出口的细节或幕后隐情）`\n' +
+'         4. `@p3|50~110字第三段（深夜落笔余韵或藏不住的真心话，可用 ~~涂改真心话~~ 标记前端点击显影句；若前两段已满160+字且意尽可填 @p3|-）`\n' +
+'         5. `@sign|页尾简短P.S.(无则填 -)|落款署名|2~6字方印盖章词(如 私藏未寄 / 火漆秘封 / 敕封)`',
+cot17:'输出 150~350 字整页连贯信笺版 `<folio_note>`（@cover + @p1/@p2/@p3 连贯随笔 + @sign 落款方印）',
+xmlBlock:
+'<folio_note>\n' +
+'@cover|note(或wax/talisman/classified/sakura/lavender/velvet，福利私房或高尺度分级优先velvet)|编号(如 LETTER.01)|情境时点(原文无明确日历时严禁瞎编X月X日，写如 阵雨初歇的午后 或填 -)|6~18字信笺笔记标题|执笔人署名\n' +
+'@p1|60~120字第一段（起笔现场细节与私密契机，可用 **重点词句** 荧光划线）\n' +
+'@p2|60~120字第二段（连贯铺开心理拉扯或幕后隐情）\n' +
+'@p3|50~110字第三段（落笔余韵或执念，可用 ~~涂改真心话~~ 做点击显影字；总长150~350字，两段意尽可填 -）\n' +
+'@sign|页尾简短P.S.(或填 -)|落款署名|2~6字方印词(如 私藏未寄)\n' +
+'</folio_note>',
+mShortHint:`@cover|底皮(${skins})|编号|防瞎编情境时点|标题|署名 + @p1/@p2/@p3 连贯150~350字信笺随笔含**划线**与~~显影心声~~ + @sign|PS|落款|印章`,
+};
+}
+if (layoutKey === '交替混排') {
+return {
+layout:'交替混排',
+rule14:
+'     - **【前端三页真掀页 `<folio_note>` 协议（当前内页版式：🔀双格反差手札 & 150~350字整页信笺笔记 同轮交替）】**：\n' +
+`       · 开启文字时，在 \`</prompts>\` **之后**、\`</image>\` **之前**按单双序号交替使用 \`<folio_note>\` 的两种内页版式（首行均为 \`@cover|${skinDesc}|编号|${timeDesc}|标题|署名\`）：\n` +
+'         - **奇数张（双格反差手札 100~180字）**：接 `@upper|小标题|50~95字表面纪事` + `@lower|小标题|50~95字事后真心话含~~涂黑字~~` + `@seal|PS|印章`；\n' +
+'         - **偶数张（整页连贯信笺笔记 150~350字）**：接 `@p1|第一段` + `@p2|第二段` + `@p3|第三段含~~显影句~~(或填-)` + `@sign|PS|落款署名|印章`！',
+cot17:'单双张交替输出双格反差版（@upper/@lower）与 150~350字整页连贯信笺版（@p1/@p2/@p3/@sign）`<folio_note>`',
+xmlBlock:
+'<folio_note>\n' +
+'@cover|note(或wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|编号|情境时点(无明确日历禁瞎编)|标题|执笔署名\n' +
+'[奇数张写 @upper|...|50~95字 + @lower|...|50~95字 + @seal|PS|印章 ；偶数张写 @p1|... + @p2|... + @p3|...(共150~350字连贯信笺) + @sign|PS|落款|印章]\n' +
+'</folio_note>',
+mShortHint:`奇数手札页用 @upper/@lower/@seal 双格反差，偶数手札页用 @p1/@p2/@p3/@sign 150~350字整页信笺（首行均为 @cover|底皮(${skins})|...）`,
+};
+}
+return {
+layout:'双格手札',
+rule14:
+'     - **【前端三页真掀页 `<folio_note>` 协议（当前内页版式：📖上下双格反差手札 · 100~180字）】**：\n' +
+'       · 开启文字时，在 `</prompts>` **之后**、`</image>` **之前**输出 4 行双格反差版 `<folio_note>`（严禁塞进 `<prompts>` 内！单行竖线 `|` 分隔，禁止写 HTML 标签）：\n' +
+`         1. \`@cover|${skinDesc}|编号(如 NO.014)|${timeDesc}|手札封面标题(6~16字)|执笔人署名\`\n` +
+'         2. `@upper|上半页小标题(如 P.03 · 现场观察速记)|50~95字上半页表面纪事（可用 **重点词句** 荧光笔划线）`\n' +
+'         3. `@lower|下半页小标题(如 P.04 · 事后夹页私语)|50~95字下半页事后复盘或内心独白（可用 ~~涂黑真心话~~ 点击刮开！）`\n' +
+'         4. `@seal|页尾简短附注PS(无则填 -)|2~6字方印盖章词(如 私藏禁阅 / 火漆秘封 / 敕封)`',
+cot17:'输出双格反差版 `<folio_note>`（@upper 表面纪事 50~95字 + @lower 事后真心话 50~95字）',
+xmlBlock:
+'<folio_note>\n' +
+'@cover|note(或wax/talisman/classified/sakura/lavender/velvet，福利私房或高尺度分级优先velvet)|编号(如 NO.01)|情境时点(原文无明确日历时严禁瞎编X月X日，写如 阵雨初歇的午后 或填 -)|6~16字手札封面标题|执笔人署名\n' +
+'@upper|上半页小标题(如 现场观察速记)|50~95字上半页表面纪事(可用 **重点词** 荧光划线)\n' +
+'@lower|下半页小标题(如 夹页事后私语)|50~95字下半页事后复盘或内心独白(可用 ~~涂黑真心话~~ 点击褪墨字迹)\n' +
+'@seal|页尾简短PS(或填 -)|2~6字方印词(如 私藏禁阅 / 火漆秘封 / 敕封 / SECRET)\n' +
+'</folio_note>',
+mShortHint:`@cover|底皮(${skins})|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章`,
+};
+}
+function buildEggFrontendVars(concreteEggMode,bubbleFlag = '开') {
+const isBubOn = bubbleFlag !== '关';
+const mode = CONCRETE_EGG_MODES.includes(concreteEggMode) ? concreteEggMode :'纯画作';
+if (mode === '番外推文') {
+const snsTail = isBubOn
+? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 `<sns_replies>`（1 行 `@poster|发帖角色名|@账号ID|情境时点(无明确日历禁瞎编)|点赞数|转发数` + 2~4 行 `@reply|评论角色名|@账号ID|围观该番外彩蛋画面的角色吐槽/起哄/破防评论|点赞数`）！'
+:'当前全局文字为【关】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。';
+return {
+'彩蛋互动形态':'番外推文',
+'彩蛋形式与前端互动专规':
+'【当前彩蛋锁定：📱平行番外动态推文帖 + 角色评论盖楼（仅作用于最末位彩蛋 `<image>` 块，严禁反向改动前面正片正常图的槽位结构！）】本轮彩蛋画面统一采用社交动态帖卡片装帧：主串禁写 `solo`（改用 `solo focus, chibi inset`），竖图 `832x1216` 写 `fake phone screenshot, social network, social media post, like and retweet, chibi inset, full-screen clean minimalist white or sleek dark-mode social media post card interface, subtle red heart like icon and retweet arrows along bottom bar`（横图 `1216x832` 换 `fake screenshot, full-width widescreen desktop social media post card interface spanning edge to edge`；西幻/古风换 `full-bleed fantasy adventurer guild crystal bulletin post card interface`）；【拆槽铁律】该彩蛋的 `<character_1>` 钉在左上 `{0.130,0.085}`（横 `{0.095,0.110}`）专画发帖人 Q 版圆头像（写 `girl/boy, chibi, chibi inset, circular profile picture icon, head only, face focus` + 极简发色瞳色Q版表情，禁塞全身调用串，UC 压 `1.4::torso, upper body, full body, breasts, arms, hands::, text`），`<character_2+>` 钉在 `{0.500,0.575}` 用正比角色 100% 忠实还原抽到的绿灯彩蛋词条画面（保原尺度/姿态/服装，UC 必加 `1.4::chibi, chibi inset::, speech bubble, text, comment section`）；' + snsTail,
+};
+}
+if (mode === '双格手札') {
+const folioTail = isBubOn
+? '画内底边仅签 `4~10` 字零引号短题（全员 UC 加 `speech bubble`），并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 4 行双格反差 `<folio_note>`：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|BONUS.01|情境时点(无明确日历禁瞎编，写如 零点落幕后 或填 -)|6~16字番外手札标题|执笔署名\n@upper|番外现场速记|50~95字平行番外表面经过或嘴硬纪事(可用 **重点划线**)\n@lower|暗格夹页私语|50~95字平行番外真实心声或失控复盘(可用 ~~点击刮开涂黑真心话~~)\n@seal|简短PS(无填-)|2~4字方印(如 深夜特典)\n</folio_note>'
+:'当前全局文字为【关】：输出纯净无字手账/丝绒相册装裱彩蛋插画，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
+return {
+'彩蛋互动形态':'双格手札',
+'彩蛋形式与前端互动专规':
+'【当前彩蛋锁定：📖平行番外三页双格反差手札（仅作用于最末位彩蛋 `<image>` 块！）】本轮彩蛋采用单幅 7 题材手账/丝绒相册贴画装帧（主串带 `scrapbook`，按番外氛围选和纸胶带/羊皮火漆/宣纸朱砂/牛皮档案/甜系粉心贴纸/Y2K镭射胶带；若抽到的绿灯彩蛋含福利亲密或 `nsfw / explicit` 高尺度分级则优先选暗酒红丝绒金角 `intimate private photo print mounted on a clean dark wine-velvet album page border with gold-foil corner brackets` 并在 `@cover` 选 `velvet` 底皮！100% 保留绿灯词条原尺度与姿态，禁全局写 `paper texture`）；' + folioTail,
+};
+}
+if (mode === '整页笔记') {
+const letterTail = isBubOn
+? '画内底边仅签 `4~10` 字零引号短题（全员 UC 加 `speech bubble`），并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 5 行整页连贯信笺版 `<folio_note>`（总正文严格控制在 **150~350 字**：单张彩蛋推荐写满 220~340 字铺开平行 IF 微故事或深夜私密长日记，若彩蛋数量≥2 则每篇精炼在 150~220 字）：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|LETTER.EX|情境时点(无明确日历禁瞎编，写如 烛火微暗的深夜 或填 -)|6~18字番外信笺标题|执笔署名\n@p1|60~120字第一段（顺着抽到的绿灯彩蛋画面起笔定格私密契机与感官细节，可用 **重点划线**）\n@p2|60~120字第二段（连贯铺开平行番外里的心理拉扯、角色关系张力或幕后隐情）\n@p3|50~110字第三段（深夜落笔余韵或藏不住的真心话，可用 ~~点击显影涂改句~~；若前两段已满160+字且意尽可填 @p3|-）\n@sign|页尾简短P.S.(无填-)|落款署名|2~4字方印(如 孤本特典)\n</folio_note>'
+:'当前全局文字为【关】：输出纯净无字手账/丝绒相册装裱彩蛋插画，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
+return {
+'彩蛋互动形态':'整页笔记',
+'彩蛋形式与前端互动专规':
+'【当前彩蛋锁定：✒️平行番外 150~350 字整页连贯信笺笔记（仅作用于最末位彩蛋 `<image>` 块！）】本轮彩蛋采用单幅 7 题材手账/丝绒相册贴画装帧（主串带 `scrapbook`，高尺度 `nsfw / explicit` 绿灯彩蛋优先选暗酒红丝绒金角 `dark wine-velvet album page border with gold-foil corner brackets` 并在 `@cover` 选 `velvet` 底皮！100% 保留绿灯词条原尺度与姿态，禁全局写 `paper texture`）；' + letterTail,
+};
+}
+return {
+'彩蛋互动形态':'纯画作',
+'彩蛋形式与前端互动专规':
+'【当前彩蛋互动形态：🖼️ 纯画作（无附加前端块）】彩蛋不强制画成多格漫画，完全按抽到的绿灯内容或画面张力自由选用**单图、二格或多格漫画、分屏或媒介 UI**；若选用单图则用 `This is a single borderless full-page panel` 或常规单图写法；若选用分格漫画，每格单帧定格、格间有视线/因果/时间联动、`<uc>` 中绝不排斥 `comic`；在 `</prompts>` 后直接闭合 `</image>`，不输出任何前端附加标签。',
+};
+}
+function buildSingleProtocolVars(mix,bubbleFlag = '开',activeMode = '单格_轮换',folioLayoutKey = '双格手札',gen = 15) {
+const isBubOn = bubbleFlag !== '关';
+const isV17 = gen >= 17;
+const tpl = isV17 ? buildFolioLayoutTemplates(folioLayoutKey) :null;
+if (activeMode === '单格_推文') {
+const base = {
 '单格轮换前端附加协议':'<!-- 当前为推文专场 -->',
 '多格轮换前端附加协议':'<!-- 当前为推文专场 -->',
 '多格手札文字指令':'当前未激活多格手札',
 '多格手札前端附加协议':'<!-- 当前为推文专场 -->',
 };
+if (isV17) {
+base['手札内页版式'] = tpl.layout;
+base['单格手札内页规则说明'] = '<!-- 当前为推文专场 -->';
+base['单格手札思维链提示'] = '当前为推文专场';
+base['单格手札前端附加协议'] = '<!-- 当前为推文专场 -->';
+}
+return base;
 }
 let sProto = '<!-- 本轮无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image> -->';
 if (isBubOn && Array.isArray(mix?.sCarriers)) {
 if (mix.sCarriers.includes('tweet')) {
 sProto = '<!-- ⚠️当前为推文纯双载体混拼（已封杀手札防串台）：仅当本张图抽中⑦动态推文帖时，char_1 设为左上独立Q版头像槽、char_2+ 设为主照片正比角色槽，并在 </prompts> 后、</image> 前输出 <sns_replies>（@poster|... + 2~4行 @reply|...）；另一搭档载体严禁拆头像槽或输出 <sns_replies>！ -->';
 } else if (mix.sCarriers.includes('folio')) {
-sProto = '<!-- 【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>！ -->';
+sProto = isV17
+? `<!-- 【轮换前端附加协议（单协议隔离 · 当前版式：${tpl.layout}）】：仅当本轮文字开启且本张图选用【⑧秘藏手札/信笺贴画页】时，在 </prompts> 后、</image> 前追加以下 <folio_note>：\n${tpl.xmlBlock}\n本轮其余无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>！ -->`
+:'<!-- 【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>！ -->';
 }
 }
 const mProto = (isBubOn && Array.isArray(mix?.mCarriers) && mix.mCarriers.includes('m_folio'))
-? '<!-- 【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余漫画或非手札页直接闭合 </image>！ -->'
+? (isV17
+? `<!-- 【多格轮换前端附加协议（当前版式：${tpl.layout}）】：仅当本页选用【④整页多格秘藏手札/笔记拼贴页】时，在 </prompts> 后、</image> 前追加 <folio_note>（${tpl.mShortHint}）；其余漫画或非手札页直接闭合 </image>！ -->`
+:'<!-- 【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余漫画或非手札页直接闭合 </image>！ -->')
 :'<!-- 本轮无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image> -->';
 const mFolioTextRule = isBubOn
-? '当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整心路历程留给第 3 页双页小作文'
+? (isV17
+? '当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整叙事留给第 3 页手札/信笺笔记'
+:'当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整心路历程留给第 3 页双页小作文')
 :'⛔当前全局文字已【关闭】：省去第 4 行 `chinese text, text.` 与全部 `Text:`，全员 `<uc>` 必加 `text, chinese text, english text`，输出纯净无字手账贴画拼贴';
 const mFolioProto = isBubOn
-? '<folio_note>\n@cover|题材底皮(note/wax/talisman/classified)|编号(如 NO.01)|情境时点(⚠️原文无明确日历时严禁瞎编X月X日，改写纯情境时点如 阵雨初歇的午后 或填 -)|本页手札封面标题(6~16字)|执笔人署名\n@upper|上半页小标题(如 现场观察速记)|50~95字对应上半页画面的表面经过或嘴硬纪事(可用 **重点词** 荧光划线)\n@lower|下半页小标题(如 夹页事后私语)|50~95字对应下半页反转的事后复盘或内心独白(可用 ~~涂黑真心话~~ 做点击褪墨字迹)\n@seal|页尾简短PS(或填 -)|2~6字方印词(如 私藏禁阅 / 火漆秘封 / 敕封 / SECRET)\n</folio_note>'
+? (isV17
+? tpl.xmlBlock
+:'<folio_note>\n@cover|题材底皮(note/wax/talisman/classified)|编号(如 NO.01)|情境时点(⚠️原文无明确日历时严禁瞎编X月X日，改写纯情境时点如 阵雨初歇的午后 或填 -)|本页手札封面标题(6~16字)|执笔人署名\n@upper|上半页小标题(如 现场观察速记)|50~95字对应上半页画面的表面经过或嘴硬纪事(可用 **重点词** 荧光划线)\n@lower|下半页小标题(如 夹页事后私语)|50~95字对应下半页反转的事后复盘或内心独白(可用 ~~涂黑真心话~~ 做点击褪墨字迹)\n@seal|页尾简短PS(或填 -)|2~6字方印词(如 私藏禁阅 / 火漆秘封 / 敕封 / SECRET)\n</folio_note>')
 :'<!-- 当前文字开关为关：直接闭合 </image>，严禁输出 <folio_note> -->';
-return {
+const out = {
 '单格轮换前端附加协议':sProto,
 '多格轮换前端附加协议':mProto,
 '多格手札文字指令':mFolioTextRule,
 '多格手札前端附加协议':mFolioProto,
 };
+if (isV17) {
+out['手札内页版式'] = tpl.layout;
+out['单格手札内页规则说明'] = tpl.rule14;
+out['单格手札思维链提示'] = tpl.cot17;
+out['单格手札前端附加协议'] = tpl.xmlBlock;
+}
+return out;
 }
 function buildMixVariablesAndPreview(totalCountNum,mix,gen = 8) {
 const N = clampInt(totalCountNum,1,30,7);
@@ -6172,6 +6323,11 @@ return currentEnabled;
 }
 function detectContainerGen(entriesArr,entry0Content) {
 if (!Array.isArray(entriesArr)) return 0;
+const hasV17Var = typeof entry0Content === 'string' &&
+(entry0Content.includes(SV_OPEN + '手札内页版式::') || entry0Content.includes(SV_OPEN + '彩蛋互动形态::'));
+if (hasV17Var || (typeof entry0Content === 'string' && /pri双核全体验\s*17\b/.test(entry0Content))) {
+return 17;
+}
 const hasFolioGate = entriesArr.some(x => x && typeof x.id === 'string' && (x.id.startsWith('zhjgate__smode_bub_单格_手札_') || x.id.startsWith('zhjgate__mode_多格_手札')));
 const hasProtoVar = typeof entry0Content === 'string' && PROTOCOL_FIELDS.some(k => entry0Content.includes(SV_OPEN + k + '::'));
 if (hasFolioGate || hasProtoVar || (typeof entry0Content === 'string' && /pri双核全体验\s*15\b/.test(entry0Content))) {
@@ -6193,7 +6349,11 @@ return 2;
 const engines = {s:'单格',m:'多格'};
 const mixKeys = scope => ['轮换配比说明','允许载体白名单','禁用载体黑名单'].map(suffix => engines[scope] + suffix);
 const MIX_FIELDS = [...mixKeys('s'),...mixKeys('m')];
-const ALL_FIELDS = [...REQUIRED_DUAL_VARS,'高潮页数量','彩蛋数量',...MIX_FIELDS,...POLAROID_FIELDS,...PROTOCOL_FIELDS];
+const ALL_FIELDS = [
+...REQUIRED_DUAL_VARS,'高潮页数量','彩蛋数量',
+...EGG_MODE_FIELDS,...MIX_FIELDS,...POLAROID_FIELDS,
+...FOLIO_LAYOUT_FIELDS,...PROTOCOL_FIELDS,
+];
 const invalid = '双核配置或互斥组不完整，已暂停写入。请在智绘姬检查后刷新。';
 function readFields(content) {
 const slots = new Map();
@@ -6365,9 +6525,13 @@ if (!MODE_MAP.has(mode) || MODE_MAP.get(mode).engine !== engine ||
 const mixCount = MIX_FIELDS.filter(k => slots.has(k)).length;
 const polCount = POLAROID_FIELDS.filter(k => slots.has(k)).length;
 const protoCount = PROTOCOL_FIELDS.filter(k => slots.has(k)).length;
+const folioLayoutCount = FOLIO_LAYOUT_FIELDS.filter(k => slots.has(k)).length;
+const eggModeCount = EGG_MODE_FIELDS.filter(k => slots.has(k)).length;
 if ((cap.mix && (mixCount !== 6 || climax === null)) || (!cap.mix && mixCount)) return {error:invalid};
 if ((cap.polaroidStyle && polCount !== 5) || (!cap.polaroidStyle && polCount)) return {error:invalid};
 if ((cap.folio && protoCount !== 4) || (!cap.folio && protoCount)) return {error:invalid};
+if ((cap.folioLayout && folioLayoutCount !== 4) || (!cap.folioLayout && folioLayoutCount)) return {error:invalid};
+if ((cap.eggInteract && eggModeCount !== 2) || (!cap.eggInteract && eggModeCount)) return {error:invalid};
 let polaroidStyle = null;
 let polaroidCustom = false;
 if (cap.polaroidStyle) {
@@ -6376,9 +6540,19 @@ if (!POLAROID_TIER_KEYS.includes(polaroidStyle)) return {error:invalid};
 const expectedPol = buildPolaroidFlavorVars(polaroidStyle);
 polaroidCustom = POLAROID_FIELDS.some(k => value(k) !== expectedPol[k]);
 }
+let folioLayout = null;
+if (cap.folioLayout) {
+folioLayout = value('手札内页版式');
+if (!FOLIO_LAYOUT_KEYS.includes(folioLayout)) return {error:invalid};
+}
+let eggMode = null;
+if (cap.eggInteract) {
+eggMode = value('彩蛋互动形态');
+if (!CONCRETE_EGG_MODES.includes(eggMode)) return {error:invalid};
+}
 const state = {
 gen,engine,mode,bubble,egg,count,climax,eggCount,activeEntries,totalEntries:entries.length,
-polaroidStyle,polaroidCustom,
+polaroidStyle,polaroidCustom,folioLayout,eggMode,
 ...(cap.mix ? readMix(slots,count,pref,gen) :{mix:null,custom:[]}),
 };
 state.repairs = syncContainerGatesFromEntry0(gates,state).length;
@@ -6476,6 +6650,16 @@ patch['创作模式'] = next.mode = value;
 patch[kind === 'bubble' ? '气泡开关' :'彩蛋开关'] = next[kind] = state[kind] === '开' ? '关' :'开';
 } else if (kind === 'eggCount' && state.eggCount !== null) {
 patch['彩蛋数量'] = next.eggCount = integer(1,5);
+} else if (kind === 'folioLayout') {
+if (!cap.folioLayout) throw new Error('当前预设不含手札内页版式，请导入并选中「pri双核全体验17」。');
+if (!FOLIO_LAYOUT_KEYS.includes(value)) throw new Error('无法识别该手札内页版式。');
+next.folioLayout = value;
+} else if (kind === 'eggMode') {
+if (!cap.eggInteract) throw new Error('当前预设不含彩蛋互动形态，请导入并选中「pri双核全体验17」。');
+if (!CONCRETE_EGG_MODES.includes(value)) throw new Error('无法识别该彩蛋互动形态。');
+next.eggMode = value;
+const eggVars = buildEggFrontendVars(value,next.bubble);
+for (const key of EGG_MODE_FIELDS) patch[key] = eggVars[key];
 } else if (kind === 'polaroid') {
 if (!cap.polaroidStyle) throw new Error('当前预设不含拍立得三档款式，请导入并选中「pri双核全体验14」或「15」。');
 if (!POLAROID_TIER_KEYS.includes(value)) throw new Error('无法识别该拍立得款式。');
@@ -6502,17 +6686,31 @@ if (state.custom.length) throw new Error('检测到自定义轮换配比。请�
 const vars = buildMixVariablesAndPreview(next.count,state.mix,state.gen).vars;
 for (const s of ['s','m']) patch[mixKeys(s)[0]] = vars[mixKeys(s)[0]];
 }
-if (cap.folio && (kind === 'mode' || kind === 'bubble' || kind === 'mix') && PROTOCOL_FIELDS.every(k => slots.has(k))) {
-const pVars = buildSingleProtocolVars(next.mix || state.mix || defaultMixPref(state.gen),next.bubble,next.mode);
-for (const key of PROTOCOL_FIELDS) patch[key] = pVars[key];
+if (cap.eggInteract && kind === 'bubble' && EGG_MODE_FIELDS.every(k => slots.has(k))) {
+const eggVars = buildEggFrontendVars(next.eggMode || state.eggMode || '纯画作',next.bubble);
+for (const key of EGG_MODE_FIELDS) patch[key] = eggVars[key];
+}
+if (cap.folio && (kind === 'mode' || kind === 'bubble' || kind === 'mix' || kind === 'folioLayout') && PROTOCOL_FIELDS.every(k => slots.has(k))) {
+const pVars = buildSingleProtocolVars(
+next.mix || state.mix || defaultMixPref(state.gen),
+next.bubble,
+next.mode,
+next.folioLayout || state.folioLayout || '双格手札',
+state.gen,
+);
+for (const key of Object.keys(pVars)) {
+if (slots.has(key)) patch[key] = pVars[key];
+}
 }
 const updated = replaceValues(content,slots,patch);
 const changes = syncContainerGatesFromEntry0(gates,next);
 if (updated !== content) changes.unshift({item:center,key:'content',value:updated});
 return {changes,mix:kind === 'mix' ? next.mix :null};
 }
-return {MODES,POLAROID_TIERS,SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,
-capabilities,getSingleCatalog,getMangaCatalog,buildPolaroidFlavorVars,buildSingleProtocolVars,
+return {MODES,POLAROID_TIERS,FOLIO_LAYOUT_TIERS,EGG_INTERACT_TIERS,EGG_ROTATION_POOL,
+SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,
+capabilities,getSingleCatalog,getMangaCatalog,buildPolaroidFlavorVars,
+buildFolioLayoutTemplates,buildEggFrontendVars,buildSingleProtocolVars,
 enforceTweetDualMixRule,isValidTweetMix,
 defaultMixPref,buildMixVariablesAndPreview,parseGateMeta,effectiveBubble,evalGateMeta,
 detectContainerGen,syncContainerGatesFromEntry0,inspect,plan};
@@ -7352,7 +7550,20 @@ if (n >= 1 && n <= 5) return n;
 }
 return null;
 }
-return {capture,commit,getPresetEggCount};
+function rotateEggFrontendIfAuto() {
+if (!cfg?.directorEggAutoRotate) return null;
+const v = capture();
+if (!v || !v.connected || !v.writable || v.adapter !== 'dual-core' || v.egg !== '开') return null;
+const cap = DirectorDualCore.capabilities(v.gen);
+if (!cap.eggInteract) return null;
+const pool = DirectorDualCore.EGG_ROTATION_POOL;
+cfg.directorEggRotIdx = ((cfg.directorEggRotIdx || 0) + 1) % pool.length;
+saveCfgDebounced();
+const nextPicked = pool[cfg.directorEggRotIdx];
+const res = commit(v,{kind:'eggMode',value:nextPicked});
+return res.ok ? nextPicked :null;
+}
+return {capture,commit,getPresetEggCount,rotateEggFrontendIfAuto};
 })();
 const DirectorHelp = (() => {
 const HELP_CATALOG = [
@@ -7646,6 +7857,49 @@ mech:[
 tip:'日常喜剧、恋爱互动开着彩蛋惊喜满满；若正在跑生死离别、严肃虐心或高燃决战，关掉彩蛋可避免情绪出戏。',
 },
 {
+key:'ctrl_egg_count',
+cat:'全局开关与数量',
+icon:'🎁',
+short:'末尾彩蛋张数 (1~5)',
+title:'🎁 末尾彩蛋张数（1~5张）详解',
+effect:'仅当「彩蛋开关」为【开】时显示并生效，向预设 [#00] 写入 {@setvar::彩蛋数量::N@}（默认 1 张，可调 1~5 张）并同步驱动图鉴彩蛋池抽取对应条数注入世界书。',
+mech:[
+'【1 张（默认）】：与旧版 100% 一致，在正常图/漫画页末尾额外追加 1 张彩蛋图。',
+'【2~5 张】：在 <images> 最末位连续追加 N 张独立彩蛋图，按顺序逐条消化世界书【本轮彩蛋灵感】提供的多条不重样彩蛋灵感。',
+'【关闭兼容】：当「彩蛋开关」切为【关】时，彩蛋自动归零并自动隐藏本调节栏。',
+],
+tip:'搭配多条绿灯随机灵感世界书时调到 2~3 张最爽；日常单张默认保持 1 张即可。',
+},
+{
+key:'ctrl_egg_mode',
+cat:'全局开关与数量',
+icon:'🎁',
+short:'彩蛋前端互动形态 (5档)',
+title:'🎁 末尾彩蛋复用前端互动（纯图 / 推文 / 手札 / 笔记 / 轮抽）详解',
+effect:'无需新增独立彩蛋前端，直接让末尾压轴彩蛋复用已有的「动态推文盖楼」「三页双格反差手札」或「150~350字整页信笺笔记」组件（双核 17 专属）。',
+mech:[
+'【🖼️ 纯图（默认）】：自由画单图或分格番外，不附加前端文本块。',
+'【📱 推文】：彩蛋自动切为社交动态帖卡片（含左上Q版圆头像拆槽）+ </prompts> 后附带 <sns_replies> 角色围观评论盖楼。',
+'【📖 手札 / ✒️ 笔记】：彩蛋装裱进 7 题材手账/暗红丝绒相册（高尺度绿灯词条自动优先 velvet 丝绒底皮），附带双格反差手札或 150~350 字整页连贯信笺微故事。',
+'【🎲 轮抽】：开启后在每轮生成完成后自动换签，每次请求只向预设写入唯一 1 套明确彩蛋模板，AI 100% 零混淆！',
+],
+tip:'日常挂在「🎲 轮抽」或「✒️ 笔记」最有片尾特典惊喜感！再点一次「🎲 轮抽」还能手动立刻换下一签。',
+},
+{
+key:'ctrl_folio_layout',
+cat:'全局开关与数量',
+icon:'✒️',
+short:'手札/笔记内页版式 (3档)',
+title:'✒️ 手札与信笺笔记内页版式（📖双格手札 / ✒️整页笔记 / 🔀交替）详解',
+effect:'统一控制正片中所有手札/笔记画面第 3 页的体裁与长度！共用 <folio_note> 单标签双版式，零协议冲突（双核 17 专属）。',
+mech:[
+'【📖 双格手札（100~180字）】：上下对折双栏卡（@upper 表面嘴硬纪事 vs @lower 刮开涂黑真心话），重在一眼反差。',
+'【✒️ 整页笔记（150~350字）】：去掉中缝折痕，做成一整页横线日记/书信笺（@p1/@p2/@p3 连贯 2~3 段 + @sign 右下落款方印），写透第一人称私密日记、未寄之信或心理独白。',
+'【🔀 交替混排】：同轮内奇数张出双格反差卡、偶数张出 150~350 字整页信笺笔记，节奏富于变化。',
+],
+tip:'想看细腻文笔小作文选「✒️ 整页笔记」，想看傲娇打脸选「📖 双格手札」！',
+},
+{
 key:'ctrl_count',
 cat:'全局开关与数量',
 icon:'🔢',
@@ -7710,6 +7964,16 @@ const muted = st.mode === '单格_拍立得' && st.polaroidStyle === '纯净无�
 return '气泡及画面文字 · ' + st.bubble + (muted ? '（当前单格拍立得由「纯净无字」自动静默）' :'');
 }
 if (helpKey === 'ctrl_egg') return '末尾彩蛋 · ' + st.egg;
+if (helpKey === 'ctrl_egg_count') {
+return st.eggCount != null ? `🎁 当前彩蛋数量：${st.eggCount} 张（1–5 张可调，与图鉴彩蛋池同步）` :'当前预设未定义彩蛋数量变量。';
+}
+if (helpKey === 'ctrl_egg_mode') {
+if (!st.eggMode) return '当前预设为旧版双核，不含彩蛋 5 档互动变量（升级双核 17 解锁）。';
+return `🎁 当前彩蛋互动形态：${st.eggMode}${cfg.directorEggAutoRotate ? '（🎲 自动轮抽已开启）' :''}`;
+}
+if (helpKey === 'ctrl_folio_layout') {
+return st.folioLayout ? `✒️ 当前手札/笔记版式：${st.folioLayout}` :'当前预设为旧版双核，不含手札内页版式切换（升级双核 17 解锁）。';
+}
 if (helpKey === 'ctrl_climax' && st.climax === null) return '当前版本未提供高潮页数量变量。';
 if (helpKey === 'ctrl_count') {
 return `🔢 当前已设数量：${st.count} ${st.engine === '多格' ? '页（漫画基准页数）' :'张（单格固定张数）'}`;
@@ -7751,7 +8015,8 @@ cleanupDirector();
 const quick = modal.querySelector('#fg_status_director_quick');
 const pane = modal.querySelector('#fg_pane_director');
 const quickFeedback = modal.querySelector('#fg_director_quick_feedback');
-const {MODES,POLAROID_TIERS,SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,capabilities,buildMixVariablesAndPreview} = DirectorDualCore;
+const {MODES,POLAROID_TIERS,FOLIO_LAYOUT_TIERS,EGG_INTERACT_TIERS,EGG_ROTATION_POOL,
+SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,capabilities,buildMixVariablesAndPreview} = DirectorDualCore;
 const {HELP_CATALOG,HELP_INDEX_MAP,buildLiveHelpHint} = DirectorHelp;
 const GENERIC_COUNT_CHIPS = ['1','2','3','3-4'];
 const button = (action,value,label,attrs = '') =>
@@ -7866,8 +8131,16 @@ return `<div class="fg-dir-pair"${capAttr}>${button('mode',m.key,m.icon + ' ' + 
               ${button(kind,'','',`aria-label="${label}" data-dir-text="${kind}"`)}
             </div>`).join('')}
             <div class="fg-dir-top fg-dir-divider" data-dir-show="eggCount" hidden>
-              <div class="fg-dir-row"><b>🎁 彩蛋数量</b><span>1–5 张 · 同步注入</span></div>
+              <div class="fg-dir-row"><b>🎁 彩蛋数量</b>${question('ctrl_egg_count')}<span>1–5 张 · 同步注入</span></div>
               ${stepper('eggCount','彩蛋数量')}
+            </div>
+            <div class="fg-dir-divider" data-dir-show="eggMode" hidden>
+              <div class="fg-dir-row"><b>🎁 彩蛋互动</b>${question('ctrl_egg_mode')}<span class="fg-dir-badge" data-dir-show="eggRotBadge" data-dir-text="eggRotText" hidden></span></div>
+              <div class="fg-dir-egg-tiers">${EGG_INTERACT_TIERS.map(t => button('eggMode',t.key,t.label,`title="${t.toast}"`)).join('')}</div>
+            </div>
+            <div class="fg-dir-divider" data-dir-show="folioLayout" hidden>
+              <div class="fg-dir-row"><b>✒️ 手札版式</b>${question('ctrl_folio_layout')}</div>
+              <div class="fg-dir-pol-tiers">${FOLIO_LAYOUT_TIERS.map(t => button('folioLayout',t.key,t.label,`title="${t.toast}"`)).join('')}</div>
             </div>
             <div class="fg-dir-divider" data-dir-show="polaroidStyle" hidden>
               <div class="fg-dir-row"><b>📸 拍立得款式</b>${question('ctrl_polaroid')}<span class="fg-dir-badge" data-dir-show="polCustom" hidden>自定义风味</span></div>
@@ -8101,8 +8374,9 @@ collapse.setAttribute('aria-expanded',String(!collapsed));
 collapse.setAttribute('aria-label',collapsed ? '展开预设快捷卡' :'收起预设快捷卡');
 }
 const genCountCtrl = isGen ? (view.controls || []).find(c => c.kind === 'count' && !c.isEggCount) :null;
-const cap = isDual ? capabilities(gen) :{magazine:false,mix:false,polaroidStyle:false,tweet:false,folio:false};
+const cap = isDual ? capabilities(gen) :{magazine:false,mix:false,polaroidStyle:false,tweet:false,folio:false,folioLayout:false,eggInteract:false,v17:false};
 const bubMuted = isDual && cap.polaroidStyle && mode === '单格_拍立得' && view.polaroidStyle === '纯净无字' && view.bubble === '开';
+const eggRotOn = isDual && cap.eggInteract && view.egg === '开' && Boolean(cfg.directorEggAutoRotate);
 const show = {
 dualOnly:isDual || !connected,
 genOnly:isGen,
@@ -8117,7 +8391,10 @@ temporary:view.temporary,
 单格:isDual && !manga,
 多格:isDual && manga,
 climax:isDual && manga && climax !== null,
-eggCount:isDual && view.eggCount !== null && view.eggCount !== undefined,
+eggCount:isDual && view.eggCount !== null && view.eggCount !== undefined && view.egg === '开',
+eggMode:isDual && cap.eggInteract && view.egg === '开',
+eggRotBadge:eggRotOn,
+folioLayout:isDual && cap.folioLayout,
 polaroidStyle:isDual && cap.polaroidStyle,
 polCustom:isDual && Boolean(view.polaroidCustom),
 bubMuted,
@@ -8150,6 +8427,7 @@ limit:isDual ? `0–${max}${climax > max ? ' · 超出上限' :''}` :'',
 description:meta ? meta.short + ' · ' + meta.desc :'',
 bubble:isDual ? (view.bubble === '开' ? '已开启' :'已关闭') :'',
 egg:isDual ? (view.egg === '开' ? '已开启' :'已关闭') :'',
+eggRotText:eggRotOn ? `轮抽中 · ${view.eggMode || EGG_ROTATION_POOL[cfg.directorEggRotIdx || 0]}` :'',
 atlasEgg:'图鉴彩蛋注入 · ' + (eggCfg.enabled ? '已开启' :'未开启'),
 };
 if (isDual && mix) {
@@ -8186,6 +8464,8 @@ if (kind === 'engine') selected = engine === value;
 if (kind === 'mode') selected = mode === value;
 if (kind === 'bubble' || kind === 'egg') selected = view[kind] === '开';
 if (kind === 'polaroid') selected = view.polaroidStyle === value;
+if (kind === 'folioLayout') selected = view.folioLayout === value;
+if (kind === 'eggMode') selected = cfg.directorEggAutoRotate ? value === '自动轮抽' :view.eggMode === value;
 if (kind === 'count') selected = count === Number(value);
 if (kind === 'step') {
 const isCount = dirNumber === 'count';
@@ -8291,6 +8571,21 @@ const rail = quick.querySelector('#fg_dir_quick_bar');
 if (rail) rail.scrollLeft = 0;
 } else if (kind === 'step') {
 apply({kind:dirNumber,value:view[dirNumber] + Number(value)});
+} else if (kind === 'eggMode') {
+if (value === '自动轮抽') {
+const already = Boolean(cfg.directorEggAutoRotate);
+cfg.directorEggAutoRotate = true;
+cfg.directorEggRotIdx = ((cfg.directorEggRotIdx || 0) + (already ? 1 :0)) % EGG_ROTATION_POOL.length;
+saveCfgDebounced();
+const picked = EGG_ROTATION_POOL[cfg.directorEggRotIdx];
+const res = DirectorBridge.commit(view,{kind:'eggMode',value:picked});
+sync(res.view);
+flash(res.ok ? `🎲 彩蛋自动轮抽已开启（本轮预抽：${picked}）` :res.message,!res.ok);
+} else {
+cfg.directorEggAutoRotate = false;
+saveCfgDebounced();
+apply({kind:'eggMode',value});
+}
 } else {
 if (kind === 'mix' && value === 'reset' && view.custom.includes(scope) &&
 !topWin.confirm('恢复默认将替换当前轮换池的自定义配额和黑白名单，是否继续？')) return;
@@ -29371,10 +29666,11 @@ scope = rawInput.slice(promptsEnd + 10);
 }
 const m = scope.match(/<folio_note>([\s\S]*?)<\/folio_note>/i);
 if (!m && requireAfterPrompts) return null;
-const body = m ? m[1] :(/@(?:cover|upper|lower)\s*[|｜]/i.test(scope) ? scope :'');
+const body = m ? m[1] :(/@(?:cover|upper|lower|p[1-4]|sign|seal)\s*[|｜]/i.test(scope) ? scope :'');
 if (!body.trim()) return null;
 const data = {
 rawBlock:m ? m[0] :`<folio_note>\n${body.trim()}\n</folio_note>`,
+layout:'split',
 skin:resolveFolioSkin('note',rawPromptsXml,autoVelvet),
 code:'FOLIO // 01',
 time:'',
@@ -29384,6 +29680,8 @@ upperSub:'上半页 · 现场纪事',
 upperParas:[],
 lowerSub:'下半页 · 夹页私语',
 lowerParas:[],
+letterParas:[],
+signName:'',
 ps:'',
 stamp:'私藏',
 };
@@ -29406,30 +29704,52 @@ data.time = cleanDash(parts[3] || '',60);
 const t = cleanDash(parts[4] || '',120);
 if (t) data.title = t;
 data.author = cleanDash(parts.slice(5).join(' | '),100);
+} else if (/^@p[1-4]$/.test(kind)) {
+const text = trimCap(parts.slice(1).join('|').trim(),900);
+if (text && text !== '-' && data.letterParas.length < 6) {
+data.layout = 'letter';
+data.letterParas.push(text);
+}
+} else if (kind === '@sign') {
+data.ps = cleanDash(parts[1] || '',160);
+data.signName = cleanDash(parts[2] || '',100);
+data.stamp = cleanDash(parts[3] || '',40);
 } else if (kind === '@upper') {
 const sub = cleanDash(parts[1] || '',80);
 if (sub) data.upperSub = sub;
 const text = trimCap(parts.slice(2).join(' | '),600);
-if (text && data.upperParas.length < 6) data.upperParas.push(text);
+if (text && text !== '-' && data.upperParas.length < 6) data.upperParas.push(text);
 } else if (kind === '@lower') {
 const sub = cleanDash(parts[1] || '',80);
 if (sub) data.lowerSub = sub;
 const text = trimCap(parts.slice(2).join(' | '),600);
-if (text && data.lowerParas.length < 6) data.lowerParas.push(text);
+if (text && text !== '-' && data.lowerParas.length < 6) data.lowerParas.push(text);
 } else if (kind === '@seal') {
 data.ps = cleanDash(parts[1] || '',160);
 data.stamp = cleanDash(parts[2] || '',40);
 }
 }
-if (!data.upperParas.length && !data.lowerParas.length) return null;
+const hasSplit = data.upperParas.length > 0 || data.lowerParas.length > 0;
+const hasLetter = data.letterParas.length > 0;
+if (!hasSplit && !hasLetter) return null;
+if (hasLetter) data.layout = 'letter';
+if (!data.signName) data.signName = data.author;
 return data;
 }
 function serializeFolioNoteToXml(folio,{skinOverride = null,timeOverride = null} = {}) {
 if (!folio) return '';
 const skin = skinOverride || folio.skin || 'note';
 const time = timeOverride != null ? timeOverride :(folio.time || '');
-const lines = [
-`@cover|${skin}|${folio.code || '-'}|${time || '-'}|${folio.title || '秘藏观察手札'}|${folio.author || '-'}`,
+const cover = `@cover|${skin}|${folio.code || '-'}|${time || '-'}|${folio.title || '秘藏观察手札'}|${folio.author || '-'}`;
+const isLetter = folio.layout === 'letter' && Array.isArray(folio.letterParas) && folio.letterParas.length > 0;
+const lines = isLetter
+? [
+cover,
+...folio.letterParas.map((p,i) => `@p${Math.min(4,i + 1)}|${p}`),
+`@sign|${folio.ps || '-'}|${folio.signName || folio.author || '-'}|${folio.stamp || '-'}`,
+]
+:[
+cover,
 ...(folio.upperParas || []).map(p => `@upper|${folio.upperSub || '-'}|${p}`),
 ...(folio.lowerParas || []).map(p => `@lower|${folio.lowerSub || '-'}|${p}`),
 `@seal|${folio.ps || '-'}|${folio.stamp || '-'}`,
@@ -29456,7 +29776,19 @@ return fnv1aHex(p + '\n' + r);
 }
 function folioSignature(folio) {
 if (!folio) return '';
-return fnv1aHex([folio.skin,folio.code,folio.title,...(folio.upperParas || []),...(folio.lowerParas || [])].join('\n'));
+return fnv1aHex([
+folio.layout || 'split',
+folio.skin,
+folio.code,
+folio.title,
+...(folio.upperParas || []),
+...(folio.lowerParas || []),
+...(folio.letterParas || []),
+folio.signName || '',
+].join('\n'));
+}
+function isBonusEggTitle(titleStyled) {
+return /^🎲\s*彩蛋/.test(String(titleStyled || '').trim());
 }
 function extractChatu8ImageBlocks(rawLlmText) {
 if (typeof rawLlmText !== 'string' || !/<(?:sns_replies|folio_note)>/i.test(rawLlmText)) return [];
@@ -29475,6 +29807,7 @@ while ((m = imgRe.exec(targetText)) !== null) {
 const inner = m[1];
 const anchorText = trimCap(inner.match(/<regex>([\s\S]*?)<\/regex>/i)?.[1] || '',300);
 const title = trimCap(inner.match(/<title_styled>([\s\S]*?)<\/title_styled>/i)?.[1] || '',160);
+const isBonusEgg = isBonusEggTitle(title);
 const proj = projectChatu8ImageBlock(inner);
 const folio = parseFolioNoteFromXml(inner,{requireAfterPrompts:true,rawPromptsXml:inner,autoVelvet});
 const sns = folio ? null :parseSnsRepliesFromXml(inner,{requireAfterPrompts:true});
@@ -29483,6 +29816,7 @@ sourceIndex,
 anchorText,
 anchorDigest:anchorText ? fnv1aHex(anchorText.slice(-40)) :'',
 title,
+isBonusEgg,
 size:proj.size,
 orient:proj.orient,
 canonicalTag:proj.canonicalTag,
@@ -29541,6 +29875,7 @@ extractChatu8ImageBlocks,
 digestChatu8ButtonLink,
 snsSignature,
 folioSignature,
+isBonusEggTitle,
 };
 })();
 const Chatu8SnsStore = (() => {
@@ -29578,7 +29913,11 @@ return 'm_' + Chatu8SnsProtocol.fnv1aHex(base + '|' + Math.random().toString(36)
 function encodeCardForExtra(card) {
 if (card.folio) {
 const f = card.folio;
-return {
+const fo = [f.skin,f.code,f.time,f.title,f.author,f.upperSub,f.upperParas || [],f.lowerSub,f.lowerParas || [],f.ps,f.stamp];
+if (f.layout === 'letter' || (Array.isArray(f.letterParas) && f.letterParas.length > 0)) {
+fo.push(f.layout || 'letter',f.letterParas || [],f.signName || '');
+}
+const out = {
 k:'f',
 id:card.id,
 td:card.tagDigest,
@@ -29589,15 +29928,17 @@ ad:card.anchorDigest || '',
 sz:card.size || '',
 sk:card.skinOverride || '',
 to:card.timeOverride != null ? card.timeOverride :'',
-fo:[f.skin,f.code,f.time,f.title,f.author,f.upperSub,f.upperParas || [],f.lowerSub,f.lowerParas || [],f.ps,f.stamp],
+fo,
 };
+if (card.isBonusEgg) out.eb = 1;
+return out;
 }
 const p = card.sns?.poster;
 const poster = p ? [p.name,p.handle,p.verified ? 1 :0,p.time,p.stats] :null;
 const replies = (card.sns?.replies || []).map(r => [
 r.name,r.handle,r.verified ? 1 :0,r.time,r.replyTo,r.text,r.likesNum,
 ]);
-return {
+const out = {
 id:card.id,
 td:card.tagDigest,
 nd:card.normDigest,
@@ -29609,25 +29950,33 @@ th:card.theme || '',
 p:poster,
 r:replies,
 };
+if (card.isBonusEgg) out.eb = 1;
+return out;
 }
 function decodeCardFromExtra(raw) {
 if (!raw || typeof raw !== 'object' || (!raw.td && !raw.nd && !raw.ld)) return null;
 if (raw.k === 'f' && Array.isArray(raw.fo)) {
 const fo = raw.fo;
+const letterParas = Array.isArray(fo[12]) ? fo[12].map(String) :[];
+const layout = fo[11] === 'letter' || letterParas.length > 0 ? 'letter' :'split';
+const author = String(fo[4] || '');
 const folio = {
+layout,
 skin:String(fo[0] || 'note'),
 code:String(fo[1] || ''),
 time:String(fo[2] || ''),
 title:String(fo[3] || '秘藏观察手札'),
-author:String(fo[4] || ''),
+author,
 upperSub:String(fo[5] || '上半页 · 现场纪事'),
 upperParas:Array.isArray(fo[6]) ? fo[6].map(String) :[],
 lowerSub:String(fo[7] || '下半页 · 夹页私语'),
 lowerParas:Array.isArray(fo[8]) ? fo[8].map(String) :[],
+letterParas,
+signName:String(fo[13] || author),
 ps:String(fo[9] || ''),
 stamp:String(fo[10] || ''),
 };
-if (!folio.upperParas.length && !folio.lowerParas.length) return null;
+if (!folio.upperParas.length && !folio.lowerParas.length && !folio.letterParas.length) return null;
 return {
 id:String(raw.id || ('f_' + (raw.ld || raw.nd || raw.td).slice(0,10))),
 tagDigest:String(raw.td || ''),
@@ -29636,6 +29985,7 @@ looseDigest:String(raw.ld || ''),
 sceneDigest:String(raw.sd || ''),
 anchorDigest:String(raw.ad || ''),
 size:String(raw.sz || ''),
+isBonusEgg:Boolean(raw.eb),
 skinOverride:raw.sk ? String(raw.sk) :'',
 timeOverride:raw.to ? String(raw.to) :'',
 folio,
@@ -29667,6 +30017,7 @@ looseDigest:String(raw.ld || ''),
 sceneDigest:String(raw.sd || ''),
 anchorDigest:String(raw.ad || ''),
 size:String(raw.sz || ''),
+isBonusEgg:Boolean(raw.eb),
 theme:raw.th === 'dark' || raw.th === 'light' ? raw.th :'',
 folio:null,
 sns:{poster,replies},
@@ -30152,7 +30503,7 @@ closeDb,
 })();
 const Chatu8FolioRuntime = (() => {
 const FOLIO_HOST_CSS = ".st-chatu8-image-container.fg-folio-bound{display: block !important;width: 100% !important;max-width: 430px !important;margin: 8px 0 !important;padding: 0 !important;border: 0 !important;background: transparent !important;box-shadow: none !important;overflow: visible !important}.st-chatu8-image-container.fg-folio-bound[data-orient=\"landscape\"]{max-width: 560px !important}.st-chatu8-image-container.fg-folio-bound > img{display: none !important}.st-chatu8-collapse-wrapper.fg-sns-collapse[data-collapsed=\"false\"] .st-chatu8-collapse-content{max-height: none !important;overflow: visible !important}@media (max-width: 768px){.st-chatu8-image-container.fg-folio-bound,.st-chatu8-image-container.fg-folio-bound[data-orient=\"landscape\"]{max-width: 100% !important}}";
-const FOLIO_CARD_CSS = ":host{display: block;width: 100%;font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;line-height: 1.5;color: #f4f6fb;text-align: left;user-select: none;-webkit-font-smoothing: antialiased}*,*::before,*::after{box-sizing: border-box}.zhj-folio-wrap{width: 100%;margin: 0}.zhj-folio-cradle{position: relative;width: 100%;border-radius: 5px 12px 12px 5px;box-shadow: 3px 1px 0 #e6dfd1,4px 1px 0 rgba(0,0,0,0.28),6px 2px 0 #dad1bf,7px 2px 0 rgba(0,0,0,0.34),0 10px 26px rgba(0,0,0,0.44)}.zhj-folio-stage{display: grid;grid-template-columns: 1fr;width: 100%;position: relative;perspective: 1600px;border-radius: 5px 11px 11px 5px;overflow: hidden;cursor: pointer;touch-action: pan-y}.zhj-folio-sizer{grid-row: 1;grid-column: 1;width: 100%;height: auto;display: block;visibility: hidden;pointer-events: none}.zhj-folio-sheet{grid-row: 1;grid-column: 1;width: 100%;height: 100%;position: relative;transform-origin: 0% 50%;backface-visibility: hidden;overflow: hidden;display: flex;flex-direction: column;transition: transform 0.46s cubic-bezier(0.22,0.61,0.36,1),opacity 0.36s ease}.zhj-folio-sheet::before{content: \"\";position: absolute;inset: 0 auto 0 0;width: 16px;background: linear-gradient(90deg,rgba(0,0,0,0.34),rgba(255,255,255,0.14) 4px,rgba(0,0,0,0.06) 9px,transparent);pointer-events: none;z-index: 9}.zhj-sheet-cover{z-index: 3}.zhj-sheet-art{z-index: 2;background: #141418}.zhj-sheet-essay{z-index: 1}.zhj-folio-sheet.is-turned{transform: rotateY(-112deg);opacity: 0;pointer-events: none} .cov-classic{position: relative;flex: 1;display: flex;flex-direction: column;padding: 20px 18px 16px 26px}.cov-frame{position: absolute;inset: 12px 12px 12px 20px;border-radius: 3px 8px 8px 3px;pointer-events: none;z-index: 1}.cov-top{position: relative;z-index: 4;display: flex;align-items: center;justify-content: space-between;gap: 8px;font-size: 11px;letter-spacing: 0.08em;opacity: 0.88}.cov-code{font-family: ui-monospace,Consolas,monospace;font-weight: 700;padding: 2px 7px;border-radius: 4px;border: 1px solid currentColor}.cov-time{font-size: 11.5px;letter-spacing: 0.03em;border-bottom: 1px dashed currentColor;padding-bottom: 1px;cursor: text}.cov-time[hidden]{display: none}.cov-mid{position: relative;z-index: 4;flex: 1;display: flex;flex-direction: column;justify-content: center;padding: 12px 4px;gap: 10px}.cov-kicker{font-size: 10px;letter-spacing: 0.2em;opacity: 0.7;font-weight: 700}.cov-title{margin: 0;font-size: clamp(18px,4.6vw,22px);line-height: 1.4;font-weight: 750;word-break: break-word}.cov-rule{width: 48px;height: 2px;background: currentColor;opacity: 0.42;border-radius: 2px}.cov-author{font-size: 12px;opacity: 0.86;line-height: 1.5}.cov-foot{position: relative;z-index: 4;display: flex;align-items: flex-end;justify-content: space-between;gap: 8px;padding-top: 9px;border-top: 1px solid rgba(128,128,128,0.24);font-size: 10.5px}.cov-hint{opacity: 0.72}.cov-emblem{display: inline-flex;align-items: center;justify-content: center;padding: 3px 9px;border-radius: 99px;font-size: 10.5px;font-weight: 700} .skin-note .zhj-sheet-cover{background: repeating-linear-gradient(0deg,rgba(120,104,84,0.05) 0 1px,transparent 1px 18px),repeating-linear-gradient(90deg,rgba(120,104,84,0.045) 0 1px,transparent 1px 18px),linear-gradient(160deg,#f6f1e6 0%,#e9e0cf 100%);color: #362d26}.skin-note .cov-frame{border: 1px solid rgba(92,74,56,0.22);box-shadow: inset 0 0 0 3px rgba(255,255,255,0.36)}.skin-note .cov-frame::after{content: \"\";position: absolute;top: -12px;left: 52%;transform: translateX(-50%);width: 16px;height: 32px;background: linear-gradient(180deg,#c66b52,#a84e37);clip-path: polygon(0 0,100% 0,100% 100%,50% 80%,0 100%)}.skin-note .cov-code{background: rgba(255,255,255,0.55);border-color: rgba(92,74,56,0.35)}.skin-note .cov-emblem{background: rgba(168,78,55,0.13);color: #8c3d28;border: 1px solid rgba(168,78,55,0.32)} .skin-wax .zhj-sheet-cover{background: radial-gradient(circle at 80% 18%,rgba(212,175,106,0.16),transparent 52%),linear-gradient(160deg,#3c2417 0%,#24140c 60%,#190d07 100%);color: #f3e2c0}.skin-wax .cov-frame{border: 1.5px solid rgba(218,181,110,0.56);box-shadow: inset 0 0 0 4px rgba(36,20,12,0.9),inset 0 0 0 5px rgba(218,181,110,0.34)}.skin-wax .cov-title{font-family: \"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.skin-wax .cov-code{border-color: rgba(218,181,110,0.55);color: #e8c783}.skin-wax .cov-rule{background: linear-gradient(90deg,#e8c783,transparent);width: 72px;opacity: 0.75}.skin-wax .cov-emblem{width: 40px;height: 40px;padding: 0;border-radius: 50%;background: radial-gradient(circle at 32% 30%,#c9373f 0%,#8f1b23 62%,#5e0f15 100%);color: #f8debd;border: 2px solid rgba(246,206,152,0.38);box-shadow: inset 0 0 0 3px rgba(70,10,14,0.55),0 4px 10px rgba(0,0,0,0.45)} .skin-talisman .zhj-sheet-cover{background: repeating-linear-gradient(135deg,rgba(255,255,255,0.025) 0 2px,transparent 2px 10px),linear-gradient(165deg,#213447 0%,#152332 62%,#0f1a26 100%);color: #f3ead5}.skin-talisman .zhj-sheet-cover::after{content: \"\";position: absolute;top: 24px;bottom: 24px;left: 16px;width: 6px;background: radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 8% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 36% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 64% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 92% / 6px 6px no-repeat,linear-gradient(180deg,transparent 8%,rgba(232,220,196,0.42) 8%,rgba(232,220,196,0.42) 92%,transparent 92%) 50% 0 / 1px 100% no-repeat;z-index: 7;pointer-events: none}.skin-talisman .cov-frame{inset: 14px 14px 14px 28px;border: 1px solid rgba(235,222,195,0.28)}.skin-talisman .cov-mid{align-items: flex-end;padding-right: 10px}.skin-talisman .cov-title{background: #f5eedf;color: #21262c;border: 1.5px solid #b83b32;box-shadow: inset 0 0 0 2px #f5eedf,inset 0 0 0 3px rgba(184,59,50,0.45),0 4px 14px rgba(0,0,0,0.32);padding: 12px 10px;writing-mode: vertical-rl;text-orientation: upright;max-height: 220px;font-family: \"Songti SC\",\"STSong\",\"KaiTi\",serif;font-size: 17px;letter-spacing: 0.14em}.skin-talisman .cov-kicker,.skin-talisman .cov-rule{display: none}.skin-talisman .cov-emblem{border-radius: 3px;background: #b9362e;color: #fdf6ec;border: 1px solid rgba(255,236,214,0.55);font-family: \"Songti SC\",\"KaiTi\",serif;padding: 3px 6px} .skin-classified .zhj-sheet-cover{background: repeating-linear-gradient(90deg,rgba(60,44,26,0.04) 0 1px,transparent 1px 6px),linear-gradient(160deg,#cfb387 0%,#b79665 100%);color: #241e19}.skin-classified .cov-frame{border: 1.5px dashed rgba(36,30,25,0.36)}.skin-classified .cov-top{background: #231f1d;color: #ebd6b2;margin: -6px -6px 0;padding: 6px 10px;border-radius: 4px}.skin-classified .cov-code{border-color: rgba(235,214,178,0.5);color: #f6e4c4}.skin-classified .cov-emblem{border-radius: 4px;border: 2px solid #9f2520;color: #9f2520;background: rgba(159,37,32,0.08);transform: rotate(-6deg);font-family: ui-monospace,Consolas,monospace} .skin-sakura{--ink: #77234b;--night: #291622;--a: #ffa5cd;--pen: #773451;--face: linear-gradient(#fff 20%,#fff5fb 46%,#ffb4d9 49%,#ffe0ef 83%);--lit: 0 1px #fff6,0 2px #f8559e66,0 3px #de256759,0 0 8px #ff579644;--paper: linear-gradient(135deg,#0000 38%,#8d234333 49%,#ffffff 51%,#efbfd0 78%,#fff5f7 80%) right bottom / 16px 16px no-repeat,radial-gradient(4px 3px at 12px 6px,#fff5f7 85%,#0000) 0 0 / 34px 29px,radial-gradient(8px 6px at 8px 9px,#ffc9d644 48%,#c24a7033 54% 74%,#0000 82%) 0 0 / 34px 29px,radial-gradient(5px 7px at 25px 21px,#ffd4de66 40%,#b4346229 50% 71%,#0000 80%) 0 0 / 34px 29px,#fff5f7;--tape: radial-gradient(circle,#fff 1px,#0000 1.5px) 0 0 / 7px 7px,linear-gradient(110deg,#ff99bc,#fff9 35%,#ff9cbd 48%,#ffd0ab),#f67baf}.skin-lavender{--ink: #f4ebff;--night: #131022;--a: #80faff;--pen: #503681;--face: linear-gradient(#fff 12%,#97ffff 44%,#fefaff 47%,#d9b1ff 53%,#efdeff);--lit: -1px 0 #00faff66,1px 1px #b14aff77,0 0 8px #974aff44;--paper: linear-gradient(116deg,#0000 21%,#4bf8ff30 26%,#e785ff30 32%,#0000 37%),repeating-linear-gradient(#fff1 0 1px,#0000 1px 4px),#1a192a;--tape: linear-gradient(118deg,#666784,#fff 14%,#7efbff 27%,#deb3ff 43%,#fff 49%,#8286ab 55%,#ffc8ef 76%,#affcff)}.skin-velvet{--ink: #f7dbe4;--night: #1d0911;--a: #ff8fb1;--pen: #7a1c3b;--face: linear-gradient(#fff7f9 18%,#ffd1df 48%,#ff9bb9 52%,#ffe4ec 86%);--lit: 0 1px #fff4,0 2px #9e1b4477,0 0 10px #d9266255;--paper: radial-gradient(circle at 84% 16%,rgba(214,58,108,0.24),transparent 50%),repeating-linear-gradient(135deg,rgba(255,210,224,0.04) 0 2px,transparent 2px 10px),linear-gradient(160deg,#4b0f22 0%,#2d0814 58%,#1a040c 100%);--tape: linear-gradient(110deg,#7f1232,#d44d76 35%,#f5c396 50%,#9b1b42 68%,#5e0c24)}.is-deco .print{position: relative;flex: 1;display: flex;flex-direction: column;padding: 27px 13px 13px 21px;background: var(--paper);color: var(--ink);box-shadow: inset 0 1px #fff6}.is-deco .print::before,.is-deco .print::after,.is-deco .view::after{position: absolute;content: \"\";pointer-events: none}.is-deco .print::before{top: 6px;left: 32%;width: 38%;height: 15px;background: var(--tape);transform: rotate(-2deg);box-shadow: 0 2px 3px #0003,inset 0 1px #fffb;z-index: 4}.skin-sakura .print::before{box-shadow: -8px 3px #fa8eb766,inset 0 1px #fff,0 2px 3px #0002}.skin-lavender .print::before{left: 22px;top: 9px;width: 44%;height: 8px;transform: skewX(-30deg)}.skin-velvet .print::before{left: 50%;transform: translateX(-50%);top: 0;width: 40px;height: 22px;clip-path: polygon(0 0,100% 0,100% 100%,50% 72%,0 100%)}.skin-sakura .print::after{content: \"♥\";top: 4px;left: 20px;font: 900 17px/1 system-ui;color: #ff508b;text-shadow: 1px 1px #fff,9px 2px #ffa8c8;z-index: 5}.skin-lavender .print::after{content: \"✦\";right: 14px;top: 1px;font: 22px/1 system-ui;color: #e9d5ff;z-index: 5}.skin-velvet .print::after{content: \"❦\";right: 14px;top: 4px;font: 18px/1 serif;color: #eab676;z-index: 5}.is-deco .view{position: relative;flex: 1;min-height: 0;display: flex;flex-direction: column;background: var(--night);color: #fff5fb;border-radius: 4px}.is-deco .view.cover{padding: 16px 14px;justify-content: space-between}.skin-sakura .view.cover{background: radial-gradient(#ffbada1a 1px,#0000 1.2px) 0 0 / 6px 6px,var(--night);outline: 1px dashed #ffc6da66;outline-offset: -7px}.skin-lavender .view.cover{background: linear-gradient(116deg,#0000 46%,#74eaff18 46.4%,#be91ff1f 57%,#0000 57.4%),var(--night)}.skin-velvet .view.cover{background: radial-gradient(circle at 50% 10%,rgba(214,48,98,0.22),transparent 58%),var(--night);outline: 1px solid rgba(234,182,118,0.45);outline-offset: -7px}.skin-sakura .view::after{right: 4px;top: -19px;width: 11px;height: 11px;border-radius: 50%;background: radial-gradient(circle at 35% 25%,#fff 15%,#ffe6eb 38%,#bb829c 74%,#fff);box-shadow: 0 1px 3px #7025;z-index: 5}.skin-lavender .view::after{inset: -5px;border: 2px solid var(--a);border-radius: 3px;-webkit-mask: conic-gradient(at 12px 12px,#0000 75%,#000 0) 0 0 / calc(100% - 12px) calc(100% - 12px);mask: conic-gradient(at 12px 12px,#0000 75%,#000 0) 0 0 / calc(100% - 12px) calc(100% - 12px)}.skin-velvet .view::after{inset: 3px;border: 1px dotted rgba(255,168,198,0.36);border-radius: 3px}.is-deco .cov-code{border-radius: 99px;border-color: var(--a);color: var(--a)}.is-deco .cov-kicker{color: var(--a);opacity: 0.92}.is-deco .cov-title{color: #fff;text-shadow: var(--lit);font-weight: 900}@media (forced-colors: none){@supports (background-clip: text){.is-deco .cov-title,.is-deco .zhj-ink-redact.revealed b,.skin-lavender .print::after{background: var(--face);-webkit-background-clip: text;background-clip: text;color: transparent}.skin-lavender .print::after{background-image: var(--tape)}}}.skin-velvet .cov-title{font-family: \"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.deco-stamp{display: flex;justify-content: space-between;align-items: center;gap: 6px;padding: 9px 4px 2px;font: 700 12px/1.35 ui-monospace,Consolas,monospace}.skin-sakura .deco-stamp i{font: italic 900 12.5px/1.35 system-ui;transform: rotate(-2deg);color: #b52a64}.skin-lavender .deco-stamp span{color: #80faff}.skin-velvet .deco-stamp i{font: italic 700 12px/1.35 Georgia,serif;color: #eab676} .art-img-full{width: 100%;height: 100%;object-fit: contain;display: block;background: #141418}.is-deco .art-img-full{background: var(--night)} .is-landscape .cov-classic{padding: 13px 16px 11px 23px}.is-landscape .cov-frame{inset: 8px 10px 8px 18px}.is-landscape .cov-mid{padding: 6px 2px;gap: 6px}.is-landscape .cov-title{font-size: clamp(16px,3.8vw,20px);line-height: 1.32}.is-landscape .cov-author{font-size: 11.5px}.is-landscape .cov-foot{padding-top: 6px}.is-landscape.skin-talisman .cov-mid{align-items: stretch;padding-right: 2px}.is-landscape.skin-talisman .cov-title{writing-mode: horizontal-tb;max-height: none;padding: 7px 11px;font-size: 16px;align-self: flex-start}.is-landscape.is-deco .print{padding: 22px 11px 8px 19px}.is-landscape.is-deco .view.cover{padding: 11px 13px}.is-landscape.is-deco .deco-stamp{padding-top: 6px;font-size: 11px}.is-landscape .zhj-sheet-essay{padding: 8px 0 7px;overscroll-behavior: contain}.is-landscape .essay-leaf{padding: 7px 13px 7px 20px;font-size: 12.5px;line-height: 1.66}.is-landscape .essay-foot{padding: 6px 13px 0 20px}.art-pill{position: absolute;right: 10px;bottom: 10px;padding: 4px 10px;border-radius: 99px;background: rgba(15,17,23,0.64);color: #f4f6fa;font-size: 11px;border: 1px solid rgba(255,255,255,0.2);pointer-events: none} .zhj-sheet-essay{overflow-y: auto;justify-content: space-between;padding: 12px 0 10px;background: #f7f3ea;color: #312a24;user-select: text}.skin-wax .zhj-sheet-essay{background: #f4ead6;color: #362516}.skin-talisman .zhj-sheet-essay{background: #f4efe2;color: #242b33}.skin-classified .zhj-sheet-essay{background: #efe4ce;color: #26201a}.is-deco .zhj-sheet-essay{background: var(--night);color: #fff5fb}.skin-velvet .zhj-sheet-essay{background: linear-gradient(180deg,#220a14 0%,#17060d 100%)}.essay-head{display: flex;justify-content: space-between;align-items: center;gap: 8px;padding: 0 14px 7px 22px;font: 700 11px/1.3 ui-monospace,Consolas,monospace;opacity: 0.78;border-bottom: 1px dashed rgba(128,128,128,0.28)}.is-deco .essay-head{color: var(--a);opacity: 0.92;border-bottom-color: rgba(255,255,255,0.16)}.essay-leaf{flex: 1 0 auto;padding: 10px 14px 10px 22px;background: repeating-linear-gradient(transparent 0 calc(1.82em - 1px),rgba(128,128,128,0.1) 0 1.82em) 0 10px;font-size: 13.5px;line-height: 1.82}.is-deco .essay-leaf{background: repeating-linear-gradient(transparent 0 calc(1.82em - 1px),rgba(255,255,255,0.07) 0 1.82em) 0 10px}.essay-upper{box-shadow: inset 0 -10px 10px -8px rgba(0,0,0,0.18)}.essay-lower{border-top: 1px solid rgba(128,128,128,0.26);box-shadow: inset 0 8px 8px -8px rgba(255,255,255,0.55)}.is-deco .essay-upper{box-shadow: inset 0 -10px 10px -8px #000c}.is-deco .essay-lower{border-top-color: rgba(255,255,255,0.2);box-shadow: inset 0 8px 8px -8px rgba(255,255,255,0.16)}.essay-sub{font: 800 11.5px/1.4 system-ui;margin-bottom: 4px;letter-spacing: 0.06em;color: #9c4a35}.skin-talisman .essay-sub{color: #9e2d25}.skin-classified .essay-sub{color: #7a231d}.is-deco .essay-sub{color: var(--a)}.essay-leaf p{margin: 0 0 6px;text-align: justify}.essay-leaf p:last-child{margin-bottom: 0} .zhj-folio-hl{padding: 0 3px;border-radius: 3px;font-weight: 650;background: linear-gradient(transparent 54%,rgba(242,198,92,0.45) 54% 94%,transparent 94%)}.is-deco .zhj-folio-hl{color: #fff;background: linear-gradient(transparent 56%,var(--pen) 56% 94%,transparent 94%)} .zhj-ink-redact{display: inline;padding: 1px 6px;border-radius: 4px;cursor: pointer;box-decoration-break: clone;-webkit-box-decoration-break: clone;background: #231e1b;color: transparent}.zhj-ink-redact b{visibility: hidden;font-weight: 700}.zhj-ink-redact.revealed{background: rgba(160,120,90,0.14);color: inherit;text-decoration: underline wavy rgba(168,78,55,0.55)}.zhj-ink-redact.revealed b{visibility: visible}.is-deco .zhj-ink-redact{background: repeating-linear-gradient(125deg,#fff5 0 3px,#0000 3px 7px),var(--a);box-shadow: inset 0 1px #fff9,0 2px #0006;color: var(--night)}.is-deco .zhj-ink-redact::before{content: \"✦\";margin-right: 3px;font-size: 11px;color: var(--night)}.skin-sakura .zhj-ink-redact::before{content: \"♥\"}.skin-velvet .zhj-ink-redact{background: repeating-linear-gradient(125deg,rgba(234,182,118,0.35) 0 3px,rgba(0,0,0,0.22) 3px 7px),#6b1230;border: 1px solid rgba(234,182,118,0.45)}.skin-velvet .zhj-ink-redact::before{content: \"❦\";color: #f6d5a3}.is-deco .zhj-ink-redact.revealed{background: transparent;border: 0;box-shadow: inset 0 -1px var(--a);color: #fff;text-decoration: none}.is-deco .zhj-ink-redact.revealed::before{color: var(--a)}.is-deco .zhj-ink-redact.revealed b{visibility: visible;font-weight: 850;color: #fff;text-shadow: var(--lit)}.essay-foot{display: flex;align-items: flex-end;justify-content: space-between;gap: 8px;padding: 8px 14px 0 22px;border-top: 1px dashed rgba(128,128,128,0.26)}.is-deco .essay-foot{border-top-color: rgba(255,255,255,0.16)}.essay-ps{font-size: 11px;font-style: italic;opacity: 0.78;flex: 1}.essay-stamp{flex: none;font: 800 11px/1.2 system-ui;padding: 3px 9px;border-radius: 4px;border: 1.5px solid currentColor;transform: rotate(-6deg)}.is-deco .essay-stamp{border-radius: 99px;border-color: var(--a);color: var(--a)} .fg-folio-bar{margin-top: 7px;display: flex;align-items: center;justify-content: space-between;flex-wrap: wrap;gap: 6px;padding: 6px 9px;border-radius: 10px;background: #20222d;border: 1px solid rgba(255,255,255,0.1);font-size: 11.5px;color: #d4dce9}.fg-folio-dots{display: inline-flex;align-items: center;gap: 5px}.fg-folio-dot{width: 6px;height: 6px;border-radius: 50%;background: rgba(255,255,255,0.24);border: 0;padding: 0;cursor: pointer}.fg-folio-dot.on{width: 15px;border-radius: 99px;background: #ff66a8}.fg-folio-acts{display: inline-flex;align-items: center;gap: 5px;flex-wrap: wrap}.fg-folio-btn{padding: 3px 8px;border-radius: 7px;border: 1px solid rgba(255,255,255,0.14);background: rgba(255,255,255,0.06);color: #f1f4fb;font-size: 11px;cursor: pointer}.fg-folio-btn.is-saved{border-color: #f59e0b;color: #fde68a;background: rgba(245,158,11,0.16)}.fg-skin-pop{width: 100%;display: flex;flex-wrap: wrap;gap: 5px;padding-top: 6px;border-top: 1px solid rgba(255,255,255,0.08)}.fg-skin-pop[hidden]{display: none}.fg-skin-chip{padding: 3px 8px;border-radius: 99px;border: 1px solid rgba(255,255,255,0.16);background: rgba(255,255,255,0.05);color: #e6ebf5;font-size: 11px;cursor: pointer}.fg-skin-chip.on{border-color: #ff66a8;background: rgba(255,102,168,0.22);color: #fff;font-weight: 700}";
+const FOLIO_CARD_CSS = ":host{display: block;width: 100%;font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;line-height: 1.5;color: #f4f6fb;text-align: left;user-select: none;-webkit-font-smoothing: antialiased}*,*::before,*::after{box-sizing: border-box}.zhj-folio-wrap{width: 100%;margin: 0;--edge1: #e6dfd1;--edge2: #dad1bf;--edge-line: rgba(0,0,0,0.24);--edge-sh: rgba(0,0,0,0.28);--mt-line: rgba(255,255,255,0.26);--mt-glow: rgba(24,18,12,0.24);--mt-corner: rgba(255,248,236,0.72);--mt-foot: rgba(22,18,15,0.68);--bar-bg: #f3ede0;--bar-bd: rgba(92,74,56,0.2);--bar-fg: #4b3d30;--bar-btn-bg: rgba(92,74,56,0.08);--bar-btn-bd: rgba(92,74,56,0.2);--bar-dot: #a84e37;--bar-dot-off: rgba(92,74,56,0.25)}.zhj-folio-cradle{position: relative;width: 100%;border-radius: 5px 12px 12px 5px;box-shadow: 2.5px 1px 0 var(--edge1),3.5px 1px 0 var(--edge-line),5px 2px 0 var(--edge2),6px 2px 0 var(--edge-line),0 8px 22px var(--edge-sh)}.zhj-folio-stage{display: grid;grid-template-columns: 1fr;width: 100%;position: relative;perspective: 1600px;border-radius: 5px 11px 11px 5px;overflow: hidden;cursor: pointer;touch-action: pan-y}.zhj-folio-sizer{grid-row: 1;grid-column: 1;width: 100%;height: auto;display: block;visibility: hidden;pointer-events: none}.zhj-folio-sheet{grid-row: 1;grid-column: 1;width: 100%;height: 100%;position: relative;transform-origin: 0% 50%;backface-visibility: hidden;overflow: hidden;display: flex;flex-direction: column;transition: transform 0.44s cubic-bezier(0.22,0.61,0.36,1),opacity 0.22s ease-out}.zhj-folio-sheet::before{content: \"\";position: absolute;inset: 0 auto 0 0;width: 14px;background: linear-gradient(90deg,rgba(0,0,0,0.32),rgba(255,255,255,0.12) 4px,rgba(0,0,0,0.05) 8px,transparent);pointer-events: none;z-index: 9}.zhj-sheet-cover{z-index: 3}.zhj-sheet-art{z-index: 2;background: #141418}.zhj-sheet-essay{z-index: 1}.zhj-folio-sheet.is-turned{transform: rotateY(-112deg);opacity: 0;pointer-events: none} .cov-classic{position: relative;flex: 1;display: flex;flex-direction: column;padding: 20px 18px 16px 26px}.cov-frame{position: absolute;inset: 12px 12px 12px 20px;border-radius: 3px 8px 8px 3px;pointer-events: none;z-index: 1}.cov-top{position: relative;z-index: 4;display: flex;align-items: center;justify-content: space-between;gap: 8px;font-size: 11px;letter-spacing: 0.06em;opacity: 0.9;min-width: 0}.cov-top-l{display: inline-flex;align-items: center;gap: 5px;flex-shrink: 0;min-width: 0}.cov-code{font-family: ui-monospace,Consolas,monospace;font-weight: 700;padding: 2px 7px;border-radius: 4px;border: 1px solid currentColor;white-space: nowrap}.cov-bonus-pill{display: inline-flex;align-items: center;padding: 2px 7px;border-radius: 99px;font-size: 10px;font-weight: 750;letter-spacing: 0.02em;background: rgba(245,158,11,0.2);color: inherit;border: 1px solid rgba(245,158,11,0.55);white-space: nowrap}.cov-time{font-size: 11.5px;letter-spacing: 0.03em;border-bottom: 1px dashed currentColor;padding-bottom: 1px;cursor: text;min-width: 0;max-width: 58%;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;text-align: right}.cov-time[hidden]{display: none}.cov-mid{position: relative;z-index: 4;flex: 1;display: flex;flex-direction: column;justify-content: center;padding: 12px 4px;gap: 10px}.cov-kicker{font-size: 10px;letter-spacing: 0.2em;opacity: 0.7;font-weight: 700}.cov-title{margin: 0;font-size: clamp(18px,4.6vw,22px);line-height: 1.4;font-weight: 750;word-break: break-word}.cov-rule{width: 48px;height: 2px;background: currentColor;opacity: 0.42;border-radius: 2px}.cov-author{font-size: 12px;opacity: 0.86;line-height: 1.5}.cov-foot{position: relative;z-index: 4;display: flex;align-items: flex-end;justify-content: space-between;gap: 8px;padding-top: 9px;border-top: 1px solid rgba(128,128,128,0.24);font-size: 10.5px}.cov-hint{opacity: 0.72}.cov-emblem{display: inline-flex;align-items: center;justify-content: center;padding: 3px 9px;border-radius: 99px;font-size: 10.5px;font-weight: 700} .skin-note .zhj-sheet-cover{background: repeating-linear-gradient(0deg,rgba(120,104,84,0.05) 0 1px,transparent 1px 18px),repeating-linear-gradient(90deg,rgba(120,104,84,0.045) 0 1px,transparent 1px 18px),linear-gradient(160deg,#f6f1e6 0%,#e9e0cf 100%);color: #362d26}.skin-note .cov-frame{border: 1px solid rgba(92,74,56,0.22);box-shadow: inset 0 0 0 3px rgba(255,255,255,0.36)}.skin-note .cov-frame::after{content: \"\";position: absolute;top: -12px;left: 52%;transform: translateX(-50%);width: 16px;height: 32px;background: linear-gradient(180deg,#c66b52,#a84e37);clip-path: polygon(0 0,100% 0,100% 100%,50% 80%,0 100%)}.skin-note .cov-code{background: rgba(255,255,255,0.55);border-color: rgba(92,74,56,0.35)}.skin-note .cov-emblem{background: rgba(168,78,55,0.13);color: #8c3d28;border: 1px solid rgba(168,78,55,0.32)} .skin-wax{--edge1: #8c6b43;--edge2: #624829;--mt-line: rgba(232,199,131,0.45);--mt-glow: rgba(28,14,6,0.42);--mt-corner: rgba(232,199,131,0.82);--mt-foot: rgba(28,15,8,0.78);--bar-bg: #26160d;--bar-bd: rgba(218,181,110,0.3);--bar-fg: #f0deb9;--bar-btn-bg: rgba(218,181,110,0.12);--bar-btn-bd: rgba(218,181,110,0.26);--bar-dot: #e8c783;--bar-dot-off: rgba(232,199,131,0.28)}.skin-wax .zhj-sheet-cover{background: radial-gradient(circle at 80% 18%,rgba(212,175,106,0.16),transparent 52%),linear-gradient(160deg,#3c2417 0%,#24140c 60%,#190d07 100%);color: #f3e2c0}.skin-wax .cov-frame{border: 1.5px solid rgba(218,181,110,0.56);box-shadow: inset 0 0 0 4px rgba(36,20,12,0.9),inset 0 0 0 5px rgba(218,181,110,0.34)}.skin-wax .cov-title{font-family: \"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.skin-wax .cov-code{border-color: rgba(218,181,110,0.55);color: #e8c783}.skin-wax .cov-rule{background: linear-gradient(90deg,#e8c783,transparent);width: 72px;opacity: 0.75}.skin-wax .cov-emblem{width: 40px;height: 40px;padding: 0;border-radius: 50%;background: radial-gradient(circle at 32% 30%,#c9373f 0%,#8f1b23 62%,#5e0f15 100%);color: #f8debd;border: 2px solid rgba(246,206,152,0.38);box-shadow: inset 0 0 0 3px rgba(70,10,14,0.55),0 4px 10px rgba(0,0,0,0.45)} .skin-talisman{--edge1: #e4dcc8;--edge2: #d3c8b1;--mt-line: rgba(184,59,50,0.36);--mt-glow: rgba(18,28,40,0.34);--mt-corner: rgba(196,62,52,0.78);--mt-foot: rgba(18,30,44,0.76);--bar-bg: #1c2d3e;--bar-bd: rgba(232,220,196,0.24);--bar-fg: #f0e6d2;--bar-btn-bg: rgba(232,220,196,0.1);--bar-btn-bd: rgba(232,220,196,0.24);--bar-dot: #d95348;--bar-dot-off: rgba(232,220,196,0.28)}.skin-talisman .zhj-sheet-cover{background: repeating-linear-gradient(135deg,rgba(255,255,255,0.025) 0 2px,transparent 2px 10px),linear-gradient(165deg,#213447 0%,#152332 62%,#0f1a26 100%);color: #f3ead5}.skin-talisman .zhj-sheet-cover::after{content: \"\";position: absolute;top: 24px;bottom: 24px;left: 16px;width: 6px;background: radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 8% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 36% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 64% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 92% / 6px 6px no-repeat,linear-gradient(180deg,transparent 8%,rgba(232,220,196,0.42) 8%,rgba(232,220,196,0.42) 92%,transparent 92%) 50% 0 / 1px 100% no-repeat;z-index: 7;pointer-events: none}.skin-talisman .cov-frame{inset: 14px 14px 14px 28px;border: 1px solid rgba(235,222,195,0.28)}.skin-talisman .cov-mid{align-items: flex-end;padding-right: 10px}.skin-talisman .cov-title{background: #f5eedf;color: #21262c;border: 1.5px solid #b83b32;box-shadow: inset 0 0 0 2px #f5eedf,inset 0 0 0 3px rgba(184,59,50,0.45),0 4px 14px rgba(0,0,0,0.32);padding: 12px 10px;writing-mode: vertical-rl;text-orientation: upright;max-height: 220px;font-family: \"Songti SC\",\"STSong\",\"KaiTi\",serif;font-size: 17px;letter-spacing: 0.14em}.skin-talisman .cov-kicker,.skin-talisman .cov-rule{display: none}.skin-talisman .cov-emblem{border-radius: 3px;background: #b9362e;color: #fdf6ec;border: 1px solid rgba(255,236,214,0.55);font-family: \"Songti SC\",\"KaiTi\",serif;padding: 3px 6px} .skin-classified{--edge1: #cbb288;--edge2: #b39669;--mt-line: rgba(36,30,25,0.28);--mt-glow: rgba(36,26,16,0.32);--mt-corner: rgba(159,37,32,0.72);--mt-foot: rgba(30,24,20,0.74);--bar-bg: #e7d7bc;--bar-bd: rgba(36,30,25,0.22);--bar-fg: #2b231c;--bar-btn-bg: rgba(36,30,25,0.08);--bar-btn-bd: rgba(36,30,25,0.2);--bar-dot: #9f2520;--bar-dot-off: rgba(36,30,25,0.24)}.skin-classified .zhj-sheet-cover{background: repeating-linear-gradient(90deg,rgba(60,44,26,0.04) 0 1px,transparent 1px 6px),linear-gradient(160deg,#cfb387 0%,#b79665 100%);color: #241e19}.skin-classified .cov-frame{border: 1.5px dashed rgba(36,30,25,0.36)}.skin-classified .cov-top{background: #231f1d;color: #ebd6b2;margin: -6px -6px 0;padding: 6px 10px;border-radius: 4px}.skin-classified .cov-code{border-color: rgba(235,214,178,0.5);color: #f6e4c4}.skin-classified .cov-emblem{border-radius: 4px;border: 2px solid #9f2520;color: #9f2520;background: rgba(159,37,32,0.08);transform: rotate(-6deg);font-family: ui-monospace,Consolas,monospace} .skin-sakura{--ink: #77234b;--night: #291622;--a: #ffa5cd;--pen: #773451;--edge1: #ffdbe8;--edge2: #f4bfd3;--edge-line: rgba(145,50,90,0.22);--mt-line: rgba(255,165,205,0.62);--mt-glow: rgba(120,28,70,0.26);--mt-corner: rgba(255,142,192,0.9);--mt-foot: rgba(56,18,38,0.74);--bar-bg: #fff1f6;--bar-bd: rgba(226,98,152,0.28);--bar-fg: #7a264d;--bar-btn-bg: rgba(255,102,168,0.1);--bar-btn-bd: rgba(226,98,152,0.28);--bar-dot: #ff4f97;--bar-dot-off: rgba(168,56,104,0.24);--face: linear-gradient(#fff 20%,#fff5fb 46%,#ffb4d9 49%,#ffe0ef 83%);--lit: 0 1px #fff6,0 2px #f8559e66,0 3px #de256759,0 0 8px #ff579644;--paper: linear-gradient(135deg,#0000 38%,#8d234333 49%,#ffffff 51%,#efbfd0 78%,#fff5f7 80%) right bottom / 16px 16px no-repeat,radial-gradient(4px 3px at 12px 6px,#fff5f7 85%,#0000) 0 0 / 34px 29px,radial-gradient(8px 6px at 8px 9px,#ffc9d644 48%,#c24a7033 54% 74%,#0000 82%) 0 0 / 34px 29px,radial-gradient(5px 7px at 25px 21px,#ffd4de66 40%,#b4346229 50% 71%,#0000 80%) 0 0 / 34px 29px,#fff5f7;--tape: radial-gradient(circle,#fff 1px,#0000 1.5px) 0 0 / 7px 7px,linear-gradient(110deg,#ff99bc,#fff9 35%,#ff9cbd 48%,#ffd0ab),#f67baf}.skin-lavender{--ink: #f4ebff;--night: #131022;--a: #80faff;--pen: #503681;--edge1: #3b3563;--edge2: #252142;--edge-line: rgba(128,250,255,0.24);--mt-line: rgba(128,250,255,0.52);--mt-glow: rgba(16,12,34,0.42);--mt-corner: rgba(128,250,255,0.88);--mt-foot: rgba(16,13,32,0.8);--bar-bg: #18162a;--bar-bd: rgba(148,122,232,0.34);--bar-fg: #e6dcff;--bar-btn-bg: rgba(128,250,255,0.1);--bar-btn-bd: rgba(148,122,232,0.3);--bar-dot: #80faff;--bar-dot-off: rgba(180,160,240,0.26);--face: linear-gradient(#fff 12%,#97ffff 44%,#fefaff 47%,#d9b1ff 53%,#efdeff);--lit: -1px 0 #00faff66,1px 1px #b14aff77,0 0 8px #974aff44;--paper: linear-gradient(116deg,#0000 21%,#4bf8ff30 26%,#e785ff30 32%,#0000 37%),repeating-linear-gradient(#fff1 0 1px,#0000 1px 4px),#1a192a;--tape: linear-gradient(118deg,#666784,#fff 14%,#7efbff 27%,#deb3ff 43%,#fff 49%,#8286ab 55%,#ffc8ef 76%,#affcff)}.skin-velvet{--ink: #f7dbe4;--night: #1d0911;--a: #ff8fb1;--pen: #7a1c3b;--edge1: #5a2234;--edge2: #3b1320;--edge-line: rgba(234,182,118,0.28);--mt-line: rgba(234,182,118,0.44);--mt-glow: rgba(34,7,16,0.44);--mt-corner: rgba(234,182,118,0.86);--mt-foot: rgba(32,7,16,0.8);--bar-bg: #240b15;--bar-bd: rgba(234,182,118,0.28);--bar-fg: #f3dce3;--bar-btn-bg: rgba(255,143,177,0.1);--bar-btn-bd: rgba(234,182,118,0.26);--bar-dot: #ff7ba6;--bar-dot-off: rgba(243,220,227,0.24);--face: linear-gradient(#fff7f9 18%,#ffd1df 48%,#ff9bb9 52%,#ffe4ec 86%);--lit: 0 1px #fff4,0 2px #9e1b4477,0 0 10px #d9266255;--paper: radial-gradient(circle at 84% 16%,rgba(214,58,108,0.24),transparent 50%),repeating-linear-gradient(135deg,rgba(255,210,224,0.04) 0 2px,transparent 2px 10px),linear-gradient(160deg,#4b0f22 0%,#2d0814 58%,#1a040c 100%);--tape: linear-gradient(110deg,#7f1232,#d44d76 35%,#f5c396 50%,#9b1b42 68%,#5e0c24)}.is-deco .print{position: relative;flex: 1;display: flex;flex-direction: column;padding: 27px 13px 13px 21px;background: var(--paper);color: var(--ink);box-shadow: inset 0 1px #fff6}.is-deco .print::before,.is-deco .print::after,.is-deco .view::after{position: absolute;content: \"\";pointer-events: none}.is-deco .print::before{top: 6px;left: 32%;width: 38%;height: 15px;background: var(--tape);transform: rotate(-2deg);box-shadow: 0 2px 3px #0003,inset 0 1px #fffb;z-index: 4}.skin-sakura .print::before{box-shadow: -8px 3px #fa8eb766,inset 0 1px #fff,0 2px 3px #0002}.skin-lavender .print::before{left: 22px;top: 9px;width: 44%;height: 8px;transform: skewX(-30deg)}.skin-velvet .print::before{left: 50%;transform: translateX(-50%);top: 0;width: 40px;height: 22px;clip-path: polygon(0 0,100% 0,100% 100%,50% 72%,0 100%)}.skin-sakura .print::after{content: \"♥\";top: 4px;left: 20px;font: 900 17px/1 system-ui;color: #ff508b;text-shadow: 1px 1px #fff,9px 2px #ffa8c8;z-index: 5}.skin-lavender .print::after{content: \"✦\";right: 14px;top: 1px;font: 22px/1 system-ui;color: #e9d5ff;z-index: 5}.skin-velvet .print::after{content: \"❦\";right: 14px;top: 4px;font: 18px/1 serif;color: #eab676;z-index: 5}.is-deco .view{position: relative;flex: 1;min-height: 0;display: flex;flex-direction: column;background: var(--night);color: #fff5fb;border-radius: 4px}.is-deco .view.cover{padding: 16px 14px;justify-content: space-between}.skin-sakura .view.cover{background: radial-gradient(#ffbada1a 1px,#0000 1.2px) 0 0 / 6px 6px,var(--night);outline: 1px dashed #ffc6da66;outline-offset: -7px}.skin-lavender .view.cover{background: linear-gradient(116deg,#0000 46%,#74eaff18 46.4%,#be91ff1f 57%,#0000 57.4%),var(--night)}.skin-velvet .view.cover{background: radial-gradient(circle at 50% 10%,rgba(214,48,98,0.22),transparent 58%),var(--night);outline: 1px solid rgba(234,182,118,0.45);outline-offset: -7px}.skin-sakura .view::after{right: 4px;top: -19px;width: 11px;height: 11px;border-radius: 50%;background: radial-gradient(circle at 35% 25%,#fff 15%,#ffe6eb 38%,#bb829c 74%,#fff);box-shadow: 0 1px 3px #7025;z-index: 5}.skin-lavender .view::after{inset: -5px;border: 2px solid var(--a);border-radius: 3px;-webkit-mask: conic-gradient(at 12px 12px,#0000 75%,#000 0) 0 0 / calc(100% - 12px) calc(100% - 12px);mask: conic-gradient(at 12px 12px,#0000 75%,#000 0) 0 0 / calc(100% - 12px) calc(100% - 12px)}.skin-velvet .view::after{inset: 3px;border: 1px dotted rgba(255,168,198,0.36);border-radius: 3px}.is-deco .cov-code{border-radius: 99px;border-color: var(--a);color: var(--a)}.is-deco .cov-kicker{color: var(--a);opacity: 0.92}.is-deco .cov-title{color: #fff;text-shadow: var(--lit);font-weight: 900}@media (forced-colors: none){@supports (background-clip: text){.is-deco .cov-title,.is-deco .zhj-ink-redact.revealed b,.skin-lavender .print::after{background: var(--face);-webkit-background-clip: text;background-clip: text;color: transparent}.skin-lavender .print::after{background-image: var(--tape)}}}.skin-velvet .cov-title{font-family: \"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.deco-stamp{display: flex;justify-content: space-between;align-items: center;gap: 6px;padding: 9px 4px 2px;font: 700 12px/1.35 ui-monospace,Consolas,monospace}.skin-sakura .deco-stamp i{font: italic 900 12.5px/1.35 system-ui;transform: rotate(-2deg);color: #b52a64}.skin-lavender .deco-stamp span{color: #80faff}.skin-velvet .deco-stamp i{font: italic 700 12px/1.35 Georgia,serif;color: #eab676} .zhj-sheet-art{background: var(--art-bg,#141418)}.art-img-full{width: 100%;height: 100%;object-fit: cover;display: block;background: var(--art-bg,#141418)}.art-mount{position: absolute;inset: 0;pointer-events: none;z-index: 4;box-shadow: inset 0 0 0 1px var(--mt-auto-line,var(--mt-line)),inset 0 0 16px var(--mt-edge-tint,var(--mt-glow))}.art-mount::before{content: \"\";position: absolute;inset: 8px;border-radius: 5px;border: 1px solid var(--mt-auto-line,var(--mt-line));opacity: 0.5}.art-mount::after{content: \"\";position: absolute;inset: 7px;background: linear-gradient(var(--mt-auto-corner,var(--mt-corner)),var(--mt-auto-corner,var(--mt-corner))) top left / 13px 1.5px no-repeat,linear-gradient(var(--mt-auto-corner,var(--mt-corner)),var(--mt-auto-corner,var(--mt-corner))) top left / 1.5px 13px no-repeat,linear-gradient(var(--mt-auto-corner,var(--mt-corner)),var(--mt-auto-corner,var(--mt-corner))) top right / 13px 1.5px no-repeat,linear-gradient(var(--mt-auto-corner,var(--mt-corner)),var(--mt-auto-corner,var(--mt-corner))) top right / 1.5px 13px no-repeat,linear-gradient(var(--mt-auto-corner,var(--mt-corner)),var(--mt-auto-corner,var(--mt-corner))) bottom left / 13px 1.5px no-repeat,linear-gradient(var(--mt-auto-corner,var(--mt-corner)),var(--mt-auto-corner,var(--mt-corner))) bottom left / 1.5px 13px no-repeat,linear-gradient(var(--mt-auto-corner,var(--mt-corner)),var(--mt-auto-corner,var(--mt-corner))) bottom right / 13px 1.5px no-repeat,linear-gradient(var(--mt-auto-corner,var(--mt-corner)),var(--mt-auto-corner,var(--mt-corner))) bottom right / 1.5px 13px no-repeat;opacity: 0.78}.zhj-sheet-art.art-tone-light .art-mount{box-shadow: inset 0 0 0 1px var(--mt-auto-line,rgba(92,74,56,0.24)),inset 0 0 12px var(--mt-edge-tint,rgba(255,250,240,0.4))}.skin-velvet .zhj-sheet-art:not(.art-tone-light) .art-mount{box-shadow: inset 0 0 0 1.5px rgba(234,182,118,0.36),inset 0 0 22px rgba(28,5,14,0.45)}.skin-sakura .zhj-sheet-art:not(.art-tone-light) .art-mount{box-shadow: inset 0 0 0 1.5px rgba(255,198,224,0.56),inset 0 0 18px rgba(132,30,76,0.24)}.skin-lavender .zhj-sheet-art:not(.art-tone-light) .art-mount{box-shadow: inset 0 0 0 1.5px rgba(128,250,255,0.42),inset 0 0 22px rgba(18,12,42,0.44)}.art-foot{position: absolute;left: 0;right: 0;bottom: 0;z-index: 5;display: flex;align-items: flex-end;justify-content: space-between;gap: 8px;padding: 22px 13px 8px 18px;background: linear-gradient(to top,var(--mt-auto-foot,var(--mt-foot)) 0%,var(--mt-auto-foot-mid,rgba(0,0,0,0.16)) 58%,transparent 100%);color: var(--mt-auto-foot-fg,rgba(255,250,246,0.94));font: 700 11px/1.3 ui-monospace,Consolas,monospace;text-shadow: 0 1px 3px rgba(0,0,0,0.55);pointer-events: none}.zhj-sheet-art.art-foot-light .art-foot{text-shadow: 0 1px 2px rgba(255,255,255,0.65)}.skin-sakura .art-foot i{font: italic 900 12px/1.3 system-ui;color: #ffd4e7}.skin-sakura .zhj-sheet-art.art-foot-light .art-foot i{color: #b52a64}.skin-lavender .art-foot span:first-child{color: #80faff}.skin-lavender .zhj-sheet-art.art-foot-light .art-foot span:first-child{color: #4d2f99}.skin-velvet .art-foot i{font: italic 700 12px/1.3 Georgia,serif;color: #f2c68d}.skin-velvet .zhj-sheet-art.art-foot-light .art-foot i{color: #7c1f3a}.art-code{opacity: 0.88;letter-spacing: 0.06em}.art-nav-hint{opacity: 0.9;letter-spacing: 0.04em;white-space: nowrap} .is-landscape .cov-classic{padding: 13px 16px 11px 23px}.is-landscape .cov-frame{inset: 8px 10px 8px 18px}.is-landscape .cov-mid{padding: 6px 2px;gap: 6px}.is-landscape .cov-title{font-size: clamp(16px,3.8vw,20px);line-height: 1.32}.is-landscape .cov-author{font-size: 11.5px}.is-landscape .cov-foot{padding-top: 6px}.is-landscape.skin-talisman .cov-mid{align-items: stretch;padding-right: 2px}.is-landscape.skin-talisman .cov-title{writing-mode: horizontal-tb;max-height: none;padding: 7px 11px;font-size: 16px;align-self: flex-start}.is-landscape.is-deco .print{padding: 22px 11px 8px 19px}.is-landscape.is-deco .view.cover{padding: 11px 13px}.is-landscape.is-deco .deco-stamp{padding-top: 6px;font-size: 11px}.is-landscape .zhj-sheet-essay{padding: 8px 0 7px;overscroll-behavior: contain}.is-landscape .essay-leaf{padding: 7px 13px 7px 20px;font-size: 12.5px;line-height: 1.66}.is-landscape .essay-foot{padding: 6px 13px 0 20px}.is-landscape .zhj-sheet-essay.is-letter{padding: 13px 16px 12px 28px}.is-landscape .letter-title{font-size: 15px;margin: 7px 0 6px}.is-landscape .letter-body{font-size: 12.5px;line-height: 1.72} .zhj-sheet-essay{overflow-y: auto;justify-content: space-between;padding: 12px 0 10px;background: #f7f3ea;color: #312a24;user-select: text}.skin-wax .zhj-sheet-essay{background: #f4ead6;color: #362516}.skin-talisman .zhj-sheet-essay{background: #f4efe2;color: #242b33}.skin-classified .zhj-sheet-essay{background: #efe4ce;color: #26201a}.is-deco .zhj-sheet-essay{background: var(--night);color: #fff5fb}.skin-velvet .zhj-sheet-essay{background: linear-gradient(180deg,#220a14 0%,#17060d 100%)}.essay-head{display: flex;justify-content: space-between;align-items: center;gap: 8px;padding: 0 14px 7px 22px;font: 700 11px/1.3 ui-monospace,Consolas,monospace;opacity: 0.78;border-bottom: 1px dashed rgba(128,128,128,0.28)}.is-deco .essay-head{color: var(--a);opacity: 0.92;border-bottom-color: rgba(255,255,255,0.16)}.essay-leaf{flex: 1 0 auto;padding: 10px 14px 10px 22px;background: repeating-linear-gradient(transparent 0 calc(1.82em - 1px),rgba(128,128,128,0.1) 0 1.82em) 0 10px;font-size: 13.5px;line-height: 1.82}.is-deco .essay-leaf{background: repeating-linear-gradient(transparent 0 calc(1.82em - 1px),rgba(255,255,255,0.07) 0 1.82em) 0 10px}.essay-upper{box-shadow: inset 0 -10px 10px -8px rgba(0,0,0,0.18)}.essay-lower{border-top: 1px solid rgba(128,128,128,0.26);box-shadow: inset 0 8px 8px -8px rgba(255,255,255,0.55)}.is-deco .essay-upper{box-shadow: inset 0 -10px 10px -8px #000c}.is-deco .essay-lower{border-top-color: rgba(255,255,255,0.2);box-shadow: inset 0 8px 8px -8px rgba(255,255,255,0.16)}.essay-sub{font: 800 11.5px/1.4 system-ui;margin-bottom: 4px;letter-spacing: 0.06em;color: #9c4a35}.skin-talisman .essay-sub{color: #9e2d25}.skin-classified .essay-sub{color: #7a231d}.is-deco .essay-sub{color: var(--a)}.essay-leaf p{margin: 0 0 6px;text-align: justify}.essay-leaf p:last-child{margin-bottom: 0} .zhj-folio-hl{padding: 0 3px;border-radius: 3px;font-weight: 650;background: linear-gradient(transparent 54%,rgba(242,198,92,0.45) 54% 94%,transparent 94%)}.is-deco .zhj-folio-hl{color: #fff;background: linear-gradient(transparent 56%,var(--pen) 56% 94%,transparent 94%)} .zhj-ink-redact{display: inline;padding: 1px 6px;border-radius: 4px;cursor: pointer;box-decoration-break: clone;-webkit-box-decoration-break: clone;background: #231e1b;color: transparent}.zhj-ink-redact b{visibility: hidden;font-weight: 700}.zhj-ink-redact.revealed{background: rgba(160,120,90,0.14);color: inherit;text-decoration: underline wavy rgba(168,78,55,0.55)}.zhj-ink-redact.revealed b{visibility: visible}.is-deco .zhj-ink-redact{background: repeating-linear-gradient(125deg,#fff5 0 3px,#0000 3px 7px),var(--a);box-shadow: inset 0 1px #fff9,0 2px #0006;color: var(--night)}.is-deco .zhj-ink-redact::before{content: \"✦\";margin-right: 3px;font-size: 11px;color: var(--night)}.skin-sakura .zhj-ink-redact::before{content: \"♥\"}.skin-velvet .zhj-ink-redact{background: repeating-linear-gradient(125deg,rgba(234,182,118,0.35) 0 3px,rgba(0,0,0,0.22) 3px 7px),#6b1230;border: 1px solid rgba(234,182,118,0.45)}.skin-velvet .zhj-ink-redact::before{content: \"❦\";color: #f6d5a3}.is-deco .zhj-ink-redact.revealed{background: transparent;border: 0;box-shadow: inset 0 -1px var(--a);color: #fff;text-decoration: none}.is-deco .zhj-ink-redact.revealed::before{color: var(--a)}.is-deco .zhj-ink-redact.revealed b{visibility: visible;font-weight: 850;color: #fff;text-shadow: var(--lit)}.essay-foot{display: flex;align-items: flex-end;justify-content: space-between;gap: 8px;padding: 8px 14px 0 22px;border-top: 1px dashed rgba(128,128,128,0.26)}.is-deco .essay-foot{border-top-color: rgba(255,255,255,0.16)}.essay-ps{font-size: 11px;font-style: italic;opacity: 0.78;flex: 1}.essay-stamp{flex: none;font: 800 11px/1.2 system-ui;padding: 3px 9px;border-radius: 4px;border: 1.5px solid currentColor;transform: rotate(-6deg)}.is-deco .essay-stamp{border-radius: 99px;border-color: var(--a);color: var(--a)} .zhj-sheet-essay.is-letter{padding: 20px 20px 18px 34px;overflow-y: auto;display: flex;flex-direction: column;justify-content: space-between;gap: 14px;background-image: linear-gradient(90deg,transparent 23px,rgba(168,78,55,0.22) 23px 24px,transparent 24px),repeating-linear-gradient(0deg,transparent 0 27px,rgba(128,114,96,0.14) 27px 28px)}.is-deco .zhj-sheet-essay.is-letter{background-image: linear-gradient(90deg,transparent 23px,rgba(255,143,177,0.24) 23px 24px,transparent 24px),repeating-linear-gradient(0deg,transparent 0 27px,rgba(255,255,255,0.07) 27px 28px)}.skin-lavender .zhj-sheet-essay.is-letter{background-image: linear-gradient(90deg,transparent 23px,rgba(128,250,255,0.26) 23px 24px,transparent 24px),repeating-linear-gradient(0deg,transparent 0 27px,rgba(255,255,255,0.065) 27px 28px)}.skin-velvet .zhj-sheet-essay.is-letter{background-image: linear-gradient(90deg,transparent 23px,rgba(234,182,118,0.28) 23px 24px,transparent 24px),repeating-linear-gradient(0deg,transparent 0 27px,rgba(255,210,224,0.07) 27px 28px),linear-gradient(180deg,#220a14 0%,#17060d 100%)}.skin-talisman .zhj-sheet-essay.is-letter{background-image: repeating-linear-gradient(90deg,transparent 0 27px,rgba(184,59,50,0.16) 27px 28px);font-family: \"KaiTi\",\"STKaiti\",\"Songti SC\",\"STSong\",serif}.letter-top{display: flex;flex-direction: column;min-width: 0}.letter-head{display: flex;justify-content: space-between;align-items: center;gap: 8px;padding-bottom: 6px;border-bottom: 1px solid rgba(128,128,128,0.24);font: 700 11px/1.3 ui-monospace,Consolas,monospace;opacity: 0.8}.is-deco .letter-head{color: var(--a);opacity: 0.92;border-bottom-color: rgba(255,255,255,0.16)}.letter-title{margin: 10px 0 9px;font-size: 16.5px;font-weight: 780;line-height: 1.42;letter-spacing: 0.02em;word-break: break-word}.skin-wax .letter-title,.skin-velvet .letter-title{font-family: \"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.letter-body{font-size: 13.5px;line-height: 1.82}.letter-body p{margin: 0 0 10px;text-indent: 2em;line-height: 1.82;line-break: strict;overflow-wrap: break-word;text-align: justify}.letter-body p:last-child{margin-bottom: 0}.letter-foot{display: flex;align-items: flex-end;justify-content: space-between;gap: 10px;padding-top: 9px;border-top: 1px dashed rgba(128,128,128,0.28)}.is-deco .letter-foot{border-top-color: rgba(255,255,255,0.18)}.letter-ps{flex: 1;min-width: 0;font-size: 11px;font-style: italic;opacity: 0.78;line-height: 1.45;overflow-wrap: break-word}.letter-sign-box{flex: none;display: inline-flex;align-items: center;gap: 7px}.letter-sign{white-space: nowrap;font-size: 11.5px;font-weight: 650;opacity: 0.9}.letter-stamp{transform: rotate(-5deg)} .fg-folio-bar{margin-top: 7px;display: flex;align-items: center;justify-content: space-between;flex-wrap: wrap;gap: 6px;padding: 6px 9px;border-radius: 10px;background: var(--bar-bg);border: 1px solid var(--bar-bd);font-size: 11.5px;color: var(--bar-fg)}.fg-folio-dots{display: inline-flex;align-items: center;gap: 5px}.fg-folio-dot{width: 6px;height: 6px;border-radius: 50%;background: var(--bar-dot-off);border: 0;padding: 0;cursor: pointer}.fg-folio-dot.on{width: 15px;border-radius: 99px;background: var(--bar-dot)}.fg-folio-acts{display: inline-flex;align-items: center;gap: 5px;flex-wrap: wrap}.fg-folio-btn{padding: 3px 8px;border-radius: 7px;border: 1px solid var(--bar-btn-bd);background: var(--bar-btn-bg);color: var(--bar-fg);font-size: 11px;cursor: pointer}.fg-folio-btn.is-saved{border-color: #d97706;color: #b45309;background: rgba(245,158,11,0.18)}.skin-wax .fg-folio-btn.is-saved,.skin-talisman .fg-folio-btn.is-saved,.skin-lavender .fg-folio-btn.is-saved,.skin-velvet .fg-folio-btn.is-saved{border-color: #f59e0b;color: #fde68a}.fg-skin-pop{width: 100%;display: flex;flex-wrap: wrap;gap: 5px;padding-top: 6px;border-top: 1px solid var(--bar-bd)}.fg-skin-pop[hidden]{display: none}.fg-skin-chip{padding: 3px 8px;border-radius: 99px;border: 1px solid var(--bar-btn-bd);background: var(--bar-btn-bg);color: var(--bar-fg);font-size: 11px;cursor: pointer}.fg-skin-chip.on{border-color: var(--bar-dot);background: color-mix(in srgb,var(--bar-dot) 20%,transparent);font-weight: 700}";
 const FOLIO_ALBUM_CSS = "#fg_bound_album_mask{position: fixed;inset: 0;z-index: 2147483080;background: rgba(10,12,18,0.72);display: flex;align-items: center;justify-content: center;padding: 12px;box-sizing: border-box}#fg_bound_album_mask *{box-sizing: border-box}.fg-album-dialog{width: min(860px,100%);max-height: min(88vh,88dvh);display: flex;flex-direction: column;background: #181b24;color: #f2f5fb;border: 1px solid rgba(255,255,255,0.12);border-radius: 16px;overflow: hidden;font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",\"PingFang SC\",\"Microsoft YaHei\",sans-serif}.fg-album-hd{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 12px 16px;border-bottom: 1px solid rgba(255,255,255,0.1)}.fg-album-hd strong{font-size: 15px}.fg-album-bar{display: flex;align-items: center;justify-content: space-between;flex-wrap: wrap;gap: 8px;padding: 10px 16px;background: #1e222d;border-bottom: 1px solid rgba(255,255,255,0.08);font-size: 12px}.fg-album-pills{display: flex;gap: 6px;flex-wrap: wrap}.fg-album-btn{padding: 4px 10px;border-radius: 99px;border: 1px solid rgba(255,255,255,0.16);background: rgba(255,255,255,0.06);color: #e6ebf5;font-size: 12px;cursor: pointer}.fg-album-btn.on{background: #ad3c65;border-color: #ad3c65;color: #fff;font-weight: 700}.fg-album-body{flex: 1;min-height: 180px;overflow-y: auto;padding: 14px 16px}.fg-album-grid{display: grid;grid-template-columns: repeat(auto-fill,minmax(156px,1fr));gap: 12px}.fg-album-card{display: flex;flex-direction: column;border-radius: 11px;overflow: hidden;background: #222633;border: 1px solid rgba(255,255,255,0.1);cursor: pointer}.fg-album-thumb{width: 100%;aspect-ratio: 3 / 4;object-fit: cover;display: block;background: #12141c}.fg-album-meta{padding: 7px 9px;display: flex;flex-direction: column;gap: 3px}.fg-album-title{font-size: 12px;font-weight: 700;color: #f4f6fb;overflow: hidden;text-overflow: ellipsis;white-space: nowrap}.fg-album-sub{font-size: 10.5px;color: #9fa9bc;display: flex;justify-content: space-between;align-items: center}.fg-album-stage{display: flex;flex-direction: column;align-items: center;gap: 12px}.fg-album-stage-bar{width: 100%;display: flex;justify-content: space-between;align-items: center;gap: 8px}.fg-album-empty{text-align: center;padding: 42px 16px;color: #9ba5b8;font-size: 13px;line-height: 1.7}";
 const HOST_STYLE_ID = 'fg_folio_host_style_v1';
 const ALBUM_STYLE_ID = 'fg_folio_album_style_v1';
@@ -30170,6 +30521,96 @@ const SKIN_META = [
 const SKIN_MAP = new Map(SKIN_META.map(s => [s.id,s]));
 const styledHostDocs = new Set();
 const boundFolios = new WeakMap();
+let edgeCanvas = null;
+function sampleArtEdgePalette(imgEl) {
+try {
+const w = imgEl?.naturalWidth || 0;
+const h = imgEl?.naturalHeight || 0;
+if (!w || !h) return null;
+const doc = imgEl.ownerDocument || topDoc;
+if (!edgeCanvas || edgeCanvas.ownerDocument !== doc) {
+edgeCanvas = doc.createElement('canvas');
+edgeCanvas.width = 4;
+edgeCanvas.height = 2;
+}
+const c2 = edgeCanvas.getContext?.('2d',{willReadFrequently:true});
+if (!c2) return null;
+const padX = Math.max(1,Math.min(8,Math.floor(w * 0.02)));
+const padY = Math.max(1,Math.min(8,Math.floor(h * 0.02)));
+const pts = [
+[Math.floor(w * 0.5),padY,0,0],
+[padX,Math.floor(h * 0.5),1,0],
+[Math.max(0,w - 1 - padX),Math.floor(h * 0.5),2,0],
+[Math.floor(w * 0.25),padY,3,0],
+[Math.floor(w * 0.2),Math.max(0,h - 1 - padY),0,1],
+[Math.floor(w * 0.5),Math.max(0,h - 1 - padY),1,1],
+[Math.floor(w * 0.8),Math.max(0,h - 1 - padY),2,1],
+[Math.max(0,w - 1 - padX),Math.max(0,h - 1 - padY),3,1],
+];
+for (const [sx,sy,dx,dy] of pts) c2.drawImage(imgEl,sx,sy,1,1,dx,dy,1,1);
+const d = c2.getImageData(0,0,4,2).data;
+const avg = (from,to) => {
+let r = 0,g = 0,b = 0,n = 0;
+for (let i = from;i < to;i++) {
+const o = i * 4;
+if (d[o + 3] < 16) continue;
+r += d[o];g += d[o + 1];b += d[o + 2];n++;
+}
+if (!n) return null;
+r = Math.round(r / n);g = Math.round(g / n);b = Math.round(b / n);
+const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+return {r,g,b,lum};
+};
+const edge = avg(0,8);
+const foot = avg(4,8) || edge;
+if (!edge || !foot) return null;
+return {edge,foot,isLightEdge:edge.lum >= 158,isLightFoot:foot.lum >= 152};
+} catch {
+edgeCanvas = null;
+return null;
+}
+}
+function applyAdaptiveArtColors(artSheet,pal) {
+if (!artSheet || !pal) return;
+const {edge,foot,isLightEdge,isLightFoot} = pal;
+const clamp = v => Math.max(0,Math.min(255,Math.round(v)));
+const eR = edge.r,eG = edge.g,eB = edge.b;
+const fR = foot.r,fG = foot.g,fB = foot.b;
+artSheet.classList.toggle('art-tone-light',isLightEdge);
+artSheet.classList.toggle('art-foot-light',isLightFoot);
+artSheet.style.setProperty('--art-bg',`rgb(${eR},${eG},${eB})`);
+artSheet.style.setProperty('--mt-edge-tint',`rgba(${eR},${eG},${eB},${isLightEdge ? 0.55 :0.48})`);
+artSheet.style.setProperty(
+'--mt-auto-line',
+isLightEdge
+? `rgba(${clamp(eR * 0.52)},${clamp(eG * 0.48)},${clamp(eB * 0.44)},0.34)`
+:`rgba(${clamp(eR + 95)},${clamp(eG + 95)},${clamp(eB + 95)},0.36)`,
+);
+artSheet.style.setProperty(
+'--mt-auto-corner',
+isLightEdge
+? `rgba(${clamp(eR * 0.42)},${clamp(eG * 0.36)},${clamp(eB * 0.32)},0.74)`
+:`rgba(${clamp(eR + 130)},${clamp(eG + 125)},${clamp(eB + 115)},0.82)`,
+);
+artSheet.style.setProperty(
+'--mt-auto-foot',
+isLightFoot
+? `rgba(${fR},${fG},${fB},0.84)`
+:`rgba(${clamp(fR * 0.45)},${clamp(fG * 0.45)},${clamp(fB * 0.48)},0.82)`,
+);
+artSheet.style.setProperty(
+'--mt-auto-foot-mid',
+isLightFoot
+? `rgba(${fR},${fG},${fB},0.34)`
+:`rgba(${clamp(fR * 0.45)},${clamp(fG * 0.45)},${clamp(fB * 0.48)},0.24)`,
+);
+artSheet.style.setProperty(
+'--mt-auto-foot-fg',
+isLightFoot
+? `rgb(${clamp(fR * 0.24)},${clamp(fG * 0.2)},${clamp(fB * 0.18)})`
+:'rgba(255,250,246,0.95)',
+);
+}
 function escHtml(str) {
 return String(str ?? '')
 .replace(/&/g,'&amp;')
@@ -30225,6 +30666,7 @@ let curTime = opts.timeOverride != null && opts.timeOverride !== '' ? String(opt
 let isLandscape = opts.orient ? (opts.orient === 'landscape') :(Chatu8SnsProtocol.parseOrientFromSize(sizeStr) === 'landscape');
 let page = 1;
 let savedRecId = '';
+let sampledArtPalette = null;
 const wrap = doc.createElement('div');
 wrap.className = 'zhj-folio-wrap';
 function syncWrapClasses() {
@@ -30234,11 +30676,16 @@ wrap.className = `zhj-folio-wrap skin-${curSkin}${isDeco ? ' is-deco' :''}${isLa
 function renderInner() {
 const meta = SKIN_MAP.get(curSkin) || SKIN_META[0];
 const isDeco = DECO_SKINS.has(curSkin);
+const isLetter = folioData.layout === 'letter' && Array.isArray(folioData.letterParas) && folioData.letterParas.length > 0;
+const isBonus = Boolean(opts.isBonusEgg);
 syncWrapClasses();
 const timeText = curTime.trim();
-const codeHtml = folioData.code ? `<span class="cov-code">${escHtml(folioData.code)}</span>` :'<span></span>';
+const bonusHtml = isBonus ? '<span class="cov-bonus-pill">🎲 番外特典</span>' :'';
+const codeHtml = `<span class="cov-top-l">${folioData.code ? `<span class="cov-code">${escHtml(folioData.code)}</span>` :''}${bonusHtml}</span>`;
 const timeHtml = `<span class="cov-time" data-editable-time="1" title="点击修改情境时间"${timeText ? '' :' hidden'}>${escHtml(timeText)}</span>`;
 const stampBadge = folioData.stamp ? `<span class="cov-emblem">${escHtml(folioData.stamp)}</span>` :'';
+const coverHintText = isLetter ? '整页连贯信笺 · 点右侧拆阅 ➔' :'轻点右侧掀开 ▸';
+const p3Short = isLetter ? '信笺' :'手记';
 const coverHtml = isDeco
 ? `<div class="print">
               <div class="view cover">
@@ -30248,9 +30695,9 @@ const coverHtml = isDeco
                   <h3 class="cov-title">${escHtml(folioData.title)}</h3>
                   ${folioData.author ? `<div class="cov-author">${escHtml(folioData.author)}</div>` :''}
                 </div>
-                <div class="cov-hint">轻点右侧掀开 ▸</div>
+                <div class="cov-hint">${coverHintText}</div>
               </div>
-              <div class="deco-stamp">${meta.stampL}<span>${escHtml(timeText || meta.stampR)}</span></div>
+              <div class="deco-stamp">${meta.stampL}<span>${escHtml(folioData.stamp || meta.stampR)}</span></div>
             </div>`
 :`<div class="cov-classic">
               <div class="cov-frame"></div>
@@ -30261,29 +30708,39 @@ const coverHtml = isDeco
                 <div class="cov-rule"></div>
                 ${folioData.author ? `<div class="cov-author">${escHtml(folioData.author)}</div>` :''}
               </div>
-              <div class="cov-foot"><span class="cov-hint">轻点右侧掀开 ▸</span>${stampBadge}</div>
+              <div class="cov-foot"><span class="cov-hint">${coverHintText}</span>${stampBadge}</div>
             </div>`;
-const artHtml = isDeco
-? `<div class="print">
-              <div class="view" style="overflow:hidden;"><img class="art-img-full" src="${escHtml(imgSrc)}" alt="${escHtml(folioData.title)}"/></div>
-              <div class="deco-stamp">${meta.stampL}<span>◂ 封面 / 手记 ▸</span></div>
-            </div>`
-:`<img class="art-img-full" src="${escHtml(imgSrc)}" alt="${escHtml(folioData.title)}"/><span class="art-pill">◂ 封面 · 手记 ▸</span>`;
+const artFootLeft = isDeco ? meta.stampL :(folioData.code ? `<span class="art-code">${escHtml(folioData.code)}</span>` :'<span></span>');
+const artHtml = `<img class="art-img-full" src="${escHtml(imgSrc)}" alt="${escHtml(folioData.title)}"/><div class="art-mount" aria-hidden="true"></div><div class="art-foot">${artFootLeft}<span class="art-nav-hint">◂ 封面 · ${p3Short} ▸</span></div>`;
+let essayHtml = '';
+if (isLetter) {
+const letterBodyHtml = folioData.letterParas.map(p => `<p>${formatFolioInlineMarkup(p)}</p>`).join('');
+const signName = folioData.signName || folioData.author || '';
+const hasFoot = Boolean(folioData.ps || signName || folioData.stamp);
+essayHtml = `
+            <div class="letter-top">
+              <div class="letter-head"><span>${escHtml(folioData.code || 'LETTER')}</span><span class="cov-time" data-editable-time="1" title="点击修改情境时间"${timeText ? '' :' hidden'}>${escHtml(timeText)} ✎</span></div>
+              <h4 class="letter-title">${escHtml(folioData.title)}</h4>
+              <div class="letter-body">${letterBodyHtml}</div>
+            </div>
+            ${hasFoot ? `<div class="letter-foot"><div class="letter-ps">${escHtml(folioData.ps)}</div><div class="letter-sign-box">${signName ? `<span class="letter-sign">${escHtml(signName)}</span>` :''}${folioData.stamp ? `<span class="essay-stamp letter-stamp">${escHtml(folioData.stamp)}</span>` :''}</div></div>` :''}`;
+} else {
 const upperHtml = (folioData.upperParas || []).map(p => `<p>${formatFolioInlineMarkup(p)}</p>`).join('');
 const lowerHtml = (folioData.lowerParas || []).map(p => `<p>${formatFolioInlineMarkup(p)}</p>`).join('');
-const essayHtml = `
-          <div class="essay-head"><span>${escHtml(folioData.code || 'FOLIO')}</span><span class="cov-time" data-editable-time="1" title="点击修改情境时间"${timeText ? '' :' hidden'}>${escHtml(timeText)} ✎</span></div>
-          ${upperHtml ? `<div class="essay-leaf essay-upper"><div class="essay-sub">${escHtml(folioData.upperSub)}</div>${upperHtml}</div>` :''}
-          ${lowerHtml ? `<div class="essay-leaf essay-lower"><div class="essay-sub">${escHtml(folioData.lowerSub)}</div>${lowerHtml}</div>` :''}
-          ${(folioData.ps || folioData.stamp) ? `<div class="essay-foot"><div class="essay-ps">${escHtml(folioData.ps)}</div>${folioData.stamp ? `<div class="essay-stamp">${escHtml(folioData.stamp)}</div>` :''}</div>` :''}`;
-const pageLabels = ['1/3 封面','2/3 原画','3/3 手记'];
+essayHtml = `
+            <div class="essay-head"><span>${escHtml(folioData.code || 'FOLIO')}</span><span class="cov-time" data-editable-time="1" title="点击修改情境时间"${timeText ? '' :' hidden'}>${escHtml(timeText)} ✎</span></div>
+            ${upperHtml ? `<div class="essay-leaf essay-upper"><div class="essay-sub">${escHtml(folioData.upperSub)}</div>${upperHtml}</div>` :''}
+            ${lowerHtml ? `<div class="essay-leaf essay-lower"><div class="essay-sub">${escHtml(folioData.lowerSub)}</div>${lowerHtml}</div>` :''}
+            ${(folioData.ps || folioData.stamp) ? `<div class="essay-foot"><div class="essay-ps">${escHtml(folioData.ps)}</div>${folioData.stamp ? `<div class="essay-stamp">${escHtml(folioData.stamp)}</div>` :''}</div>` :''}`;
+}
+const pageLabels = ['1/3 封面','2/3 原画',`3/3 ${p3Short}`];
 wrap.innerHTML = `
           <div class="zhj-folio-cradle">
             <div class="zhj-folio-stage">
               <img class="zhj-folio-sizer" src="${escHtml(imgSrc)}" alt="" aria-hidden="true"/>
               <div class="zhj-folio-sheet zhj-sheet-cover${page >= 2 ? ' is-turned' :''}">${coverHtml}</div>
               <div class="zhj-folio-sheet zhj-sheet-art${page >= 3 ? ' is-turned' :''}">${artHtml}</div>
-              <div class="zhj-folio-sheet zhj-sheet-essay">${essayHtml}</div>
+              <div class="zhj-folio-sheet zhj-sheet-essay${isLetter ? ' is-letter' :''}">${essayHtml}</div>
             </div>
           </div>
           <div class="fg-folio-bar">
@@ -30311,10 +30768,13 @@ if (art) art.classList.toggle('is-turned',page >= 3);
 const dots = wrap.querySelectorAll('.fg-folio-dot');
 dots.forEach((d,idx) => d.classList.toggle('on',idx + 1 === page));
 const lbl = wrap.querySelector('.fg-folio-pg-lbl');
-if (lbl) lbl.textContent = ['1/3 封面','2/3 原画','3/3 手记'][page - 1];
+const p3Short = (folioData.layout === 'letter' && Array.isArray(folioData.letterParas) && folioData.letterParas.length > 0) ? '信笺' :'手记';
+if (lbl) lbl.textContent = ['1/3 封面','2/3 原画',`3/3 ${p3Short}`][page - 1];
 }
 function bindEvents() {
 const sizer = wrap.querySelector('.zhj-folio-sizer');
+const artSheet = wrap.querySelector('.zhj-sheet-art');
+if (sampledArtPalette && artSheet) applyAdaptiveArtColors(artSheet,sampledArtPalette);
 if (sizer) {
 const syncOrientFromSizer = () => {
 if (!sizer.naturalWidth || !sizer.naturalHeight) return;
@@ -30323,6 +30783,10 @@ if (nextLand !== isLandscape) {
 isLandscape = nextLand;
 syncWrapClasses();
 if (typeof opts.onOrientDetected === 'function') opts.onOrientDetected(nextLand ? 'landscape' :'portrait');
+}
+if (!sampledArtPalette) {
+sampledArtPalette = sampleArtEdgePalette(sizer);
+if (sampledArtPalette && artSheet) applyAdaptiveArtColors(artSheet,sampledArtPalette);
 }
 };
 if (sizer.complete && sizer.naturalWidth) syncOrientFromSizer();
@@ -30470,6 +30934,7 @@ if (collapseWrap) collapseWrap.classList.add('fg-sns-collapse');
 const hostEl = buildFolioCardElement(doc,imgSrc,card.size,card.folio,{
 cardId:card.id,
 orient,
+isBonusEgg:Boolean(card.isBonusEgg),
 skinOverride:card.skinOverride || '',
 timeOverride:card.timeOverride || '',
 onOrientDetected(nextOrient) {
@@ -30634,6 +31099,7 @@ await renderAlbum();
 }
 return {
 SKIN_META,
+sampleArtEdgePalette,
 formatFolioInlineMarkup,
 buildFolioCardElement,
 mountFolioOnContainer,
@@ -30644,7 +31110,7 @@ closeBoundAlbumModal,
 })();
 const Chatu8SnsRuntime = (() => {
 const SNS_HOST_CSS = ".st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{--sns-bg: #ffffff;--sns-fg: #0f1419;--sns-sub: #536471;--sns-border: #eff3f4;--sns-accent: #1d9bf0;--sns-like: #f91880;--sns-hover: rgba(15,20,25,0.035);box-sizing: border-box !important;display: flex !important;flex-direction: column !important;width: 100% !important;max-width: 100% !important;min-width: 0 !important;min-height: 0 !important;height: auto !important;margin: 10px auto !important;padding: 0 !important;border-radius: 16px !important;overflow: hidden !important;background: var(--sns-bg) !important;color: var(--sns-fg) !important;border: 1px solid rgba(128,128,128,0.22) !important;box-shadow: 0 8px 26px rgba(0,0,0,0.18) !important;text-align: left !important;line-height: normal !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::before,.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::after{content: none !important;display: none !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card.theme-dark{--sns-bg: #0f1419;--sns-fg: #e7e9ea;--sns-sub: #71767b;--sns-border: #2f3336;--sns-hover: rgba(255,255,255,0.035);border-color: #2f3336 !important;box-shadow: 0 10px 30px rgba(0,0,0,0.52) !important}@media (min-width: 640px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"portrait\"]{width: min(100%,430px) !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"landscape\"]{width: min(100%,580px) !important}}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > img{display: block !important;width: 100% !important;max-width: 100% !important;max-height: none !important;height: auto !important;margin: 0 !important;padding: 0 !important;border: 0 !important;border-radius: 0 !important;box-shadow: none !important;box-sizing: border-box !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > .fg-sns-thread{display: block;width: 100%;margin: 0;padding: 0;box-sizing: border-box}.st-chatu8-collapse-wrapper.fg-sns-collapse[data-collapsed=\"false\"] > .st-chatu8-collapse-content{max-height: none !important}@media (max-width: 480px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{border-radius: 13px !important;margin: 8px 0 !important}}";
-const SNS_THREAD_CSS = ":host{display: block;width: 100%;box-sizing: border-box;background: var(--sns-bg,#ffffff);color: var(--sns-fg,#0f1419);font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.45}*{box-sizing: border-box}.sns-meta{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 14px;border-top: 1px solid var(--sns-border,#eff3f4);border-bottom: 1px solid var(--sns-border,#eff3f4);font-size: 12.5px;color: var(--sns-sub,#536471);flex-wrap: wrap}.sns-poster{display: inline-flex;align-items: center;gap: 4px;min-width: 0;max-width: 100%}.sns-name{font-weight: 700;color: var(--sns-fg,#0f1419);white-space: nowrap;flex-shrink: 0}.sns-handle{color: var(--sns-sub,#536471);overflow: hidden;text-overflow: ellipsis;white-space: nowrap;min-width: 0;flex-shrink: 1}.sns-v{width: 15px;height: 15px;flex-shrink: 0;fill: var(--sns-accent,#1d9bf0)}.sns-list{display: flex;flex-direction: column}.sns-item{padding: 10px 14px;border-bottom: 1px solid var(--sns-border,#eff3f4);transition: background-color 0.14s ease}.sns-item:last-child{border-bottom: none}.sns-item:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}.sns-item.is-folded{display: none}.sns-head{display: flex;align-items: center;gap: 5px;font-size: 13.5px;min-width: 0}.sns-dot,.sns-time{color: var(--sns-sub,#536471);font-size: 12.5px;white-space: nowrap;flex-shrink: 0}.sns-replyto{font-size: 12px;color: var(--sns-sub,#536471);margin-top: 1px}.sns-replyto span{color: var(--sns-accent,#1d9bf0)}.sns-body{margin-top: 4px;font-size: 14px;color: var(--sns-fg,#0f1419);word-break: break-word;white-space: pre-wrap}.sns-acts{display: flex;align-items: center;gap: 22px;margin-top: 6px;font-size: 12px;color: var(--sns-sub,#536471);user-select: none}.sns-likebtn,.sns-toolbtn{all: unset;cursor: pointer;display: inline-flex;align-items: center;gap: 4px;color: var(--sns-sub,#536471);transition: color 0.14s ease,transform 0.12s ease}.sns-toolbtn{padding: 0 3px;font-size: 13px}.sns-toolbtn:hover{color: var(--sns-fg,#0f1419);transform: scale(1.08)}.sns-likebtn:hover,.sns-likebtn.liked{color: var(--sns-like,#f91880)}.sns-likebtn.liked{font-weight: 600}.sns-likebtn.liked:active{transform: scale(1.16)}.sns-more{all: unset;box-sizing: border-box;width: 100%;padding: 9px 14px;font-size: 13px;color: var(--sns-accent,#1d9bf0);cursor: pointer;border-top: 1px solid var(--sns-border,#eff3f4)}.sns-more:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}@media (max-width: 480px){.sns-meta,.sns-item{padding: 8px 11px}.sns-head{font-size: 13px}.sns-body{font-size: 13.5px}}";
+const SNS_THREAD_CSS = ":host{display: block;width: 100%;box-sizing: border-box;background: var(--sns-bg,#ffffff);color: var(--sns-fg,#0f1419);font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.45}*{box-sizing: border-box}.sns-meta{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 14px;border-top: 1px solid var(--sns-border,#eff3f4);border-bottom: 1px solid var(--sns-border,#eff3f4);font-size: 12.5px;color: var(--sns-sub,#536471);flex-wrap: wrap}.sns-poster{display: inline-flex;align-items: center;gap: 4px;min-width: 0;max-width: 100%}.sns-bonus-pill{display: inline-flex;align-items: center;padding: 1px 6px;border-radius: 99px;font-size: 10.5px;font-weight: 700;letter-spacing: 0.02em;background: rgba(245,158,11,0.16);color: #b45309;border: 1px solid rgba(245,158,11,0.36);white-space: nowrap;flex-shrink: 0}:host-context(.theme-dark) .sns-bonus-pill{background: rgba(251,191,36,0.16);color: #fcd34d;border-color: rgba(251,191,36,0.36)}.sns-name{font-weight: 700;color: var(--sns-fg,#0f1419);white-space: nowrap;flex-shrink: 0}.sns-handle{color: var(--sns-sub,#536471);overflow: hidden;text-overflow: ellipsis;white-space: nowrap;min-width: 0;flex-shrink: 1}.sns-v{width: 15px;height: 15px;flex-shrink: 0;fill: var(--sns-accent,#1d9bf0)}.sns-list{display: flex;flex-direction: column}.sns-item{padding: 10px 14px;border-bottom: 1px solid var(--sns-border,#eff3f4);transition: background-color 0.14s ease}.sns-item:last-child{border-bottom: none}.sns-item:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}.sns-item.is-folded{display: none}.sns-head{display: flex;align-items: center;gap: 5px;font-size: 13.5px;min-width: 0}.sns-dot,.sns-time{color: var(--sns-sub,#536471);font-size: 12.5px;white-space: nowrap;flex-shrink: 0}.sns-replyto{font-size: 12px;color: var(--sns-sub,#536471);margin-top: 1px}.sns-replyto span{color: var(--sns-accent,#1d9bf0)}.sns-body{margin-top: 4px;font-size: 14px;color: var(--sns-fg,#0f1419);word-break: break-word;white-space: pre-wrap}.sns-acts{display: flex;align-items: center;gap: 22px;margin-top: 6px;font-size: 12px;color: var(--sns-sub,#536471);user-select: none}.sns-likebtn,.sns-toolbtn{all: unset;cursor: pointer;display: inline-flex;align-items: center;gap: 4px;color: var(--sns-sub,#536471);transition: color 0.14s ease,transform 0.12s ease}.sns-toolbtn{padding: 0 3px;font-size: 13px}.sns-toolbtn:hover{color: var(--sns-fg,#0f1419);transform: scale(1.08)}.sns-likebtn:hover,.sns-likebtn.liked{color: var(--sns-like,#f91880)}.sns-likebtn.liked{font-weight: 600}.sns-likebtn.liked:active{transform: scale(1.16)}.sns-more{all: unset;box-sizing: border-box;width: 100%;padding: 9px 14px;font-size: 13px;color: var(--sns-accent,#1d9bf0);cursor: pointer;border-top: 1px solid var(--sns-border,#eff3f4)}.sns-more:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}@media (max-width: 480px){.sns-meta,.sns-item{padding: 8px 11px}.sns-head{font-size: 13px}.sns-body{font-size: 13.5px}}";
 const STYLE_ID = 'fg_sns_card_style_v1';
 const FOLD_THRESHOLD = 3;
 const BATCH_TTL_MS = 10 * 60 * 1000;
@@ -30800,6 +31266,7 @@ if (sns.poster) {
 const p = sns.poster;
 const metaBar = elText(doc,'div','sns-meta');
 const left = elText(doc,'span','sns-poster');
+if (card.isBonusEgg) left.appendChild(elText(doc,'span','sns-bonus-pill','🎲 番外特典'));
 left.appendChild(elText(doc,'span','sns-name',p.name));
 if (p.verified) left.appendChild(createBlueVIcon(doc));
 if (p.handle) left.appendChild(elText(doc,'span','sns-handle',p.handle));
@@ -31101,6 +31568,7 @@ looseDigest:b.looseDigest || '',
 sceneDigest:b.sceneDigest || '',
 anchorDigest:b.anchorDigest,
 size:b.size,
+isBonusEgg:Boolean(b.isBonusEgg),
 theme:'',
 skinOverride:'',
 timeOverride:'',
@@ -32154,7 +32622,17 @@ runSync(false,'收到AI回复');
 scheduleSync(200,'收到AI回复');
 }
 if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
+if (!events.GENERATION_ENDED && typeof DirectorBridge !== 'undefined') {
+try {DirectorBridge.rotateEggFrontendIfAuto?.();} catch {}
+}
 });
+if (events.GENERATION_ENDED) {
+listen(events.GENERATION_ENDED,() => {
+if (typeof DirectorBridge !== 'undefined') {
+try {DirectorBridge.rotateEggFrontendIfAuto?.();} catch {}
+}
+});
+}
 listen(events.MESSAGE_SENT,() => {
 if (cfg.scanRole === 'all') scheduleSync(200,'发送消息');
 if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('发送消息');

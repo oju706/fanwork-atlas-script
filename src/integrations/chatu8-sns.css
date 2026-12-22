@@ -108,6 +108,25 @@
   min-width: 0;
   max-width: 100%;
 }
+.sns-bonus-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+:host-context(.theme-dark) .sns-bonus-pill {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.36);
+}
 .sns-name {
   font-weight: 700;
   color: var(--sns-fg, #0f1419);

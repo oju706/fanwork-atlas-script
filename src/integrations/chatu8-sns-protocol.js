@@ -259,11 +259,12 @@
       }
       const m = scope.match(/<folio_note>([\s\S]*?)<\/folio_note>/i);
       if (!m && requireAfterPrompts) return null;
-      const body = m ? m[1] : (/@(?:cover|upper|lower)\s*[|｜]/i.test(scope) ? scope : '');
+      const body = m ? m[1] : (/@(?:cover|upper|lower|p[1-4]|sign|seal)\s*[|｜]/i.test(scope) ? scope : '');
       if (!body.trim()) return null;
 
       const data = {
         rawBlock: m ? m[0] : `<folio_note>\n${body.trim()}\n</folio_note>`,
+        layout: 'split',
         skin: resolveFolioSkin('note', rawPromptsXml, autoVelvet),
         code: 'FOLIO // 01',
         time: '',
@@ -273,6 +274,8 @@
         upperParas: [],
         lowerSub: '下半页 · 夹页私语',
         lowerParas: [],
+        letterParas: [],
+        signName: '',
         ps: '',
         stamp: '私藏',
       };
@@ -296,22 +299,36 @@
           const t = cleanDash(parts[4] || '', 120);
           if (t) data.title = t;
           data.author = cleanDash(parts.slice(5).join(' | '), 100);
+        } else if (/^@p[1-4]$/.test(kind)) {
+          const text = trimCap(parts.slice(1).join('|').trim(), 900);
+          if (text && text !== '-' && data.letterParas.length < 6) {
+            data.layout = 'letter';
+            data.letterParas.push(text);
+          }
+        } else if (kind === '@sign') {
+          data.ps = cleanDash(parts[1] || '', 160);
+          data.signName = cleanDash(parts[2] || '', 100);
+          data.stamp = cleanDash(parts[3] || '', 40);
         } else if (kind === '@upper') {
           const sub = cleanDash(parts[1] || '', 80);
           if (sub) data.upperSub = sub;
           const text = trimCap(parts.slice(2).join(' | '), 600);
-          if (text && data.upperParas.length < 6) data.upperParas.push(text);
+          if (text && text !== '-' && data.upperParas.length < 6) data.upperParas.push(text);
         } else if (kind === '@lower') {
           const sub = cleanDash(parts[1] || '', 80);
           if (sub) data.lowerSub = sub;
           const text = trimCap(parts.slice(2).join(' | '), 600);
-          if (text && data.lowerParas.length < 6) data.lowerParas.push(text);
+          if (text && text !== '-' && data.lowerParas.length < 6) data.lowerParas.push(text);
         } else if (kind === '@seal') {
           data.ps = cleanDash(parts[1] || '', 160);
           data.stamp = cleanDash(parts[2] || '', 40);
         }
       }
-      if (!data.upperParas.length && !data.lowerParas.length) return null;
+      const hasSplit = data.upperParas.length > 0 || data.lowerParas.length > 0;
+      const hasLetter = data.letterParas.length > 0;
+      if (!hasSplit && !hasLetter) return null;
+      if (hasLetter) data.layout = 'letter';
+      if (!data.signName) data.signName = data.author;
       return data;
     }
 
@@ -319,12 +336,20 @@
       if (!folio) return '';
       const skin = skinOverride || folio.skin || 'note';
       const time = timeOverride != null ? timeOverride : (folio.time || '');
-      const lines = [
-        `@cover|${skin}|${folio.code || '-'}|${time || '-'}|${folio.title || '秘藏观察手札'}|${folio.author || '-'}`,
-        ...(folio.upperParas || []).map(p => `@upper|${folio.upperSub || '-'}|${p}`),
-        ...(folio.lowerParas || []).map(p => `@lower|${folio.lowerSub || '-'}|${p}`),
-        `@seal|${folio.ps || '-'}|${folio.stamp || '-'}`,
-      ];
+      const cover = `@cover|${skin}|${folio.code || '-'}|${time || '-'}|${folio.title || '秘藏观察手札'}|${folio.author || '-'}`;
+      const isLetter = folio.layout === 'letter' && Array.isArray(folio.letterParas) && folio.letterParas.length > 0;
+      const lines = isLetter
+        ? [
+            cover,
+            ...folio.letterParas.map((p, i) => `@p${Math.min(4, i + 1)}|${p}`),
+            `@sign|${folio.ps || '-'}|${folio.signName || folio.author || '-'}|${folio.stamp || '-'}`,
+          ]
+        : [
+            cover,
+            ...(folio.upperParas || []).map(p => `@upper|${folio.upperSub || '-'}|${p}`),
+            ...(folio.lowerParas || []).map(p => `@lower|${folio.lowerSub || '-'}|${p}`),
+            `@seal|${folio.ps || '-'}|${folio.stamp || '-'}`,
+          ];
       return `<folio_note>\n${lines.join('\n')}\n</folio_note>`;
     }
 
@@ -350,7 +375,20 @@
 
     function folioSignature(folio) {
       if (!folio) return '';
-      return fnv1aHex([folio.skin, folio.code, folio.title, ...(folio.upperParas || []), ...(folio.lowerParas || [])].join('\n'));
+      return fnv1aHex([
+        folio.layout || 'split',
+        folio.skin,
+        folio.code,
+        folio.title,
+        ...(folio.upperParas || []),
+        ...(folio.lowerParas || []),
+        ...(folio.letterParas || []),
+        folio.signName || '',
+      ].join('\n'));
+    }
+
+    function isBonusEggTitle(titleStyled) {
+      return /^🎲\s*彩蛋/.test(String(titleStyled || '').trim());
     }
 
     function extractChatu8ImageBlocks(rawLlmText) {
@@ -370,6 +408,7 @@
         const inner = m[1];
         const anchorText = trimCap(inner.match(/<regex>([\s\S]*?)<\/regex>/i)?.[1] || '', 300);
         const title = trimCap(inner.match(/<title_styled>([\s\S]*?)<\/title_styled>/i)?.[1] || '', 160);
+        const isBonusEgg = isBonusEggTitle(title);
         const proj = projectChatu8ImageBlock(inner);
         const folio = parseFolioNoteFromXml(inner, { requireAfterPrompts: true, rawPromptsXml: inner, autoVelvet });
         const sns = folio ? null : parseSnsRepliesFromXml(inner, { requireAfterPrompts: true });
@@ -378,6 +417,7 @@
           anchorText,
           anchorDigest: anchorText ? fnv1aHex(anchorText.slice(-40)) : '',
           title,
+          isBonusEgg,
           size: proj.size,
           orient: proj.orient,
           canonicalTag: proj.canonicalTag,
@@ -439,5 +479,6 @@
       digestChatu8ButtonLink,
       snsSignature,
       folioSignature,
+      isBonusEggTitle,
     };
   })();

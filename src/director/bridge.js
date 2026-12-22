@@ -224,5 +224,18 @@
       }
       return null;
     }
-    return { capture, commit, getPresetEggCount };
+    function rotateEggFrontendIfAuto() {
+      if (!cfg?.directorEggAutoRotate) return null;
+      const v = capture();
+      if (!v || !v.connected || !v.writable || v.adapter !== 'dual-core' || v.egg !== '开') return null;
+      const cap = DirectorDualCore.capabilities(v.gen);
+      if (!cap.eggInteract) return null;
+      const pool = DirectorDualCore.EGG_ROTATION_POOL;
+      cfg.directorEggRotIdx = ((cfg.directorEggRotIdx || 0) + 1) % pool.length;
+      saveCfgDebounced();
+      const nextPicked = pool[cfg.directorEggRotIdx];
+      const res = commit(v, { kind: 'eggMode', value: nextPicked });
+      return res.ok ? nextPicked : null;
+    }
+    return { capture, commit, getPresetEggCount, rotateEggFrontendIfAuto };
   })();

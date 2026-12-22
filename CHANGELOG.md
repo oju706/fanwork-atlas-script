@@ -1,3 +1,16 @@
+# v6.7.0 手札外框与原画边缘自动吸色融合、150~350 字整页信笺版式、番外特典徽章与双核 17 全面适配
+
+- **手札第 2 页外框与原画融合重构 + 四边自动吸色自适应装裱**（`src/integrations/chatu8-folio.js` / `chatu8-folio.css`）：
+  - 彻底移除第 2 页生硬的厚实色外框与实色底栏切割，原画 100% 满幅零压损铺满，改为极克制的「四周柔光衔接 + 细腻内嵌线 + 四角相册压角 + 底部渐隐雾面签条」；
+  - 新增零卡顿的 `sampleArtEdgePalette()` 图片四边自动吸色（仅图片解码完成时 4×2 离屏采样 1 次，耗时 < 0.5ms，跨域自动安全降级）：浅米手账底图自动配浅色暖雾底条与深色细压角，暗夜/丝绒图自动配深雾与烫金/霓虹压角；
+  - 同步优化暗色皮肤书口厚度配色、翻页中途残影淡出速度、封面超长情境时间防截断去重，以及底部控制条随 7 套皮肤同色系柔和融合。
+- **扩展 `<folio_note>` 150~350 字「整页连贯信笺笔记（`letter`）」版式与 `🎲 番外特典` 徽章**（`src/integrations/chatu8-sns-protocol.js` / `src/storage/sns-store.js` / `chatu8-folio.js` / `chatu8-folio.css` / `chatu8-sns.js` / `chatu8-sns.css`）：
+  - 单容器双版式零新标签：`@p1`~`@p4` + `@sign|ps|signName|stamp` 自动分流第 3 页为无中缝整页信笺（左 `24px` 边栏线 + `28px` 横线纸纹，`talisman` 切传统朱丝栏 + 楷体，`text-indent: 2em; line-break: strict` 严防孤标点，底栏虚线落款与 `-5deg` 微倾方印），兼容旧版 `@seal` 与旧版存储数据零迁移；
+  - 逐 `<image>` 块独立解析路由天然支持同楼层正片与末尾彩蛋跨协议混搭（如正片手札/纯图 + 彩蛋推文/整页信笺），当 `<title_styled>` 以 `🎲彩蛋` 开头时自动点缀轻量 `🎲 番外特典` 小胶囊。
+- **内置导演台全面升级适配 `pri双核全体验17`（对齐导演台脚本 v2.7，向下兼容双核 4–16）**（`src/director/dual-core.js` / `panel.js` / `bridge.js` / `help-data.js` / `director.css` / `src/integrations/sync-controller.js`）：
+  - 新增 3 档 **「✒️ 手札版式」**（双格手札 / 整页笔记 / 交替混排）与 5 档 **「🎁 彩蛋互动」**（纯图 / 推文 / 手札 / 笔记 / 🎲 自动轮抽），开启自动轮抽后在每轮生成结束时自动静默换签；
+  - 补全 `ctrl_egg_count` / `ctrl_egg_mode` / `ctrl_folio_layout` 三项 `?` 帮助详解（共 28 项）及实时诊断。
+
 # v6.6.1 完善三页手札与图文相册横竖图全端自适应
 
 - **修复手机端横图（如 `1216×832`）撑高裁边问题**（`src/integrations/chatu8-folio.css` / `chatu8-folio.js`）：移除 `.zhj-folio-sizer` 固定 `min-height: 300px`，并将第 2 页原画设为 `object-fit: contain`，确保桌面端（竖 `430px` / 横 `560px`）与手机端（`100%` 全宽）横竖图均严格按自然宽高比 0 裁边完整展示。

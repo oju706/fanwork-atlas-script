@@ -40,7 +40,11 @@
     function encodeCardForExtra(card) {
       if (card.folio) {
         const f = card.folio;
-        return {
+        const fo = [f.skin, f.code, f.time, f.title, f.author, f.upperSub, f.upperParas || [], f.lowerSub, f.lowerParas || [], f.ps, f.stamp];
+        if (f.layout === 'letter' || (Array.isArray(f.letterParas) && f.letterParas.length > 0)) {
+          fo.push(f.layout || 'letter', f.letterParas || [], f.signName || '');
+        }
+        const out = {
           k: 'f',
           id: card.id,
           td: card.tagDigest,
@@ -51,15 +55,17 @@
           sz: card.size || '',
           sk: card.skinOverride || '',
           to: card.timeOverride != null ? card.timeOverride : '',
-          fo: [f.skin, f.code, f.time, f.title, f.author, f.upperSub, f.upperParas || [], f.lowerSub, f.lowerParas || [], f.ps, f.stamp],
+          fo,
         };
+        if (card.isBonusEgg) out.eb = 1;
+        return out;
       }
       const p = card.sns?.poster;
       const poster = p ? [p.name, p.handle, p.verified ? 1 : 0, p.time, p.stats] : null;
       const replies = (card.sns?.replies || []).map(r => [
         r.name, r.handle, r.verified ? 1 : 0, r.time, r.replyTo, r.text, r.likesNum,
       ]);
-      return {
+      const out = {
         id: card.id,
         td: card.tagDigest,
         nd: card.normDigest,
@@ -71,26 +77,34 @@
         p: poster,
         r: replies,
       };
+      if (card.isBonusEgg) out.eb = 1;
+      return out;
     }
 
     function decodeCardFromExtra(raw) {
       if (!raw || typeof raw !== 'object' || (!raw.td && !raw.nd && !raw.ld)) return null;
       if (raw.k === 'f' && Array.isArray(raw.fo)) {
         const fo = raw.fo;
+        const letterParas = Array.isArray(fo[12]) ? fo[12].map(String) : [];
+        const layout = fo[11] === 'letter' || letterParas.length > 0 ? 'letter' : 'split';
+        const author = String(fo[4] || '');
         const folio = {
+          layout,
           skin: String(fo[0] || 'note'),
           code: String(fo[1] || ''),
           time: String(fo[2] || ''),
           title: String(fo[3] || '秘藏观察手札'),
-          author: String(fo[4] || ''),
+          author,
           upperSub: String(fo[5] || '上半页 · 现场纪事'),
           upperParas: Array.isArray(fo[6]) ? fo[6].map(String) : [],
           lowerSub: String(fo[7] || '下半页 · 夹页私语'),
           lowerParas: Array.isArray(fo[8]) ? fo[8].map(String) : [],
+          letterParas,
+          signName: String(fo[13] || author),
           ps: String(fo[9] || ''),
           stamp: String(fo[10] || ''),
         };
-        if (!folio.upperParas.length && !folio.lowerParas.length) return null;
+        if (!folio.upperParas.length && !folio.lowerParas.length && !folio.letterParas.length) return null;
         return {
           id: String(raw.id || ('f_' + (raw.ld || raw.nd || raw.td).slice(0, 10))),
           tagDigest: String(raw.td || ''),
@@ -99,6 +113,7 @@
           sceneDigest: String(raw.sd || ''),
           anchorDigest: String(raw.ad || ''),
           size: String(raw.sz || ''),
+          isBonusEgg: Boolean(raw.eb),
           skinOverride: raw.sk ? String(raw.sk) : '',
           timeOverride: raw.to ? String(raw.to) : '',
           folio,
@@ -130,6 +145,7 @@
         sceneDigest: String(raw.sd || ''),
         anchorDigest: String(raw.ad || ''),
         size: String(raw.sz || ''),
+        isBonusEgg: Boolean(raw.eb),
         theme: raw.th === 'dark' || raw.th === 'light' ? raw.th : '',
         folio: null,
         sns: { poster, replies },
