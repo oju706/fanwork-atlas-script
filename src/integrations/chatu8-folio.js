@@ -419,8 +419,7 @@
               return;
             }
             if (Math.abs(dx) < 14 && Math.abs(dy) < 14) {
-              const selText = String(topWin?.getSelection?.()?.toString?.() || '').trim();
-              if (selText) return;
+              if (page === 3 && String(topWin?.getSelection?.()?.toString?.() || '').trim()) return;
               const rect = stage.getBoundingClientRect?.();
               const relX = rect && rect.width ? ((e.clientX || 0) - rect.left) / rect.width : 0.6;
               if (page === 2 && typeof opts.onOpenOriginal === 'function' && relX >= 0.24 && relX <= 0.76) {

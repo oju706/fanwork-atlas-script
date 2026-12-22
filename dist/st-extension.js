@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.7.3';
+const SCRIPT_VERSION = '6.7.4';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -30895,8 +30895,7 @@ setPage(dx < 0 ? (page < 3 ? page + 1 :1) :Math.max(1,page - 1));
 return;
 }
 if (Math.abs(dx) < 14 && Math.abs(dy) < 14) {
-const selText = String(topWin?.getSelection?.()?.toString?.() || '').trim();
-if (selText) return;
+if (page === 3 && String(topWin?.getSelection?.()?.toString?.() || '').trim()) return;
 const rect = stage.getBoundingClientRect?.();
 const relX = rect && rect.width ? ((e.clientX || 0) - rect.left) / rect.width :0.6;
 if (page === 2 && typeof opts.onOpenOriginal === 'function' && relX >= 0.24 && relX <= 0.76) {
