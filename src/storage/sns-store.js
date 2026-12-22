@@ -17,9 +17,22 @@
     const memCardMap = new Map(); // key -> cardRecord (bounded LRU <= 256)
     const memPrefMap = new Map(); // cardId -> { liked: number[], expanded: boolean }
 
+    // 与档案库 chatStoreId 的回退顺序一致。部分宿主提供了方法，但切卡时会暂时返回空值。
+    function getChatId(ctx) {
+      if (!ctx) return '';
+      if (ctx.chatId) return String(ctx.chatId);
+      try {
+        const id = ctx.getCurrentChatId?.();
+        if (id) return String(id);
+      } catch {}
+      const group = ctx.groupId != null && ctx.groups?.find?.(g => g?.id === ctx.groupId);
+      return String(group?.chat_id || ctx.characters?.[ctx.characterId]?.chat ||
+        ctx.chat_metadata?.chat_id || ctx.chatMetadata?.chat_id || '');
+    }
+
     function getCurrentChatKey(ctx = stAdapter.getContext()) {
       if (!ctx) return '';
-      const raw = ctx.chatId || ctx.getCurrentChatId?.() || ctx.chat_metadata?.chat_id || '';
+      const raw = getChatId(ctx);
       const scope = ctx.groupId != null ? `g:${ctx.groupId}` : `c:${ctx.characterId ?? ''}`;
       return raw ? `${scope}|${raw}` : scope;
     }
@@ -478,7 +491,7 @@
     }
 
     return {
-      getCurrentChatKey,
+      getChatId, getCurrentChatKey,
       getSwipeId,
       readMessageCards,
       writeMessageCard,

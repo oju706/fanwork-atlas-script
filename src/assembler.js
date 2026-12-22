@@ -387,6 +387,7 @@ const MODULE_MANIFEST = [
   'integrations/chatu8-sns-protocol.js',
   'storage/sns-store.js',
   'storage/bound-vault.js',
+  'integrations/chatu8-dna.js',
   'director/wardrobe-casting.js',
   'director/wardrobe-ui.js',
   'integrations/tavern-worldbook.js',

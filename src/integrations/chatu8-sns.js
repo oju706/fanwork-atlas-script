@@ -784,6 +784,7 @@
         chatKey,
         chatEpoch: chatSessionEpoch,
         candidates: WardrobeCasting.captureCandidateMap(chatKey),
+        candidateRules: WardrobeCasting.captureCandidateRules(chatKey),
         epoch: snsEpoch,
         ts: Date.now(),
       });
@@ -804,7 +805,7 @@
       // 衣柜跟随生图回传，独立于推文/手札的启停和 DOM 生命周期。
       const answer = payload.data?.choices?.[0]?.message?.content ?? raw;
       const wardrobeSave = /<wardrobe_save>/i.test(answer)
-        ? WardrobeCasting.parseAndApplyWardrobeSave(answer, chatKey, reqMeta?.candidates).catch(() => null) : null;
+        ? WardrobeCasting.parseAndApplyWardrobeSave(answer, chatKey, reqMeta?.candidates, reqMeta?.candidateRules).catch(() => null) : null;
       if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch) || !/<(?:sns_replies|folio_note)>/i.test(raw)) return wardrobeSave;
 
       const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(raw);

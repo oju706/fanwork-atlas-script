@@ -43,7 +43,8 @@ function buildOfflinePri14Entries(atlas) {
   ].join('\n');
 
   const entries = [{ id: 'entry_ide_config_center', role: 'system', enabled: true, triggerMode: 'always', content: centerContent }];
-  const modes = dc.MODES.flatMap(m =>
+  // 离线夹具与下方 144 种 v14 组合保持一致，手札门控从后续版本才出现。
+  const modes = dc.MODES.filter(m => !['单格_手札', '多格_手札'].includes(m.key)).flatMap(m =>
     m.engine === '多格' || m.key === '单格_ADV'
       ? ['mode_' + m.key]
       : ['smode_bub_' + m.key + '_开', 'smode_bub_' + m.key + '_关']

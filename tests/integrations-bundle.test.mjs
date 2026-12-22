@@ -373,7 +373,9 @@ test('assembler & dist 产物等价验收: 模块完整性校验 + dist 单文�
   // 1. 校验全部子模块、双端交互、皮肤样式与独立 Worker
   const check = validateAllModules();
   assert.equal(check.moduleCount, MODULE_MANIFEST.length);
-  assert.equal(MODULE_MANIFEST.length, 53);
+  assert.equal(MODULE_MANIFEST.length, 54);
+  assert.ok(MODULE_MANIFEST.indexOf('integrations/chatu8-dna.js') > MODULE_MANIFEST.indexOf('storage/sns-store.js'));
+  assert.ok(MODULE_MANIFEST.indexOf('integrations/chatu8-dna.js') < MODULE_MANIFEST.indexOf('director/wardrobe-casting.js'));
   assert.ok(MODULE_MANIFEST.includes('director/wardrobe-casting.js'));
   assert.ok(MODULE_MANIFEST.includes('director/wardrobe-ui.js'));
   assert.ok(MODULE_MANIFEST.indexOf('storage/sns-store.js') < MODULE_MANIFEST.indexOf('director/wardrobe-casting.js'));

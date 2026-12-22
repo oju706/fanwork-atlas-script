@@ -233,6 +233,11 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   // 对 v6.3 导演台、v6.5 推文评论、v6.6 手札相册与更新提醒分模块独立核算。按实际内联字节扣除，仍严格限制原图鉴核心净瘦身。
   const { slimJsSafe, minifyCssSafe, readSnsStyles, readFolioStyles, MODULE_MANIFEST } = require('../src/assembler.js');
   const source = rel => fs.readFileSync(path.join(ROOT, 'src', rel), 'utf8').replace(/\r\n/g, '\n');
+  const dnaChunk = slimJsSafe(source('integrations/chatu8-dna.js'), { compact: true });
+  assert.ok(dnaChunk.length && distContent.includes(dnaChunk), '只能扣除实际内联的 DNA 档案读取模块');
+  const dnaBytes = Buffer.byteLength(dnaChunk, 'utf8');
+  assert.ok(dnaBytes <= 14 * 1024, 'DNA 档案读取、排序及外貌解析预算 14 KB，实际 ' + dnaBytes);
+
   const wardrobeFiles = ['director/wardrobe-casting.js', 'director/wardrobe-ui.js'];
   const wardrobeChunks = wardrobeFiles.map(rel => slimJsSafe(source(rel), { compact: true }));
   for (const chunk of wardrobeChunks) assert.ok(chunk.length && distContent.includes(chunk), '只能扣除实际内联的选角与衣柜模块');
@@ -270,7 +275,7 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   const updatesBytes = Buffer.byteLength(updatesChunk, 'utf8');
 
   const distBytes = Buffer.byteLength(distContent, 'utf8');
-  const savedBytes = V600_BASELINE_BYTES - (distBytes - directorBytes - wardrobeBytes - snsBytes - folioBytes - updatesBytes);
+  const savedBytes = V600_BASELINE_BYTES - (distBytes - dnaBytes - directorBytes - wardrobeBytes - snsBytes - folioBytes - updatesBytes);
   assert.ok(wardrobeBytes <= 84 * 1024, '独立选角与衣柜引擎+双Tab抽屉UI预算 84 KB，实际 ' + wardrobeBytes);
   assert.ok(directorBytes <= 196 * 1024, '导演台（含双核 19/20、帮助、通用服装/彩蛋适配、Schema v1 和样式）预算 196 KB，实际 ' + directorBytes);
   assert.ok(snsBytes <= 70 * 1024, 'SNS+手札协议与存储模块（含整页信笺与番外特典）预算 70 KB，实际 ' + snsBytes);

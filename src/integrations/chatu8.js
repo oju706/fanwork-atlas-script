@@ -198,31 +198,19 @@
   }
 
   function computeChatu8DnaCardKey(ctx, dnaConf) {
-    const mode = (dnaConf && ['global', 'card', 'chat'].includes(dnaConf.followMode)) ? dnaConf.followMode : 'chat';
+    const mode = dnaConf?.followMode ?? (dnaConf?.followChar === false ? 'global' : 'chat');
     if (mode === 'global') return '__shared__';
     let base = '__no_card__';
     if (ctx && ctx.groupId) {
       const g = (ctx.groups || []).find((x) => x && x.id === ctx.groupId);
       base = 'group:' + (g && g.name ? g.name : ctx.groupId);
-    } else if (ctx && Array.isArray(ctx.characters)) {
+    } else if (ctx?.characters) {
       const ch = ctx.characters[ctx.characterId];
       if (ch && ch.avatar) base = ch.avatar;
       else if (ch && ch.name) base = 'char:' + ch.name;
     }
-    if (mode !== 'chat' || base === '__shared__') return base;
-    let chat = '';
-    try {
-      if (ctx && typeof ctx.chatId === 'string' && ctx.chatId) chat = ctx.chatId;
-      else if (ctx && typeof ctx.getCurrentChatId === 'function') chat = String(ctx.getCurrentChatId() || '');
-      else if (ctx && ctx.groupId) {
-        const g = (ctx.groups || []).find((x) => x && x.id === ctx.groupId);
-        if (g && g.chat_id) chat = String(g.chat_id);
-      } else if (ctx && Array.isArray(ctx.characters)) {
-        const ch = ctx.characters[ctx.characterId];
-        if (ch && typeof ch.chat === 'string' && ch.chat) chat = ch.chat;
-      }
-      if (!chat && ctx && ctx.chat_metadata && ctx.chat_metadata.chat_id) chat = String(ctx.chat_metadata.chat_id);
-    } catch {}
+    if (mode === 'card' || base === '__shared__') return base;
+    const chat = Chatu8SnsStore.getChatId(ctx);
     return chat ? `${base}::${chat}` : base;
   }
 
@@ -239,8 +227,12 @@
     const cKey = computeChatu8DnaCardKey(ctx, conf);
     const cur = (conf.sendSel[cKey] && typeof conf.sendSel[cKey] === 'object') ? conf.sendSel[cKey] : {};
     const prefix = `${RELAY_BOOK_NAME}::`;
-    const prevEntries = Array.isArray(cur.entries) ? cur.entries.filter((x) => typeof x === 'string' && x) : [];
-    const keptOther = prevEntries.filter((x) => !x.startsWith(prefix));
+    // DNA 4.x 将发送选择拆成常驻、触发和整书跟随。只替换图鉴自己的条目。
+    const keepOthers = list => Array.isArray(list) ? list.filter(x => typeof x === 'string' && x && !x.startsWith(prefix)) : [];
+    const modern = Array.isArray(cur.always) || Array.isArray(cur.filter) || !!cur.live || conf.sendSource === 'st';
+    const useLegacy = !cur.always?.length && !cur.filter?.length;
+    const always = keepOthers(useLegacy ? cur.entries : cur.always);
+    const filter = keepOthers(cur.filter);
     let books = Array.isArray(cur.books) ? cur.books.filter((x) => typeof x === 'string' && x) : [];
     if (!books.length && typeof cur.book === 'string' && cur.book) books = [cur.book];
     // 关键保护：若用户此前未手动选书（books 为空，DNA 默认跟随角色卡主世界书），
@@ -256,7 +248,7 @@
           if (typeof book === 'string' && book.trim() && !books.includes(book.trim())) books.push(book.trim());
         }
       } catch {}
-      for (const ent of keptOther) {
+      for (const ent of [...always, ...filter]) {
         const cut = ent.indexOf('::');
         if (cut > 0) {
           const bName = ent.slice(0, cut).trim();
@@ -269,11 +261,13 @@
     }
     const nextRelayEntries = activeUids.map((uid) => `${prefix}${uid}`);
     const focus = (typeof cur.focus === 'string' && books.includes(cur.focus)) ? cur.focus : '';
-    conf.sendSel[cKey] = {
-      books,
-      focus,
-      entries: [...keptOther, ...nextRelayEntries],
-    };
+    const next = { ...cur, books, focus };
+    if (modern) {
+      next.always = [...always, ...nextRelayEntries];
+      next.filter = filter;
+      delete next.entries; // 空选择不能再被旧字段激活。
+    } else next.entries = [...always, ...nextRelayEntries];
+    conf.sendSel[cKey] = next;
     return { key: dnaFound.key, count: nextRelayEntries.length, cardKey: cKey };
   }
 

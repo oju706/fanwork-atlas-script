@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.8.2';
+const SCRIPT_VERSION = '6.8.3';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -26766,31 +26766,19 @@ if (v && typeof v === 'object') return {key:k,conf:v};
 return null;
 }
 function computeChatu8DnaCardKey(ctx,dnaConf) {
-const mode = (dnaConf && ['global','card','chat'].includes(dnaConf.followMode)) ? dnaConf.followMode :'chat';
+const mode = dnaConf?.followMode ?? (dnaConf?.followChar === false ? 'global' :'chat');
 if (mode === 'global') return '__shared__';
 let base = '__no_card__';
 if (ctx && ctx.groupId) {
 const g = (ctx.groups || []).find((x) => x && x.id === ctx.groupId);
 base = 'group:' + (g && g.name ? g.name :ctx.groupId);
-} else if (ctx && Array.isArray(ctx.characters)) {
+} else if (ctx?.characters) {
 const ch = ctx.characters[ctx.characterId];
 if (ch && ch.avatar) base = ch.avatar;
 else if (ch && ch.name) base = 'char:' + ch.name;
 }
-if (mode !== 'chat' || base === '__shared__') return base;
-let chat = '';
-try {
-if (ctx && typeof ctx.chatId === 'string' && ctx.chatId) chat = ctx.chatId;
-else if (ctx && typeof ctx.getCurrentChatId === 'function') chat = String(ctx.getCurrentChatId() || '');
-else if (ctx && ctx.groupId) {
-const g = (ctx.groups || []).find((x) => x && x.id === ctx.groupId);
-if (g && g.chat_id) chat = String(g.chat_id);
-} else if (ctx && Array.isArray(ctx.characters)) {
-const ch = ctx.characters[ctx.characterId];
-if (ch && typeof ch.chat === 'string' && ch.chat) chat = ch.chat;
-}
-if (!chat && ctx && ctx.chat_metadata && ctx.chat_metadata.chat_id) chat = String(ctx.chat_metadata.chat_id);
-} catch {}
+if (mode === 'card' || base === '__shared__') return base;
+const chat = Chatu8SnsStore.getChatId(ctx);
 return chat ? `${base}::${chat}` :base;
 }
 function syncChatu8DnaSendData(ctx,activeUids) {
@@ -26805,8 +26793,11 @@ return {key:dnaFound.key,unsupported:true,count:0,cardKey:''};
 const cKey = computeChatu8DnaCardKey(ctx,conf);
 const cur = (conf.sendSel[cKey] && typeof conf.sendSel[cKey] === 'object') ? conf.sendSel[cKey] :{};
 const prefix = `${RELAY_BOOK_NAME}::`;
-const prevEntries = Array.isArray(cur.entries) ? cur.entries.filter((x) => typeof x === 'string' && x) :[];
-const keptOther = prevEntries.filter((x) => !x.startsWith(prefix));
+const keepOthers = list => Array.isArray(list) ? list.filter(x => typeof x === 'string' && x && !x.startsWith(prefix)) :[];
+const modern = Array.isArray(cur.always) || Array.isArray(cur.filter) || !!cur.live || conf.sendSource === 'st';
+const useLegacy = !cur.always?.length && !cur.filter?.length;
+const always = keepOthers(useLegacy ? cur.entries :cur.always);
+const filter = keepOthers(cur.filter);
 let books = Array.isArray(cur.books) ? cur.books.filter((x) => typeof x === 'string' && x) :[];
 if (!books.length && typeof cur.book === 'string' && cur.book) books = [cur.book];
 if (!books.length) {
@@ -26820,7 +26811,7 @@ for (const book of defaults) {
 if (typeof book === 'string' && book.trim() && !books.includes(book.trim())) books.push(book.trim());
 }
 } catch {}
-for (const ent of keptOther) {
+for (const ent of [...always,...filter]) {
 const cut = ent.indexOf('::');
 if (cut > 0) {
 const bName = ent.slice(0,cut).trim();
@@ -26833,11 +26824,13 @@ books = [...books,RELAY_BOOK_NAME];
 }
 const nextRelayEntries = activeUids.map((uid) => `${prefix}${uid}`);
 const focus = (typeof cur.focus === 'string' && books.includes(cur.focus)) ? cur.focus :'';
-conf.sendSel[cKey] = {
-books,
-focus,
-entries:[...keptOther,...nextRelayEntries],
-};
+const next = {...cur,books,focus};
+if (modern) {
+next.always = [...always,...nextRelayEntries];
+next.filter = filter;
+delete next.entries;
+} else next.entries = [...always,...nextRelayEntries];
+conf.sendSel[cKey] = next;
 return {key:dnaFound.key,count:nextRelayEntries.length,cardKey:cKey};
 }
 function syncChatu8Whitelist(entries) {
@@ -29909,9 +29902,20 @@ let saveChatTimer = null;
 let pendingSaveMeta = null;
 const memCardMap = new Map();
 const memPrefMap = new Map();
+function getChatId(ctx) {
+if (!ctx) return '';
+if (ctx.chatId) return String(ctx.chatId);
+try {
+const id = ctx.getCurrentChatId?.();
+if (id) return String(id);
+} catch {}
+const group = ctx.groupId != null && ctx.groups?.find?.(g => g?.id === ctx.groupId);
+return String(group?.chat_id || ctx.characters?.[ctx.characterId]?.chat ||
+ctx.chat_metadata?.chat_id || ctx.chatMetadata?.chat_id || '');
+}
 function getCurrentChatKey(ctx = stAdapter.getContext()) {
 if (!ctx) return '';
-const raw = ctx.chatId || ctx.getCurrentChatId?.() || ctx.chat_metadata?.chat_id || '';
+const raw = getChatId(ctx);
 const scope = ctx.groupId != null ? `g:${ctx.groupId}` :`c:${ctx.characterId ?? ''}`;
 return raw ? `${scope}|${raw}` :scope;
 }
@@ -30344,7 +30348,7 @@ snsDbPromise = null;
 snsDbFailed = false;
 }
 return {
-getCurrentChatKey,
+getChatId,getCurrentChatKey,
 getSwipeId,
 readMessageCards,
 writeMessageCard,
@@ -30517,6 +30521,229 @@ collectNativeChatu8AlbumItems,
 closeDb,
 };
 })();
+function createChatu8DnaReader({own,safeKey,unique,fnv1a32}) {
+const HAIR_MASK = HAIR_BITS.reduce((mask,[bit]) => mask | bit,0);
+const EYE_MASK = EYE_BITS.reduce((mask,[bit]) => mask | bit,0);
+const HAIR_CN = ['黑','棕褐栗茶','金黄','白银灰','蓝青','粉','红赤','紫','绿','橙','彩'];
+const EYE_CN = ['蓝青','棕褐茶','红赤绯血','绿翠碧','紫堇','金黄琥','黑墨','粉桃玫','灰银','橙橘','异双'];
+function genderMaskOf(value) {
+if (typeof value === 'number') return value & 3;
+const word = String(value || '').normalize('NFKC').trim().replace(/^性别\s*[:=]\s*/,'');
+if (/^(?:女(?:性|角|生|孩|子|人|士)?|少女|成年女性|f|female|1?girl|woman)(?=$|[\s/|,、;:(\d岁])/i.test(word)) return 1;
+if (/^(?:男(?:性|角|生|孩|子|人|士)?|少年|成年男性|m|male|1?boy|man)(?=$|[\s/|,、;:(\d岁])/i.test(word)) return 2;
+return 0;
+}
+function chineseHair(value) {
+return String(value || '').replace(/粉红/g,'粉').replace(/橘/g,'橙').replace(/乌黑|墨黑/g,'黑')
+.match(/[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩]色?(?:中长|及腰|长|短|齐肩)?(?:直|卷|盘|波浪|碎|头)?[发髮]/)?.[0]?.[0] || '';
+}
+function hairMaskOf(value) {
+const text = String(value || '').normalize('NFKC').trim().toLowerCase().replace(/粉红/g,'粉').replace(/橘/g,'橙');
+if (!text) return 0;
+let bits = extractCharTraits(text) & HAIR_MASK;
+for (const part of text.split(/[,、/|+;；]/)) {
+const color = part.trim();
+if (/^[a-z _-]+$/.test(color)) bits |= extractCharTraits(color.replace(/^gold$/,'golden') + ' hair') & HAIR_MASK;
+const cn = chineseHair(color) || color.match(/^(?:浅|深|淡|亮|暗|冰|乌|墨|亚麻)?([黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩])色?$/)?.[1];
+if (cn) bits |= HAIR_BITS[HAIR_CN.findIndex(chars => chars.includes(cn))][0];
+}
+return bits;
+}
+function extractChineseEye(text) {
+const s = String(text || '');
+const hetero = s.match(/(?:异色瞳|双色瞳|异瞳|阴阳眼)/);
+if (hetero) return hetero[0];
+return s.match(/(?:浅|深|淡|亮|暗|冰|血|鲜|翠|碧|琥珀)?[蓝青棕褐茶红赤绯血绿翠碧紫堇金黄琥黑墨粉桃玫灰银橙橘](?:色|珀)?(?:竖|圆|猫|狐|双)?(?:瞳|眸|眼)/)?.[0] || '';
+}
+function eyeMaskOf(value) {
+const text = String(value || '').trim().toLowerCase();
+if (!text) return 0;
+let bits = extractCharTraits(text) & EYE_MASK;
+for (const part of text.split(/[,，、/|+]/)) {
+const color = part.trim();
+if (!color) continue;
+if (/^(?:heterochromia|异色瞳|双色瞳|异瞳|阴阳眼|异色|双色)$/i.test(color)) {
+bits |= EYE_BITS[10][0];
+continue;
+}
+if (/^[a-z-]+$/.test(color)) bits |= extractCharTraits(color + ' eyes') & EYE_MASK;
+const cn = color.match(/^(?:浅|深|淡|亮|暗|冰|血|鲜)?([蓝青棕褐茶红赤绯血绿翠碧紫堇金黄琥黑墨粉桃玫灰银橙橘])(?:色|珀)?(?:竖|圆|猫|狐|双)?(?:瞳|眸|眼|眼睛)?$/);
+if (cn) {
+const idx = EYE_CN.findIndex(chars => chars.includes(cn[1]));
+if (idx >= 0) bits |= EYE_BITS[idx][0];
+}
+}
+return bits;
+}
+function dnaAliases(rec) {
+if (!rec || typeof rec !== 'object') return [];
+const raw = rec['别称'] || rec['别名'] || rec.aliases || rec.alias || '';
+const list = Array.isArray(raw) ? raw :String(raw).split(/[、,，/；;|｜\n\r\t]+|\s{2,}/);
+return unique(list.map(s => String(s || '').trim()).filter(s => s.length >= 2 && safeKey(s)));
+}
+function dnaHasFanworkIp(rec) {
+if (!rec || typeof rec !== 'object') return false;
+const ip = String(rec['同人标签'] || rec.ip || rec.IP || rec['作品'] || rec['出处'] || '').trim();
+return Boolean(ip && !/^(?:无|没有|原创(?:角色)?|未知|不确定|不详|待定|未知标签|无标签|none|null|nil|oc|n\/?a|-+|—+|\?+|暂无)$/i.test(ip));
+}
+function dnaTraits(rec) {
+if (!rec) return 0;
+const head = rec['头部DNA'] || rec['头部dna'] || rec.head_dna || rec.headDNA || '';
+const core = rec['核心DNA'] || rec.core_dna || '';
+const look = rec['外貌特征'] || rec['体型/外貌'] || rec.appearance || '';
+const upper = rec['上半身外貌串'] || rec.upper_appearance_prompt || '';
+const appearance = [upper,rec['下半身外貌串'],rec['外貌串'],head,core,look,rec['上半身DNA']].filter(Boolean).join(', ');
+const gender = [rec['性别/年龄'],rec['性别／年龄'],rec['性别年龄'],rec['性别'],rec.gender_age,rec.gender,rec.genderHint,
+appearance.match(/\b(1?girl|1?boy|female|male|woman|man)\b/i)?.[1],
+appearance.match(/女性|男性|少女|少年|女孩|男孩|女子|男子/)?.[0]].map(genderMaskOf).find(Boolean) || 0;
+const hair = src => src['发色'] || String(src).match(/发色\s*[:：]?\s*[{｛]([^}｝]*)/)?.[1];
+const eye = src => src['瞳色'] || src['眼色'] || String(src).match(/(?:瞳色|眼色)\s*[:：]?\s*[{｛]([^}｝]*)/)?.[1];
+const sources = [head,upper,look,core,rec['外貌串'],rec['上半身DNA']].filter(Boolean);
+const hairMask = hairMaskOf(rec['发色'] || rec.hairColor || rec.hair || rec.hairHint) ||
+sources.reduce((bits,src) => bits || hairMaskOf(hair(src)) || hairMaskOf(src),0);
+const eyeMask = eyeMaskOf(rec['瞳色'] || rec['眼色'] || rec.eyeColor || rec.eyes || rec.eyeHint) ||
+sources.reduce((bits,src) => bits || eyeMaskOf(eye(src)) || eyeMaskOf(extractChineseEye(src)) || eyeMaskOf(src),0);
+return gender | hairMask | eyeMask;
+}
+function getRoleTraitHints(role = null,dna = null) {
+const trait = dnaTraits(dna);
+return {
+genderMask:genderMaskOf(role?.genderHint) || (trait & 3),
+hairMask:hairMaskOf(role?.hairHint) || (trait & HAIR_MASK),
+eyeMask:eyeMaskOf(role?.eyeHint) || (trait & EYE_MASK),
+};
+}
+function dnaForm(raw) {
+const full = String(raw || '').trim();
+const mark = full.match(/\s*[\[【（(](当前|非当前|永久封印)[\]】）)]$/);
+const stripped = mark ? full.slice(0,mark.index).trim() :full;
+const name = safeKey(stripped) ? stripped :full;
+const parts = name.match(/^(.+?)\s*(?:·(.+)|[（(【\[](.+?)[）)】\]])$/);
+const form = parts ? (parts[2] || parts[3]).trim().replace(/形态$/,'') :'';
+return {name,base:parts ? parts[1] :name,form,status:mark?.[1] || ''};
+}
+function dnaNameIndex(records) {
+const names = new Map(),aliases = new Map(),current = new Map();
+for (const [name,rec] of Object.entries(records || {})) {
+const info = dnaForm(rec['姓名'] || name);
+names.set(name,name);
+if (info.status === '当前') current.set(info.base,name);
+if (info.status === '永久封印') continue;
+for (const alias of dnaAliases(rec)) {
+if (!aliases.has(alias)) aliases.set(alias,name);
+else if (aliases.get(alias) !== name) aliases.set(alias,'');
+}
+}
+for (const [alias,name] of aliases) if (!names.has(alias)) names.set(alias,name);
+for (const [base,name] of current) if (safeKey(base)) names.set(base,name);
+return names;
+}
+function readDnaLibrary(stCtx = stAdapter.getContext()) {
+try {
+const conf = [stCtx?.extensionSettings,stCtx?.extension_settings,topWin?.extension_settings]
+.map(extensionSettings => findChatu8DnaConfig({extensionSettings})?.conf)
+.find(c => c?.records && typeof c.records === 'object');
+const bags = conf?.records;
+if (!bags || typeof bags !== 'object') return null;
+const key = computeChatu8DnaCardKey(stCtx,conf);
+const baseKey = computeChatu8DnaCardKey(stCtx,{followMode:'card'});
+const bag = bags[key] || (key !== '__shared__' && conf.followMode !== 'card' && bags[Chatu8SnsStore.getCurrentChatKey(stCtx)]);
+function collect(entries,onlyGlobal = false) {
+const out = {};
+for (const [k,rec] of Object.entries(entries || {})) {
+if (!rec || typeof rec !== 'object' || Array.isArray(rec) || (onlyGlobal && !rec._global)) continue;
+const full = String(Array.isArray(entries) || /^\d+$/.test(k) ? rec['姓名'] || rec.name || k :k).trim();
+const {name,status} = dnaForm(full);
+if (safeKey(name)) out[name] = (status || rec['姓名']) && rec['姓名'] !== full ? {...rec,姓名:full} :rec;
+}
+return out;
+}
+const globals = conf.globalOffCards?.[baseKey] && key !== '__shared__' ? {} :collect(bags.__shared__?.entries,true);
+let local = {};
+if (bag) local = collect(bag.entries || bag);
+else if (Array.isArray(bags) || !Object.values(bags).some(v => v?.entries) &&
+Object.values(bags).some(v => v && ['姓名','性别/年龄','性别','gender','发色','hairColor','核心DNA','头部DNA','上半身外貌串','同人标签','服装DNA','上半身服装'].some(k => own(v,k)))) {
+local = collect(bags);
+}
+const globalNames = Object.keys(globals);
+const globalGroups = new Set(globalNames.map(n => dnaForm(n).base));
+const rows = Object.keys(local).filter(n => key !== '__shared__' || !own(globals,n))
+.map(n => dnaForm(local[n]['姓名'] || n));
+rows.sort((a,b) => Number(globalGroups.has(b.base)) - Number(globalGroups.has(a.base)) ||
+a.base.localeCompare(b.base,'zh') || Number(b.status === '当前') - Number(a.status === '当前') ||
+Number(!!a.form) - Number(!!b.form) || a.name.localeCompare(b.name,'zh'));
+const localNames = rows.map(row => row.name);
+return {globals,globalNames,localNames,records:{...globals,...local}};
+} catch {return null;}
+}
+function readChatu8DnaRecords(stCtx) {
+return readDnaLibrary(stCtx)?.records ?? null;
+}
+function mentionedDnaNames(text,dna,names) {
+const found = new Set();
+for (const [name,rec] of Object.entries(dna || {})) {
+const info = dnaForm(rec['姓名'] || name);
+if (info.form && text.includes(name)) {
+if (info.status !== '永久封印') found.add(name);
+text = text.replaceAll(name,' ');
+}
+}
+for (const [word,name] of names) {
+if (name && text.includes(word) && dnaForm(dna[name]?.['姓名']).status !== '永久封印') found.add(name);
+}
+return found;
+}
+const GARMENT_SLOTS = ['上身内层','上身外层','下身主层','连体'];
+function computeCoarseGarmentHash(rec) {
+if (!rec) return '';
+const source = rec['服装DNA'] || rec.clothing_dna || rec.clothing || rec.outfit || rec.garments || rec;
+const parts = [];
+const clean = s => String(s || '').trim().replace(/\s+/g,' ').toLowerCase();
+const add = (key,item) => {
+if (!/^(上身内层|上身外层|下身主层|连体)\d*$/.test(key)) return;
+if (Array.isArray(item)) return item.forEach(sub => add(key,sub));
+const field = name => typeof item === 'string'
+? item.match(new RegExp('(?:^|[|;；])\\s*' + name + '\\s*[:：]\\s*([^|;；}]*)','i'))?.[1]
+:item?.[name];
+const style = clean(field('style')),color = clean(field('color'));
+if (style || color || clean(item) === 'none') parts.push([key,style,color]);
+};
+if (typeof source === 'string') {
+for (const match of source.matchAll(/(上身内层|上身外层|下身主层|连体)(\d*)\s*\{([^}]*)\}/g)) add(match[1] + match[2],match[3]);
+} else if (Array.isArray(source)) {
+for (const item of source) add(item?.slot || item?.name,item);
+} else {
+for (const [key,item] of Object.entries(source)) if (GARMENT_SLOTS.some(k => key.startsWith(k))) add(key,item);
+}
+if (!parts.length && typeof rec === 'object') {
+for (const k of ['上半身服装','下半身服装','当前衣着/装扮']) {
+const val = clean(rec[k]);
+if (val) parts.push([k,val,'']);
+}
+}
+return parts.length ? fnv1a32(JSON.stringify(parts.sort())).toString(16).padStart(8,'0') :'';
+}
+function auditionHints(name,role,dna,text = '') {
+const hints = getRoleTraitHints(role,dna);
+if (!name || !text) return hints;
+const header = text.lastIndexOf('{' + name + '}');
+const start = header >= 0 ? header + 1 :text.lastIndexOf(name);
+if (start < 0) return hints;
+const after = text.slice(start + name.length,start + name.length + 84).replace(/^[}】]?\s*[：:]?\s*/,'');
+const note = after.match(/^[（(]([^()（）{}【】\n]{0,80})[）)]/)?.[1];
+const left = text.slice(Math.max(0,start - 20),start).split(/[，。！？；、\n{}【】「」]/).pop();
+const local = note ?? (left + ' ' + after.split(/[，。！？；、\n{}【】「」]/)[0].slice(0,32));
+const g = local.match(/[男女](?:性|生|孩|人|子|士|角)|少女|少年|\b(?:1?girl|1?boy|female|male)\b/i)?.[0];
+hints.genderMask ||= genderMaskOf(g);
+hints.hairMask ||= hairMaskOf(chineseHair(local)) || (extractCharTraits(local) & HAIR_MASK);
+hints.eyeMask ||= eyeMaskOf(extractChineseEye(local)) || (extractCharTraits(local) & EYE_MASK);
+return hints;
+}
+return {
+HAIR_MASK,EYE_MASK,genderMaskOf,eyeMaskOf,dnaHasFanworkIp,dnaTraits,getRoleTraitHints,
+dnaForm,dnaNameIndex,readDnaLibrary,readChatu8DnaRecords,mentionedDnaNames,computeCoarseGarmentHash,auditionHints,
+};
+}
 const WardrobeCasting = (() => {
 const DB_NAME = 'ST_Fanwork_Wardrobe_DB';
 const CHAT_LIMIT = 60;
@@ -30563,11 +30790,14 @@ lastSeenFloor:0,genderHint:'',hairHint:'',eyeHint:'',...patch,
 function createChatStore(chatKey,raw = {}) {
 const roles = {};
 for (const [name,role] of Object.entries(raw.roles || {})) {
-if (safeKey(name) && role && typeof role === 'object') roles[name] = createRole(role);
+if (!safeKey(name) || !role || typeof role !== 'object') continue;
+const stableName = dnaForm(name).name;
+roles[stableName] = createRole(role);
 }
 return {
 chatKey,updatedAt:raw.updatedAt || Date.now(),manualAuditionArmed:raw.manualAuditionArmed === true,
-activeCandidateMap:{...raw.activeCandidateMap},mutedGreenlightNames:{...raw.mutedGreenlightNames},roles,
+activeCandidateMap:{...raw.activeCandidateMap},activeCandidateRules:{...raw.activeCandidateRules},
+mutedGreenlightNames:{...raw.mutedGreenlightNames},roles,
 };
 }
 function serial(task) {
@@ -30670,8 +30900,17 @@ const evicted = chatLru.splice(CHAT_LIMIT);
 for (const old of evicted) {cache.delete(old);hitHistory.delete(old);}
 await persist(store,evicted);
 }
-function loadChatStore(chatKey = currentKey()) {
-return serial(() => load(chatKey));
+function loadChatStore(chatKey = currentKey(),{refresh = false} = {}) {
+return serial(async () => {
+if (refresh) {
+await ensureReady();
+const row = await readRow('chats',chatKey);
+if (row?.chatKey === chatKey && row.updatedAt >= (cache.get(chatKey)?.updatedAt || 0)) {
+cache.set(chatKey,createChatStore(chatKey,row));
+}
+}
+return load(chatKey);
+});
 }
 function saveChatStore(store) {
 const snapshot = createChatStore(store.chatKey,store);
@@ -30686,6 +30925,10 @@ function captureCandidateMap(chatKey) {
 const store = cache.get(chatKey);
 return store ? {...store.activeCandidateMap} :null;
 }
+function captureCandidateRules(chatKey) {
+const store = cache.get(chatKey);
+return store ? {...store.activeCandidateRules} :null;
+}
 function rememberCast(cid) {
 recentCastLru = [cid,...recentCastLru.filter(x => x !== cid)].slice(0,RECENT_LIMIT);
 }
@@ -30697,12 +30940,12 @@ let h = 0x811c9dc5;
 for (let i = 0;i < text.length;i++) h = Math.imul(h ^ text.charCodeAt(i),0x01000193);
 return h >>> 0;
 }
-const HAIR_MASK = HAIR_BITS.reduce((mask,[bit]) => mask | bit,0);
-const EYE_MASK = EYE_BITS.reduce((mask,[bit]) => mask | bit,0);
+const {
+HAIR_MASK,EYE_MASK,genderMaskOf,eyeMaskOf,dnaHasFanworkIp,dnaTraits,getRoleTraitHints,
+dnaForm,dnaNameIndex,readDnaLibrary,readChatu8DnaRecords,mentionedDnaNames,computeCoarseGarmentHash,auditionHints,
+} = createChatu8DnaReader({own,safeKey,unique,fnv1a32});
 const HAIR_KEYS = ['black','brown','blonde','white','blue','pink','red','purple','green','orange','multicolored'];
-const HAIR_CN = ['黑','棕褐栗茶','金黄','白银灰','蓝青','粉','红赤','紫','绿','橙','彩'];
 const EYE_KEYS = ['blue','brown','red','green','purple','gold','black','pink','grey','orange','heterochromia'];
-const EYE_CN = ['蓝青','棕褐茶','红赤绯血','绿翠碧','紫堇','金黄琥','黑墨','粉桃玫','灰银','橙橘','异双'];
 const workAt = i => recordWorkTag[i] || records[i]?.[7] || '';
 const postsAt = i => (recordPosts && i < recordPosts.length) ? recordPosts[i] :0;
 function traitAt(i) {
@@ -30710,154 +30953,13 @@ const rec = records[i];
 if (!rec) return 0;
 return (recordTraits && i < recordTraits.length && recordTraits[i]) ? recordTraits[i] :(typeof rec[9] === 'number' ? rec[9] :0);
 }
-function genderMaskOf(value) {
-if (typeof value === 'number') return value & 3;
-const word = String(value || '').trim().split(/[/,，\s]/)[0];
-if (/^(?:女(?:性|角|生)?|f|female|girl|woman)$/i.test(word)) return 1;
-if (/^(?:男(?:性|角|生)?|m|male|boy|man)$/i.test(word)) return 2;
-return 0;
-}
-function hairMaskOf(value) {
-const text = String(value || '').trim().toLowerCase();
-if (!text) return 0;
-let bits = extractCharTraits(text) & HAIR_MASK;
-for (const part of text.split(/[,，、/|+]/)) {
-const color = part.trim();
-if (/^[a-z-]+$/.test(color)) bits |= extractCharTraits(color + ' hair') & HAIR_MASK;
-const cn = color.match(/^(?:浅|深|淡)?([黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩])(?:色)?(?:长|短)?发?$/);
-if (cn) bits |= HAIR_BITS[HAIR_CN.findIndex(chars => chars.includes(cn[1]))][0];
-}
-return bits;
-}
-function extractChineseEye(text) {
-const s = String(text || '');
-const hetero = s.match(/(?:异色瞳|双色瞳|异瞳|阴阳眼)/);
-if (hetero) return hetero[0];
-return s.match(/(?:浅|深|淡|亮|暗|冰|血|鲜|翠|碧|琥珀)?[蓝青棕褐茶红赤绯血绿翠碧紫堇金黄琥黑墨粉桃玫灰银橙橘](?:色|珀)?(?:竖|圆|猫|狐|双)?(?:瞳|眸|眼)/)?.[0] || '';
-}
-function eyeMaskOf(value) {
-const text = String(value || '').trim().toLowerCase();
-if (!text) return 0;
-let bits = extractCharTraits(text) & EYE_MASK;
-for (const part of text.split(/[,，、/|+]/)) {
-const color = part.trim();
-if (!color) continue;
-if (/^(?:heterochromia|异色瞳|双色瞳|异瞳|阴阳眼|异色|双色)$/i.test(color)) {
-bits |= EYE_BITS[10][0];
-continue;
-}
-if (/^[a-z-]+$/.test(color)) bits |= extractCharTraits(color + ' eyes') & EYE_MASK;
-const cn = color.match(/^(?:浅|深|淡|亮|暗|冰|血|鲜)?([蓝青棕褐茶红赤绯血绿翠碧紫堇金黄琥黑墨粉桃玫灰银橙橘])(?:色|珀)?(?:竖|圆|猫|狐|双)?(?:瞳|眸|眼|眼睛)?$/);
-if (cn) {
-const idx = EYE_CN.findIndex(chars => chars.includes(cn[1]));
-if (idx >= 0) bits |= EYE_BITS[idx][0];
-}
-}
-return bits;
-}
-function dnaAliases(rec) {
-if (!rec || typeof rec !== 'object') return [];
-const raw = rec['别称'] || rec.aliases || rec.alias || '';
-const list = Array.isArray(raw) ? raw :String(raw).split(/[、,，/；;\n]+/);
-return unique(list.map(s => String(s || '').trim()).filter(s => s.length >= 2 && safeKey(s)));
-}
-function dnaHasFanworkIp(rec) {
-if (!rec || typeof rec !== 'object') return false;
-const ip = String(rec.ip ?? rec.IP ?? rec['作品'] ?? rec['出处'] ?? '').trim();
-return Boolean(ip && !/^(?:无|没有|原创|未知|none|null|oc|n\/a|-|—|暂无)$/i.test(ip));
-}
-function dnaTraits(rec) {
-if (!rec) return 0;
-const core = rec['核心DNA'] || rec.core_dna || '';
-const head = rec['头部DNA'] || '';
-const upper = rec['上半身DNA'] || '';
-const lower = rec['下半身DNA'] || '';
-const look = rec['外貌特征'] || rec['体型/外貌'] || '';
-const hair = rec.hairColor || rec.hair || rec.hairHint || rec['发色'] || core['发色'] ||
-String(core).match(/发色\s*\{([^}]*)\}/)?.[1] ||
-String(head + ' ' + look).match(/[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩]色?(?:长|短)?发/)?.[0] || '';
-const eye = rec.eyeColor || rec.eyes || rec.eyeHint || rec['瞳色'] || rec['眼色'] || core['瞳色'] ||
-String(core).match(/(?:瞳色|眼色)\s*\{([^}]*)\}/)?.[1] ||
-extractChineseEye(head + ' ' + look);
-const appearance = [rec['外貌串'],rec.appearance,head,upper,lower,look].filter(Boolean).join(', ');
-const gender = genderMaskOf(rec['性别/年龄'] || rec['性别'] || rec.gender || rec.genderHint ||
-appearance.match(/\b(girl|boy|female|male)\b/i)?.[1]);
-const trait = extractCharTraits(String(core) + ', ' + appearance);
-return gender | (hairMaskOf(hair) || (trait & HAIR_MASK)) | (eyeMaskOf(eye) || (trait & EYE_MASK));
-}
-function getRoleTraitHints(role = null,dna = null) {
-const trait = dnaTraits(dna);
-return {
-genderMask:genderMaskOf(role?.genderHint) || (trait & 3),
-hairMask:hairMaskOf(role?.hairHint) || (trait & HAIR_MASK),
-eyeMask:eyeMaskOf(role?.eyeHint) || (trait & EYE_MASK),
-};
-}
-function readChatu8DnaRecords(stCtx = stAdapter.getContext()) {
-try {
-const conf = stCtx?.extensionSettings?.['st-chatu8-dna'] ||
-stCtx?.extension_settings?.['st-chatu8-dna'] ||
-topWin?.extension_settings?.['st-chatu8-dna'] ||
-(typeof findChatu8DnaConfig === 'function' ? findChatu8DnaConfig(stCtx)?.conf :null);
-const bags = conf?.records;
-if (!bags || typeof bags !== 'object') return null;
-const key = computeChatu8DnaCardKey(stCtx,conf);
-const baseKey = key.includes('::') ? key.slice(0,key.indexOf('::')) :key;
-const chatKey = Chatu8SnsStore.getCurrentChatKey(stCtx);
-const bag = bags[key] || (!['global','card'].includes(conf.followMode) && bags[chatKey]);
-const out = {};
-function append(entries,onlyGlobal) {
-for (const [k,rec] of Object.entries(entries || {})) {
-if (!rec || typeof rec !== 'object' || (onlyGlobal && !rec._global)) continue;
-const name = String(rec['姓名'] || rec.name || k).trim();
-if (safeKey(name)) out[name] = rec;
-}
-}
-const globalOff = conf.followMode !== 'global' && Boolean(conf.globalOffCards && conf.globalOffCards[baseKey]);
-if (!globalOff) append(bags.__shared__?.entries,true);
-if (bag) append(bag.entries || bag,false);
-else if (Array.isArray(bags) || !Object.values(bags).some(v => v?.entries) &&
-Object.values(bags).some(v => v && ['姓名','性别/年龄','性别','gender','发色','hairColor','核心DNA','头部DNA','服装DNA','上半身服装'].some(k => own(v,k)))) {
-append(bags,false);
-}
-return out;
-} catch {return null;}
-}
-const GARMENT_SLOTS = ['上身内层','上身外层','下身主层','连体'];
-function computeCoarseGarmentHash(rec) {
-if (!rec) return '';
-const source = rec['服装DNA'] || rec.clothing_dna || rec.clothing || rec.outfit || rec.garments || rec;
-const parts = [];
-const clean = s => String(s || '').trim().replace(/\s+/g,' ').toLowerCase();
-const add = (key,item) => {
-if (!/^(上身内层|上身外层|下身主层|连体)\d*$/.test(key)) return;
-if (Array.isArray(item)) return item.forEach(sub => add(key,sub));
-const field = name => typeof item === 'string'
-? item.match(new RegExp('(?:^|[|;；])\\s*' + name + '\\s*[:：]\\s*([^|;；}]*)','i'))?.[1]
-:item?.[name];
-const style = clean(field('style')),color = clean(field('color'));
-if (style || color || clean(item) === 'none') parts.push([key,style,color]);
-};
-if (typeof source === 'string') {
-for (const match of source.matchAll(/(上身内层|上身外层|下身主层|连体)(\d*)\s*\{([^}]*)\}/g)) add(match[1] + match[2],match[3]);
-} else if (Array.isArray(source)) {
-for (const item of source) add(item?.slot || item?.name,item);
-} else {
-for (const [key,item] of Object.entries(source)) if (GARMENT_SLOTS.some(k => key.startsWith(k))) add(key,item);
-}
-if (!parts.length && typeof rec === 'object') {
-for (const k of ['上半身服装','下半身服装','当前衣着/装扮']) {
-const val = clean(rec[k]);
-if (val) parts.push([k,val,'']);
-}
-}
-return parts.length ? fnv1a32(JSON.stringify(parts.sort())).toString(16).padStart(8,'0') :'';
-}
-function hitName(hit,store,dna) {
+function hitName(hit,store,dnaNames) {
+if (safeKey(hit.roleName)) return hit.roleName;
 const display = cleanDisplayCharName(hit.name || records[hit.idx]?.[0]);
 const keys = Array.isArray(hit.matchedKeys) ? hit.matchedKeys :[];
-const names = unique([hit.roleName,display,hit.name,...keys]).filter(safeKey);
-return names.find(n => own(store.roles,n) || own(dna,n) || own(store.mutedGreenlightNames,n)) ||
+const names = unique([display,hit.name,...keys]).filter(safeKey);
+return names.map(n => dnaNames?.get(n)).find(Boolean) ||
+names.find(n => own(store.roles,n) || own(store.mutedGreenlightNames,n)) ||
 (keys.includes(display) ? display :keys.find(k => safeKey(k) && (display.startsWith(k + '（') || hit.viaScopeAlias))) || display;
 }
 function isPinned(hit) {
@@ -30880,10 +30982,11 @@ if (hitHistory.size > CHAT_LIMIT) hitHistory.delete(hitHistory.keys().next().val
 }
 function classifyHits(store,rawHits,dna) {
 const hits = [],mutedHits = [];
+const dnaNames = dnaNameIndex(dna);
 const info = hitHistory.get(store.chatKey) || {wild:new Set()};
 let changed = false;
 for (const hit of rawHits) {
-const name = hitName(hit,store,dna);
+const name = hitName(hit,store,dnaNames);
 const role = store.roles[name];
 const protectedHit = isPinned(hit) || role?.identityMode === 'fanwork' || role?.castStatus === 'canon' ||
 (dnaHasFanworkIp(dna?.[name]) && role?.identityMode !== 'oc');
@@ -30891,7 +30994,8 @@ if (safeKey(name) && !protectedHit) {
 info.wild.delete(name);
 info.wild.add(name);
 if (info.wild.size > WILD_NAME_LIMIT) info.wild.delete(info.wild.values().next().value);
-const a = dnaTraits(dna?.[name]);
+const hints = getRoleTraitHints(role,dna?.[name]);
+const a = hints.genderMask | hints.hairMask;
 const b = traitAt(idToIdx.get(hit.cid) ?? hit.idx);
 const conflict = ((a & 3) && (b & 3) && !(a & b & 3)) ||
 ((a & HAIR_MASK) && (b & HAIR_MASK) && !(a & b & HAIR_MASK));
@@ -30944,12 +31048,19 @@ const qualifier = /[（(]([^）)]+)[）)]/.exec(name);
 if (qualifier && RE_SKIN_PAREN_GLOBAL.test(qualifier[1])) return true;
 return /(?:^|[_ (])(?:swimsuit|bikini|kimono|yukata|leotard|cardigan|armou?r|dress|uniform|costume|outfit|attire|lingerie|pajamas|cheongsam)(?=$|[_ )])/i.test(tag);
 }
-function pickIndices(store,options = {},replacement = false) {
-const {seedKey = '',rerollNonce = 0,genderMask = 0,hairMask = 0,eyeMask = 0,
+function matchesTraits(trait,{genderMask,hairMask}) {
+return (!genderMask || (trait & 3) === genderMask || (genderMask === 3 && (trait & 3) !== 0)) &&
+(!hairMask || (trait & hairMask & HAIR_MASK) !== 0);
+}
+function skinMismatch(role,hints) {
+return role.castStatus === 'bound' && [role.castingPrimaryCid,role.castingSecondaryCid].some(cid =>
+cid && idToIdx.has(cid) && !matchesTraits(traitAt(idToIdx.get(cid)),hints));
+}
+function pickIndices(store,options = {},limit = clampInt(options.limit,8,12,10)) {
+const {seedKey = '',rerollNonce = 0,eyeMask = 0,
 greenlightHits = recentHits(store.chatKey),minPosts = cfg.wardrobeMinPosts} = options;
-const limit = replacement ? 1 :clampInt(options.limit,8,12,10);
 const {usedCids,activeCanonWorkTags} = buildCastingExclusionSets(store,greenlightHits);
-const avoid = new Set(recentCastLru);
+const avoid = new Set([...recentCastLru,...(options.previousCids || [])]);
 const seed = fnv1a32(store.chatKey + '::' + seedKey + '::' + rerollNonce);
 function draw(threshold) {
 let state = seed;
@@ -30957,18 +31068,16 @@ const random = () => {
 state = (Math.imul(state,1664525) + 1013904223) >>> 0;
 return state / 4294967296;
 };
-const pools = Array.from({length:16},() => ({seen:0,picks:[]}));
+const pools = Array.from({length:4},() => ({seen:0,picks:[]}));
 for (let i = 0;i < records.length;i++) {
 if (threshold && postsAt(i) < threshold) continue;
-const cid = recordIds[i];
-if (!cid || usedCids.has(cid) || activeCanonWorkTags.has(workAt(i)) || idToIdx.get(cid) !== i) continue;
-if (costumeVariant(records[i][0],records[i][6] || cid)) continue;
 const trait = traitAt(i);
-const g = !genderMask || (trait & 3) === genderMask || genderMask === 3 && (trait & 3);
-const h = !hairMask || (trait & hairMask & HAIR_MASK);
+if (!matchesTraits(trait,options)) continue;
+const cid = recordIds[i];
+if (!cid || usedCids.has(cid) || options.excluded?.has(cid) || activeCanonWorkTags.has(workAt(i)) || idToIdx.get(cid) !== i) continue;
+if (costumeVariant(records[i][0],records[i][6] || cid)) continue;
 const e = !eyeMask || (trait & eyeMask & EYE_MASK);
-if (replacement && (!g || !h)) continue;
-const rank = (avoid.has(cid) ? 0 :8) + (g ? 4 :0) + (h ? 2 :0) + (e ? 1 :0);
+const rank = (e ? 2 :0) + (avoid.has(cid) ? 0 :1);
 const pool = pools[rank];
 pool.seen++;
 if (pool.picks.length < limit) pool.picks.push(i);
@@ -30986,7 +31095,7 @@ const j = Math.floor(random() * (k + 1));
 }
 picks.push(...part.slice(0,limit - picks.length));
 }
-return {eligible:pools[15].seen,picks};
+return {eligible:pools[3].seen,picks};
 }
 const threshold = recordPosts?.length && minPosts > 0 ? minPosts :0;
 const pool = draw(threshold);
@@ -31053,9 +31162,9 @@ function formatCandidateLine(code,skin) {
 return '#' + code + ' | 0.8::' + skin.ctag + ', ' + skin.wtag + '::, ' + skin.stripPos.join(', ') +
 ' | uc:' + (skin.stripUc.join(', ') || '-') + ' | ' + skin.description;
 }
-async function sample(store,options) {
+async function sample(store,options,limit) {
 const version = indexVersion;
-const pickedIndices = pickIndices(store,options);
+const pickedIndices = pickIndices(store,options,limit);
 if (!pickedIndices.length) return [];
 const content = await fetchCharContentsByIndices(pickedIndices);
 if (isDestroyed || indexVersion !== version) return [];
@@ -31063,6 +31172,8 @@ const result = [];
 for (const i of pickedIndices) {
 const skin = describeSkin(i,content.get(i),options.keepSkinTraits);
 if (!skin.ctag || !skin.wtag || costumeVariant('',skin.ctag)) continue;
+const actual = extractCharTraits(content.get(i));
+if (!matchesTraits((actual & 3 || skin.trait & 3) | (actual & HAIR_MASK || skin.trait & HAIR_MASK),options)) continue;
 const code = 'C' + String(result.length + 1).padStart(2,'0');
 result.push({...skin,code,line:formatCandidateLine(code,skin)});
 }
@@ -31084,15 +31195,15 @@ if (role.castStatus === 'canon') canon.add(role.boundCanonCid);
 for (const cid of [role.castingPrimaryCid,role.castingSecondaryCid]) if (cid) bound.set(cid,name);
 }
 for (const hit of recentHits(chatKey)) if (!isMuted(store,hit)) canon.add(hit.cid);
-const genderMask = genderMaskOf(gender);
+const hints = {genderMask:genderMaskOf(gender),hairMask};
 const q = String(query).trim().toLowerCase();
 const size = clampInt(pageSize,1,200,30),offset = (clampInt(page,1,Number.MAX_SAFE_INTEGER,1) - 1) * size;
 const items = [];
 let total = 0;
 for (let i = 0;i < records.length;i++) {
 const rec = records[i],wtag = workAt(i),trait = traitAt(i),posts = postsAt(i);
-if ((workTag && workTag !== wtag) || posts < minPosts || (genderMask && !(trait & genderMask)) ||
-(hairMask && !(trait & hairMask & HAIR_MASK)) || (eyeMask && !(trait & eyeMask & EYE_MASK))) continue;
+if ((workTag && workTag !== wtag) || posts < minPosts || !matchesTraits(trait,hints) ||
+(eyeMask && !(trait & eyeMask & EYE_MASK))) continue;
 const cid = recordIds[i];
 if (q && !String(rec[0]).toLowerCase().includes(q) && !cid.toLowerCase().includes(q) &&
 !String(rec[6] || '').toLowerCase().includes(q) && !wtag.toLowerCase().includes(q) &&
@@ -31104,7 +31215,7 @@ canonInUse:canon.has(cid),alreadyBoundBy:bound.get(cid) || ''});
 return {total,items};
 });
 }
-function evict(store,canonCid,hits) {
+function evict(store,canonCid,hits,dna = store.chatKey === currentKey() ? readChatu8DnaRecords() :null) {
 if (!canonCid) return [];
 const canonIdx = idToIdx.get(canonCid);
 const trait = traitAt(canonIdx);
@@ -31116,13 +31227,15 @@ if (role.castingPrimaryCid !== canonCid && role.castingSecondaryCid !== canonCid
 if (role.castingSecondaryCid === canonCid) role.castingSecondaryCid = '';
 if (!role.castingPrimaryCid || role.castingPrimaryCid === canonCid) {
 role.castingPrimaryCid = '';
+const hints = getRoleTraitHints(role,dna?.[name]);
 const [next] = pickIndices(store,{
 greenlightHits:reserved,seedKey:name,rerollNonce:++role.rerollNonce,
-genderMask:(trait & 3) || genderMaskOf(role.genderHint),
-hairMask:(trait & HAIR_MASK) || hairMaskOf(role.hairHint),
-eyeMask:(trait & EYE_MASK) || eyeMaskOf(role.eyeHint),
-},true);
+genderMask:hints.genderMask || (trait & 3),
+hairMask:hints.hairMask || (trait & HAIR_MASK),
+eyeMask:hints.eyeMask || (trait & EYE_MASK),
+},1);
 role.castingPrimaryCid = recordIds[next] || '';
+role.skinSource = 'auto';
 role.castStatus = role.castingPrimaryCid ? 'bound' :'pending';
 if (role.castingPrimaryCid) rememberCast(role.castingPrimaryCid);
 }
@@ -31147,38 +31260,41 @@ return cleanTavernText(raw.replace(/<wardrobe_save>[\s\S]*?<\/wardrobe_save>/gi,
 function detectPresentAndNewRoles(store,scanText,recentFloors,greenlightHits = [],dnaRecords = null) {
 const text = recentText(scanText,recentFloors);
 const roles = store.roles || {};
+const names = dnaNameIndex(dnaRecords);
+const mentioned = mentionedDnaNames(text,dnaRecords,names);
 const present = new Set(),pending = new Set(),confirmed = new Set();
+for (const [name,rec] of Object.entries(dnaRecords || {})) {
+if (dnaHasFanworkIp(rec) && roles[name]?.identityMode !== 'oc') confirmed.add(name);
+}
 for (const hit of greenlightHits) {
-const name = hitName(hit,store,dnaRecords);
+const name = hitName(hit,store,names);
 if (isPinned(hit) || roles[name]?.identityMode === 'fanwork' || roles[name]?.castStatus === 'canon') confirmed.add(name);
-else if (store.manualAuditionArmed && !own(roles,name) && text.includes(name) && safeKey(name)) {
+else if (store.manualAuditionArmed && !confirmed.has(name) && !own(roles,name) && text.includes(name) && safeKey(name)) {
 present.add(name);
 pending.add(name);
 }
 }
-const dnaMatchesText = (name,rec) => text.includes(name) || dnaAliases(rec).some(a => text.includes(a));
 for (const name of Object.keys(roles)) {
-if (dnaMatchesText(name,dnaRecords?.[name])) present.add(name);
+if (mentioned.has(name) || (!names.has(name) && text.includes(name))) present.add(name);
 }
-const discover = (name,rec) => {
-if (!safeKey(name)) return;
-const isDnaCanon = dnaHasFanworkIp(rec);
+const discover = name => {
+if (!safeKey(name) || dnaForm(dnaRecords?.[name]?.['姓名']).status === '永久封印') return;
 if (cfg.wardrobeAutoAudition === false && !own(roles,name) && !confirmed.has(name) && !own(dnaRecords,name)) return;
 present.add(name);
-if (!own(roles,name) && !confirmed.has(name) && !isDnaCanon && cfg.wardrobeAutoAudition !== false) pending.add(name);
+if (!own(roles,name) && !confirmed.has(name) && cfg.wardrobeAutoAudition !== false) pending.add(name);
 };
-for (const [name,rec] of Object.entries(dnaRecords || {})) {
-if (dnaMatchesText(name,rec)) discover(name,rec);
-}
+for (const name of mentioned) discover(name);
 const headers = /\{([^{}\r\n]{2,16})\}\s*(?:[（(][^()（）\r\n]{0,80}[）)]\s*)?「|【([^【】\r\n]{2,16})】\s*[：:]/gu;
 for (const match of text.matchAll(headers)) {
 const name = (match[1] || match[2]).trim();
 if (!/^[\p{L}][\p{L}\p{N}·・-]{1,7}$/u.test(name)) continue;
 if (/^(?:系统|状态|任务|提示|旁白|场景|时间|地点|天气|日期|环境|剧情|设定|属性|事件|通知|对话|选项|作者|好感|物品|背包|总结|记忆|角色名|玩家|用户|助手|世界书|角色信息|主线|支线|警告|system|user|assistant|AI)/i.test(name)) continue;
-discover(name);
+discover(names.get(name) ?? name);
 }
 for (const [name,role] of Object.entries(roles)) {
-if (role.castStatus === 'pending' && role.identityMode !== 'fanwork' && !confirmed.has(name)) pending.add(name);
+if (role.identityMode === 'fanwork' || confirmed.has(name)) continue;
+if (role.castStatus === 'pending' || (role.skinSource === 'auto' && present.has(name) &&
+skinMismatch(role,getRoleTraitHints(role,dnaRecords?.[name])))) pending.add(name);
 }
 return {presentNames:[...present],pendingNames:[...pending],manualAuditionArmed:store.manualAuditionArmed === true};
 }
@@ -31188,23 +31304,42 @@ const hair = HAIR_BITS.flatMap(([bit],i) => trait & bit ? [HAIR_KEYS[i] + ' hair
 const eyes = EYE_BITS.flatMap(([bit],i) => trait & bit ? [i === 10 ? EYE_KEYS[i] :EYE_KEYS[i] + ' eyes'] :[]);
 return [label,...hair,...eyes].filter(Boolean).join(', ');
 }
-function auditionHints(store,names,dna,text) {
-let genderMask = 0,hairMask = 0,eyeMask = 0;
-const nonces = [];
-for (const name of names) {
+async function auditionGroups(store,pending,dna,text,hits,lines) {
+const groups = new Map(),candidates = {},rules = {},excluded = new Set();
+for (const name of pending) {
 const role = store.roles[name];
-const trait = dnaTraits(dna?.[name]);
-const start = text.indexOf(name);
-const local = start < 0 ? '' :text.slice(Math.max(0,start - 20),start + name.length + 36);
-const chineseHair = local.match(/[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩]色?(?:长|短)?发/)?.[0];
-const chineseEye = extractChineseEye(local);
-const g = local.match(/(女|男)(?:性|生|孩|人|子|士|角)/)?.[1];
-genderMask |= genderMaskOf(role?.genderHint) || (trait & 3) || genderMaskOf(g);
-hairMask |= hairMaskOf(role?.hairHint) || (trait & HAIR_MASK) || hairMaskOf(chineseHair);
-eyeMask |= eyeMaskOf(role?.eyeHint) || (trait & EYE_MASK) || eyeMaskOf(chineseEye);
-nonces.push(role?.rerollNonce || 0);
+const hints = auditionHints(name,role,dna?.[name],text);
+const keepSkinTraits = Boolean(role?.keepSkinTraits);
+const key = [hints.genderMask,hints.hairMask,hints.eyeMask,keepSkinTraits].join('/');
+if (!groups.has(key)) groups.set(key,{hints,keepSkinTraits,names:[]});
+groups.get(key).names.push(name);
+rules[name] = '';
 }
-return {genderMask,hairMask,eyeMask,seedKey:names.join('|') || 'manual',rerollNonce:nonces.join(',') || 0};
+if (!pending.length) groups.set('manual',{names:[],hints:{}});
+const specificity = g => Number(!!g.hints.genderMask) + Number(!!g.hints.hairMask);
+const ordered = [...groups.values()].sort((a,b) => specificity(b) - specificity(a));
+let remaining = 10;
+lines.push('【🎬新角色纯骨相试镜池】每位未登记原创仅从自己的候选中选 1 位，回传 @cast|角色名|C编号，不合适填 none。');
+for (const [i,group] of ordered.entries()) {
+const {names,hints,keepSkinTraits} = group;
+const label = names.join('、') || '手动试镜';
+const limit = Math.ceil(remaining / (ordered.length - i));
+const samples = limit ? await sample(store,{
+...hints,keepSkinTraits,greenlightHits:hits,excluded,seedKey:names.join('|') || 'manual',
+rerollNonce:names.map(n => store.roles[n]?.rerollNonce || 0).join(',') || 0,
+},limit) :[];
+const codes = [];
+lines.push('仅供「' + label + '」' + (samples.length ? '选择' :'暂无符合条件的候选，保留原貌，勿借用其他组编号'));
+for (const s of samples) {
+const code = 'C' + String(11 - remaining--).padStart(2,'0');
+candidates[code] = s.cid;
+excluded.add(s.cid);
+codes.push(code);
+lines.push(formatCandidateLine(code,s));
+}
+for (const name of names) rules[name] = codes.join(' ');
+}
+return {candidates,rules};
 }
 function outfitDirective(role,isCanon,dna,mode,gender,trait) {
 const override = role.outfitOverride || 'follow';
@@ -31243,7 +31378,7 @@ let dirty = changed;
 const hitByName = new Map();
 for (const hit of hits) {
 if (!hitByName.has(hit.roleName)) hitByName.set(hit.roleName,hit);
-if (evict(store,hit.cid,greenlightHits).length) dirty = true;
+if (evict(store,hit.cid,greenlightHits,dnaRecords).length) dirty = true;
 }
 const {pendingNames,presentNames,manualAuditionArmed} =
 detectPresentAndNewRoles(store,scanText,recentFloors,hits,dnaRecords);
@@ -31276,15 +31411,17 @@ for (const name of present) {
 const role = store.roles[name] || createRole();
 const hit = hitByName.get(name);
 const dna = dnaRecords?.[name];
-const canon = role.castStatus === 'canon' || role.identityMode === 'fanwork' || dnaHasFanworkIp(dna) || (hit && isPinned(hit));
+const canon = role.castStatus === 'canon' || role.identityMode === 'fanwork' ||
+(role.identityMode !== 'oc' && dnaHasFanworkIp(dna)) || (hit && isPinned(hit));
 const cid = (canon && role.boundCanonCid) || hit?.cid;
 const idx = idToIdx.get(cid) ?? hit?.idx;
 const parts = [];
 if (canon && cid) {
 const tags = identityTags(idx,contents.get(idx) ?? records[idx]?.[3]);
 parts.push('[🌟真同人本尊] 1.0::' + (tags.ctag ? tags.ctag + ', ' + tags.wtag :cid) + '::（保留原生特征，禁套皮或剥离）');
-} else if (role.castStatus === 'bound') {
-const skin = skinDirective(role,contents);
+} else if (!canon && role.castStatus === 'bound' && !pendingNames.includes(name)) {
+const mismatch = role.skinSource !== 'manual' && skinMismatch(role,getRoleTraitHints(role,dna));
+const skin = mismatch ? '旧皮套与当前档案不符，暂时保留原貌' :skinDirective(role,contents);
 if (skin) parts.push(skin);
 } else if (hit && pendingNames.includes(name)) {
 const tags = identityTags(idx,records[idx]?.[3]);
@@ -31297,19 +31434,14 @@ if (outfit) parts.push(outfit);
 if (pendingNames.includes(name) && !hit) parts.unshift('未登记新角色');
 if (parts.length) lines.push('- ' + name + '：' + parts.join('｜'));
 }
-const newMap = {};
-if (pendingNames.length || manualAuditionArmed) {
-const options = auditionHints(store,pendingNames,dnaRecords,recentText(scanText,recentFloors));
-const samples = await sample(store,{...options,greenlightHits,
-keepSkinTraits:pendingNames.length === 1 && store.roles[pendingNames[0]]?.keepSkinTraits});
-if (samples.length) {
-lines.push('【🎬新角色纯骨相试镜池】仅未登记原创角色选 1 位，回传 @cast|角色名|C编号，不合适填 none。');
-for (const s of samples) {newMap[s.code] = s.cid;lines.push(s.line);}
-}
-}
+const {candidates:newMap,rules} = pendingNames.length || manualAuditionArmed
+? await auditionGroups(store,pendingNames,dnaRecords,recentText(scanText,recentFloors),greenlightHits,lines)
+:{candidates:{},rules:{}};
 if (isDestroyed || indexVersion !== version) throw new Error('选角期间图鉴索引已更新');
-if (JSON.stringify(store.activeCandidateMap) !== JSON.stringify(newMap)) {
+if (JSON.stringify(store.activeCandidateMap) !== JSON.stringify(newMap) ||
+JSON.stringify(store.activeCandidateRules) !== JSON.stringify(rules)) {
 store.activeCandidateMap = newMap;
+store.activeCandidateRules = rules;
 dirty = true;
 }
 if (dirty) await save(store);
@@ -31338,7 +31470,7 @@ if (normalize(identityTags(i,records[i][3]).ctag) === ctag) return recordIds[i];
 }
 return '';
 }
-function parseAndApplyWardrobeSave(rawText,chatKey = currentKey(),requestCandidates = null) {
+function parseAndApplyWardrobeSave(rawText,chatKey = currentKey(),requestCandidates = null,requestRules = null) {
 const lines = [];
 const answer = String(rawText || '').replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi,'');
 for (const block of answer.matchAll(/<wardrobe_save>([\s\S]*?)<\/wardrobe_save>/gi)) {
@@ -31350,12 +31482,19 @@ if (safeKey(name)) lines.push({kind:match[1].toLowerCase(),name,value:match[3].t
 }
 }
 if (!lines.length) return Promise.resolve({applied:false,events:[]});
-const dna = readChatu8DnaRecords();
+const dna = chatKey === currentKey() ? readChatu8DnaRecords() :null;
+const names = dnaNameIndex(dna);
 return serial(async () => {
 const store = await load(chatKey);
 const hits = recentHits(chatKey);
+const candidates = requestCandidates || store.activeCandidateMap;
+const rules = requestRules || store.activeCandidateRules;
+const grouped = Object.keys(rules).length > 0;
 const events = [];
-for (const {kind,name,value} of lines) {
+for (const {kind,name:rawName,value} of lines) {
+const key = dnaForm(rawName).name;
+const name = own(rules,key) ? key :names.get(key) ?? key;
+if (!safeKey(name)) continue;
 const role = store.roles[name] || createRole();
 if (kind === 'canon') {
 if (!value || /[|<>]/.test(value) || role.identityMode === 'oc') continue;
@@ -31368,10 +31507,17 @@ store.roles[name] = role;
 const evicted = evict(store,value,hits);
 if (!same || evicted.length) events.push({kind,name,cid:value,evicted});
 } else if (kind === 'cast') {
-if (role.identityMode === 'fanwork' || role.castStatus === 'canon') continue;
+if (role.skinSource === 'manual' && role.castStatus === 'bound') continue;
+if (role.identityMode === 'fanwork' || role.castStatus === 'canon' ||
+(role.identityMode !== 'oc' && dnaHasFanworkIp(dna?.[name]))) continue;
 const native = /^none$/i.test(value);
-const cid = native ? '' :resolveCastCid(value,requestCandidates || store.activeCandidateMap);
+const cid = native ? '' :resolveCastCid(value,candidates);
 if (!native && !cid) continue;
+if (cid) {
+if (grouped && (!own(rules,name) || !rules[name].split(' ').some(code => candidates[code] === cid))) continue;
+const idx = idToIdx.get(cid);
+if (idx === undefined ? records.length || !grouped :!matchesTraits(traitAt(idx),getRoleTraitHints(role,dna?.[name]))) continue;
+}
 const status = native ? 'native_bo' :'bound';
 const already = role.castStatus === status && role.castingPrimaryCid === cid;
 if (cid && !already) {
@@ -31381,6 +31527,7 @@ if (usedCids.has(cid) || activeCanonWorkTags.has(workAt(idToIdx.get(cid)))) cont
 const mute = hitHistory.get(chatKey)?.wild.has(name) && !store.mutedGreenlightNames[name];
 if (already && !mute && !store.manualAuditionArmed) continue;
 role.castStatus = status;
+role.skinSource = 'auto';
 role.boundCanonCid = role.castingSecondaryCid = '';
 role.castingPrimaryCid = cid;
 if (cid) rememberCast(cid);
@@ -31432,12 +31579,13 @@ if (!safeKey(roleName)) return Promise.resolve({ok:false});
 return serial(async () => {
 const store = await load(chatKey);
 const role = store.roles[roleName] || createRole();
-role.identityMode = role.identityMode === 'fanwork' ? 'oc' :role.identityMode;
+if (role.identityMode === 'fanwork' || (chatKey === currentKey() && dnaHasFanworkIp(readChatu8DnaRecords()?.[roleName]))) role.identityMode = 'oc';
 role.boundCanonCid = '';
 if (primaryCid !== undefined) role.castingPrimaryCid = primaryCid || '';
 if (secondaryCid !== undefined) role.castingSecondaryCid = (secondaryCid && secondaryCid !== role.castingPrimaryCid) ? secondaryCid :'';
 if (typeof keepSkinTraits === 'boolean') role.keepSkinTraits = keepSkinTraits;
 role.castStatus = role.castingPrimaryCid ? 'bound' :'pending';
+role.skinSource = 'manual';
 if (role.castingPrimaryCid) rememberCast(role.castingPrimaryCid);
 if (role.castingSecondaryCid) rememberCast(role.castingSecondaryCid);
 store.manualAuditionArmed = false;
@@ -31451,6 +31599,7 @@ function resolveBoundCanonHits(chatKey = currentKey(),scanText = '',dnaRecords =
 return serial(async () => {
 const store = await load(chatKey);
 const text = String(scanText || '');
+const mentionedNames = mentionedDnaNames(text,dnaRecords,dnaNameIndex(dnaRecords));
 const out = [];
 for (const [name,role] of Object.entries(store.roles || {})) {
 if (role.castStatus !== 'canon' || !role.boundCanonCid) continue;
@@ -31458,7 +31607,7 @@ const idx = idToIdx.get(role.boundCanonCid);
 if (idx === undefined || !records[idx]) continue;
 const rec = records[idx];
 const dna = dnaRecords?.[name];
-const mentioned = !text || text.includes(name) || dnaAliases(dna).some(a => text.includes(a));
+const mentioned = !text || (dna ? mentionedNames.has(name) :text.includes(name));
 if (!mentioned) continue;
 out.push({
 idx,
@@ -31478,7 +31627,8 @@ return loadChatStore(chatKey);
 }
 return {
 getConfig,updateConfig,createRole,createChatStore,loadChatStore,saveChatStore,onChatChanged,closeDb,getRecentCastLru,
-captureCandidateMap,setRoleCanonicalCid,bindRoleSkin,resolveBoundCanonHits,eyeMaskOf,getRoleTraitHints,
+captureCandidateMap,captureCandidateRules,setRoleCanonicalCid,bindRoleSkin,resolveBoundCanonHits,eyeMaskOf,getRoleTraitHints,
+readDnaLibrary,dnaForm,dnaHasFanworkIp,auditionHints,matchesTraits,skinMismatch,recentText,
 buildCastingExclusionSets,evictCollidingOcSkinsWhenCanonArrives,filterGreenlightHits,
 sampleCastingCandidates,queryCastingCatalog,readChatu8DnaRecords,computeCoarseGarmentHash,
 detectPresentAndNewRoles,buildWardrobeRelayPayloadAsync,parseAndApplyWardrobeSave,
@@ -31503,6 +31653,20 @@ const ID_BTNS = [
 let crewDlg = null;
 let pickerDlg = null;
 let crewStore = null;
+let crewText = '';
+let crewMessage = '';
+let crewRequest = 0,pickerRequest = 0;
+const chatKey = () => Chatu8SnsStore.getCurrentChatKey();
+function traitLabel(hints) {
+const labels = [hints.genderMask === 1 ? '女' :hints.genderMask === 2 ? '男' :'性别未识别'];
+const colors = (bits,mask,names) => bits.flatMap(([bit],i) => (mask & bit) ? [names[i]] :[]).join(' / ');
+labels.push(colors(HAIR_BITS,hints.hairMask,HAIR_LABELS) || '发色未识别');
+if (hints.eyeMask) labels.push(colors(EYE_BITS,hints.eyeMask,EYE_LABELS));
+return labels.join(' · ');
+}
+function roleHints(name,role,dna) {
+return WardrobeCasting.auditionHints(name,role,dna,crewText);
+}
 let crewExpanded = new Set();
 let editingSlot = null;
 let addRoleOpen = false;
@@ -31606,11 +31770,13 @@ try {dlg.close();} catch {}
 dlg.removeAttribute('open');
 }
 function closePickerDrawer() {
+pickerRequest++;
 clearTimeout(pickerState.searchTimer);
 OverlayStack.remove('wardrobe-picker');
 hideDlg(pickerDlg);
 }
 function closeCrewDrawer() {
+crewRequest++;
 closePickerDrawer();
 OverlayStack.remove('wardrobe-crew');
 editingSlot = null;
@@ -31628,16 +31794,54 @@ crewExpanded.clear();
 }
 async function refreshCrew(reopen = false) {
 if (!ensureDialogs()) return;
-crewStore = await WardrobeCasting.loadChatStore();
+const id = ++crewRequest,key = chatKey();
+const active = () => !isDestroyed && id === crewRequest && key === chatKey() && crewDlg?.isConnected;
+const status = crewDlg.querySelector('#fg_wd_refresh_status');
+const btn = crewDlg.querySelector('#fg_wd_refresh');
+if (btn) btn.disabled = true;
+if (status) status.textContent = '正在读取当前聊天和档案…';
+try {
+if (crewStore?.chatKey !== key) {
+crewExpanded.clear();
+editingSlot = null;
+addRoleOpen = false;
+}
+let store = await WardrobeCasting.loadChatStore(key,{refresh:true});
+if (!active()) return;
+let message = '';
+if (!reopen && cfg.enabled && records.length) {
+const queued = syncing;
+await runSync(true,'剧组刷新');
+if (!active()) return;
+store = await WardrobeCasting.loadChatStore(key);
+if (queued) message = '绿灯同步已排队';
+else if (lastDiag.wardrobeError || lastDiag.worldbookStatus?.startsWith('写入异常')) {
+message = '同步异常 · ' + (lastDiag.wardrobeError || lastDiag.worldbookStatus);
+}
+}
+if (!active()) return;
+const payload = await getRecentChatPayload(2,cfg.scanRole,cfg.skipGreeting !== false,true);
+if (!active()) return;
+crewText = WardrobeCasting.recentText(payload.rawText,payload.wardrobeFloors || payload.floors);
+crewStore = store;
+crewMessage = reopen ? '' :['已刷新 ' + new Date().toLocaleTimeString(),message].filter(Boolean).join(' · ');
 renderCrew();
 if (reopen) {
 showDlg(crewDlg);
 OverlayStack.push('wardrobe-crew',closeCrewDrawer,() => isOpen(crewDlg));
 }
 syncStatusEntry();
+} catch (err) {
+if (!active()) return;
+const error = '剧组刷新失败 · ' + (err?.message || String(err));
+if (status) status.textContent = error;
+showToast(error,true);
+} finally {
+if (active() && btn) btn.disabled = false;
+}
 }
 function openCrewDrawer() {
-refreshCrew(true).catch(() => {});
+return refreshCrew(true);
 }
 function syncStatusEntry(modal = topDoc.getElementById(MODAL_ID)) {
 if (!modal) return;
@@ -31654,19 +31858,36 @@ function renderCrew() {
 if (!crewDlg || !crewStore) return;
 const wCfg = WardrobeCasting.getConfig();
 const ws = typeof DirectorBridge !== 'undefined' ? DirectorBridge.getWardrobeSettings() :{wardrobeMode:'原装',wardrobeGender:'仅女角'};
-const dnaRecords = WardrobeCasting.readChatu8DnaRecords() || {};
-const storeRoles = crewStore.roles || {};
-const roleNames = [...new Set([...Object.keys(storeRoles),...Object.keys(dnaRecords)])];
+const library = WardrobeCasting.readDnaLibrary();
+const dnaRecords = library?.records || {};
+const storeRoles = crewStore.roles;
+const {pendingNames} = WardrobeCasting.detectPresentAndNewRoles(crewStore,crewText,[],[],dnaRecords);
+const extra = [...new Set([...Object.keys(storeRoles),...pendingNames])]
+.filter(name => !dnaRecords[name]).sort((a,b) => a.localeCompare(b,'zh'));
+const sections = [
+['全局角色',library?.globalNames || []],
+['当前档案',library?.localNames || []],
+['仅本聊天',extra],
+].filter(([,names]) => names.length);
+const feedback = [crewMessage,library ? 'DNA 档案 ' + Object.keys(dnaRecords).length + ' 人' :'未读取到 DNA 档案库',
+!records.length ? '尚未导入图鉴角色库' :!cfg.enabled ? '自动扫描已暂停' :''].filter(Boolean).join(' · ');
+const scroll = crewDlg.querySelector('.fg-wd-body')?.scrollTop || 0;
 const mutedMap = crewStore.mutedGreenlightNames || {};
 const mutedHitNames = (lastMutedGreenlightHits || []).map(h => h.roleName || cleanDisplayCharName(h.name)).filter(Boolean);
 const allMutedNames = [...new Set([...Object.keys(mutedMap).filter(k => mutedMap[k]),...mutedHitNames])];
-const roleCardsHtml = roleNames.length ? roleNames.map((name) => {
+const renderRole = (name,global) => {
 const saved = storeRoles[name];
 const role = saved || WardrobeCasting.createRole();
-const dna = dnaRecords[name];
-const hasDna = Boolean(dna);
+const dna = global ? library.globals[name] :dnaRecords[name];
+const info = WardrobeCasting.dnaForm(dna?.['姓名'] || name);
+const hints = roleHints(name,role,dna);
+const mismatch = WardrobeCasting.skinMismatch(role,hints);
+const canon = role.identityMode === 'fanwork' || (role.identityMode !== 'oc' && WardrobeCasting.dnaHasFanworkIp(dna));
 const expanded = crewExpanded.has(name);
 const safeName = escapeHtml(name);
+if (global && dna !== dnaRecords[name]) {
+return `<article class="fg-wd-role-card"><strong>${safeName} · 全局</strong><span class="fg-wd-muted">${escapeHtml(traitLabel(WardrobeCasting.getRoleTraitHints(null,dna)))} · 本卡有同名副本，选皮请用下方本卡档案</span></article>`;
+}
 let castPillText = '🎬 待试镜 · 选皮套 / 指定本尊 ▾';
 let castPillCls = 'pending';
 if (role.castStatus === 'canon' && role.boundCanonCid) {
@@ -31680,7 +31901,7 @@ castPillCls = 'bound';
 } else if (role.castStatus === 'native_bo') {
 castPillText = '🎨 原生画风（不套皮）· 改选 ▾';
 castPillCls = 'native';
-} else if (role.identityMode === 'fanwork') {
+} else if (canon) {
 castPillText = '🌟 同人本尊（自动绿灯）· 指定准确形态 ▾';
 castPillCls = 'canon';
 }
@@ -31714,13 +31935,18 @@ return `<article class="fg-wd-role-card">
           <div class="fg-wd-role-line1">
             <div class="fg-wd-role-title">
               <strong>${safeName}</strong>
-              ${hasDna ? '<span class="fg-dir-badge">DNA建档</span>' :''}
-              ${!saved ? '<span class="fg-wd-chip-soft">未入驻</span>' :''}
+              ${info.status ? '<span class="fg-wd-chip-soft">' + escapeHtml(info.status) + '</span>' :''}
+              ${canon ? '<span class="fg-dir-badge">同人本尊</span>' :''}
+              ${!saved && !dna ? '<span class="fg-wd-chip-soft">正文识别</span>' :''}
             </div>
             <div class="fg-dir-segment fg-wd-seg">${ID_BTNS.map(([k,lbl]) =>
 `<button type="button" data-wd-act="identity" data-wd-role="${safeName}" data-wd-val="${k}" aria-pressed="${role.identityMode === k}">${lbl}</button>`
 ).join('')}</div>
             ${saved ? `<button type="button" class="fg-wd-del" data-wd-act="del-role" data-wd-role="${safeName}" title="仅从当前聊天剧组移除">🗑️</button>` :''}
+          </div>
+          <div class="fg-wd-traits">${escapeHtml(traitLabel(hints))}
+            ${role.genderHint || role.hairHint || role.eyeHint ? '<span class="fg-wd-chip-soft">含手动提示</span>' :''}
+            ${mismatch ? '<span class="fg-wd-warn-badge">已选皮套与当前条件不符，可重新选皮</span>' :''}
           </div>
           <div class="fg-wd-role-cast">
             <button type="button" class="fg-wd-cast-pill ${castPillCls}" data-wd-act="open-picker" data-wd-role="${safeName}">${escapeHtml(castPillText)}</button>
@@ -31737,7 +31963,10 @@ return `<article class="fg-wd-role-card">
           </div>
           ${slotsHtml}
         </article>`;
-}).join('') :`<div class="fg-wd-empty">
+};
+const roleCardsHtml = sections.length ? sections.map(([title,names]) =>
+`<section class="fg-wd-role-list"><h3>${title} · ${names.length}</h3>${names.map(n => renderRole(n,title === '全局角色')).join('')}</section>`
+).join('') :`<div class="fg-wd-empty">
         当前聊天暂无剧组角色。你可以点上方「➕ 添加角色」或「🎯 下轮试镜」，也可以直接在聊天里推进剧情自动识别。
       </div>`;
 crewDlg.innerHTML = `<section class="fg-dir-dialog fg-wd-dialog-box">
@@ -31764,9 +31993,10 @@ crewDlg.innerHTML = `<section class="fg-dir-dialog fg-wd-dialog-box">
             <div class="fg-wd-actions">
               <button type="button" data-wd-act="toggle-add" aria-pressed="${addRoleOpen}">➕ 添加角色</button>
               <button type="button" data-wd-act="arm-audition" aria-pressed="${Boolean(crewStore.manualAuditionArmed)}">${crewStore.manualAuditionArmed ? '🎯 已预约下轮试镜' :'🎯 下轮试镜'}</button>
-              <button type="button" data-wd-act="refresh-crew">🔄 刷新</button>
+              <button id="fg_wd_refresh" type="button" data-wd-act="refresh-crew">🔄 刷新</button>
             </div>
           </div>
+          <div class="fg-wd-muted" id="fg_wd_refresh_status" role="status" aria-live="polite">${escapeHtml(feedback)}</div>
           ${addRoleOpen ? `<div class="fg-wd-add-box">
             <input type="text" id="fg_wd_add_name" class="fg-dir-custom-input" placeholder="输入角色名（如：林小希、贝莉卡）" maxlength="40" />
             <div class="fg-dir-row" style="flex-wrap:wrap;">
@@ -31787,6 +32017,8 @@ crewDlg.innerHTML = `<section class="fg-dir-dialog fg-wd-dialog-box">
           <div class="fg-wd-role-list">${roleCardsHtml}</div>
         </div>
       </section>`;
+const body = crewDlg.querySelector('.fg-wd-body');
+if (body) body.scrollTop = scroll;
 }
 async function mutateStore(fn,toastMsg = '') {
 const store = await WardrobeCasting.loadChatStore();
@@ -31834,7 +32066,8 @@ const roleName = btn.dataset.wdRole || '';
 const val = btn.dataset.wdVal || '';
 const slot = btn.dataset.wdSlot || '';
 if (act === 'close-crew') {closeCrewDrawer();return;}
-if (act === 'refresh-crew') {refreshCrew(false).catch(() => {});return;}
+if (act === 'refresh-crew') {void refreshCrew();return;}
+if (crewStore?.chatKey !== chatKey()) {void refreshCrew();return;}
 if (act === 'toggle-add') {
 addRoleOpen = !addRoleOpen;
 renderCrew();
@@ -31967,16 +32200,24 @@ return;
 }
 if (act === 'open-picker' && roleName) {
 const role = crewStore?.roles?.[roleName];
-const preferCatalog = Boolean(role && (role.identityMode === 'fanwork' || role.castStatus === 'canon'));
+const dna = WardrobeCasting.readChatu8DnaRecords()?.[roleName];
+const preferCatalog = role?.identityMode === 'fanwork' || role?.castStatus === 'canon' ||
+(role?.identityMode !== 'oc' && WardrobeCasting.dnaHasFanworkIp(dna));
 openPickerDrawer(roleName,preferCatalog ? 'catalog' :'smart').catch(() => {});
 }
 }
 async function openPickerDrawer(roleName,initialTab = 'smart') {
 if (!ensureDialogs()) return;
-crewStore = await WardrobeCasting.loadChatStore();
+const key = chatKey(),id = ++pickerRequest;
+clearTimeout(pickerState.searchTimer);
+const store = await WardrobeCasting.loadChatStore(key);
+if (id !== pickerRequest || key !== chatKey()) return;
+crewStore = store;
 pickerState.roleName = roleName;
+pickerState.loading = false;
+pickerState.message = '';
 pickerState.tab = initialTab;
-pickerState.query = initialTab === 'catalog' ? roleName :'';
+pickerState.query = initialTab === 'catalog' ? WardrobeCasting.dnaForm(roleName).base :'';
 pickerState.gender = '';
 pickerState.hairMask = 0;
 pickerState.eyeMask = 0;
@@ -31991,35 +32232,46 @@ OverlayStack.push('wardrobe-picker',closePickerDrawer,() => isOpen(pickerDlg));
 if (initialTab === 'smart') await loadPickerSmart();
 else await loadPickerCatalog();
 }
-async function loadPickerSmart() {
+async function loadPickerSmart(reroll = false) {
 const roleName = pickerState.roleName;
 if (!roleName) return;
+const id = ++pickerRequest,key = chatKey();
+clearTimeout(pickerState.searchTimer);
+const previousCids = reroll ? pickerState.smartItems.map(item => item.cid) :[];
+pickerState.message = '';
 pickerState.loading = true;
 renderPicker();
 try {
-const store = await WardrobeCasting.loadChatStore();
+const store = await WardrobeCasting.loadChatStore(key);
+if (id !== pickerRequest || key !== chatKey()) return;
 crewStore = store;
 const role = store.roles[roleName] || WardrobeCasting.createRole();
 const dna = WardrobeCasting.readChatu8DnaRecords()?.[roleName];
-const hints = WardrobeCasting.getRoleTraitHints(role,dna);
 const items = await WardrobeCasting.sampleCastingCandidates({
-chatStore:store,
-seedKey:roleName,
-rerollNonce:role.rerollNonce || 0,
-genderMask:hints.genderMask,
-hairMask:hints.hairMask,
-eyeMask:hints.eyeMask,
-keepSkinTraits:Boolean(role.keepSkinTraits),
-limit:8,
+chatStore:store,seedKey:roleName,rerollNonce:role.rerollNonce || 0,
+...roleHints(roleName,role,dna),previousCids,
+keepSkinTraits:Boolean(role.keepSkinTraits),limit:8,
 });
+if (id !== pickerRequest || key !== chatKey()) return;
 pickerState.smartItems = items;
-if (dna && !items.length) pickerState.smartItems = [];
+if (reroll && items.length && items.every(s => previousCids.includes(s.cid))) {
+pickerState.message = '没有更多符合条件的新角色，已保留同条件候选。';
+}
+} catch (err) {
+if (id !== pickerRequest) return;
+pickerState.smartItems = [];
+pickerState.message = '读取推荐失败 · ' + err.message;
 } finally {
+if (id === pickerRequest && key === chatKey()) {
 pickerState.loading = false;
 renderPicker();
 }
 }
+}
 async function loadPickerCatalog() {
+const id = ++pickerRequest,key = chatKey();
+clearTimeout(pickerState.searchTimer);
+pickerState.message = '';
 pickerState.loading = true;
 renderPicker();
 try {
@@ -32032,11 +32284,19 @@ minPosts:pickerState.minPosts,
 page:pickerState.page,
 pageSize:24,
 });
+if (id !== pickerRequest || key !== chatKey()) return;
 pickerState.catalogTotal = res.total;
 pickerState.catalogItems = res.items;
+} catch (err) {
+if (id !== pickerRequest) return;
+pickerState.catalogItems = [];
+pickerState.catalogTotal = 0;
+pickerState.message = '检索失败 · ' + err.message;
 } finally {
+if (id === pickerRequest && key === chatKey()) {
 pickerState.loading = false;
 renderPicker();
+}
 }
 }
 function renderPicker() {
@@ -32044,6 +32304,8 @@ if (!pickerDlg) return;
 const roleName = pickerState.roleName;
 const role = crewStore?.roles?.[roleName] || WardrobeCasting.createRole();
 const safeRole = escapeHtml(roleName);
+const dna = WardrobeCasting.readChatu8DnaRecords()?.[roleName];
+const hints = roleHints(roleName,role,dna);
 const totalPages = Math.max(1,Math.ceil(pickerState.catalogTotal / 24));
 const curDesc = role.castStatus === 'canon' && role.boundCanonCid
 ? `当前本尊：${recLabelByCid(role.boundCanonCid)}`
@@ -32064,16 +32326,17 @@ return `<div class="fg-wd-cand">
                 <strong>${escapeHtml(s.code)} · ${escapeHtml(cName)}</strong>
                 <span class="fg-wd-chip-soft">${escapeHtml(wLbl)}${s.posts ? ' · 热度 ' + s.posts :''}</span>
               </div>
+              <div class="fg-wd-traits">${escapeHtml(traitLabel({genderMask:s.trait & 3,hairMask:s.trait,eyeMask:s.trait}))}</div>
               <div class="fg-wd-cand-meta">${escapeHtml(s.ctag)} · ${escapeHtml(s.description)}</div>
               <div class="fg-wd-cand-acts">
                 <button type="button" data-wp-act="pick-primary" data-wp-cid="${escapeHtml(s.cid)}" aria-pressed="${isPrim}">选为主皮套</button>
                 <button type="button" data-wp-act="pick-secondary" data-wp-cid="${escapeHtml(s.cid)}" aria-pressed="${isSec}">+ 0.45 混血副皮套</button>
               </div>
             </div>`;
-}).join('') :'<div class="fg-wd-empty">当前筛选下未抽到候选样本（请先导入角色库，或切换至「28万全库自由挑」）。</div>');
+}).join('') :'<div class="fg-wd-empty">没有符合条件的候选。请检查图鉴角色库、性别与发色，也可以切换至全库手选。</div>');
 bodyHtml = `<div class="fg-wd-toolbar">
           <div class="fg-wd-toggles">
-            <button type="button" data-wp-act="reroll">🎲 换一批</button>
+            <button type="button" data-wp-act="reroll"${pickerState.loading ? ' disabled' :''}>🎲 换一批</button>
             <button type="button" data-wp-act="toggle-keep-traits" aria-pressed="${Boolean(role.keepSkinTraits)}" title="保留该皮套原本的兽耳/光环/眼镜/翅膀等标志特征">✨ 保留皮套特征</button>
             <button type="button" data-wp-act="set-native" aria-pressed="${role.castStatus === 'native_bo'}">🎨 原生画风(不套皮)</button>
           </div>
@@ -32097,6 +32360,7 @@ return `<div class="fg-wd-cand">
                   <span class="fg-wd-chip-soft">${escapeHtml(wLbl)}${item.posts ? ' · ' + item.posts :''}</span>
                 </div>
               </div>
+              <div class="fg-wd-traits">${escapeHtml(traitLabel({genderMask:item.trait & 3,hairMask:item.trait,eyeMask:item.trait}))}</div>
               <div class="fg-wd-cand-meta">${escapeHtml(item.ctag || item.cid)}</div>
               <div class="fg-wd-cand-acts">
                 <button type="button" data-wp-act="pick-canon" data-wp-cid="${escapeHtml(item.cid)}" aria-pressed="${isCanon}" title="把该条指定为「${safeRole}」在本聊天的准确同人本尊标签/形态">🎯 指定为本尊标签</button>
@@ -32135,6 +32399,7 @@ pickerDlg.innerHTML = `<section class="fg-dir-dialog fg-wd-dialog-box">
         <header class="fg-dir-top fg-wd-hd">
           <div>
             <h2>🎬 为「${safeRole}」选皮套 / 指定本尊</h2>
+            <div class="fg-wd-traits">${escapeHtml(traitLabel(hints))}${pickerState.tab === 'smart' ? ' · 按已识别的性别和发色筛选' :' · 全库手选'}</div>
             <div class="fg-wd-muted" style="font-size:12px;">${escapeHtml(curDesc)} · 换脸完整保留三套衣柜</div>
           </div>
           <button type="button" data-wp-act="close-picker" aria-label="关闭选角抽屉">×</button>
@@ -32143,7 +32408,10 @@ pickerDlg.innerHTML = `<section class="fg-dir-dialog fg-wd-dialog-box">
           <button type="button" data-wp-act="tab" data-wp-tab="smart" aria-pressed="${pickerState.tab === 'smart'}">✨ 智能推荐自选</button>
           <button type="button" data-wp-act="tab" data-wp-tab="catalog" aria-pressed="${pickerState.tab === 'catalog'}">🌐 28万全库自由挑 & 指定本尊</button>
         </div>
-        <div class="fg-dir-scroll fg-wd-body">${bodyHtml}</div>
+        <div class="fg-dir-scroll fg-wd-body">
+          ${pickerState.message ? '<div role="status" class="fg-wd-muted">' + escapeHtml(pickerState.message) + '</div>' :''}
+          ${bodyHtml}
+        </div>
       </section>`;
 }
 function onPickerInput(e) {
@@ -32175,6 +32443,7 @@ const act = btn.dataset.wpAct;
 const cid = btn.dataset.wpCid || '';
 const roleName = pickerState.roleName;
 if (act === 'close-picker') {closePickerDrawer();return;}
+if (crewStore?.chatKey !== chatKey()) {closeCrewDrawer();return;}
 if (act === 'tab') {
 pickerState.tab = btn.dataset.wpTab === 'catalog' ? 'catalog' :'smart';
 if (pickerState.tab === 'smart') loadPickerSmart().catch(() => {});
@@ -32204,11 +32473,16 @@ loadPickerCatalog().catch(() => {});
 return;
 }
 if (act === 'reroll') {
+btn.disabled = true;
+const id = pickerRequest;
 mutateStore((store) => {
 const role = store.roles[roleName] || WardrobeCasting.createRole();
 role.rerollNonce = (role.rerollNonce || 0) + 1;
 store.roles[roleName] = role;
-}).then(() => loadPickerSmart()).catch(() => {});
+}).then(() => {if (id === pickerRequest) return loadPickerSmart(true);}).catch(err => {
+btn.disabled = false;
+if (id === pickerRequest) {pickerState.message = '换一批失败 · ' + err.message;renderPicker();}
+});
 return;
 }
 if (act === 'toggle-keep-traits') {
@@ -32253,6 +32527,14 @@ if (btn.dataset.wpCollision === '1' && !topWin.confirm('该角色本尊已在本
 return;
 }
 const role = crewStore?.roles?.[roleName] || WardrobeCasting.createRole();
+const dna = WardrobeCasting.readChatu8DnaRecords()?.[roleName];
+const hints = roleHints(roleName,role,dna);
+const item = (pickerState.tab === 'smart' ? pickerState.smartItems :pickerState.catalogItems).find(s => s.cid === cid);
+if (!item) return;
+if (!WardrobeCasting.matchesTraits(item.trait,hints)) {
+if (pickerState.tab === 'smart') {void loadPickerSmart();return;}
+if (!topWin.confirm('这位候选与当前性别或发色不符。仍要手动选用吗？')) return;
+}
 const opts = act === 'pick-primary'
 ? {primaryCid:cid}
 :{primaryCid:role.castingPrimaryCid || cid,secondaryCid:role.castingPrimaryCid ? cid :''};
@@ -34040,6 +34322,7 @@ reqMetaMap.set(String(reqId),{
 chatKey,
 chatEpoch:chatSessionEpoch,
 candidates:WardrobeCasting.captureCandidateMap(chatKey),
+candidateRules:WardrobeCasting.captureCandidateRules(chatKey),
 epoch:snsEpoch,
 ts:Date.now(),
 });
@@ -34057,7 +34340,7 @@ const chatKey = Chatu8SnsStore.getCurrentChatKey();
 if (reqMeta && (reqMeta.chatKey !== chatKey || reqMeta.chatEpoch !== chatSessionEpoch)) return;
 const answer = payload.data?.choices?.[0]?.message?.content ?? raw;
 const wardrobeSave = /<wardrobe_save>/i.test(answer)
-? WardrobeCasting.parseAndApplyWardrobeSave(answer,chatKey,reqMeta?.candidates).catch(() => null) :null;
+? WardrobeCasting.parseAndApplyWardrobeSave(answer,chatKey,reqMeta?.candidates,reqMeta?.candidateRules).catch(() => null) :null;
 if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch) || !/<(?:sns_replies|folio_note)>/i.test(raw)) return wardrobeSave;
 const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(raw);
 if (!blocks.some(b => (b.folio || b.sns) && !b.ambiguous)) {
