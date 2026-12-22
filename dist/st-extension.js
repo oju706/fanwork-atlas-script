@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.7.2';
+const SCRIPT_VERSION = '6.7.3';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -30694,6 +30694,7 @@ root.appendChild(st);
 } else {
 ensureHostStyle(doc,true);
 }
+let curImgSrc = imgSrc;
 let curSkin = SKIN_MAP.has(opts.skinOverride) ? opts.skinOverride :(SKIN_MAP.has(folioData.skin) ? folioData.skin :'note');
 let curTime = opts.timeOverride != null && opts.timeOverride !== '' ? String(opts.timeOverride) :String(folioData.time || '');
 const initDim = parseAspectRatioFromSize(sizeStr);
@@ -30704,6 +30705,14 @@ let page = 1;
 let savedRecId = '';
 let sampledArtPalette = null;
 let flipTimer = null;
+let lastOrigClickAt = 0;
+function triggerOpenOriginal() {
+if (typeof opts.onOpenOriginal !== 'function') return;
+const now = Date.now();
+if (now - lastOrigClickAt < 380) return;
+lastOrigClickAt = now;
+opts.onOpenOriginal();
+}
 const wrap = doc.createElement('div');
 wrap.className = 'zhj-folio-wrap';
 function syncWrapClasses() {
@@ -30748,7 +30757,8 @@ const coverHtml = isDeco
               <div class="cov-foot"><span class="cov-hint">${coverHintText}</span>${stampBadge}</div>
             </div>`;
 const artFootLeft = isDeco ? meta.stampL :(folioData.code ? `<span class="art-code">${escHtml(folioData.code)}</span>` :'<span></span>');
-const artHtml = `<img class="art-img-full" src="${escHtml(imgSrc)}" alt="${escHtml(folioData.title)}"/><div class="art-mount" aria-hidden="true"></div><div class="art-foot">${artFootLeft}<span class="art-nav-hint">◂ 封面 · ${p3Short} ▸</span></div>`;
+const artNavText = opts.onOpenOriginal ? `◂ 封面 · 点图看大图 · ${p3Short} ▸` :`◂ 封面 · ${p3Short} ▸`;
+const artHtml = `<img class="art-img-full" src="${escHtml(curImgSrc)}" alt="${escHtml(folioData.title)}"/><div class="art-mount" aria-hidden="true"></div><div class="art-foot">${artFootLeft}<span class="art-nav-hint">${artNavText}</span></div>`;
 let essayHtml = '';
 if (isLetter) {
 const letterBodyHtml = folioData.letterParas.map(p => `<p>${formatFolioInlineMarkup(p)}</p>`).join('');
@@ -30889,7 +30899,11 @@ const selText = String(topWin?.getSelection?.()?.toString?.() || '').trim();
 if (selText) return;
 const rect = stage.getBoundingClientRect?.();
 const relX = rect && rect.width ? ((e.clientX || 0) - rect.left) / rect.width :0.6;
-if (relX < 0.30) setPage(Math.max(1,page - 1));
+if (page === 2 && typeof opts.onOpenOriginal === 'function' && relX >= 0.24 && relX <= 0.76) {
+triggerOpenOriginal();
+return;
+}
+if (relX < 0.28) setPage(Math.max(1,page - 1));
 else setPage(page < 3 ? page + 1 :1);
 }
 });
@@ -30937,7 +30951,7 @@ renderInner();
 });
 wrap.querySelector('[data-folio-act="orig"]')?.addEventListener('click',(e) => {
 e.stopPropagation();
-if (typeof opts.onOpenOriginal === 'function') opts.onOpenOriginal();
+triggerOpenOriginal();
 });
 wrap.querySelector('[data-folio-act="album"]')?.addEventListener('click',(e) => {
 e.stopPropagation();
@@ -30959,8 +30973,8 @@ const rawXml = Chatu8SnsProtocol.serializeFolioNoteToXml(folioData,{skinOverride
 const saved = await Chatu8BoundVault.saveCard({
 characterId:ctx?.characterId ?? '',
 carrierType:'folio',
-imgUrl:imgSrc,
-size:sizeStr || '832x1216',
+imgUrl:curImgSrc,
+size:`${aspectW}x${aspectH}` || sizeStr || '832x1216',
 title:folioData.title || '秘藏手札',
 rawFrontendXml:rawXml,
 skinOverride:curSkin,
@@ -30976,10 +30990,38 @@ if (typeof showToast === 'function') showToast('⭐ 已收藏至图文绑定相�
 });
 }
 }
+host._syncArtSrc = (nextSrc) => {
+if (!nextSrc || nextSrc === curImgSrc) return;
+curImgSrc = nextSrc;
+sampledArtPalette = null;
+const artImg = wrap.querySelector('.art-img-full');
+const artSheet = wrap.querySelector('.zhj-sheet-art');
+const stage = wrap.querySelector('.zhj-folio-stage');
+if (!artImg) return;
+const onUpdated = () => {
+if (!artImg.naturalWidth || !artImg.naturalHeight) return;
+aspectW = artImg.naturalWidth;
+aspectH = artImg.naturalHeight;
+if (stage) stage.style.aspectRatio = `${aspectW}/${aspectH}`;
+const nextLand = aspectW > aspectH;
+if (nextLand !== isLandscape) {
+isLandscape = nextLand;
+syncWrapClasses();
+if (typeof opts.onOrientDetected === 'function') opts.onOrientDetected(nextLand ? 'landscape' :'portrait');
+}
+if (artSheet) {
+artSheet.classList.remove('art-tone-light','art-foot-light');
+ensureArtSampled(page === 2);
+}
+};
+artImg.addEventListener('load',onUpdated,{once:true});
+artImg.src = nextSrc;
+if (artImg.complete && artImg.naturalWidth) onUpdated();
+};
 renderInner();
 root.appendChild(wrap);
-if (!opts.inAlbum && typeof Chatu8BoundVault !== 'undefined' && imgSrc) {
-Chatu8BoundVault.findByUrl(imgSrc,'folio').then((hit) => {
+if (!opts.inAlbum && typeof Chatu8BoundVault !== 'undefined' && curImgSrc) {
+Chatu8BoundVault.findByUrl(curImgSrc,'folio').then((hit) => {
 if (!hit || !host.isConnected) return;
 savedRecId = hit.id;
 const btn = wrap.querySelector('[data-folio-act="save"]');
@@ -30995,7 +31037,16 @@ ensureHostStyle(doc);
 const imgSrc = img.currentSrc || img.src || '';
 const existing = boundFolios.get(container);
 if (existing && existing.cardId === card.id && existing.hostEl?.isConnected && existing.hostEl.parentNode === container) {
-if (existing.boundSrc === imgSrc && existing.imgEl === img) return true;
+if (existing.imgEl === img) {
+if (existing.boundSrc !== imgSrc && imgSrc) {
+existing.boundSrc = imgSrc;
+existing.hostEl._syncArtSrc?.(imgSrc);
+}
+return true;
+}
+}
+if (existing?.disconnectSrc) {
+try {existing.disconnectSrc();} catch {}
 }
 const stale = container.querySelectorAll?.('.fg-folio-host, .fg-sns-thread') || [];
 for (const n of stale) n.remove();
@@ -31028,17 +31079,41 @@ try {img.click();} catch {}
 },
 });
 container.appendChild(hostEl);
-boundFolios.set(container,{cardId:card.id,boundSrc:imgSrc,hostEl,imgEl:img,mesId});
+const rec = {cardId:card.id,boundSrc:imgSrc,hostEl,imgEl:img,mesId,disconnectSrc:null};
+const syncFromHostImg = () => {
+if (!hostEl.isConnected) {rec.disconnectSrc?.();return;}
+const nextSrc = img.currentSrc || img.src || '';
+if (nextSrc && nextSrc !== rec.boundSrc) {
+rec.boundSrc = nextSrc;
+hostEl._syncArtSrc?.(nextSrc);
+}
+};
+let srcObs = null;
+if (typeof topWin?.MutationObserver === 'function') {
+try {
+srcObs = new topWin.MutationObserver(syncFromHostImg);
+srcObs.observe(img,{attributes:true,attributeFilter:['src']});
+} catch {}
+}
+img.addEventListener('load',syncFromHostImg);
+rec.disconnectSrc = () => {
+try {srcObs?.disconnect();} catch {}
+try {img.removeEventListener('load',syncFromHostImg);} catch {}
+rec.disconnectSrc = null;
+};
+boundFolios.set(container,rec);
 return true;
 }
 function unmountAllFolios(docs) {
 for (const doc of new Set([...(docs || []),...styledHostDocs])) {
 try {
-for (const h of (doc.querySelectorAll?.('.fg-folio-host') || [])) h.remove();
 for (const c of (doc.querySelectorAll?.('.fg-folio-bound') || [])) {
+const rec = boundFolios.get(c);
+if (rec?.disconnectSrc) rec.disconnectSrc();
 c.classList.remove('fg-folio-bound');
 c.removeAttribute('data-orient');
 }
+for (const h of (doc.querySelectorAll?.('.fg-folio-host') || [])) h.remove();
 doc.getElementById?.(HOST_STYLE_ID)?.remove?.();
 } catch {}
 }
@@ -31552,7 +31627,37 @@ const collapseWrap = container.closest?.('.st-chatu8-collapse-wrapper');
 if (collapseWrap) collapseWrap.classList.add('fg-sns-collapse');
 const threadEl = buildThreadElement(doc,card,{imgSrc});
 container.appendChild(threadEl);
-boundContainers.set(container,{cardId:card.id,boundSrc:imgSrc,threadEl,imgEl:img,mesId});
+if (existing?.disconnectSrc) {
+try {existing.disconnectSrc();} catch {}
+}
+const snsRec = {cardId:card.id,boundSrc:imgSrc,threadEl,imgEl:img,mesId,disconnectSrc:null};
+const syncSnsImg = () => {
+if (!threadEl.isConnected) {snsRec.disconnectSrc?.();return;}
+const nextSrc = img.currentSrc || img.src || '';
+if (nextSrc && nextSrc !== snsRec.boundSrc) {
+snsRec.boundSrc = nextSrc;
+if (img.complete && img.naturalWidth > 0) applyVisualCalibration(img,container,card,ctx,mesId);
+}
+};
+let snsSrcObs = null;
+if (typeof topWin?.MutationObserver === 'function') {
+try {
+snsSrcObs = new topWin.MutationObserver(syncSnsImg);
+snsSrcObs.observe(img,{attributes:true,attributeFilter:['src']});
+} catch {}
+}
+const onSnsImgLoad = () => {
+if (!threadEl.isConnected) {snsRec.disconnectSrc?.();return;}
+snsRec.boundSrc = img.currentSrc || img.src || snsRec.boundSrc;
+applyVisualCalibration(img,container,card,ctx,mesId);
+};
+img.addEventListener('load',onSnsImgLoad);
+snsRec.disconnectSrc = () => {
+try {snsSrcObs?.disconnect();} catch {}
+try {img.removeEventListener('load',onSnsImgLoad);} catch {}
+snsRec.disconnectSrc = null;
+};
+boundContainers.set(container,snsRec);
 watchBoundSpan(container.closest?.('.st-chatu8-image-span'));
 stats.mounts++;
 if (img.complete && img.naturalWidth > 0) {
@@ -31998,6 +32103,8 @@ const threads = doc.querySelectorAll?.('.fg-sns-thread') || [];
 for (const t of threads) t.remove();
 const cards = doc.querySelectorAll?.('.fg-sns-bound') || [];
 for (const c of cards) {
+const rec = boundContainers.get(c);
+if (rec?.disconnectSrc) rec.disconnectSrc();
 c.classList.remove('fg-sns-bound','st-chatu8-sns-card','theme-light','theme-dark');
 c.removeAttribute('data-orient');
 }

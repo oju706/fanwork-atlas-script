@@ -394,7 +394,37 @@
 
       const threadEl = buildThreadElement(doc, card, { imgSrc });
       container.appendChild(threadEl);
-      boundContainers.set(container, { cardId: card.id, boundSrc: imgSrc, threadEl, imgEl: img, mesId });
+      if (existing?.disconnectSrc) {
+        try { existing.disconnectSrc(); } catch {}
+      }
+      const snsRec = { cardId: card.id, boundSrc: imgSrc, threadEl, imgEl: img, mesId, disconnectSrc: null };
+      const syncSnsImg = () => {
+        if (!threadEl.isConnected) { snsRec.disconnectSrc?.(); return; }
+        const nextSrc = img.currentSrc || img.src || '';
+        if (nextSrc && nextSrc !== snsRec.boundSrc) {
+          snsRec.boundSrc = nextSrc;
+          if (img.complete && img.naturalWidth > 0) applyVisualCalibration(img, container, card, ctx, mesId);
+        }
+      };
+      let snsSrcObs = null;
+      if (typeof topWin?.MutationObserver === 'function') {
+        try {
+          snsSrcObs = new topWin.MutationObserver(syncSnsImg);
+          snsSrcObs.observe(img, { attributes: true, attributeFilter: ['src'] });
+        } catch {}
+      }
+      const onSnsImgLoad = () => {
+        if (!threadEl.isConnected) { snsRec.disconnectSrc?.(); return; }
+        snsRec.boundSrc = img.currentSrc || img.src || snsRec.boundSrc;
+        applyVisualCalibration(img, container, card, ctx, mesId);
+      };
+      img.addEventListener('load', onSnsImgLoad);
+      snsRec.disconnectSrc = () => {
+        try { snsSrcObs?.disconnect(); } catch {}
+        try { img.removeEventListener('load', onSnsImgLoad); } catch {}
+        snsRec.disconnectSrc = null;
+      };
+      boundContainers.set(container, snsRec);
       watchBoundSpan(container.closest?.('.st-chatu8-image-span'));
       stats.mounts++;
 
@@ -889,6 +919,8 @@
           for (const t of threads) t.remove();
           const cards = doc.querySelectorAll?.('.fg-sns-bound') || [];
           for (const c of cards) {
+            const rec = boundContainers.get(c);
+            if (rec?.disconnectSrc) rec.disconnectSrc();
             c.classList.remove('fg-sns-bound', 'st-chatu8-sns-card', 'theme-light', 'theme-dark');
             c.removeAttribute('data-orient');
           }
