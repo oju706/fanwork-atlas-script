@@ -47,9 +47,15 @@
       let scanTarget = '';
       let preview = '';
       lastBlockedFloorHits = [];
+      lastMutedGreenlightHits = [];
+      let wardrobePayload = { entryText: '', sig: '' };
+      let wardrobeError = '';
 
       if (cfg.enabled) {
-        const payload = await getRecentChatPayload(cfg.scanDepth, cfg.scanRole, cfg.skipGreeting !== false);
+        const ctx = stAdapter.getContext();
+        const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx);
+        const payload = await getRecentChatPayload(cfg.scanDepth, cfg.scanRole, cfg.skipGreeting !== false, true);
+        let recentFloors = payload.wardrobeFloors || payload.floors || [];
         msgCount = payload.msgCount;
         floorIds = Array.isArray(payload.floorIds) ? payload.floorIds : [];
         skippedGreeting = Boolean(payload.skippedGreeting);
@@ -77,6 +83,10 @@
                 return s;
               });
               rxRaw = cleanedFloors.join('\n\n');
+              recentFloors = recentFloors.map(f => {
+                const at = payload.floors.findIndex(row => row.id === f.id);
+                return at < 0 ? f : { ...f, text: cleanedFloors[at] };
+              });
               rxLabeled = payload.floors.map((f, idx) => fmtFloor(f.id, f.role, cleanedFloors[idx])).join('\n\n');
             } else {
               rxRaw = String(rxRes.text || '').replace(/\x1e/g, '\n');
@@ -105,9 +115,28 @@
         cleanLen = scanTarget.length;
         preview = fullLabeled;
 
-        const autoHits = await scanTextForMatchesAsync(scanTarget);
+        let autoHits = await scanTextForMatchesAsync(scanTarget);
+        if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
         lastBlockedFloorHits = scanBlockedHitsInText(scanTarget);
+        const dnaRecords = WardrobeCasting.readChatu8DnaRecords(ctx);
+        // 先过滤再计入 maxEntries。衣柜存储故障时照常写入原有绿灯。
+        let boundCanonHits = [];
+        try {
+          const filtered = await WardrobeCasting.filterGreenlightHits(chatKey, autoHits, dnaRecords);
+          if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+          autoHits = filtered.hits;
+          lastMutedGreenlightHits = filtered.mutedHits;
+          boundCanonHits = await WardrobeCasting.resolveBoundCanonHits(chatKey, scanTarget, dnaRecords);
+          if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+        } catch (err) { wardrobeError = String(err?.message || err); }
         let autoCount = 0;
+        for (const h of boundCanonHits) {
+          if (seenIdx.has(h.idx)) continue;
+          if (autoCount >= cfg.maxEntries) break;
+          seenIdx.add(h.idx);
+          merged.push(h);
+          autoCount++;
+        }
         for (const h of autoHits) {
           if (seenIdx.has(h.idx)) continue;
           if (autoCount >= cfg.maxEntries) break;
@@ -115,6 +144,14 @@
           merged.push(h);
           autoCount++;
         }
+        try {
+          const { wardrobeMode, wardrobeGender } = DirectorBridge.getWardrobeSettings();
+          wardrobePayload = await WardrobeCasting.buildWardrobeRelayPayloadAsync({
+            chatKey, scanText: scanTarget, recentFloors, dnaRecords, greenlightHits: [...merged, ...lastMutedGreenlightHits],
+            globalWardrobeMode: wardrobeMode, globalWardrobeGender: wardrobeGender,
+          });
+        } catch (err) { wardrobeError = String(err?.message || err); }
+        if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
       }
 
       const mergedOutfits = [];
@@ -157,7 +194,8 @@
         : 'E:OFF';
       const bbModeNow = (typeof getEffectiveBaiBaiRelayMode === 'function') ? getEffectiveBaiBaiRelayMode() : 'off';
       const sigBb = `BB:${bbModeNow}:${(bbModeNow !== 'off' && cfg.baibaiConstantEntries !== false) ? 1 : 0}`;
-      const sig = `${sigChars}||${sigOutfits}||${sigEgg}||EN:${cfg.enabled ? 1 : 0}||${sigBb}`;
+      const wardrobeSig = wardrobePayload.sig;
+      const sig = `${sigChars}||${sigOutfits}||${sigEgg}||EN:${cfg.enabled ? 1 : 0}||${sigBb}||W:${wardrobeSig}`;
       if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
       lastMatched = merged;
       lastMatchedOutfits = mergedOutfits;
@@ -173,7 +211,7 @@
           const wbSel = wbc.worldBookSelections;
           const entSel = wbc.worldEntrySelections && wbc.worldEntrySelections[RELAY_BOOK_NAME];
           const hasBook = Array.isArray(wbSel) ? wbSel.includes(RELAY_BOOK_NAME) : Boolean(wbSel && wbSel[RELAY_BOOK_NAME]);
-          const hasExpectedActive = (merged.length > 0 && cfg.sendChars !== false) || mergedOutfits.length > 0 || Boolean(typeof eggCfg !== 'undefined' && eggCfg.enabled);
+          const hasExpectedActive = (merged.length > 0 && cfg.sendChars !== false) || mergedOutfits.length > 0 || Boolean(wardrobePayload.entryText) || Boolean(typeof eggCfg !== 'undefined' && eggCfg.enabled);
           const expectedForceVal = detectChatu8ForceValue(wbc, chFound.conf);
           const hasLegacyForceInV3 = expectedForceVal === 'always' && entSel && typeof entSel === 'object' && Object.values(entSel).includes('force');
           if ((cfg.autoSelectBook && !hasBook) || !entSel || typeof entSel !== 'object' || (hasExpectedActive && Object.keys(entSel).length === 0) || hasLegacyForceInV3) chatu8SelectionStale = true;
@@ -197,6 +235,7 @@
           rawLen,
           cleanLen,
           preview,
+          wardrobeError,
           skippedNoChange: true,
         };
         updatePanelUI();
@@ -213,7 +252,7 @@
             : [];
           const sentEggSnap = activeEggBundle[0] || null;
           const sentEggArg = activeEggBundle.length > 1 ? activeEggBundle : sentEggSnap;
-          const entries = buildRelayWorldbookEntries(merged, mergedOutfits, contentMap, outfitContentMap, sentEggArg);
+          const entries = buildRelayWorldbookEntries(merged, mergedOutfits, contentMap, outfitContentMap, sentEggArg, wardrobePayload.entryText);
           const sentEggEntry = sentEggSnap && Array.isArray(entries)
             ? entries.find((e) => e && e.strategy && Array.isArray(e.strategy.keys) && e.strategy.keys.includes('__同人图鉴_生图彩蛋__'))
             : null;
@@ -250,6 +289,7 @@
         rawLen,
         cleanLen,
         preview,
+        wardrobeError,
         worldbookStatus: `已写入 ${RELAY_BOOK_NAME}（${merged.length} 条绿灯）`,
         chatu8Status: chatu8Msg,
         skippedNoChange: false,
@@ -362,6 +402,9 @@
       listen(events.CHAT_CHANGED, () => {
         chatSessionEpoch++;
         lastSyncSig = '';
+        lastMutedGreenlightHits = [];
+        WardrobeCasting.onChatChanged().catch(() => {});
+        try { if (typeof WardrobeUI !== 'undefined') { WardrobeUI.closeCrewDrawer(); WardrobeUI.syncStatusEntry(); } } catch {}
         activeBatchMode = false;
         blockedBatchMode = false;
         activeSelIds.clear();

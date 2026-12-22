@@ -201,6 +201,9 @@
         saveCfgDebounced();
       }
       snapshots.delete(view);
+      if (changes.length && ['wardrobeMode', 'wardrobeGender', 'ctrl-wardrobe-mode', 'ctrl-wardrobe-gender', 'ctrl-undo'].includes(action?.kind)) {
+        scheduleSync(80, '服装演出切换', false);
+      }
       const okMsg = isUndoAction
         ? '已撤销上次修改 · 下次生图生效'
         : (changes.length ? '已应用 · 下次生图生效' : '当前配置已就绪');
@@ -240,5 +243,11 @@
       }
       return res.ok ? nextPicked : null;
     }
-    return { capture, commit, getPresetEggCount, rotateEggFrontendIfAuto };
+    function getWardrobeSettings() {
+      const view = capture();
+      return view.connected && view.wardrobeMode
+        ? { wardrobeMode: view.wardrobeMode, wardrobeGender: view.wardrobeGender || '仅女角' }
+        : { wardrobeMode: '原装', wardrobeGender: '仅女角' };
+    }
+    return { capture, commit, applyMutation: commit, getWardrobeSettings, getPresetEggCount, rotateEggFrontendIfAuto };
   })();

@@ -7,7 +7,12 @@
     const PROTOCOL_FIELDS = ['单格轮换前端附加协议', '多格轮换前端附加协议', '多格手札文字指令', '多格手札前端附加协议'];
     const FOLIO_LAYOUT_FIELDS = ['手札内页版式', '单格手札内页规则说明', '单格手札思维链提示', '单格手札前端附加协议'];
     const EGG_MODE_FIELDS = ['彩蛋互动形态', '彩蛋形式与前端互动专规'];
-    const MULTILINE_FIELDS = new Set([...PROTOCOL_FIELDS, '单格手札内页规则说明', '单格手札前端附加协议', '彩蛋形式与前端互动专规']);
+    const WARDROBE_FIELDS = ['服装演出模式', '服装演出适用性别', '服装演出全局专规'];
+    const WARDROBE_MODE_TIERS = [
+      { key: '原装', label: '👗 原装' }, { key: '色气暴改', label: '🔥 色气暴改' }, { key: '泳装', label: '👙 泳装' },
+    ];
+    const WARDROBE_GENDER_TIERS = ['仅女角', '仅男角', '男女全员'].map(key => ({ key, label: key }));
+    const MULTILINE_FIELDS = new Set([...PROTOCOL_FIELDS, '单格手札内页规则说明', '单格手札前端附加协议', '彩蛋形式与前端互动专规', '服装演出全局专规']);
     const MODES = [
       { key: '单格_轮换', engine: '单格', group: '单格', icon: '🎲', short: '单格·定制轮换', label: '定制轮换 (可勾选种类)', desc: '自由勾选下方想参与轮换的载体种类！脚本按 4:3 等配比自动算好精确张数并封杀未勾选项' },
       { key: '单格_推文', engine: '单格', group: '单格', icon: '🐦', short: '单格·动态推文帖', label: '动态推文帖', desc: '把剧情画面做成动态推文卡片：80%高清大图 + 极简头像红心栏 + 本人营业/损友偷拍/吃瓜号三视角配文与底部互动评论流' },
@@ -99,7 +104,31 @@
         folioLayout: gen >= 17,
         eggInteract: gen >= 17,
         v17: gen >= 17,
+        wardrobe: gen >= 19,
       };
+    }
+
+    function buildWardrobeGlobalVars(modeKey = '原装', genderKey = '仅女角') {
+      if (!WARDROBE_MODE_TIERS.some(t => t.key === modeKey) || !WARDROBE_GENDER_TIERS.some(t => t.key === genderKey)) {
+        throw new Error('无法识别服装演出模式或适用性别。');
+      }
+      const scope = '适用范围为' + genderKey + '。单人衣柜指令优先，标有 🛡️锁原装 的真同人免改。';
+      let rule = '【当前全局服装演出：👗 原装剧情服】未在 `<历史前文>` 单独下发【👗衣柜已锁定 / 单人暴改·泳装指令】的角色均按正文与原装设定正常着装；若 `<历史前文>` 下发了某角色的单人衣柜锁定（含无DNA存档的首套原装锁定 `base`）或单人暴改/泳装指令，则对该角色按单人指令执行。';
+      if (modeKey === '色气暴改') {
+        rule = [
+          '【当前全局服装演出：🔥 色气暴改】' + scope,
+          '少的更少，布料单调递减。绝对禁止给短款、泳装、内衣、浴巾、已裸或男角赤膊反向添衣。男女分流，女角沿原衣剪裁简化衣料，男角沿原衣轮廓减层，不套用女装。',
+          '100% 保留头颈耳腕标志身份配饰，继承原衣主副色与材质。未暴改同框角色的 <uc> 排斥高露肤词，防止串衣。',
+          '首次定妆或换整套新衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 @save|角色名|erotic|完整英文服装定妆串。',
+        ].join('\n');
+      } else if (modeKey === '泳装') {
+        rule = [
+          '【当前全局服装演出：👙 泳装】' + scope,
+          '真同人已下发 _(swimsuit) 官皮时优先调用官皮。原创或无官皮角色按原衣主副色与性格定制专属泳装，保留头颈耳腕标志物，不给已裸或裹浴巾的角色反向添衣。',
+          '首次定妆或换整套新衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 @save|角色名|swimsuit|完整英文服装定妆串。',
+        ].join('\n');
+      }
+      return { 服装演出模式: modeKey, 服装演出适用性别: genderKey, 服装演出全局专规: rule };
     }
 
     function getSingleCatalog(gen) {
@@ -489,6 +518,7 @@
       if (!Array.isArray(entriesArr)) return 0;
       const mModernGen = typeof entry0Content === 'string' ? entry0Content.match(/pri双核全体验\s*(\d+)\b/) : null;
       const parsedGen = mModernGen ? parseInt(mModernGen[1], 10) : 0;
+      if (typeof entry0Content === 'string' && entry0Content.includes(SV_OPEN + '服装演出模式::')) return Math.max(19, parsedGen);
       const hasV17Var = typeof entry0Content === 'string' &&
         (entry0Content.includes(SV_OPEN + '手札内页版式::') || entry0Content.includes(SV_OPEN + '彩蛋互动形态::'));
       if (parsedGen >= 17 || hasV17Var) {
@@ -519,7 +549,7 @@
     const ALL_FIELDS = [
       ...REQUIRED_DUAL_VARS, '高潮页数量', '彩蛋数量',
       ...EGG_MODE_FIELDS, ...MIX_FIELDS, ...POLAROID_FIELDS,
-      ...FOLIO_LAYOUT_FIELDS, ...PROTOCOL_FIELDS,
+      ...FOLIO_LAYOUT_FIELDS, ...PROTOCOL_FIELDS, ...WARDROBE_FIELDS,
     ];
     const invalid = '双核配置或互斥组不完整，已暂停写入。请在智绘姬检查后刷新。';
 
@@ -709,6 +739,11 @@
       if ((cap.folio && protoCount !== 4) || (!cap.folio && protoCount)) return { error: invalid };
       if ((cap.folioLayout && folioLayoutCount !== 4) || (!cap.folioLayout && folioLayoutCount)) return { error: invalid };
       if ((cap.eggInteract && eggModeCount !== 2) || (!cap.eggInteract && eggModeCount)) return { error: invalid };
+      const wardrobeMode = value('服装演出模式');
+      const wardrobeGender = value('服装演出适用性别');
+      if (cap.wardrobe ? (!WARDROBE_FIELDS.every(k => slots.has(k)) ||
+          !WARDROBE_MODE_TIERS.some(t => t.key === wardrobeMode) || !WARDROBE_GENDER_TIERS.some(t => t.key === wardrobeGender))
+          : WARDROBE_FIELDS.some(k => slots.has(k))) return { error: invalid };
 
       let polaroidStyle = null;
       let polaroidCustom = false;
@@ -734,6 +769,7 @@
       const state = {
         gen, engine, mode, bubble, egg, count, climax, eggCount, activeEntries, totalEntries: entries.length,
         polaroidStyle, polaroidCustom, folioLayout, eggMode,
+        ...(cap.wardrobe ? { wardrobeMode, wardrobeGender } : {}),
         ...(cap.mix ? readMix(slots, count, pref, gen) : { mix: null, custom: [] }),
       };
       state.repairs = syncContainerGatesFromEntry0(gates, state).length;
@@ -836,6 +872,11 @@
         patch[kind === 'bubble' ? '气泡开关' : '彩蛋开关'] = next[kind] = state[kind] === '开' ? '关' : '开';
       } else if (kind === 'eggCount' && state.eggCount !== null) {
         patch['彩蛋数量'] = next.eggCount = integer(1, 5);
+      } else if (kind === 'wardrobeMode' || kind === 'wardrobeGender') {
+        if (!cap.wardrobe) throw new Error('服装演出需要双核 19 或以上。');
+        if (typeof value !== 'string') throw new Error(invalid);
+        next[kind] = value;
+        Object.assign(patch, buildWardrobeGlobalVars(next.wardrobeMode, next.wardrobeGender));
       } else if (kind === 'folioLayout') {
         if (!cap.folioLayout) throw new Error('当前预设不含手札内页版式，请导入并选中「pri双核全体验17」。');
         if (!FOLIO_LAYOUT_KEYS.includes(value)) throw new Error('无法识别该手札内页版式。');
@@ -897,6 +938,7 @@
     }
 
     return { MODES, POLAROID_TIERS, FOLIO_LAYOUT_TIERS, EGG_INTERACT_TIERS, EGG_ROTATION_POOL,
+      WARDROBE_FIELDS, WARDROBE_MODE_TIERS, WARDROBE_GENDER_TIERS, buildWardrobeGlobalVars,
       SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS,
       capabilities, getSingleCatalog, getMangaCatalog, buildPolaroidFlavorVars,
       buildFolioLayoutTemplates, buildEggFrontendVars, buildSingleProtocolVars,

@@ -382,12 +382,14 @@ const MODULE_MANIFEST = [
   'eggs/moyutai.js',
 
   // 6. 酒馆世界书写入、智绘姬/DNA 联动、智绘姬双语对照、推文评论区无缝拼接、柏宝绘只读自检、主同步流与扩展总线 API
-  'integrations/tavern-worldbook.js',
   'integrations/chatu8.js',
   'integrations/chatu8-bilingual.js',
   'integrations/chatu8-sns-protocol.js',
   'storage/sns-store.js',
   'storage/bound-vault.js',
+  'director/wardrobe-casting.js',
+  'director/wardrobe-ui.js',
+  'integrations/tavern-worldbook.js',
   'integrations/chatu8-folio.js',
   'integrations/chatu8-sns.js',
   'integrations/baibai.js',

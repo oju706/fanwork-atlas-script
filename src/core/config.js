@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.7.5';
+  const SCRIPT_VERSION = '6.8.0';
   const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
   const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
   const topWin = (() => {
@@ -122,6 +122,10 @@
     moyutaiConfirmGenUserSet: false,
     fixNaiTextNewlines: true, // 无侵入修复智绘姬 NovelAI V4.5/V5 Text: 换行丢失与后缀倒序
     enableSnsReplies: true,   // 无侵入拼接智绘姬 <sns_replies> 推特评论区与 <folio_note> 三页手札
+    wardrobeAutoAudition: true,
+    wardrobeLockBaseWhenNoDna: true,
+    wardrobeProtectCanonOutfit: true,
+    wardrobeMinPosts: 50,
     folioAutoVelvet: true,    // 福利/NSFW 提示词默认手札自动套用绯夜丝绒蕾丝主题
   };
 
@@ -159,6 +163,10 @@
         chatu8FullReplyViewer: parsed.chatu8FullReplyViewer === true,
         fixNaiTextNewlines: parsed.fixNaiTextNewlines !== false,
         enableSnsReplies: parsed.enableSnsReplies !== false,
+        wardrobeAutoAudition: parsed.wardrobeAutoAudition !== false,
+        wardrobeLockBaseWhenNoDna: parsed.wardrobeLockBaseWhenNoDna !== false,
+        wardrobeProtectCanonOutfit: parsed.wardrobeProtectCanonOutfit !== false,
+        wardrobeMinPosts: [0, 50, 100, 300].includes(parsed.wardrobeMinPosts) ? parsed.wardrobeMinPosts : DEFAULT_CFG.wardrobeMinPosts,
         folioAutoVelvet: parsed.folioAutoVelvet !== false,
         baibaiRelayMode: ['off', 'outlet', 'inject'].includes(parsed.baibaiRelayMode) ? parsed.baibaiRelayMode : 'off',
         baibaiConstantEntries: parsed.baibaiConstantEntries !== false,

@@ -110,7 +110,8 @@
           </div>
           <section class="fg-director" id="fg_status_director_quick" aria-label="正文生图预设快捷卡" hidden></section>
           <div class="fg-dir-feedback" id="fg_director_quick_feedback" role="status" hidden></div>
-          <div style="display:flex;justify-content:flex-end;margin:-2px 0 6px;">
+          <div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin:-2px 0 6px;">
+            <button id="fg_open_wardrobe_crew" class="fg-btn sm sec" type="button" title="管理当前聊天独立剧组选角、同人本尊指定形态与三套衣柜定妆">🎭 剧组与衣柜</button>
             <button id="fg_open_bound_album" class="fg-btn sm sec" type="button" title="查看收藏的手札与推文图文卡片（原生相册默认关闭零开销）">📖 藏品相册</button>
           </div>
           <div class="fg-status-workbench">
@@ -2167,6 +2168,9 @@
     modal.querySelector('#fg_enable_sns_replies')?.addEventListener('change', (e) => Chatu8SnsRuntime.setEnabled(e.target.checked));
     modal.querySelector('#fg_folio_auto_velvet')?.addEventListener('change', (e) => {
       cfg.folioAutoVelvet = e.target.checked; saveCfg();
+    });
+    modal.querySelector('#fg_open_wardrobe_crew')?.addEventListener('click', () => {
+      if (typeof WardrobeUI !== 'undefined') WardrobeUI.openCrewDrawer();
     });
     modal.querySelector('#fg_open_bound_album')?.addEventListener('click', () => {
       if (typeof Chatu8FolioRuntime !== 'undefined') Chatu8FolioRuntime.openBoundAlbumModal();

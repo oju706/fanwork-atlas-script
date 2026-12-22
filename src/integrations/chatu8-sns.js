@@ -775,28 +775,37 @@
     }
 
     function onLlmRequest(payload) {
-      if (!active || !isEnabled() || !payload || typeof payload !== 'object') return;
+      if (isDestroyed || !payload || typeof payload !== 'object') return;
       const reqId = payload.id || payload.requestId;
       if (!reqId) return;
       pruneStaleBatches();
+      const chatKey = Chatu8SnsStore.getCurrentChatKey();
       reqMetaMap.set(String(reqId), {
-        chatKey: Chatu8SnsStore.getCurrentChatKey(),
+        chatKey,
+        chatEpoch: chatSessionEpoch,
+        candidates: WardrobeCasting.captureCandidateMap(chatKey),
         epoch: snsEpoch,
         ts: Date.now(),
       });
     }
 
     function onLlmResponse(payload) {
-      if (!active || !isEnabled() || !payload || typeof payload !== 'object') return;
+      if (isDestroyed || !payload || typeof payload !== 'object') return;
       if (payload.success === false || payload.testMode) return;
       const raw = typeof extractChatu8FullReplyText === 'function'
         ? extractChatu8FullReplyText(payload)
         : String(payload.result || payload.data?.reply || '');
-      if (!raw || !/<(?:sns_replies|folio_note)>/i.test(raw)) return;
+      if (!raw) return;
 
       const reqId = String(payload.id || payload.requestId || ('b_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)));
       const reqMeta = reqMetaMap.get(reqId);
-      if (reqMeta && reqMeta.epoch !== snsEpoch) return; // 切聊天后到达的旧请求直接丢弃
+      const chatKey = Chatu8SnsStore.getCurrentChatKey();
+      if (reqMeta && (reqMeta.chatKey !== chatKey || reqMeta.chatEpoch !== chatSessionEpoch)) return;
+      // 衣柜跟随生图回传，独立于推文/手札的启停和 DOM 生命周期。
+      const answer = payload.data?.choices?.[0]?.message?.content ?? raw;
+      const wardrobeSave = /<wardrobe_save>/i.test(answer)
+        ? WardrobeCasting.parseAndApplyWardrobeSave(answer, chatKey, reqMeta?.candidates).catch(() => null) : null;
+      if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch) || !/<(?:sns_replies|folio_note)>/i.test(raw)) return wardrobeSave;
 
       const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(raw);
       if (!blocks.some(b => (b.folio || b.sns) && !b.ambiguous)) {
@@ -804,7 +813,6 @@
         return;
       }
 
-      const chatKey = reqMeta?.chatKey || Chatu8SnsStore.getCurrentChatKey();
       pendingBatches.set(reqId, {
         chatKey,
         epoch: snsEpoch,
@@ -814,6 +822,7 @@
       pruneStaleBatches();
       hasWork = true;
       scheduleBoundedBatchChecks();
+      return wardrobeSave;
     }
 
     function onDocImageLoad(ev) {
@@ -859,6 +868,7 @@
       // 故意保留 reqMetaMap（由 TTL/上限清理），以便识别切聊天后才迟到的旧 llmRequestId 响应并丢弃！
       pendingImgQueue.clear();
       activeChatKey = Chatu8SnsStore.getCurrentChatKey();
+      if (!active || !isEnabled()) return;
       refreshHasWorkFlag();
       if (hasWork) scheduleHydrationSweep();
       else probeIdbWorkIfIdle();
@@ -961,7 +971,7 @@
       }
       pendingImgQueue.clear();
       pendingBatches.clear();
-      reqMetaMap.clear();
+      if (isDestroyed) reqMetaMap.clear();
       for (const u of unsubs) { try { u(); } catch {} }
       unsubs = [];
       if (snsAbort) { try { snsAbort.abort(); } catch {} snsAbort = null; }

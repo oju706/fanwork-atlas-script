@@ -38,6 +38,10 @@
   ];
   const atlasPublicApi = {
     version: SCRIPT_VERSION,
+    wardrobe: WardrobeCasting,
+    openWardrobeCrew: () => WardrobeUI.openCrewDrawer(),
+    getLastMutedGreenlightHits: () => lastMutedGreenlightHits.map(h => ({ ...h, matchedKeys: [...(h.matchedKeys || [])] })),
+    getWardrobeSettings: DirectorBridge.getWardrobeSettings,
     getStats: () => ({
       version: SCRIPT_VERSION,
       packVersion: (packMeta && packMeta.version) || '',

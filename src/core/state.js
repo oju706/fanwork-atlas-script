@@ -33,6 +33,7 @@
   let lastDisplayedWorkItems = [];
   let blockedSelIds = new Set();
   let lastBlockedFloorHits = [];
+  let lastMutedGreenlightHits = [];
   let lastBatchUndo = null;
   let isHotSplitMode = false;
   let isShardedStoreMode = false;

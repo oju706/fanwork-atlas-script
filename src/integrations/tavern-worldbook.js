@@ -8,9 +8,10 @@
     return `第 ${floorIds.join('、')} 楼`;
   }
 
-  async function getRecentChatPayload(depth, scanRole = 'assistant', skipGreeting = cfg.skipGreeting !== false) {
+  async function getRecentChatPayload(depth, scanRole = 'assistant', skipGreeting = cfg.skipGreeting !== false, includeWardrobeFloors = false) {
     const wantRole = scanRole === 'all' ? 'all' : 'assistant';
-    const wantDepth = Math.max(1, Number(depth) || 1);
+    const scanDepth = Math.max(1, Number(depth) || 1);
+    const wantDepth = includeWardrobeFloors ? Math.max(2, scanDepth) : scanDepth;
     const formatEntry = (id, role, text) => {
       const tag = role === 'assistant' ? 'AI输出' : (role === 'user' ? '玩家输入' : '系统');
       const floorHint = id === 0 ? '第0楼·开场白' : `第${id}楼`;
@@ -81,7 +82,7 @@
           }
           // 强制升序，彻底杜绝倒序返回时 .slice(-depth) 误取最旧楼层（第0/1楼）
           normalized.sort((a, b) => a.id - b.id);
-          const picked = normalized.slice(-wantDepth);
+          const picked = normalized.slice(-scanDepth);
           const maxPickedId = picked.length > 0 ? picked[picked.length - 1].id : -1;
 
           // 如果 ctx.chat 存在更新的有效楼层而 getChatMessages 返回落后，继续走 ctx.chat 兜底
@@ -104,6 +105,7 @@
               totalFloors: lastId >= 0 ? lastId + 1 : picked.length,
               skippedGreeting,
               floors: picked.map((m) => ({ id: m.id, role: m.role, text: m.text })),
+              ...(includeWardrobeFloors ? { wardrobeFloors: normalized.slice(-2) } : {}),
               rawText: picked.map((m) => m.text).join('\n\n'),
               labeledText: picked.map((m) => formatEntry(m.id, m.role, m.text)).join('\n\n'),
             };
@@ -117,8 +119,8 @@
     // 尝试 2：直接从 ctx.chat 末尾倒序扫描最新楼层
     try {
       if (ctxChat && ctxChat.length > 0) {
-        const picked = [];
-        for (let i = ctxChat.length - 1; i >= 0 && picked.length < wantDepth; i--) {
+        const collected = [];
+        for (let i = ctxChat.length - 1; i >= 0 && collected.length < wantDepth; i--) {
           if (shouldSkipZero && i === 0) {
             skippedGreeting = true;
             continue;
@@ -127,8 +129,9 @@
           if (!m || m.is_system || typeof m.mes !== 'string' || !m.mes.trim()) continue;
           const role = m.is_user ? 'user' : 'assistant';
           if (wantRole === 'assistant' && role !== 'assistant') continue;
-          picked.unshift({ id: i, role, mes: m.mes });
+          collected.unshift({ id: i, role, mes: m.mes });
         }
+        const picked = collected.slice(-scanDepth);
         if (picked.length > 0) {
           return {
             msgCount: picked.length,
@@ -136,6 +139,7 @@
             totalFloors: ctxChat.length,
             skippedGreeting,
             floors: picked.map((m) => ({ id: m.id, role: m.role, text: m.mes })),
+            ...(includeWardrobeFloors ? { wardrobeFloors: collected.slice(-2) } : {}),
             rawText: picked.map((m) => m.mes).join('\n\n'),
             labeledText: picked.map((m) => formatEntry(m.id, m.role, m.mes)).join('\n\n'),
           };
@@ -156,7 +160,7 @@
   }
 
   // -------------------- 写入固定绿灯中转世界书 --------------------
-  function buildRelayWorldbookEntries(items, outfitItems = [], contentMap = null, outfitContentMap = null, eggOverride = undefined) {
+  function buildRelayWorldbookEntries(items, outfitItems = [], contentMap = null, outfitContentMap = null, eggOverride = undefined, wardrobeText = '') {
     const nowStr = new Date().toLocaleTimeString();
     const statusText = [
       `【同人图鉴·动态绿灯中转书 ${SCRIPT_VERSION}】由${isNativeBuild ? '同人图鉴原生扩展' : '酒馆助手脚本'}自动维护。`,
@@ -279,6 +283,23 @@
       });
     }
 
+    if (wardrobeText) {
+      entries.push({
+        uid: items.length + outfitItems.length + 2,
+        name: '[造型衣柜] 剧组锁定与试镜',
+        enabled: true,
+        strategy: {
+          type: 'constant', keys: ['__同人图鉴_剧组造型衣柜__'],
+          keys_secondary: { logic: 'and_any', keys: [] }, scan_depth: 'same_as_global',
+        },
+        position: makeEntryPosition(350),
+        ...extraOutletProps,
+        content: wardrobeText,
+        probability: 100,
+        recursion: { prevent_incoming: true, prevent_outgoing: true, delay_until: null },
+        effect: { sticky: null, cooldown: null, delay: null },
+      });
+    }
     return entries;
   }
 

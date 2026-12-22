@@ -26,6 +26,7 @@
     const pane = modal.querySelector('#fg_pane_director');
     const quickFeedback = modal.querySelector('#fg_director_quick_feedback');
     const { MODES, POLAROID_TIERS, FOLIO_LAYOUT_TIERS, EGG_INTERACT_TIERS, EGG_ROTATION_POOL,
+      WARDROBE_MODE_TIERS, WARDROBE_GENDER_TIERS,
       SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS, capabilities, buildMixVariablesAndPreview } = DirectorDualCore;
     const { HELP_CATALOG, HELP_INDEX_MAP, buildLiveHelpHint } = DirectorHelp;
     const GENERIC_COUNT_CHIPS = ['1', '2', '3', '3-4'];
@@ -157,6 +158,13 @@
               <div class="fg-dir-row"><b>📸 拍立得款式</b>${question('ctrl_polaroid')}<span class="fg-dir-badge" data-dir-show="polCustom" hidden>自定义风味</span></div>
               <div class="fg-dir-pol-tiers">${POLAROID_TIERS.map(t => button('polaroid', t.key, t.label, `title="${t.toast}"`)).join('')}</div>
             </div>
+            <div class="fg-dir-divider" data-dir-show="wardrobe" hidden>
+              <div class="fg-dir-row"><b>👗 服装演出</b>${question('ctrl_wardrobe_mode')}</div>
+              <div class="fg-dir-pol-tiers">${WARDROBE_MODE_TIERS.map(t => button('wardrobeMode', t.key, t.label)).join('')}</div>
+              <div class="fg-dir-row" style="margin-top:8px;"><b>⚤ 生效性别</b>${question('ctrl_wardrobe_gender')}</div>
+              <div class="fg-dir-pol-tiers">${WARDROBE_GENDER_TIERS.map(t => button('wardrobeGender', t.key, t.label)).join('')}</div>
+              <button type="button" class="fg-dir-link" style="margin-top:8px;" data-dir-action="wardrobe-crew"><span>🎭 剧组试镜与衣柜 · 本聊天独立存档</span><b>打开剧组 ›</b></button>
+            </div>
             <button type="button" class="fg-dir-link" data-dir-action="eggs"><span data-dir-text="atlasEgg"></span><b>管理彩蛋 ›</b></button>
           </section>
           <div class="fg-dir-top fg-dir-footer">
@@ -265,6 +273,10 @@
         } else if (c.kind === 'toggle' || c.kind === 'entry') {
           const shortLbl = c.isEgg ? '彩蛋' : (c.label.length > 6 ? c.label.slice(0, 6) + '…' : c.label);
           parts.push(`<button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}" title="${escapeHtml(c.label)}"${dis}>${escapeHtml(shortLbl)}</button>`);
+        } else if (c.kind === 'wardrobe') {
+          parts.push(`<div class="fg-dir-segment">${WARDROBE_MODE_TIERS.map(t =>
+            `<button type="button" data-dir-action="ctrl-wardrobe-mode" data-dir-ctrl="${cid}" data-dir-value="${t.key}" aria-pressed="${c.mode === t.key}"${dis}>${t.label}</button>`
+          ).join('')}</div>`);
         } else if (c.kind === 'egg-setup') {
           parts.push(`<button type="button" data-dir-action="director" title="前往预设页配置彩蛋开关">彩蛋·未配置</button>`);
         }
@@ -340,6 +352,18 @@
             </div>
             <button type="button" class="fg-dir-link" data-dir-action="eggs"><span>图鉴彩蛋注入 · ${eggCfg.enabled ? '已开启' : '未开启'}</span><b>管理彩蛋 ›</b></button>
           </section>`);
+        } else if (c.kind === 'wardrobe') {
+          cards.push(`<section class="fg-dir-card">
+            <div class="fg-dir-row"><h3>👗 ${escapeHtml(c.label)}</h3>${question('ctrl_wardrobe_mode')}<span class="fg-dir-badge">通用特征识别</span></div>
+            <div class="fg-dir-pol-tiers">${WARDROBE_MODE_TIERS.map(t =>
+              `<button type="button" data-dir-action="ctrl-wardrobe-mode" data-dir-ctrl="${cid}" data-dir-value="${t.key}" aria-pressed="${c.mode === t.key}"${dis}>${t.label}</button>`
+            ).join('')}</div>
+            ${c.hasGender ? `<div class="fg-dir-row fg-dir-divider"><b>⚤ 生效性别</b>${question('ctrl_wardrobe_gender')}</div>
+            <div class="fg-dir-pol-tiers">${WARDROBE_GENDER_TIERS.map(t =>
+              `<button type="button" data-dir-action="ctrl-wardrobe-gender" data-dir-ctrl="${cid}" data-dir-value="${t.key}" aria-pressed="${c.gender === t.key}"${dis}>${t.label}</button>`
+            ).join('')}</div>` : ''}
+            <button type="button" class="fg-dir-link" data-dir-action="wardrobe-crew"><span>🎭 剧组试镜与衣柜 · 本聊天独立存档</span><b>打开剧组 ›</b></button>
+          </section>`);
         } else if (c.kind === 'exclusive') {
           featureRows.push(`<div class="fg-dir-feat-blk">
             <div class="fg-dir-top">
@@ -393,7 +417,7 @@
         collapse.setAttribute('aria-label', collapsed ? '展开预设快捷卡' : '收起预设快捷卡');
       }
       const genCountCtrl = isGen ? (view.controls || []).find(c => c.kind === 'count' && !c.isEggCount) : null;
-      const cap = isDual ? capabilities(gen) : { magazine: false, mix: false, polaroidStyle: false, tweet: false, folio: false, folioLayout: false, eggInteract: false, v17: false };
+      const cap = isDual ? capabilities(gen) : { magazine: false, mix: false, polaroidStyle: false, tweet: false, folio: false, folioLayout: false, eggInteract: false, v17: false, wardrobe: false };
       const bubMuted = isDual && cap.polaroidStyle && mode === '单格_拍立得' && view.polaroidStyle === '纯净无字' && view.bubble === '开';
       const eggRotOn = isDual && cap.eggInteract && view.egg === '开' && Boolean(cfg.directorEggAutoRotate);
       const show = {
@@ -415,6 +439,7 @@
         eggRotBadge: eggRotOn,
         folioLayout: isDual && cap.folioLayout,
         polaroidStyle: isDual && cap.polaroidStyle,
+        wardrobe: isDual && cap.wardrobe,
         polCustom: isDual && Boolean(view.polaroidCustom),
         bubMuted,
       };
@@ -476,7 +501,7 @@
         }
         for (const b of buttons) {
           const { dirAction: kind, dirValue: value, dirScope: s, dirNumber } = b.dataset;
-          if (['help', 'refresh', 'collapse', 'eggs', 'director', 'ctrl-undo'].includes(kind)) continue;
+          if (['help', 'refresh', 'collapse', 'eggs', 'director', 'wardrobe-crew', 'ctrl-undo'].includes(kind)) continue;
           let selected;
           b.disabled = !writable;
           if (!connected) continue;
@@ -484,6 +509,8 @@
           if (kind === 'mode') selected = mode === value;
           if (kind === 'bubble' || kind === 'egg') selected = view[kind] === '开';
           if (kind === 'polaroid') selected = view.polaroidStyle === value;
+          if (kind === 'wardrobeMode') selected = view.wardrobeMode === value;
+          if (kind === 'wardrobeGender') selected = view.wardrobeGender === value;
           if (kind === 'folioLayout') selected = view.folioLayout === value;
           if (kind === 'eggMode') selected = cfg.directorEggAutoRotate ? value === '自动轮抽' : view.eggMode === value;
           if (kind === 'count') selected = count === Number(value);
@@ -561,6 +588,10 @@
       if (kind === 'refresh') { refresh(); flash(view.reason || '已刷新当前预设', !view.writable); return; }
       if (kind === 'director' || kind === 'eggs') {
         modal.querySelector(`.fg-tab[data-tab="${kind}"]`)?.click();
+        return;
+      }
+      if (kind === 'wardrobe-crew') {
+        if (typeof WardrobeUI !== 'undefined') WardrobeUI.openCrewDrawer();
         return;
       }
       if (!view) return;

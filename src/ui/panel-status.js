@@ -122,6 +122,7 @@
     renderAtlasDiagnostics(modal);
 
     renderBaiBaiPanel(modal);
+    if (typeof WardrobeUI !== 'undefined') WardrobeUI.syncStatusEntry(modal);
 
     const setVal = (sel, val) => { const el = modal.querySelector(sel); if (el) el.value = String(val); };
     const setChk = (sel, val) => { const el = modal.querySelector(sel); if (el) el.checked = Boolean(val); };

@@ -516,10 +516,10 @@ test('预设页与首页快捷卡同步增量更新、预设彩蛋独立、收�
   assert.equal(saves(), n);
 });
 
-test('28 项帮助与实时诊断、目录上下项循环、Esc 和遮罩只关顶层，漂移后首页刷新', async t => {
+test('30 项帮助与实时诊断、目录上下项循环、Esc 和遮罩只关顶层，漂移后首页刷新', async t => {
   const { atlas, pane, tab, byId, action, click, capture, saves, quick, pressEscape, settings, label } = await mounted(t);
   const { HELP_CATALOG, buildLiveHelpHint } = atlas.DirectorHelp;
-  assert.equal(new Set(HELP_CATALOG.map(h => h.key)).size, 28);
+  assert.equal(new Set(HELP_CATALOG.map(h => h.key)).size, 30);
   for (const h of HELP_CATALOG) {
     assert.ok(h.effect.length > 10 && h.mech.length && h.tip.length > 10);
     assert.ok(action(pane, 'help', h.key), h.key);
@@ -531,11 +531,11 @@ test('28 项帮助与实时诊断、目录上下项循环、Esc 和遮罩只关�
   click(action(pane,'help','directory'));
   const dialog = byId('fg_director_help');
   assert.ok(dialog.open);
-  assert.equal(dialog.querySelectorAll('[data-dir-action]').filter(b => b.dataset.dirAction === 'help').length, 28);
+  assert.equal(dialog.querySelectorAll('[data-dir-action]').filter(b => b.dataset.dirAction === 'help').length, 30);
   click(action(dialog,'help','overview'));
-  assert.match(dialog.innerHTML, /1 \/ 28/);
-  click(action(dialog,'help','ctrl_climax'));
-  assert.match(dialog.innerHTML, /28 \/ 28/);
+  assert.match(dialog.innerHTML, /1 \/ 30/);
+  click(action(dialog,'help','ctrl_wardrobe_gender'));
+  assert.match(dialog.innerHTML, /30 \/ 30/);
   pressEscape();
   assert.equal(dialog.open, false);
   assert.equal(atlas.OverlayStack.peek()?.id, 'atlas-modal');

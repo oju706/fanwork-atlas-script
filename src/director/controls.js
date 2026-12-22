@@ -57,7 +57,7 @@
       return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
 
-    function findSetvarMatches(content, varName) {
+    function findSetvarMatches(content, varName, allowMultiline = false) {
       const src = String(content || '');
       const masked = maskComments(src);
       const key = escapeReg(varName);
@@ -72,7 +72,7 @@
         const rawStart = m.index + open.length;
         const rawEnd = rawStart + m[2].length;
         const rawVal = src.slice(rawStart, rawEnd);
-        if (/\{@|\{\{|[\r\n]/.test(rawVal)) return null;
+        if (allowMultiline ? /\{@|\{\{/.test(rawVal) : /\{@|\{\{|[\r\n]/.test(rawVal)) return null;
         const trimmed = rawVal.trim();
         if (!trimmed) return null;
         const lead = rawVal.indexOf(trimmed);
@@ -475,6 +475,47 @@
           }
         }
 
+        // 2c) 通用预设服装演出特征探测（任意第三方/改名预设声明了 服装演出模式 即可无条件解锁）
+        let detectedWardrobeMode = null;
+        let detectedWardrobeGender = '仅女角';
+        const findUniqueVar = (varName, allowMultiline = false) => {
+          const hits = [];
+          for (let i = 0; i < entries.length; i++) {
+            const e = entries[i];
+            if (!isEnabledAlways(e)) continue;
+            const ms = findSetvarMatches(e.content, varName, allowMultiline);
+            if (ms === null) return null;
+            for (const slot of ms) hits.push({ entry: e, index: i, slot });
+          }
+          return hits.length === 1 ? hits[0] : null;
+        };
+        const wModeHit = findUniqueVar('服装演出模式', false);
+        const wModeKeys = DirectorDualCore.WARDROBE_MODE_TIERS.map(t => t.key);
+        const wGenderKeys = DirectorDualCore.WARDROBE_GENDER_TIERS.map(t => t.key);
+        if (wModeHit && wModeKeys.includes(wModeHit.slot.value)) {
+          const wGenderHit = findUniqueVar('服装演出适用性别', false);
+          const validGender = wGenderHit && wGenderKeys.includes(wGenderHit.slot.value) ? wGenderHit : null;
+          const wRuleHit = findUniqueVar('服装演出全局专规', true);
+          detectedWardrobeMode = wModeHit.slot.value;
+          detectedWardrobeGender = validGender ? validGender.slot.value : '仅女角';
+          controls.push({
+            id: 'gen_wardrobe',
+            kind: 'wardrobe',
+            label: '服装演出',
+            mode: detectedWardrobeMode,
+            gender: detectedWardrobeGender,
+            hasGender: Boolean(validGender),
+            hasRule: Boolean(wRuleHit),
+            modeHit: wModeHit,
+            genderHit: validGender,
+            ruleHit: wRuleHit,
+            isEgg: false,
+          });
+          watchedItems.push(wModeHit.entry);
+          if (validGender) watchedItems.push(validGender.entry);
+          if (wRuleHit) watchedItems.push(wRuleHit.entry);
+        }
+
         // 3) 极少量明确用户开关（正向白名单：最多 1 组互斥 + 最多 2 个明确【开关】常驻生图条目）
         const maleEntries = entries.filter(e => isAlwaysEntry(e) && stripHeadingPrefix(e.name) === '男性向预设');
         const femaleEntries = entries.filter(e => isAlwaysEntry(e) && stripHeadingPrefix(e.name) === '女性向预设');
@@ -532,6 +573,7 @@
             totalEntries: entries.length,
             controls: publicControls,
             eggState: resolveEggStateFromControls(publicControls),
+            ...(detectedWardrobeMode ? { wardrobeMode: detectedWardrobeMode, wardrobeGender: detectedWardrobeGender } : {}),
           },
         };
       },
@@ -569,6 +611,13 @@
         return {
           id: c.id, kind: 'exclusive', label: c.label, activeEntryId: c.activeEntryId,
           options: c.options.map(o => ({ label: o.label, entryId: o.entryId, enabled: o.enabled })),
+          isEgg: false,
+        };
+      }
+      if (c.kind === 'wardrobe') {
+        return {
+          id: c.id, kind: 'wardrobe', label: c.label,
+          mode: c.mode, gender: c.gender, hasGender: Boolean(c.hasGender), hasRule: Boolean(c.hasRule),
           isEgg: false,
         };
       }
@@ -662,6 +711,30 @@
           changes: [{ item: ctrl.entry, key: 'content', value: nextContent }],
           undoable: true,
         };
+      }
+
+      if (action.kind === 'ctrl-wardrobe-mode' || action.kind === 'ctrl-wardrobe-gender') {
+        if (ctrl.kind !== 'wardrobe') throw new Error('目标控件不是服装演出。');
+        const nextMode = action.kind === 'ctrl-wardrobe-mode' ? String(action.value || '') : ctrl.mode;
+        const nextGender = action.kind === 'ctrl-wardrobe-gender' ? String(action.value || '') : ctrl.gender;
+        const built = DirectorDualCore.buildWardrobeGlobalVars(nextMode, nextGender);
+        const editsByEntry = new Map();
+        const pushEdit = (hit, val) => {
+          if (!hit || hit.slot.value === val) return;
+          if (!editsByEntry.has(hit.entry)) editsByEntry.set(hit.entry, []);
+          editsByEntry.get(hit.entry).push({ slot: hit.slot, val });
+        };
+        pushEdit(ctrl.modeHit, built.服装演出模式);
+        if (ctrl.genderHit) pushEdit(ctrl.genderHit, built.服装演出适用性别);
+        if (ctrl.ruleHit) pushEdit(ctrl.ruleHit, built.服装演出全局专规);
+        const changes = [];
+        for (const [entry, edits] of editsByEntry) {
+          edits.sort((a, b) => b.slot.valStart - a.slot.valStart);
+          let nextContent = String(entry.content || '');
+          for (const ed of edits) nextContent = replaceMacroSpan(nextContent, ed.slot, ed.val);
+          if (nextContent !== entry.content) changes.push({ item: entry, key: 'content', value: nextContent });
+        }
+        return { changes, undoable: true };
       }
 
       throw new Error('未知预设操作。');

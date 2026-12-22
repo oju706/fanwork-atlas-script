@@ -375,6 +375,30 @@
         tip: '一般 6~8 页的漫画设 1~2 页高潮单格页节奏最舒服，既保留漫画分格叙事，又能把核心高光画得极度精致。',
       },
     ];
+    const WARDROBE_HELP = [
+      {
+        key: 'ctrl_wardrobe_mode', cat: '全局开关与数量', icon: '👗', short: '服装演出模式 (3档)',
+        title: '👗 服装演出模式（原装 / 🔥色气暴改 / 👙泳装）详解',
+        effect: '决定本轮全局默认服装演出风格，单人衣柜指令优先级更高；所有声明了服装演出变量的预设（含双核 19+ 与第三方兼容预设）均可自动解锁。',
+        mech: [
+          '【👗 原装】：按正文剧情与原本档案库/同人设定着装；无 DNA 档案的原创角色可自动锁首套原装进 base 槽。',
+          '【🔥 色气暴改】：「少的更少」布料单调递减，严格男女分流，继承原衣配色材质与标志配饰，并通过 <wardrobe_save> 锁进本聊天 erotic 槽。',
+          '【👙 泳装】：真同人优先调用官方泳装皮，原创与无官皮角色定制专属泳装并锁进本聊天 swimsuit 槽。',
+        ],
+        tip: '切换模式不会清空已保存的三套衣柜定妆，随时可一键切回原装。',
+      },
+      {
+        key: 'ctrl_wardrobe_gender', cat: '全局开关与数量', icon: '⚤', short: '服装演出适用性别',
+        title: '⚤ 服装演出适用性别（仅女角 / 仅男角 / 男女全员）详解',
+        effect: '控制全局服装演出（色气暴改 / 泳装）对哪些性别的角色生效；范围外角色保持原装，单人单独指定的衣柜指令不受此限制。',
+        mech: [
+          '【仅女角 / 仅男角 / 男女全员】：自动结合 DNA 档案与 28 万库性别特征判定范围。',
+          '【真同人原装保护】：开启保护时，未单独指定暴改/泳装的真同人角色默认保留原装造型。',
+        ],
+        tip: '日常多男女混场想只改女角就挂「仅女角」，单独想改某位男角可在剧组衣柜里给他点单人覆盖。',
+      },
+    ];
+    HELP_CATALOG.push(...WARDROBE_HELP);
     const HELP_INDEX_MAP = new Map(HELP_CATALOG.map((h, i) => [h.key, i]));
 
     function buildLiveHelpHint(helpKey, st) {
@@ -399,6 +423,8 @@
         return '气泡及画面文字 · ' + st.bubble + (muted ? '（当前单格拍立得由「纯净无字」自动静默）' : '');
       }
       if (helpKey === 'ctrl_egg') return '末尾彩蛋 · ' + st.egg;
+      if (helpKey === 'ctrl_wardrobe_mode') return st.wardrobeMode ? `👗 当前服装演出模式：${st.wardrobeMode}` : '当前预设未声明服装演出模式变量。';
+      if (helpKey === 'ctrl_wardrobe_gender') return st.wardrobeGender ? `⚤ 当前生效性别：${st.wardrobeGender}` : '当前预设未声明服装演出适用性别变量。';
       if (helpKey === 'ctrl_egg_count') {
         return st.eggCount != null ? `🎁 当前彩蛋数量：${st.eggCount} 张（1–5 张可调，与图鉴彩蛋池同步）` : '当前预设未定义彩蛋数量变量。';
       }
@@ -425,5 +451,5 @@
       '【三色状态灯诊断】绿灯代表自选混搭已就绪，橙灯提示旧版双核、配方待检查或互斥条目有误，黄灯表示当前只读或尚未连接。实时诊断显示实际激活的消息数。',
       '【多版本并存与手改保护】只操作智绘姬当前生效的正文生图预设。仅调整 [#00] 指定参数与门控条目的启用状态，保留 [#01]~[#50] 手改的画风串与角色表。误开互斥条目后，点「修复门控」或调整任一参数即可恢复互斥。打开和刷新只读取配置。',
     ];
-    return { HELP_CATALOG, HELP_INDEX_MAP, buildLiveHelpHint, atlasOverview };
+    return { HELP_CATALOG, HELP_INDEX_MAP, WARDROBE_HELP, buildLiveHelpHint, atlasOverview };
   })();
