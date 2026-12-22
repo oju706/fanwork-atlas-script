@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.8.3';
+const SCRIPT_VERSION = '6.8.4';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -125,6 +125,7 @@ enableSnsReplies:true,
 wardrobeAutoAudition:true,
 wardrobeLockBaseWhenNoDna:true,
 wardrobeProtectCanonOutfit:true,
+wardrobeStrictHairEye:true,
 wardrobeMinPosts:50,
 folioAutoVelvet:true,
 };
@@ -162,6 +163,7 @@ enableSnsReplies:parsed.enableSnsReplies !== false,
 wardrobeAutoAudition:parsed.wardrobeAutoAudition !== false,
 wardrobeLockBaseWhenNoDna:parsed.wardrobeLockBaseWhenNoDna !== false,
 wardrobeProtectCanonOutfit:parsed.wardrobeProtectCanonOutfit !== false,
+wardrobeStrictHairEye:parsed.wardrobeStrictHairEye !== false,
 wardrobeMinPosts:[0,50,100,300].includes(parsed.wardrobeMinPosts) ? parsed.wardrobeMinPosts :DEFAULT_CFG.wardrobeMinPosts,
 folioAutoVelvet:parsed.folioAutoVelvet !== false,
 baibaiRelayMode:['off','outlet','inject'].includes(parsed.baibaiRelayMode) ? parsed.baibaiRelayMode :'off',
@@ -2349,6 +2351,7 @@ mainBigramReleased = false;
 function buildIndex(pack,skipDiy = false) {
 const __biT0 = performance.now();
 indexVersion++;
+contentCache.clear();
 terminateScanWorker();
 lastLoadedPackRef = pack;
 packMeta = {
@@ -30575,6 +30578,44 @@ if (idx >= 0) bits |= EYE_BITS[idx][0];
 }
 return bits;
 }
+function hairLengthOf(value) {
+const s = String(value || '').normalize('NFKC').toLowerCase().replace(/_/g,' ');
+if (!s) return '';
+if (/\b(?:very short|short|pixie|buzz|bob)(?:[\s-]+(?:hair|cut))\b/.test(s) || /(?:极短|超短|齐耳|寸头|波波头|短[发髮])/.test(s)) return 'short';
+if (/\b(?:medium|shoulder[\s-]+length)(?:[\s-]+hair)?\b/.test(s) || /(?:中长[发髮]|齐肩|及肩|过肩|中[发髮])/.test(s)) return 'medium';
+if (/\b(?:absurdly long|very long|long|waist[\s-]+length|hip[\s-]+length|knee[\s-]+length|floor[\s-]+length)(?:[\s-]+hair)?\b/.test(s) || /(?:黑长直|及腰|及臀|及膝|长直|长卷|披肩长|长[发髮])/.test(s)) return 'long';
+return '';
+}
+function dnaHairLength(rec) {
+if (!rec || typeof rec !== 'object') return '';
+const head = rec['头部DNA'] || rec['头部dna'] || rec.head_dna || rec.headDNA || '';
+const pickBrace = (src,re) => {
+if (!src) return '';
+if (typeof src === 'object') {
+for (const k of Object.keys(src)) if (re.test(k)) return String(src[k] || '').trim();
+return '';
+}
+return String(src).match(new RegExp(`(?:${re.source})\\s*[:：]?\\s*[{｛]([^}｝]*)`,'i'))?.[1]?.trim() || '';
+};
+const curStyle = pickBrace(head,/当前发型/);
+if (curStyle && !/^(?:same as initial|同初始|初始|none|无)$/i.test(curStyle)) {
+const curLen = hairLengthOf(curStyle);
+if (curLen) return curLen;
+}
+const mainStyle = pickBrace(head,/主发型|发长/);
+if (mainStyle) {
+const mainLen = hairLengthOf(mainStyle);
+if (mainLen) return mainLen;
+}
+for (const src of [rec['上半身外貌串'],rec.upper_appearance_prompt,rec['外貌特征'],rec['核心DNA'],rec.core_dna,head]) {
+const len = hairLengthOf(src);
+if (len) return len;
+}
+return '';
+}
+function resolveRoleHairLength(role = null,dna = null,text = '') {
+return hairLengthOf(role?.hairHint) || dnaHairLength(dna) || hairLengthOf(text);
+}
 function dnaAliases(rec) {
 if (!rec || typeof rec !== 'object') return [];
 const raw = rec['别称'] || rec['别名'] || rec.aliases || rec.alias || '';
@@ -30597,7 +30638,12 @@ const gender = [rec['性别/年龄'],rec['性别／年龄'],rec['性别年龄'],
 appearance.match(/\b(1?girl|1?boy|female|male|woman|man)\b/i)?.[1],
 appearance.match(/女性|男性|少女|少年|女孩|男孩|女子|男子/)?.[0]].map(genderMaskOf).find(Boolean) || 0;
 const hair = src => src['发色'] || String(src).match(/发色\s*[:：]?\s*[{｛]([^}｝]*)/)?.[1];
-const eye = src => src['瞳色'] || src['眼色'] || String(src).match(/(?:瞳色|眼色)\s*[:：]?\s*[{｛]([^}｝]*)/)?.[1];
+const eye = src => {
+const pupil = src['特殊瞳孔/巩膜'] || String(src).match(/(?:特殊瞳孔\/巩膜|瞳孔)\s*[:：]?\s*[{｛]([^}｝]*)/)?.[1];
+if (pupil && /heterochromia|异色|双色/i.test(pupil)) return 'heterochromia';
+const val = src['瞳色'] || src['眼色'] || String(src).match(/(?:瞳色|眼色)\s*[:：]?\s*[{｛]([^}｝]*)/)?.[1];
+return val && !/^(?:none|null|无|未知)$/i.test(String(val).trim()) ? val :'';
+};
 const sources = [head,upper,look,core,rec['外貌串'],rec['上半身DNA']].filter(Boolean);
 const hairMask = hairMaskOf(rec['发色'] || rec.hairColor || rec.hair || rec.hairHint) ||
 sources.reduce((bits,src) => bits || hairMaskOf(hair(src)) || hairMaskOf(src),0);
@@ -30740,7 +30786,7 @@ hints.eyeMask ||= eyeMaskOf(extractChineseEye(local)) || (extractCharTraits(loca
 return hints;
 }
 return {
-HAIR_MASK,EYE_MASK,genderMaskOf,eyeMaskOf,dnaHasFanworkIp,dnaTraits,getRoleTraitHints,
+HAIR_MASK,EYE_MASK,genderMaskOf,eyeMaskOf,hairLengthOf,resolveRoleHairLength,dnaHasFanworkIp,dnaTraits,getRoleTraitHints,
 dnaForm,dnaNameIndex,readDnaLibrary,readChatu8DnaRecords,mentionedDnaNames,computeCoarseGarmentHash,auditionHints,
 };
 }
@@ -30761,7 +30807,7 @@ const safeKey = s => typeof s === 'string' && s.length > 0 && s.length <= 80 &&
 !own(Object.prototype,s) && !/[|<>\r\n\x00-\x1f]/.test(s);
 const currentKey = () => Chatu8SnsStore.getCurrentChatKey();
 const unique = list => [...new Set(list.filter(Boolean))];
-const optionKeys = ['wardrobeAutoAudition','wardrobeLockBaseWhenNoDna','wardrobeProtectCanonOutfit','wardrobeMinPosts'];
+const optionKeys = ['wardrobeAutoAudition','wardrobeLockBaseWhenNoDna','wardrobeProtectCanonOutfit','wardrobeStrictHairEye','wardrobeMinPosts'];
 function getConfig() {
 return Object.fromEntries(optionKeys.map(k => [k,cfg[k]]));
 }
@@ -30941,7 +30987,7 @@ for (let i = 0;i < text.length;i++) h = Math.imul(h ^ text.charCodeAt(i),0x01000
 return h >>> 0;
 }
 const {
-HAIR_MASK,EYE_MASK,genderMaskOf,eyeMaskOf,dnaHasFanworkIp,dnaTraits,getRoleTraitHints,
+HAIR_MASK,EYE_MASK,genderMaskOf,eyeMaskOf,hairLengthOf,resolveRoleHairLength,dnaHasFanworkIp,dnaTraits,getRoleTraitHints,
 dnaForm,dnaNameIndex,readDnaLibrary,readChatu8DnaRecords,mentionedDnaNames,computeCoarseGarmentHash,auditionHints,
 } = createChatu8DnaReader({own,safeKey,unique,fnv1a32});
 const HAIR_KEYS = ['black','brown','blonde','white','blue','pink','red','purple','green','orange','multicolored'];
@@ -30995,10 +31041,11 @@ info.wild.delete(name);
 info.wild.add(name);
 if (info.wild.size > WILD_NAME_LIMIT) info.wild.delete(info.wild.values().next().value);
 const hints = getRoleTraitHints(role,dna?.[name]);
-const a = hints.genderMask | hints.hairMask;
+const a = hints.genderMask | hints.hairMask | hints.eyeMask;
 const b = traitAt(idToIdx.get(hit.cid) ?? hit.idx);
 const conflict = ((a & 3) && (b & 3) && !(a & b & 3)) ||
-((a & HAIR_MASK) && (b & HAIR_MASK) && !(a & b & HAIR_MASK));
+((a & HAIR_MASK) && (b & HAIR_MASK) && !(a & b & HAIR_MASK)) ||
+((a & EYE_MASK) && (b & EYE_MASK) && !(a & b & EYE_MASK));
 if ((conflict || role?.identityMode === 'oc') && store.mutedGreenlightNames[name] !== true) {
 store.mutedGreenlightNames[name] = true;
 changed = true;
@@ -31048,16 +31095,27 @@ const qualifier = /[（(]([^）)]+)[）)]/.exec(name);
 if (qualifier && RE_SKIN_PAREN_GLOBAL.test(qualifier[1])) return true;
 return /(?:^|[_ (])(?:swimsuit|bikini|kimono|yukata|leotard|cardigan|armou?r|dress|uniform|costume|outfit|attire|lingerie|pajamas|cheongsam)(?=$|[_ )])/i.test(tag);
 }
-function matchesTraits(trait,{genderMask,hairMask}) {
-return (!genderMask || (trait & 3) === genderMask || (genderMask === 3 && (trait & 3) !== 0)) &&
-(!hairMask || (trait & hairMask & HAIR_MASK) !== 0);
+function matchesTraits(trait,{genderMask,hairMask,eyeMask,strict = cfg.wardrobeStrictHairEye !== false}) {
+const wantG = genderMask & 3;
+const wantH = hairMask & HAIR_MASK;
+const wantE = eyeMask & EYE_MASK;
+if (wantG && (trait & 3) !== wantG && !(wantG === 3 && (trait & 3) !== 0)) return false;
+if (wantH) {
+const actualH = trait & HAIR_MASK;
+if (strict ? actualH !== wantH :(actualH & wantH) === 0) return false;
+}
+if (wantE) {
+const actualE = trait & EYE_MASK;
+if (strict ? actualE !== wantE :false) return false;
+}
+return true;
 }
 function skinMismatch(role,hints) {
 return role.castStatus === 'bound' && [role.castingPrimaryCid,role.castingSecondaryCid].some(cid =>
 cid && idToIdx.has(cid) && !matchesTraits(traitAt(idToIdx.get(cid)),hints));
 }
 function pickIndices(store,options = {},limit = clampInt(options.limit,8,12,10)) {
-const {seedKey = '',rerollNonce = 0,eyeMask = 0,
+const {seedKey = '',rerollNonce = 0,eyeMask = 0,hairLength = '',
 greenlightHits = recentHits(store.chatKey),minPosts = cfg.wardrobeMinPosts} = options;
 const {usedCids,activeCanonWorkTags} = buildCastingExclusionSets(store,greenlightHits);
 const avoid = new Set([...recentCastLru,...(options.previousCids || [])]);
@@ -31068,7 +31126,7 @@ const random = () => {
 state = (Math.imul(state,1664525) + 1013904223) >>> 0;
 return state / 4294967296;
 };
-const pools = Array.from({length:4},() => ({seen:0,picks:[]}));
+const pools = Array.from({length:8},() => ({seen:0,picks:[]}));
 for (let i = 0;i < records.length;i++) {
 if (threshold && postsAt(i) < threshold) continue;
 const trait = traitAt(i);
@@ -31077,7 +31135,9 @@ const cid = recordIds[i];
 if (!cid || usedCids.has(cid) || options.excluded?.has(cid) || activeCanonWorkTags.has(workAt(i)) || idToIdx.get(cid) !== i) continue;
 if (costumeVariant(records[i][0],records[i][6] || cid)) continue;
 const e = !eyeMask || (trait & eyeMask & EYE_MASK);
-const rank = (e ? 2 :0) + (avoid.has(cid) ? 0 :1);
+const hotText = records[i][3] || contentCache.get(i) || '';
+const lenMatch = !hairLength || !hotText || hairLengthOf(hotText) === hairLength;
+const rank = (e ? 4 :0) + (lenMatch ? 2 :0) + (avoid.has(cid) ? 0 :1);
 const pool = pools[rank];
 pool.seen++;
 if (pool.picks.length < limit) pool.picks.push(i);
@@ -31095,7 +31155,7 @@ const j = Math.floor(random() * (k + 1));
 }
 picks.push(...part.slice(0,limit - picks.length));
 }
-return {eligible:pools[3].seen,picks};
+return {eligible:pools[7].seen + pools[5].seen,picks};
 }
 const threshold = recordPosts?.length && minPosts > 0 ? minPosts :0;
 const pool = draw(threshold);
@@ -31164,20 +31224,32 @@ return '#' + code + ' | 0.8::' + skin.ctag + ', ' + skin.wtag + '::, ' + skin.st
 }
 async function sample(store,options,limit) {
 const version = indexVersion;
-const pickedIndices = pickIndices(store,options,limit);
+const targetLimit = limit !== undefined ? limit :clampInt(options.limit,8,12,10);
+const wantLen = options.hairLength || '';
+const fetchLimit = wantLen ? Math.min(24,Math.max(targetLimit * 3,18)) :limit;
+const pickedIndices = pickIndices(store,options,fetchLimit);
 if (!pickedIndices.length) return [];
 const content = await fetchCharContentsByIndices(pickedIndices);
 if (isDestroyed || indexVersion !== version) return [];
-const result = [];
+const raw = [];
 for (const i of pickedIndices) {
-const skin = describeSkin(i,content.get(i),options.keepSkinTraits);
+const text = content.get(i);
+const skin = describeSkin(i,text,options.keepSkinTraits);
 if (!skin.ctag || !skin.wtag || costumeVariant('',skin.ctag)) continue;
-const actual = extractCharTraits(content.get(i));
-if (!matchesTraits((actual & 3 || skin.trait & 3) | (actual & HAIR_MASK || skin.trait & HAIR_MASK),options)) continue;
-const code = 'C' + String(result.length + 1).padStart(2,'0');
-result.push({...skin,code,line:formatCandidateLine(code,skin)});
+const actual = extractCharTraits(text);
+const verified = (actual & 3 || skin.trait & 3) | (actual & HAIR_MASK || skin.trait & HAIR_MASK) | (actual & EYE_MASK || skin.trait & EYE_MASK);
+if (!matchesTraits(verified,options)) continue;
+const len = hairLengthOf(text);
+const lenScore = wantLen ? (len === wantLen ? 2 :(!len ? 1 :0)) :0;
+raw.push({skin:{...skin,hairLength:len},lenScore});
 }
-return result;
+if (wantLen && raw.length > 1) {
+raw.sort((a,b) => b.lenScore - a.lenScore);
+}
+return raw.slice(0,targetLimit).map(({skin},idx) => {
+const code = 'C' + String(idx + 1).padStart(2,'0');
+return {...skin,code,line:formatCandidateLine(code,skin)};
+});
 }
 function sampleCastingCandidates(options = {}) {
 return serial(async () => {
@@ -31195,7 +31267,7 @@ if (role.castStatus === 'canon') canon.add(role.boundCanonCid);
 for (const cid of [role.castingPrimaryCid,role.castingSecondaryCid]) if (cid) bound.set(cid,name);
 }
 for (const hit of recentHits(chatKey)) if (!isMuted(store,hit)) canon.add(hit.cid);
-const hints = {genderMask:genderMaskOf(gender),hairMask};
+const hints = {genderMask:genderMaskOf(gender),hairMask,strict:false};
 const q = String(query).trim().toLowerCase();
 const size = clampInt(pageSize,1,200,30),offset = (clampInt(page,1,Number.MAX_SAFE_INTEGER,1) - 1) * size;
 const items = [];
@@ -31233,6 +31305,7 @@ greenlightHits:reserved,seedKey:name,rerollNonce:++role.rerollNonce,
 genderMask:hints.genderMask || (trait & 3),
 hairMask:hints.hairMask || (trait & HAIR_MASK),
 eyeMask:hints.eyeMask || (trait & EYE_MASK),
+hairLength:resolveRoleHairLength(role,dna?.[name],''),
 },1);
 role.castingPrimaryCid = recordIds[next] || '';
 role.skinSource = 'auto';
@@ -31309,14 +31382,15 @@ const groups = new Map(),candidates = {},rules = {},excluded = new Set();
 for (const name of pending) {
 const role = store.roles[name];
 const hints = auditionHints(name,role,dna?.[name],text);
+const hairLength = resolveRoleHairLength(role,dna?.[name],text);
 const keepSkinTraits = Boolean(role?.keepSkinTraits);
-const key = [hints.genderMask,hints.hairMask,hints.eyeMask,keepSkinTraits].join('/');
-if (!groups.has(key)) groups.set(key,{hints,keepSkinTraits,names:[]});
+const key = [hints.genderMask,hints.hairMask,hints.eyeMask,hairLength,keepSkinTraits].join('/');
+if (!groups.has(key)) groups.set(key,{hints:{...hints,hairLength},keepSkinTraits,names:[]});
 groups.get(key).names.push(name);
 rules[name] = '';
 }
 if (!pending.length) groups.set('manual',{names:[],hints:{}});
-const specificity = g => Number(!!g.hints.genderMask) + Number(!!g.hints.hairMask);
+const specificity = g => Number(!!g.hints.genderMask) + Number(!!g.hints.hairMask) + Number(!!g.hints.eyeMask);
 const ordered = [...groups.values()].sort((a,b) => specificity(b) - specificity(a));
 let remaining = 10;
 lines.push('【🎬新角色纯骨相试镜池】每位未登记原创仅从自己的候选中选 1 位，回传 @cast|角色名|C编号，不合适填 none。');
@@ -31627,7 +31701,7 @@ return loadChatStore(chatKey);
 }
 return {
 getConfig,updateConfig,createRole,createChatStore,loadChatStore,saveChatStore,onChatChanged,closeDb,getRecentCastLru,
-captureCandidateMap,captureCandidateRules,setRoleCanonicalCid,bindRoleSkin,resolveBoundCanonHits,eyeMaskOf,getRoleTraitHints,
+captureCandidateMap,captureCandidateRules,setRoleCanonicalCid,bindRoleSkin,resolveBoundCanonHits,eyeMaskOf,hairLengthOf,resolveRoleHairLength,getRoleTraitHints,
 readDnaLibrary,dnaForm,dnaHasFanworkIp,auditionHints,matchesTraits,skinMismatch,recentText,
 buildCastingExclusionSets,evictCollidingOcSkinsWhenCanonArrives,filterGreenlightHits,
 sampleCastingCandidates,queryCastingCatalog,readChatu8DnaRecords,computeCoarseGarmentHash,
@@ -31657,15 +31731,20 @@ let crewText = '';
 let crewMessage = '';
 let crewRequest = 0,pickerRequest = 0;
 const chatKey = () => Chatu8SnsStore.getCurrentChatKey();
+const HAIR_LEN_LABELS = {short:'短发',medium:'中长发',long:'长发'};
 function traitLabel(hints) {
 const labels = [hints.genderMask === 1 ? '女' :hints.genderMask === 2 ? '男' :'性别未识别'];
 const colors = (bits,mask,names) => bits.flatMap(([bit],i) => (mask & bit) ? [names[i]] :[]).join(' / ');
 labels.push(colors(HAIR_BITS,hints.hairMask,HAIR_LABELS) || '发色未识别');
+if (hints.hairLength && HAIR_LEN_LABELS[hints.hairLength]) labels.push(HAIR_LEN_LABELS[hints.hairLength]);
 if (hints.eyeMask) labels.push(colors(EYE_BITS,hints.eyeMask,EYE_LABELS));
 return labels.join(' · ');
 }
 function roleHints(name,role,dna) {
-return WardrobeCasting.auditionHints(name,role,dna,crewText);
+return {
+...WardrobeCasting.auditionHints(name,role,dna,crewText),
+hairLength:WardrobeCasting.resolveRoleHairLength(role,dna,crewText),
+};
 }
 let crewExpanded = new Set();
 let editingSlot = null;
@@ -31984,6 +32063,7 @@ crewDlg.innerHTML = `<section class="fg-dir-dialog fg-wd-dialog-box">
               <button type="button" data-wd-act="cfg-bool" data-wd-key="wardrobeAutoAudition" aria-pressed="${Boolean(wCfg.wardrobeAutoAudition)}">自动试镜</button>
               <button type="button" data-wd-act="cfg-bool" data-wd-key="wardrobeLockBaseWhenNoDna" aria-pressed="${Boolean(wCfg.wardrobeLockBaseWhenNoDna)}">无DNA锁首套原装</button>
               <button type="button" data-wd-act="cfg-bool" data-wd-key="wardrobeProtectCanonOutfit" aria-pressed="${Boolean(wCfg.wardrobeProtectCanonOutfit)}">真同人原装保护</button>
+              <button type="button" data-wd-act="cfg-bool" data-wd-key="wardrobeStrictHairEye" aria-pressed="${Boolean(wCfg.wardrobeStrictHairEye)}" title="开启后仅匹配与档案库发色和瞳色完全一致的候选角色，绝不用异瞳或双色发凑数">严格发瞳一致</button>
               <label class="fg-wd-minposts">热度门槛
                 <select id="fg_wd_min_posts">
                   ${[0,50,100,300].map(v => `<option value="${v}"${wCfg.wardrobeMinPosts === v ? ' selected' :''}>${v === 0 ? '不限(0)' :'≥ ' + v}</option>`).join('')}
@@ -32326,19 +32406,20 @@ return `<div class="fg-wd-cand">
                 <strong>${escapeHtml(s.code)} · ${escapeHtml(cName)}</strong>
                 <span class="fg-wd-chip-soft">${escapeHtml(wLbl)}${s.posts ? ' · 热度 ' + s.posts :''}</span>
               </div>
-              <div class="fg-wd-traits">${escapeHtml(traitLabel({genderMask:s.trait & 3,hairMask:s.trait,eyeMask:s.trait}))}</div>
+              <div class="fg-wd-traits">${escapeHtml(traitLabel({genderMask:s.trait & 3,hairMask:s.trait,eyeMask:s.trait,hairLength:s.hairLength}))}</div>
               <div class="fg-wd-cand-meta">${escapeHtml(s.ctag)} · ${escapeHtml(s.description)}</div>
               <div class="fg-wd-cand-acts">
                 <button type="button" data-wp-act="pick-primary" data-wp-cid="${escapeHtml(s.cid)}" aria-pressed="${isPrim}">选为主皮套</button>
                 <button type="button" data-wp-act="pick-secondary" data-wp-cid="${escapeHtml(s.cid)}" aria-pressed="${isSec}">+ 0.45 混血副皮套</button>
               </div>
             </div>`;
-}).join('') :'<div class="fg-wd-empty">没有符合条件的候选。请检查图鉴角色库、性别与发色，也可以切换至全库手选。</div>');
+}).join('') :`<div class="fg-wd-empty">${WardrobeCasting.getConfig().wardrobeStrictHairEye ? '严格发色+瞳色完全一致条件下没有可用候选。可去剧组顶栏关闭「严格发瞳一致」放宽，或切去全库手选。' :'没有符合条件的候选。请检查图鉴角色库、性别与发色，也可以切换至全库手选。'}</div>`);
 bodyHtml = `<div class="fg-wd-toolbar">
           <div class="fg-wd-toggles">
             <button type="button" data-wp-act="reroll"${pickerState.loading ? ' disabled' :''}>🎲 换一批</button>
             <button type="button" data-wp-act="toggle-keep-traits" aria-pressed="${Boolean(role.keepSkinTraits)}" title="保留该皮套原本的兽耳/光环/眼镜/翅膀等标志特征">✨ 保留皮套特征</button>
             <button type="button" data-wp-act="set-native" aria-pressed="${role.castStatus === 'native_bo'}">🎨 原生画风(不套皮)</button>
+            ${WardrobeCasting.getConfig().wardrobeStrictHairEye ? '<span class="fg-dir-badge">🎯 严格发瞳一致</span>' :''}
           </div>
           ${role.castingSecondaryCid ? '<button type="button" data-wp-act="clear-secondary">清除副皮套</button>' :''}
         </div>

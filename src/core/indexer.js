@@ -337,6 +337,7 @@
     const __biT0 = performance.now();
     // 递增索引版本号并先作废旧 Worker，杜绝索引切换期间挂起请求返回旧索引命中
     indexVersion++;
+    contentCache.clear();
     terminateScanWorker();
     lastLoadedPackRef = pack;
     packMeta = {

@@ -6,7 +6,7 @@
   "js": "dist/st-extension.js",
   "css": "dist/st-extension.css",
   "author": "oju706",
-  "version": "6.8.3",
+  "version": "6.8.4",
   "homePage": "https://github.com/oju706/fanwork-atlas-script",
   "auto_update": true
 }

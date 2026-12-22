@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.8.3';
+  const SCRIPT_VERSION = '6.8.4';
   const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
   const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
   const topWin = (() => {
@@ -125,6 +125,7 @@
     wardrobeAutoAudition: true,
     wardrobeLockBaseWhenNoDna: true,
     wardrobeProtectCanonOutfit: true,
+    wardrobeStrictHairEye: true,
     wardrobeMinPosts: 50,
     folioAutoVelvet: true,    // 福利/NSFW 提示词默认手札自动套用绯夜丝绒蕾丝主题
   };
@@ -166,6 +167,7 @@
         wardrobeAutoAudition: parsed.wardrobeAutoAudition !== false,
         wardrobeLockBaseWhenNoDna: parsed.wardrobeLockBaseWhenNoDna !== false,
         wardrobeProtectCanonOutfit: parsed.wardrobeProtectCanonOutfit !== false,
+        wardrobeStrictHairEye: parsed.wardrobeStrictHairEye !== false,
         wardrobeMinPosts: [0, 50, 100, 300].includes(parsed.wardrobeMinPosts) ? parsed.wardrobeMinPosts : DEFAULT_CFG.wardrobeMinPosts,
         folioAutoVelvet: parsed.folioAutoVelvet !== false,
         baibaiRelayMode: ['off', 'outlet', 'inject'].includes(parsed.baibaiRelayMode) ? parsed.baibaiRelayMode : 'off',

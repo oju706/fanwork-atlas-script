@@ -24,16 +24,21 @@
     let crewRequest = 0, pickerRequest = 0;
     const chatKey = () => Chatu8SnsStore.getCurrentChatKey();
 
+    const HAIR_LEN_LABELS = { short: '短发', medium: '中长发', long: '长发' };
     function traitLabel(hints) {
       const labels = [hints.genderMask === 1 ? '女' : hints.genderMask === 2 ? '男' : '性别未识别'];
       const colors = (bits, mask, names) => bits.flatMap(([bit], i) => (mask & bit) ? [names[i]] : []).join(' / ');
       labels.push(colors(HAIR_BITS, hints.hairMask, HAIR_LABELS) || '发色未识别');
+      if (hints.hairLength && HAIR_LEN_LABELS[hints.hairLength]) labels.push(HAIR_LEN_LABELS[hints.hairLength]);
       if (hints.eyeMask) labels.push(colors(EYE_BITS, hints.eyeMask, EYE_LABELS));
       return labels.join(' · ');
     }
 
     function roleHints(name, role, dna) {
-      return WardrobeCasting.auditionHints(name, role, dna, crewText);
+      return {
+        ...WardrobeCasting.auditionHints(name, role, dna, crewText),
+        hairLength: WardrobeCasting.resolveRoleHairLength(role, dna, crewText),
+      };
     }
     let crewExpanded = new Set();
     let editingSlot = null; // { roleName, slot }
@@ -370,6 +375,7 @@
               <button type="button" data-wd-act="cfg-bool" data-wd-key="wardrobeAutoAudition" aria-pressed="${Boolean(wCfg.wardrobeAutoAudition)}">自动试镜</button>
               <button type="button" data-wd-act="cfg-bool" data-wd-key="wardrobeLockBaseWhenNoDna" aria-pressed="${Boolean(wCfg.wardrobeLockBaseWhenNoDna)}">无DNA锁首套原装</button>
               <button type="button" data-wd-act="cfg-bool" data-wd-key="wardrobeProtectCanonOutfit" aria-pressed="${Boolean(wCfg.wardrobeProtectCanonOutfit)}">真同人原装保护</button>
+              <button type="button" data-wd-act="cfg-bool" data-wd-key="wardrobeStrictHairEye" aria-pressed="${Boolean(wCfg.wardrobeStrictHairEye)}" title="开启后仅匹配与档案库发色和瞳色完全一致的候选角色，绝不用异瞳或双色发凑数">严格发瞳一致</button>
               <label class="fg-wd-minposts">热度门槛
                 <select id="fg_wd_min_posts">
                   ${[0, 50, 100, 300].map(v => `<option value="${v}"${wCfg.wardrobeMinPosts === v ? ' selected' : ''}>${v === 0 ? '不限(0)' : '≥ ' + v}</option>`).join('')}
@@ -723,20 +729,21 @@
                 <strong>${escapeHtml(s.code)} · ${escapeHtml(cName)}</strong>
                 <span class="fg-wd-chip-soft">${escapeHtml(wLbl)}${s.posts ? ' · 热度 ' + s.posts : ''}</span>
               </div>
-              <div class="fg-wd-traits">${escapeHtml(traitLabel({ genderMask: s.trait & 3, hairMask: s.trait, eyeMask: s.trait }))}</div>
+              <div class="fg-wd-traits">${escapeHtml(traitLabel({ genderMask: s.trait & 3, hairMask: s.trait, eyeMask: s.trait, hairLength: s.hairLength }))}</div>
               <div class="fg-wd-cand-meta">${escapeHtml(s.ctag)} · ${escapeHtml(s.description)}</div>
               <div class="fg-wd-cand-acts">
                 <button type="button" data-wp-act="pick-primary" data-wp-cid="${escapeHtml(s.cid)}" aria-pressed="${isPrim}">选为主皮套</button>
                 <button type="button" data-wp-act="pick-secondary" data-wp-cid="${escapeHtml(s.cid)}" aria-pressed="${isSec}">+ 0.45 混血副皮套</button>
               </div>
             </div>`;
-          }).join('') : '<div class="fg-wd-empty">没有符合条件的候选。请检查图鉴角色库、性别与发色，也可以切换至全库手选。</div>');
+          }).join('') : `<div class="fg-wd-empty">${WardrobeCasting.getConfig().wardrobeStrictHairEye ? '严格发色+瞳色完全一致条件下没有可用候选。可去剧组顶栏关闭「严格发瞳一致」放宽，或切去全库手选。' : '没有符合条件的候选。请检查图鉴角色库、性别与发色，也可以切换至全库手选。'}</div>`);
 
         bodyHtml = `<div class="fg-wd-toolbar">
           <div class="fg-wd-toggles">
             <button type="button" data-wp-act="reroll"${pickerState.loading ? ' disabled' : ''}>🎲 换一批</button>
             <button type="button" data-wp-act="toggle-keep-traits" aria-pressed="${Boolean(role.keepSkinTraits)}" title="保留该皮套原本的兽耳/光环/眼镜/翅膀等标志特征">✨ 保留皮套特征</button>
             <button type="button" data-wp-act="set-native" aria-pressed="${role.castStatus === 'native_bo'}">🎨 原生画风(不套皮)</button>
+            ${WardrobeCasting.getConfig().wardrobeStrictHairEye ? '<span class="fg-dir-badge">🎯 严格发瞳一致</span>' : ''}
           </div>
           ${role.castingSecondaryCid ? '<button type="button" data-wp-act="clear-secondary">清除副皮套</button>' : ''}
         </div>

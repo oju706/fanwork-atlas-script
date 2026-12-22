@@ -657,7 +657,7 @@ test('无 IDB 回退存档可跨实例恢复，禁用自动试镜后只响应手
   atlas.buildIndex(pack());
   const daily = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '{小葵}「你好」' });
   assert.deepEqual(W.getConfig(), {
-    wardrobeAutoAudition: false, wardrobeLockBaseWhenNoDna: false, wardrobeProtectCanonOutfit: true, wardrobeMinPosts: 50,
+    wardrobeAutoAudition: false, wardrobeLockBaseWhenNoDna: false, wardrobeProtectCanonOutfit: true, wardrobeStrictHairEye: true, wardrobeMinPosts: 50,
   });
   assert.throws(() => W.updateConfig({ wardrobeMinPosts: 25 }), /无效/);
   assert.equal(W.updateConfig({ wardrobeMinPosts: 0, wardrobeByChat: { forbidden: true } }).wardrobeMinPosts, 0);
@@ -920,8 +920,12 @@ test('已知性别和发色不接受冲突、未知、男女混合或过期索�
   const hints = W.getRoleTraitHints(null, { '性别/年龄': '女／25', 头部DNA: '发色{purple hair}; 发色细节{blue hair}; 瞳色{red eyes}' });
   assert.deepEqual(hints, { genderMask: 1, hairMask: 1 << 9, eyeMask: 1 << 16 });
   await W.bindRoleSkin('另一个存档', { primaryCid: 'cid_21' }, 'B');
-  const samples = await W.sampleCastingCandidates({ chatKey: key, ...hints });
-  assert.deepEqual(samples.map(s => s.cid), ['cid_21']);
+  // 严格发瞳一致开启时，蓝瞳 cid_21 不得匹配红瞳档案；瞳色一致(蓝瞳)才放行，关闭严格开关后允许宽松回退。
+  assert.deepEqual(await W.sampleCastingCandidates({ chatKey: key, ...hints }), []);
+  const exactSamples = await W.sampleCastingCandidates({ chatKey: key, ...hints, eyeMask: 1 << 14 });
+  assert.deepEqual(exactSamples.map(s => s.cid), ['cid_21']);
+  const looseSamples = await W.sampleCastingCandidates({ chatKey: key, ...hints, strict: false });
+  assert.deepEqual(looseSamples.map(s => s.cid), ['cid_21']);
   assert.deepEqual(await W.sampleCastingCandidates({ ...hints, hairMask: 1 << 5 }), []);
   assert.equal((await W.queryCastingCatalog({ gender: '女' })).items.some(i => i.cid === 'cid_18'), false);
   assert.deepEqual(W.getRoleTraitHints(null, {
@@ -1075,4 +1079,91 @@ test('旧档错配保留衣柜并暂停锁定，自动绑定随档案重选，�
   await W.bindRoleSkin('林夏', { primaryCid: 'cid_2' });
   assert.equal((await W.parseAndApplyWardrobeSave(saveXml('@cast|林夏|none'))).applied, false);
   assert.match((await sync()).entryText, /皮套已锁定.*actor_2,/);
+});
+
+test('v6.8.4 严格发瞳一致：同角色档案库发色与瞳色完全相同才进入候选池，异瞳/双色发/旧皮套/异瞳重名全链路拦截', async t => {
+  const { atlas, W, key, ctx } = fixture(t);
+  atlas.buildIndex({
+    volumes: ['严格发瞳'], version: 'v684-strict', outfits: [],
+    records: [
+      ['白鹭', ['白鹭'], [], '角色的tag是bailu_blue_eye，作品名是w_0。角色的外貌tag是silver_hair, blue_eyes。角色性别：女。', 0, 0, 'bailu_blue_eye', 'w_0', 'cid_blue_eye'],
+      ['精准1', ['精准1'], [], '角色的tag是exact_1，作品名是w_1。角色的外貌tag是silver_hair, red_eyes。角色性别：女。', 0, 0, 'exact_1', 'w_1', 'cid_exact_1'],
+      ['精准2', ['精准2'], [], '角色的tag是exact_2，作品名是w_2。角色的外貌tag是white_hair, crimson_eyes。角色性别：女。', 0, 0, 'exact_2', 'w_2', 'cid_exact_2'],
+      ['双色发', ['双色发'], [], '角色的tag是two_hair，作品名是w_3。角色的外貌tag是silver_hair, pink_hair, red_eyes。角色性别：女。', 0, 0, 'two_hair', 'w_3', 'cid_two_hair'],
+      ['异色瞳角色', ['异色瞳角色'], [], '角色的tag是hetero_1，作品名是w_4。角色的外貌tag是black_hair, heterochromia。角色性别：女。', 0, 0, 'hetero_1', 'w_4', 'cid_hetero_1'],
+      ['过时索引', ['过时索引'], [], '角色的tag是stale_eye，作品名是w_5。角色的外貌tag是silver_hair, green_eyes。角色性别：女。', 0, 0, 'stale_eye', 'w_5', 'cid_stale', 1 | (1 << 5) | (1 << 16)],
+    ],
+  });
+
+  ctx.extensionSettings['st-chatu8-dna'] = {
+    followMode: 'chat',
+    records: {
+      'actor.png::A': {
+        entries: {
+          '白鹭·日常[当前]': {
+            姓名: '白鹭·日常[当前]', 同人标签: '无', '性别/年龄': '女/18',
+            头部DNA: '发色{silver hair}; 发色细节{none}; 瞳色{red eyes}; 特殊瞳孔/巩膜{none};',
+          },
+          夜鸦: {
+            姓名: '夜鸦', 同人标签: '无', '性别/年龄': '女/20',
+            头部DNA: '发色{black hair}; 瞳色{none}; 特殊瞳孔/巩膜{heterochromia};',
+          },
+        },
+      },
+    },
+  };
+
+  const dna = W.readChatu8DnaRecords(ctx);
+  // 1) 同名绿灯撞车：白鹭(同人库银发蓝瞳) vs 档案库(银发红瞳) -> 瞳色冲突自动在本聊天静音
+  const filtered = await W.filterGreenlightHits(key, [
+    { idx: 0, name: '白鹭', cid: 'cid_blue_eye', wtag: 'w_0', matchedKeys: ['白鹭'] },
+  ], dna);
+  assert.equal(filtered.hits.length, 0);
+  assert.equal(filtered.mutedHits.length, 1);
+
+  // 2) 严格发瞳一致：仅返回银/白发 + 红瞳且非双色发、且正文二次复检通过的 cid_exact_1 / cid_exact_2
+  const hints = W.getRoleTraitHints(null, dna['白鹭·日常']);
+  assert.deepEqual(hints, { genderMask: 1, hairMask: 1 << 5, eyeMask: 1 << 16 });
+  const strictPicks = await W.sampleCastingCandidates({ chatKey: key, seedKey: '白鹭', ...hints });
+  assert.deepEqual(strictPicks.map(p => p.cid).sort(), ['cid_exact_1', 'cid_exact_2']);
+
+  // 3) 特殊瞳孔/巩膜{heterochromia} 精确匹配异色瞳角色
+  const heteroHints = W.getRoleTraitHints(null, dna.夜鸦);
+  assert.deepEqual(heteroHints, { genderMask: 1, hairMask: 1 << 2, eyeMask: 1 << 24 });
+  const heteroPicks = await W.sampleCastingCandidates({ chatKey: key, seedKey: '夜鸦', ...heteroHints });
+  assert.deepEqual(heteroPicks.map(p => p.cid), ['cid_hetero_1']);
+
+  // 4) 已绑定的蓝瞳旧皮套遇到红瞳档案时触发 skinMismatch，自动保留衣柜并暂停错误皮套
+  const store = W.createChatStore(key);
+  store.roles['白鹭·日常'] = W.createRole({ castStatus: 'bound', castingPrimaryCid: 'cid_blue_eye', basePrompt: 'white dress' });
+  await W.saveChatStore(store);
+  const relay = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '白鹭走出大门。', dnaRecords: dna });
+  assert.doesNotMatch(relay.entryText, /皮套已锁定/);
+  assert.equal((await W.loadChatStore(key)).roles['白鹭·日常'].basePrompt, 'white dress');
+
+  // 5) 手动关闭严格开关后允许放宽到同发色异瞳
+  W.updateConfig({ wardrobeStrictHairEye: false });
+  const loosePicks = await W.sampleCastingCandidates({ chatKey: key, seedKey: '白鹭', ...hints });
+  assert.ok(loosePicks.some(p => p.cid === 'cid_blue_eye' || p.cid === 'cid_two_hair'));
+
+  // 6) 头发长度尽量匹配：同为银发红瞳，长发档案优先把长发候选排最前，同时短发候选仍作为保底留存不空池
+  W.updateConfig({ wardrobeStrictHairEye: true });
+  atlas.buildIndex({
+    volumes: ['发长优先'], version: 'v684-len', outfits: [],
+    records: [
+      ['短发银红1', ['短发银红1'], [], '角色的tag是short_1，作品名是wl_1。角色的外貌tag是silver_hair, short_hair, red_eyes。角色性别：女。', 0, 0, 'short_1', 'wl_1', 'cid_short_1'],
+      ['短发银红2', ['短发银红2'], [], '角色的tag是short_2，作品名是wl_2。角色的外貌tag是silver_hair, bob_cut, red_eyes。角色性别：女。', 0, 0, 'short_2', 'wl_2', 'cid_short_2'],
+      ['长发银红1', ['长发银红1'], [], '角色的tag是long_1，作品名是wl_3。角色的外貌tag是silver_hair, long_hair, red_eyes。角色性别：女。', 0, 0, 'long_1', 'wl_3', 'cid_long_1'],
+      ['及腰银红2', ['及腰银红2'], [], '角色的tag是long_2，作品名是wl_4。角色的外貌tag是silver_hair, very_long_hair, red_eyes。角色性别：女。', 0, 0, 'long_2', 'wl_4', 'cid_long_2'],
+    ],
+  });
+  const longDna = { '性别/年龄': '女/18', 头部DNA: '发色{silver hair}; 主发型{waist-length hair, straight hair}; 瞳色{red eyes}; 当前发型{same as initial};' };
+  const shortDna = { '性别/年龄': '女/18', 头部DNA: '发色{silver hair}; 主发型{waist-length hair}; 瞳色{red eyes}; 当前发型{short hair, bob cut};' };
+  assert.equal(W.resolveRoleHairLength(null, longDna), 'long');
+  assert.equal(W.resolveRoleHairLength(null, shortDna), 'short');
+  const longOrder = await W.sampleCastingCandidates({ chatKey: key, seedKey: '长发测', ...W.getRoleTraitHints(null, longDna), hairLength: W.resolveRoleHairLength(null, longDna) });
+  assert.deepEqual(longOrder.slice(0, 2).map(p => p.cid).sort(), ['cid_long_1', 'cid_long_2']);
+  assert.equal(longOrder.length, 4, '头发长度是尽量匹配：长发排最前，其余同发瞳短发保底不丢');
+  const shortOrder = await W.sampleCastingCandidates({ chatKey: key, seedKey: '短发测', ...W.getRoleTraitHints(null, shortDna), hairLength: W.resolveRoleHairLength(null, shortDna) });
+  assert.deepEqual(shortOrder.slice(0, 2).map(p => p.cid).sort(), ['cid_short_1', 'cid_short_2']);
 });

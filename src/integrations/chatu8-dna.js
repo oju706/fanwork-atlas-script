@@ -60,6 +60,47 @@
       return bits;
     }
 
+    function hairLengthOf(value) {
+      const s = String(value || '').normalize('NFKC').toLowerCase().replace(/_/g, ' ');
+      if (!s) return '';
+      if (/\b(?:very short|short|pixie|buzz|bob)(?:[\s-]+(?:hair|cut))\b/.test(s) || /(?:极短|超短|齐耳|寸头|波波头|短[发髮])/.test(s)) return 'short';
+      if (/\b(?:medium|shoulder[\s-]+length)(?:[\s-]+hair)?\b/.test(s) || /(?:中长[发髮]|齐肩|及肩|过肩|中[发髮])/.test(s)) return 'medium';
+      if (/\b(?:absurdly long|very long|long|waist[\s-]+length|hip[\s-]+length|knee[\s-]+length|floor[\s-]+length)(?:[\s-]+hair)?\b/.test(s) || /(?:黑长直|及腰|及臀|及膝|长直|长卷|披肩长|长[发髮])/.test(s)) return 'long';
+      return '';
+    }
+
+    function dnaHairLength(rec) {
+      if (!rec || typeof rec !== 'object') return '';
+      const head = rec['头部DNA'] || rec['头部dna'] || rec.head_dna || rec.headDNA || '';
+      const pickBrace = (src, re) => {
+        if (!src) return '';
+        if (typeof src === 'object') {
+          for (const k of Object.keys(src)) if (re.test(k)) return String(src[k] || '').trim();
+          return '';
+        }
+        return String(src).match(new RegExp(`(?:${re.source})\\s*[:：]?\\s*[{｛]([^}｝]*)`, 'i'))?.[1]?.trim() || '';
+      };
+      const curStyle = pickBrace(head, /当前发型/);
+      if (curStyle && !/^(?:same as initial|同初始|初始|none|无)$/i.test(curStyle)) {
+        const curLen = hairLengthOf(curStyle);
+        if (curLen) return curLen;
+      }
+      const mainStyle = pickBrace(head, /主发型|发长/);
+      if (mainStyle) {
+        const mainLen = hairLengthOf(mainStyle);
+        if (mainLen) return mainLen;
+      }
+      for (const src of [rec['上半身外貌串'], rec.upper_appearance_prompt, rec['外貌特征'], rec['核心DNA'], rec.core_dna, head]) {
+        const len = hairLengthOf(src);
+        if (len) return len;
+      }
+      return '';
+    }
+
+    function resolveRoleHairLength(role = null, dna = null, text = '') {
+      return hairLengthOf(role?.hairHint) || dnaHairLength(dna) || hairLengthOf(text);
+    }
+
     function dnaAliases(rec) {
       if (!rec || typeof rec !== 'object') return [];
       const raw = rec['别称'] || rec['别名'] || rec.aliases || rec.alias || '';
@@ -85,7 +126,12 @@
         appearance.match(/女性|男性|少女|少年|女孩|男孩|女子|男子/)?.[0]].map(genderMaskOf).find(Boolean) || 0;
       // 新模板的 发色{…}、瞳色{…} 独立取值，不能把发色细节、饰品或历史核心 DNA 混入主色。
       const hair = src => src['发色'] || String(src).match(/发色\s*[:：]?\s*[{｛]([^}｝]*)/)?.[1];
-      const eye = src => src['瞳色'] || src['眼色'] || String(src).match(/(?:瞳色|眼色)\s*[:：]?\s*[{｛]([^}｝]*)/)?.[1];
+      const eye = src => {
+        const pupil = src['特殊瞳孔/巩膜'] || String(src).match(/(?:特殊瞳孔\/巩膜|瞳孔)\s*[:：]?\s*[{｛]([^}｝]*)/)?.[1];
+        if (pupil && /heterochromia|异色|双色/i.test(pupil)) return 'heterochromia';
+        const val = src['瞳色'] || src['眼色'] || String(src).match(/(?:瞳色|眼色)\s*[:：]?\s*[{｛]([^}｝]*)/)?.[1];
+        return val && !/^(?:none|null|无|未知)$/i.test(String(val).trim()) ? val : '';
+      };
       const sources = [head, upper, look, core, rec['外貌串'], rec['上半身DNA']].filter(Boolean);
       const hairMask = hairMaskOf(rec['发色'] || rec.hairColor || rec.hair || rec.hairHint) ||
         sources.reduce((bits, src) => bits || hairMaskOf(hair(src)) || hairMaskOf(src), 0);
@@ -242,7 +288,7 @@
     }
 
     return {
-      HAIR_MASK, EYE_MASK, genderMaskOf, eyeMaskOf, dnaHasFanworkIp, dnaTraits, getRoleTraitHints,
+      HAIR_MASK, EYE_MASK, genderMaskOf, eyeMaskOf, hairLengthOf, resolveRoleHairLength, dnaHasFanworkIp, dnaTraits, getRoleTraitHints,
       dnaForm, dnaNameIndex, readDnaLibrary, readChatu8DnaRecords, mentionedDnaNames, computeCoarseGarmentHash, auditionHints,
     };
   }
