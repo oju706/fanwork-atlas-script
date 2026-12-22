@@ -829,6 +829,7 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 14px;
+  background-attachment: local;
   background-image:
     linear-gradient(90deg, transparent 23px, rgba(168, 78, 55, 0.22) 23px 24px, transparent 24px),
     repeating-linear-gradient(0deg, transparent 0 27px, rgba(128, 114, 96, 0.14) 27px 28px);

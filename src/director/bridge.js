@@ -235,6 +235,9 @@
       saveCfgDebounced();
       const nextPicked = pool[cfg.directorEggRotIdx];
       const res = commit(v, { kind: 'eggMode', value: nextPicked });
+      if (res.ok && typeof renderDirectorTab === 'function') {
+        try { renderDirectorTab(); } catch {}
+      }
       return res.ok ? nextPicked : null;
     }
     return { capture, commit, getPresetEggCount, rotateEggFrontendIfAuto };

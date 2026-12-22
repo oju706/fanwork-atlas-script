@@ -1,3 +1,8 @@
+# v6.7.1 深度体检回归补丁（轮抽实时刷新、信笺横线随滚与划选复制保护）
+
+- **自动轮抽换签实时刷新面板**（`src/director/bridge.js`）：`rotateEggFrontendIfAuto()` 自动换签写回预设后同步调用 `renderDirectorTab()`，即使预设面板保持打开，`轮抽中 · 当前签` 徽标也会立刻更新。
+- **信笺长文滚动与复制手感优化**（`src/integrations/chatu8-folio.css` / `chatu8-folio.js`）：为 `.zhj-sheet-essay.is-letter` 增加 `background-attachment: local`，长信笺上下滚动时横线纸纹与文字同步移动不错行；并在翻页 `pointerup` 增加选区保护，划选复制文字时不再误触翻页。
+
 # v6.7.0 手札外框与原画边缘自动吸色融合、150~350 字整页信笺版式、番外特典徽章与双核 17 全面适配
 
 - **手札第 2 页外框与原画融合重构 + 四边自动吸色自适应装裱**（`src/integrations/chatu8-folio.js` / `chatu8-folio.css`）：

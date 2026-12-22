@@ -332,6 +332,8 @@
               return;
             }
             if (Math.abs(dx) < 14 && Math.abs(dy) < 14) {
+              const selText = String(topWin?.getSelection?.()?.toString?.() || '').trim();
+              if (selText) return;
               const rect = stage.getBoundingClientRect?.();
               const relX = rect && rect.width ? ((e.clientX || 0) - rect.left) / rect.width : 0.6;
               if (relX < 0.30) setPage(Math.max(1, page - 1));
