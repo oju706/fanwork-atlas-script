@@ -273,9 +273,7 @@
               <div class="cov-foot"><span class="cov-hint">${coverHintText}</span>${stampBadge}</div>
             </div>`;
 
-        const artFootLeft = isDeco ? meta.stampL : (folioData.code ? `<span class="art-code">${escHtml(folioData.code)}</span>` : '<span></span>');
-        const artNavText = opts.onOpenOriginal ? `◂ 封面 · 点图看大图 · ${p3Short} ▸` : `◂ 封面 · ${p3Short} ▸`;
-        const artHtml = `<img class="art-img-full" src="${escHtml(curImgSrc)}" alt="${escHtml(folioData.title)}"/><div class="art-mount" aria-hidden="true"></div><div class="art-foot">${artFootLeft}<span class="art-nav-hint">${artNavText}</span></div>`;
+        const artHtml = `<img class="art-img-full" src="${escHtml(curImgSrc)}" alt="${escHtml(folioData.title)}"/><div class="art-mount" aria-hidden="true"></div>`;
 
         let essayHtml = '';
         if (isLetter) {

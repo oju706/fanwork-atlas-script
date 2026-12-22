@@ -183,6 +183,38 @@ test('v670_letter_protocol_storage_and_mixed_routing: 整页信笺解析/序列�
   assert.match(wrap.innerHTML, /zhj-sheet-essay is-letter/);
   assert.match(wrap.innerHTML, /letter-sign">银发少女/);
   assert.match(wrap.innerHTML, /art-mount/);
+  assert.doesNotMatch(wrap.innerHTML, /class="art-foot"/, 'v6.7.5 第2页原画底部不再叠加遮挡画面的文字签条');
+});
+
+test('v675_dual_core_18_and_pure_art_egg: 兼容 pri双核全体验18 识别(gen=18)与彩蛋手札/笔记去画内相框与短题', () => {
+  const atlas = loadAtlas();
+  const core = atlas.DirectorDualCore;
+
+  // 1. detectContainerGen 动态识别 18+ 及无数字回退 17
+  const v18Entry = `//* pri双核全体验18 *//\n{@setvar::手札内页版式::双格手札@}\n{@setvar::彩蛋互动形态::纯画作@}`;
+  assert.equal(core.detectContainerGen([], v18Entry), 18);
+  assert.equal(core.capabilities(18).v17, true);
+  assert.equal(core.capabilities(18).folioLayout, true);
+  assert.equal(core.capabilities(18).eggInteract, true);
+  assert.equal(core.detectContainerGen([], '{@setvar::手札内页版式::双格手札@}'), 17);
+
+  // 2. 校验彩蛋双格手札/整页笔记采用 pureArtBase（去画内 scrapbook 框与短题），番外推文原样保留
+  const eggDual = core.buildEggFrontendVars('双格手札', '开')['彩蛋形式与前端互动专规'];
+  assert.match(eggDual, /不套画内 `scrapbook` 手账\/丝绒相框/);
+  assert.match(eggDual, /严禁在画内签写手札短题或彩蛋标题/);
+  assert.doesNotMatch(eggDual, /画内底边仅签/);
+
+  const eggLetter = core.buildEggFrontendVars('整页笔记', '开')['彩蛋形式与前端互动专规'];
+  assert.match(eggLetter, /不套画内 `scrapbook` 手账\/丝绒相框/);
+  assert.match(eggLetter, /@p1\|60~120字第一段/);
+  assert.doesNotMatch(eggLetter, /画内底边仅签/);
+
+  const eggPure = core.buildEggFrontendVars('纯画作', '开')['彩蛋形式与前端互动专规'];
+  assert.match(eggPure, /否则不在画内写彩蛋标题 `Text:`/);
+
+  const eggSns = core.buildEggFrontendVars('番外推文', '开')['彩蛋形式与前端互动专规'];
+  assert.match(eggSns, /<sns_replies>/);
+  assert.match(eggSns, /chibi inset/);
 });
 
 test('v670_dual_core_17_real_preset_and_auto_rotate: 双核17 完整识别、手札3档版式、彩蛋5档互动及自动轮抽', async (t) => {

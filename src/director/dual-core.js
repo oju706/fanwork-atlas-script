@@ -246,6 +246,8 @@
     function buildEggFrontendVars(concreteEggMode, bubbleFlag = '开') {
       const isBubOn = bubbleFlag !== '关';
       const mode = CONCRETE_EGG_MODES.includes(concreteEggMode) ? concreteEggMode : '纯画作';
+      const pureArtBase =
+        '彩蛋第 2 页图片的 `<prompts>` 保持原版纯画作彩蛋形式不变：按抽到的绿灯内容或画面张力自由选用**单图、二格或多格漫画、分屏或媒介 UI**（单图用 `This is a single borderless full-page panel` 或常规单图写法；分格漫画 `<uc>` 不排斥 `comic`），**不套画内 `scrapbook` 手账/丝绒相框，且除非彩蛋画面内容本身含角色对白或衣服印字/标牌/屏幕等场景文字，否则严禁在画内签写手札短题或彩蛋标题 `Text:`**；';
 
       if (mode === '番外推文') {
         const snsTail = isBubOn
@@ -260,30 +262,30 @@
 
       if (mode === '双格手札') {
         const folioTail = isBubOn
-          ? '画内底边仅签 `4~10` 字零引号短题（全员 UC 加 `speech bubble`），并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 4 行双格反差 `<folio_note>`：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|BONUS.01|情境时点(无明确日历禁瞎编，写如 零点落幕后 或填 -)|6~16字番外手札标题|执笔署名\n@upper|番外现场速记|50~95字平行番外表面经过或嘴硬纪事(可用 **重点划线**)\n@lower|暗格夹页私语|50~95字平行番外真实心声或失控复盘(可用 ~~点击刮开涂黑真心话~~)\n@seal|简短PS(无填-)|2~4字方印(如 深夜特典)\n</folio_note>'
-          : '当前全局文字为【关】：输出纯净无字手账/丝绒相册装裱彩蛋插画，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
+          ? '仅在该彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 4 行双格反差 `<folio_note>`：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|BONUS.01|情境时点(无明确日历禁瞎编，写如 零点落幕后 或填 -)|6~16字番外手札标题|执笔署名\n@upper|番外现场速记|50~95字平行番外表面经过或嘴硬纪事(可用 **重点划线**)\n@lower|暗格夹页私语|50~95字平行番外真实心声或失控复盘(可用 ~~点击刮开涂黑真心话~~)\n@seal|简短PS(无填-)|2~4字方印(如 深夜特典)\n</folio_note>'
+          : '当前全局文字为【关】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
         return {
           '彩蛋互动形态': '双格手札',
           '彩蛋形式与前端互动专规':
-            '【当前彩蛋锁定：📖平行番外三页双格反差手札（仅作用于最末位彩蛋 `<image>` 块！）】本轮彩蛋采用单幅 7 题材手账/丝绒相册贴画装帧（主串带 `scrapbook`，按番外氛围选和纸胶带/羊皮火漆/宣纸朱砂/牛皮档案/甜系粉心贴纸/Y2K镭射胶带；若抽到的绿灯彩蛋含福利亲密或 `nsfw / explicit` 高尺度分级则优先选暗酒红丝绒金角 `intimate private photo print mounted on a clean dark wine-velvet album page border with gold-foil corner brackets` 并在 `@cover` 选 `velvet` 底皮！100% 保留绿灯词条原尺度与姿态，禁全局写 `paper texture`）；' + folioTail,
+            '【当前彩蛋锁定：📖平行番外三页双格反差手札（仅作用于最末位彩蛋 `<image>` 块！）】' + pureArtBase + folioTail,
         };
       }
 
       if (mode === '整页笔记') {
         const letterTail = isBubOn
-          ? '画内底边仅签 `4~10` 字零引号短题（全员 UC 加 `speech bubble`），并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 5 行整页连贯信笺版 `<folio_note>`（总正文严格控制在 **150~350 字**：单张彩蛋推荐写满 220~340 字铺开平行 IF 微故事或深夜私密长日记，若彩蛋数量≥2 则每篇精炼在 150~220 字）：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|LETTER.EX|情境时点(无明确日历禁瞎编，写如 烛火微暗的深夜 或填 -)|6~18字番外信笺标题|执笔署名\n@p1|60~120字第一段（顺着抽到的绿灯彩蛋画面起笔定格私密契机与感官细节，可用 **重点划线**）\n@p2|60~120字第二段（连贯铺开平行番外里的心理拉扯、角色关系张力或幕后隐情）\n@p3|50~110字第三段（深夜落笔余韵或藏不住的真心话，可用 ~~点击显影涂改句~~；若前两段已满160+字且意尽可填 @p3|-）\n@sign|页尾简短P.S.(无填-)|落款署名|2~4字方印(如 孤本特典)\n</folio_note>'
-          : '当前全局文字为【关】：输出纯净无字手账/丝绒相册装裱彩蛋插画，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
+          ? '仅在该彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 5 行整页连贯信笺版 `<folio_note>`（总正文严格控制在 **150~350 字**：单张彩蛋推荐写满 220~340 字铺开平行 IF 微故事或深夜私密长日记，若彩蛋数量≥2 则每篇精炼在 150~220 字）：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|LETTER.EX|情境时点(无明确日历禁瞎编，写如 烛火微暗的深夜 或填 -)|6~18字番外信笺标题|执笔署名\n@p1|60~120字第一段（顺着抽到的绿灯彩蛋画面起笔定格私密契机与感官细节，可用 **重点划线**）\n@p2|60~120字第二段（连贯铺开平行番外里的心理拉扯、角色关系张力或幕后隐情）\n@p3|50~110字第三段（深夜落笔余韵或藏不住的真心话，可用 ~~点击显影涂改句~~；若前两段已满160+字且意尽可填 @p3|-）\n@sign|页尾简短P.S.(无填-)|落款署名|2~4字方印(如 孤本特典)\n</folio_note>'
+          : '当前全局文字为【关】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
         return {
           '彩蛋互动形态': '整页笔记',
           '彩蛋形式与前端互动专规':
-            '【当前彩蛋锁定：✒️平行番外 150~350 字整页连贯信笺笔记（仅作用于最末位彩蛋 `<image>` 块！）】本轮彩蛋采用单幅 7 题材手账/丝绒相册贴画装帧（主串带 `scrapbook`，高尺度 `nsfw / explicit` 绿灯彩蛋优先选暗酒红丝绒金角 `dark wine-velvet album page border with gold-foil corner brackets` 并在 `@cover` 选 `velvet` 底皮！100% 保留绿灯词条原尺度与姿态，禁全局写 `paper texture`）；' + letterTail,
+            '【当前彩蛋锁定：✒️平行番外 150~350 字整页连贯信笺笔记（仅作用于最末位彩蛋 `<image>` 块！）】' + pureArtBase + letterTail,
         };
       }
 
       return {
         '彩蛋互动形态': '纯画作',
         '彩蛋形式与前端互动专规':
-          '【当前彩蛋互动形态：🖼️ 纯画作（无附加前端块）】彩蛋不强制画成多格漫画，完全按抽到的绿灯内容或画面张力自由选用**单图、二格或多格漫画、分屏或媒介 UI**；若选用单图则用 `This is a single borderless full-page panel` 或常规单图写法；若选用分格漫画，每格单帧定格、格间有视线/因果/时间联动、`<uc>` 中绝不排斥 `comic`；在 `</prompts>` 后直接闭合 `</image>`，不输出任何前端附加标签。',
+          '【当前彩蛋互动形态：🖼️ 纯画作（无附加前端块）】彩蛋不强制画成多格漫画，完全按抽到的绿灯内容或画面张力自由选用**单图、二格或多格漫画、分屏或媒介 UI**；若选用单图则用 `This is a single borderless full-page panel` 或常规单图写法；若选用分格漫画，每格单帧定格、格间有视线/因果/时间联动、`<uc>` 中绝不排斥 `comic`；除非画面内容本身含角色对白或场景固有文字，否则不在画内写彩蛋标题 `Text:`；在 `</prompts>` 后直接闭合 `</image>`，不输出任何前端附加标签。',
       };
     }
 
@@ -485,10 +487,12 @@
 
     function detectContainerGen(entriesArr, entry0Content) {
       if (!Array.isArray(entriesArr)) return 0;
+      const mModernGen = typeof entry0Content === 'string' ? entry0Content.match(/pri双核全体验\s*(\d+)\b/) : null;
+      const parsedGen = mModernGen ? parseInt(mModernGen[1], 10) : 0;
       const hasV17Var = typeof entry0Content === 'string' &&
         (entry0Content.includes(SV_OPEN + '手札内页版式::') || entry0Content.includes(SV_OPEN + '彩蛋互动形态::'));
-      if (hasV17Var || (typeof entry0Content === 'string' && /pri双核全体验\s*17\b/.test(entry0Content))) {
-        return 17;
+      if (parsedGen >= 17 || hasV17Var) {
+        return parsedGen >= 17 ? parsedGen : 17;
       }
       const hasFolioGate = entriesArr.some(x => x && typeof x.id === 'string' && (x.id.startsWith('zhjgate__smode_bub_单格_手札_') || x.id.startsWith('zhjgate__mode_多格_手札')));
       const hasProtoVar = typeof entry0Content === 'string' && PROTOCOL_FIELDS.some(k => entry0Content.includes(SV_OPEN + k + '::'));
