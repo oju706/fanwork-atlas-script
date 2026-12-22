@@ -22,6 +22,39 @@
     const boundFolios = new WeakMap(); // container -> { cardId, boundSrc, hostEl, imgEl, mesId }
     let edgeCanvas = null;
 
+    function parseAspectRatioFromSize(sizeStr) {
+      const m = String(sizeStr || '').match(/(\d+)\s*[xX×]\s*(\d+)/);
+      if (m) {
+        const w = parseInt(m[1], 10);
+        const h = parseInt(m[2], 10);
+        if (w > 0 && h > 0) return { w, h };
+      }
+      return { w: 832, h: 1216 };
+    }
+
+    // 错峰单张异步采样队列，避免多图同时解码时扎堆触发 GPU->CPU getImageData 停顿
+    const sampleQueue = [];
+    let sampleTimer = null;
+    function scheduleArtEdgeSample(imgEl, onReady) {
+      if (!imgEl || typeof onReady !== 'function') return;
+      sampleQueue.push({ imgEl, onReady });
+      if (sampleTimer) return;
+      const runNext = () => {
+        sampleTimer = null;
+        while (sampleQueue.length) {
+          const task = sampleQueue.shift();
+          if (!task.imgEl?.isConnected) continue;
+          const pal = sampleArtEdgePalette(task.imgEl);
+          if (pal) task.onReady(pal);
+          break;
+        }
+        if (sampleQueue.length) {
+          sampleTimer = setTimeout(runNext, 90);
+        }
+      };
+      sampleTimer = setTimeout(runNext, 40);
+    }
+
     function sampleArtEdgePalette(imgEl) {
       try {
         const w = imgEl?.naturalWidth || 0;
@@ -173,10 +206,14 @@
 
       let curSkin = SKIN_MAP.has(opts.skinOverride) ? opts.skinOverride : (SKIN_MAP.has(folioData.skin) ? folioData.skin : 'note');
       let curTime = opts.timeOverride != null && opts.timeOverride !== '' ? String(opts.timeOverride) : String(folioData.time || '');
-      let isLandscape = opts.orient ? (opts.orient === 'landscape') : (Chatu8SnsProtocol.parseOrientFromSize(sizeStr) === 'landscape');
+      const initDim = parseAspectRatioFromSize(sizeStr);
+      let aspectW = initDim.w;
+      let aspectH = initDim.h;
+      let isLandscape = opts.orient ? (opts.orient === 'landscape') : (aspectW > aspectH);
       let page = 1;
       let savedRecId = '';
       let sampledArtPalette = null;
+      let flipTimer = null;
 
       const wrap = doc.createElement('div');
       wrap.className = 'zhj-folio-wrap';
@@ -253,11 +290,10 @@
         const pageLabels = ['1/3 封面', '2/3 原画', `3/3 ${p3Short}`];
         wrap.innerHTML = `
           <div class="zhj-folio-cradle">
-            <div class="zhj-folio-stage">
-              <img class="zhj-folio-sizer" src="${escHtml(imgSrc)}" alt="" aria-hidden="true"/>
-              <div class="zhj-folio-sheet zhj-sheet-cover${page >= 2 ? ' is-turned' : ''}">${coverHtml}</div>
-              <div class="zhj-folio-sheet zhj-sheet-art${page >= 3 ? ' is-turned' : ''}">${artHtml}</div>
-              <div class="zhj-folio-sheet zhj-sheet-essay${isLetter ? ' is-letter' : ''}">${essayHtml}</div>
+            <div class="zhj-folio-stage" data-page="${page}" style="aspect-ratio:${aspectW}/${aspectH};">
+              <div class="zhj-folio-sheet zhj-sheet-cover${page >= 2 ? ' is-turned' : ''}${page !== 1 ? ' is-idle-hidden' : ''}">${coverHtml}</div>
+              <div class="zhj-folio-sheet zhj-sheet-art${page >= 3 ? ' is-turned' : ''}${page !== 2 ? ' is-idle-hidden' : ''}">${artHtml}</div>
+              <div class="zhj-folio-sheet zhj-sheet-essay${isLetter ? ' is-letter' : ''}${page !== 3 ? ' is-idle-hidden' : ''}">${essayHtml}</div>
             </div>
           </div>
           <div class="fg-folio-bar">
@@ -278,12 +314,48 @@
         bindEvents();
       }
 
+      function ensureArtSampled(immediate = false) {
+        if (sampledArtPalette) return;
+        const artImg = wrap.querySelector('.art-img-full');
+        const artSheet = wrap.querySelector('.zhj-sheet-art');
+        if (!artImg || !artImg.naturalWidth || !artSheet) return;
+        if (immediate) {
+          sampledArtPalette = sampleArtEdgePalette(artImg);
+          if (sampledArtPalette) applyAdaptiveArtColors(artSheet, sampledArtPalette);
+        } else {
+          scheduleArtEdgeSample(artImg, (pal) => {
+            if (!sampledArtPalette) sampledArtPalette = pal;
+            const curArt = wrap.querySelector('.zhj-sheet-art');
+            if (curArt) applyAdaptiveArtColors(curArt, sampledArtPalette);
+          });
+        }
+      }
+
       function setPage(next) {
-        page = next < 1 ? 1 : (next > 3 ? 1 : next);
+        const target = next < 1 ? 1 : (next > 3 ? 1 : next);
+        if (target === page) return;
+        page = target;
+        if (page === 2) ensureArtSampled(true);
+        const stage = wrap.querySelector('.zhj-folio-stage');
         const cov = wrap.querySelector('.zhj-sheet-cover');
         const art = wrap.querySelector('.zhj-sheet-art');
-        if (cov) cov.classList.toggle('is-turned', page >= 2);
-        if (art) art.classList.toggle('is-turned', page >= 3);
+        const essay = wrap.querySelector('.zhj-sheet-essay');
+        if (stage) {
+          stage.classList.add('is-flipping');
+          stage.setAttribute('data-page', String(page));
+        }
+        if (cov) { cov.classList.remove('is-idle-hidden'); cov.classList.toggle('is-turned', page >= 2); }
+        if (art) { art.classList.remove('is-idle-hidden'); art.classList.toggle('is-turned', page >= 3); }
+        if (essay) essay.classList.remove('is-idle-hidden');
+        clearTimeout(flipTimer);
+        flipTimer = setTimeout(() => {
+          flipTimer = null;
+          if (!host.isConnected) return;
+          stage?.classList.remove('is-flipping');
+          if (cov) cov.classList.toggle('is-idle-hidden', page !== 1);
+          if (art) art.classList.toggle('is-idle-hidden', page !== 2);
+          if (essay) essay.classList.toggle('is-idle-hidden', page !== 3);
+        }, 460);
         const dots = wrap.querySelectorAll('.fg-folio-dot');
         dots.forEach((d, idx) => d.classList.toggle('on', idx + 1 === page));
         const lbl = wrap.querySelector('.fg-folio-pg-lbl');
@@ -292,27 +364,30 @@
       }
 
       function bindEvents() {
-        const sizer = wrap.querySelector('.zhj-folio-sizer');
+        const artImg = wrap.querySelector('.art-img-full');
         const artSheet = wrap.querySelector('.zhj-sheet-art');
+        const stage = wrap.querySelector('.zhj-folio-stage');
         if (sampledArtPalette && artSheet) applyAdaptiveArtColors(artSheet, sampledArtPalette);
-        if (sizer) {
-          const syncOrientFromSizer = () => {
-            if (!sizer.naturalWidth || !sizer.naturalHeight) return;
-            const nextLand = sizer.naturalWidth > sizer.naturalHeight;
+        if (artImg) {
+          const syncOrientFromArt = () => {
+            if (!artImg.naturalWidth || !artImg.naturalHeight) return;
+            if (aspectW !== artImg.naturalWidth || aspectH !== artImg.naturalHeight) {
+              aspectW = artImg.naturalWidth;
+              aspectH = artImg.naturalHeight;
+              if (stage) stage.style.aspectRatio = `${aspectW}/${aspectH}`;
+            }
+            const nextLand = artImg.naturalWidth > artImg.naturalHeight;
             if (nextLand !== isLandscape) {
               isLandscape = nextLand;
               syncWrapClasses();
               if (typeof opts.onOrientDetected === 'function') opts.onOrientDetected(nextLand ? 'landscape' : 'portrait');
             }
-            if (!sampledArtPalette) {
-              sampledArtPalette = sampleArtEdgePalette(sizer);
-              if (sampledArtPalette && artSheet) applyAdaptiveArtColors(artSheet, sampledArtPalette);
-            }
+            // 错峰单张异步采样，不阻塞多图并发加载首帧
+            if (!sampledArtPalette) ensureArtSampled(page === 2);
           };
-          if (sizer.complete && sizer.naturalWidth) syncOrientFromSizer();
-          else sizer.addEventListener('load', syncOrientFromSizer, { once: true });
+          if (artImg.complete && artImg.naturalWidth) syncOrientFromArt();
+          else artImg.addEventListener('load', syncOrientFromArt, { once: true });
         }
-        const stage = wrap.querySelector('.zhj-folio-stage');
         if (stage) {
           let downX = 0, downY = 0, downValid = false;
           stage.addEventListener('pointerdown', (e) => {
@@ -507,6 +582,8 @@
         } catch {}
       }
       styledHostDocs.clear();
+      sampleQueue.length = 0;
+      if (sampleTimer) { clearTimeout(sampleTimer); sampleTimer = null; }
     }
 
     // ==================== 极简图文绑定相册弹窗 ====================
@@ -651,10 +728,18 @@
       await renderAlbum();
     }
 
-    return {
-      SKIN_META,
-      sampleArtEdgePalette,
-      formatFolioInlineMarkup,
+      function isContainerBoundWith(container, img) {
+        const ex = boundFolios.get(container);
+        if (!ex || !ex.hostEl?.isConnected || ex.hostEl.parentNode !== container) return false;
+        const imgSrc = img?.currentSrc || img?.src || '';
+        return ex.imgEl === img && ex.boundSrc === imgSrc;
+      }
+
+      return {
+        SKIN_META,
+        sampleArtEdgePalette,
+        isContainerBoundWith,
+        formatFolioInlineMarkup,
       buildFolioCardElement,
       mountFolioOnContainer,
       unmountAllFolios,

@@ -9,6 +9,7 @@
   background: transparent !important;
   box-shadow: none !important;
   overflow: visible !important;
+  contain: layout style !important;
 }
 .st-chatu8-image-container.fg-folio-bound[data-orient="landscape"] {
   max-width: 560px !important;
@@ -42,10 +43,11 @@
 .zhj-folio-wrap {
   width: 100%;
   margin: 0;
+  contain: layout style;
   --edge1: #e6dfd1;
   --edge2: #dad1bf;
   --edge-line: rgba(0, 0, 0, 0.24);
-  --edge-sh: rgba(0, 0, 0, 0.28);
+  --edge-sh: rgba(0, 0, 0, 0.24);
   --mt-line: rgba(255, 255, 255, 0.26);
   --mt-glow: rgba(24, 18, 12, 0.24);
   --mt-corner: rgba(255, 248, 236, 0.72);
@@ -63,56 +65,59 @@
   width: 100%;
   border-radius: 5px 12px 12px 5px;
   box-shadow:
-    2.5px 1px 0 var(--edge1),
-    3.5px 1px 0 var(--edge-line),
-    5px 2px 0 var(--edge2),
-    6px 2px 0 var(--edge-line),
-    0 8px 22px var(--edge-sh);
+    3px 1px 0 var(--edge1),
+    0 6px 16px var(--edge-sh);
 }
 .zhj-folio-stage {
-  display: grid;
-  grid-template-columns: 1fr;
+  display: block;
   width: 100%;
   position: relative;
-  perspective: 1600px;
   border-radius: 5px 11px 11px 5px;
   overflow: hidden;
   cursor: pointer;
   touch-action: pan-y;
+  contain: layout paint;
 }
-.zhj-folio-sizer {
-  grid-row: 1;
-  grid-column: 1;
-  width: 100%;
-  height: auto;
-  display: block;
-  visibility: hidden;
-  pointer-events: none;
+.zhj-folio-stage.is-flipping {
+  perspective: 1400px;
+}
+.zhj-folio-stage[data-page="3"] {
+  aspect-ratio: auto !important;
 }
 .zhj-folio-sheet {
-  grid-row: 1;
-  grid-column: 1;
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  position: relative;
   transform-origin: 0% 50%;
   backface-visibility: hidden;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transition: transform 0.44s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.22s ease-out;
+  transition: transform 0.42s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.2s ease-out;
+}
+.zhj-folio-sheet.is-idle-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+.zhj-folio-stage[data-page="3"] .zhj-sheet-essay {
+  position: relative;
+  inset: auto;
+  height: auto;
+  min-height: 240px;
+  max-height: min(680px, 76vh);
 }
 .zhj-folio-sheet::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 0;
   width: 14px;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.32), rgba(255, 255, 255, 0.12) 4px, rgba(0, 0, 0, 0.05) 8px, transparent);
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.1) 4px, transparent);
   pointer-events: none;
   z-index: 9;
 }
 .zhj-sheet-cover { z-index: 3; }
-.zhj-sheet-art { z-index: 2; background: #141418; }
+.zhj-sheet-art { z-index: 2; background: var(--art-bg, #141418); }
 .zhj-sheet-essay { z-index: 1; }
 .zhj-folio-sheet.is-turned {
   transform: rotateY(-112deg);
@@ -592,9 +597,9 @@
 .skin-lavender .deco-stamp span { color: #80faff; }
 .skin-velvet .deco-stamp i { font: italic 700 12px/1.35 Georgia, serif; color: #eab676; }
 
-/* 第2页 原画（100% 满幅零压损 + 边缘智能吸色融合 + 细腻压角 + 自适应底边雾面签条） */
+/* 第2页 原画（100% 满幅零裁切 + 边缘智能吸色融合 + 轻量化装裱框 + 自适应底边雾面签条） */
 .zhj-sheet-art { background: var(--art-bg, #141418); }
-.art-img-full { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--art-bg, #141418); }
+.art-img-full { width: 100%; height: 100%; object-fit: contain; display: block; background: var(--art-bg, #141418); }
 .art-mount {
   position: absolute;
   inset: 0;
@@ -602,29 +607,24 @@
   z-index: 4;
   box-shadow:
     inset 0 0 0 1px var(--mt-auto-line, var(--mt-line)),
-    inset 0 0 16px var(--mt-edge-tint, var(--mt-glow));
+    inset 0 0 14px var(--mt-edge-tint, var(--mt-glow));
 }
 .art-mount::before {
   content: "";
   position: absolute;
-  inset: 8px;
+  inset: 7px;
   border-radius: 5px;
   border: 1px solid var(--mt-auto-line, var(--mt-line));
-  opacity: 0.5;
+  opacity: 0.58;
 }
 .art-mount::after {
   content: "";
   position: absolute;
-  inset: 7px;
-  background:
-    linear-gradient(var(--mt-auto-corner, var(--mt-corner)), var(--mt-auto-corner, var(--mt-corner))) top left / 13px 1.5px no-repeat,
-    linear-gradient(var(--mt-auto-corner, var(--mt-corner)), var(--mt-auto-corner, var(--mt-corner))) top left / 1.5px 13px no-repeat,
-    linear-gradient(var(--mt-auto-corner, var(--mt-corner)), var(--mt-auto-corner, var(--mt-corner))) top right / 13px 1.5px no-repeat,
-    linear-gradient(var(--mt-auto-corner, var(--mt-corner)), var(--mt-auto-corner, var(--mt-corner))) top right / 1.5px 13px no-repeat,
-    linear-gradient(var(--mt-auto-corner, var(--mt-corner)), var(--mt-auto-corner, var(--mt-corner))) bottom left / 13px 1.5px no-repeat,
-    linear-gradient(var(--mt-auto-corner, var(--mt-corner)), var(--mt-auto-corner, var(--mt-corner))) bottom left / 1.5px 13px no-repeat,
-    linear-gradient(var(--mt-auto-corner, var(--mt-corner)), var(--mt-auto-corner, var(--mt-corner))) bottom right / 13px 1.5px no-repeat,
-    linear-gradient(var(--mt-auto-corner, var(--mt-corner)), var(--mt-auto-corner, var(--mt-corner))) bottom right / 1.5px 13px no-repeat;
+  inset: 5px;
+  border-radius: 6px;
+  border: 1.5px solid var(--mt-auto-corner, var(--mt-corner));
+  -webkit-mask: conic-gradient(at 11px 11px, #0000 75%, #000 0) 0 0 / calc(100% - 11px) calc(100% - 11px);
+  mask: conic-gradient(at 11px 11px, #0000 75%, #000 0) 0 0 / calc(100% - 11px) calc(100% - 11px);
   opacity: 0.78;
 }
 .zhj-sheet-art.art-tone-light .art-mount {
@@ -676,30 +676,44 @@
 .art-code { opacity: 0.88; letter-spacing: 0.06em; }
 .art-nav-hint { opacity: 0.9; letter-spacing: 0.04em; white-space: nowrap; }
 
-/* 横图 (1216x832 等) 紧凑自适应：防手机小屏横图撑破或文字挤出 */
-.is-landscape .cov-classic { padding: 13px 16px 11px 23px; }
-.is-landscape .cov-frame { inset: 8px 10px 8px 18px; }
-.is-landscape .cov-mid { padding: 6px 2px; gap: 6px; }
-.is-landscape .cov-title { font-size: clamp(16px, 3.8vw, 20px); line-height: 1.32; }
-.is-landscape .cov-author { font-size: 11.5px; }
-.is-landscape .cov-foot { padding-top: 6px; }
+/* 横图 (1216x832 等) 紧凑自适应：320px 超窄手机封面完整零截断 + 第2页原画0裁切 + 第3页自动舒展 */
+.is-landscape .cov-classic { padding: 10px 14px 9px 21px; }
+.is-landscape .cov-frame { inset: 7px 9px 7px 17px; }
+.is-landscape .cov-kicker { display: none; }
+.is-landscape .cov-code { padding: 1px 6px; font-size: 10px; }
+.is-landscape .cov-bonus-pill { padding: 1px 5px; font-size: 9.5px; }
+.is-landscape .cov-time { font-size: 10.5px; }
+.is-landscape .cov-mid { padding: 4px 2px; gap: 5px; }
+.is-landscape .cov-title {
+  font-size: clamp(14.5px, 3.6vw, 18.5px);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.is-landscape .cov-author { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.is-landscape .cov-foot { padding-top: 5px; font-size: 10px; }
 .is-landscape.skin-talisman .cov-mid { align-items: stretch; padding-right: 2px; }
 .is-landscape.skin-talisman .cov-title {
   writing-mode: horizontal-tb;
   max-height: none;
-  padding: 7px 11px;
-  font-size: 16px;
+  padding: 6px 10px;
+  font-size: 15px;
   align-self: flex-start;
 }
-.is-landscape.is-deco .print { padding: 22px 11px 8px 19px; }
-.is-landscape.is-deco .view.cover { padding: 11px 13px; }
-.is-landscape.is-deco .deco-stamp { padding-top: 6px; font-size: 11px; }
-.is-landscape .zhj-sheet-essay { padding: 8px 0 7px; overscroll-behavior: contain; }
-.is-landscape .essay-leaf { padding: 7px 13px 7px 20px; font-size: 12.5px; line-height: 1.66; }
-.is-landscape .essay-foot { padding: 6px 13px 0 20px; }
-.is-landscape .zhj-sheet-essay.is-letter { padding: 13px 16px 12px 28px; }
-.is-landscape .letter-title { font-size: 15px; margin: 7px 0 6px; }
-.is-landscape .letter-body { font-size: 12.5px; line-height: 1.72; }
+.is-landscape.is-deco .print { padding: 14px 10px 6px 16px; }
+.is-landscape.is-deco .print::before { height: 11px; top: 3px; }
+.is-landscape.skin-velvet .print::before { height: 14px; width: 32px; top: 0; }
+.is-landscape.is-deco .view.cover { padding: 9px 11px; }
+.is-landscape.is-deco .cov-hint { font-size: 10px; }
+.is-landscape.is-deco .deco-stamp { padding-top: 5px; font-size: 10.5px; }
+.is-landscape .zhj-sheet-essay { padding: 10px 0 9px; overscroll-behavior: contain; }
+.is-landscape .essay-leaf { padding: 8px 14px 8px 22px; font-size: 13px; line-height: 1.72; }
+.is-landscape .essay-foot { padding: 7px 14px 0 22px; }
+.is-landscape .zhj-sheet-essay.is-letter { padding: 16px 18px 14px 30px; }
+.is-landscape .letter-title { font-size: 15.5px; margin: 8px 0 7px; }
+.is-landscape .letter-body { font-size: 13px; line-height: 1.78; }
 
 /* 第3页 上下双页折痕手记 */
 .zhj-sheet-essay {
@@ -821,33 +835,25 @@
 }
 .is-deco .essay-stamp { border-radius: 99px; border-color: var(--a); color: var(--a); }
 
-/* 第3页 整页连贯信笺笔记版式 (.is-letter) */
+/* 第3页 整页连贯信笺笔记版式 (.is-letter，横线放内部 .letter-body 走纯 GPU 合成滚动无重绘) */
 .zhj-sheet-essay.is-letter {
-  padding: 20px 20px 18px 34px;
+  padding: 18px 20px 16px 34px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 14px;
-  background-attachment: local;
-  background-image:
-    linear-gradient(90deg, transparent 23px, rgba(168, 78, 55, 0.22) 23px 24px, transparent 24px),
-    repeating-linear-gradient(0deg, transparent 0 27px, rgba(128, 114, 96, 0.14) 27px 28px);
+  background-image: linear-gradient(90deg, transparent 23px, rgba(168, 78, 55, 0.22) 23px 24px, transparent 24px);
 }
 .is-deco .zhj-sheet-essay.is-letter {
-  background-image:
-    linear-gradient(90deg, transparent 23px, rgba(255, 143, 177, 0.24) 23px 24px, transparent 24px),
-    repeating-linear-gradient(0deg, transparent 0 27px, rgba(255, 255, 255, 0.07) 27px 28px);
+  background-image: linear-gradient(90deg, transparent 23px, rgba(255, 143, 177, 0.24) 23px 24px, transparent 24px);
 }
 .skin-lavender .zhj-sheet-essay.is-letter {
-  background-image:
-    linear-gradient(90deg, transparent 23px, rgba(128, 250, 255, 0.26) 23px 24px, transparent 24px),
-    repeating-linear-gradient(0deg, transparent 0 27px, rgba(255, 255, 255, 0.065) 27px 28px);
+  background-image: linear-gradient(90deg, transparent 23px, rgba(128, 250, 255, 0.26) 23px 24px, transparent 24px);
 }
 .skin-velvet .zhj-sheet-essay.is-letter {
   background-image:
     linear-gradient(90deg, transparent 23px, rgba(234, 182, 118, 0.28) 23px 24px, transparent 24px),
-    repeating-linear-gradient(0deg, transparent 0 27px, rgba(255, 210, 224, 0.07) 27px 28px),
     linear-gradient(180deg, #220a14 0%, #17060d 100%);
 }
 .skin-talisman .zhj-sheet-essay.is-letter {
@@ -875,7 +881,15 @@
   word-break: break-word;
 }
 .skin-wax .letter-title, .skin-velvet .letter-title { font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif; }
-.letter-body { font-size: 13.5px; line-height: 1.82; }
+.letter-body {
+  font-size: 13.5px;
+  line-height: 1.82;
+  background-image: repeating-linear-gradient(0deg, transparent 0 27px, rgba(128, 114, 96, 0.14) 27px 28px);
+}
+.is-deco .letter-body {
+  background-image: repeating-linear-gradient(0deg, transparent 0 27px, rgba(255, 255, 255, 0.07) 27px 28px);
+}
+.skin-talisman .letter-body { background-image: none; }
 .letter-body p {
   margin: 0 0 10px;
   text-indent: 2em;

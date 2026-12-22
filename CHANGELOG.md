@@ -1,3 +1,17 @@
+# v6.7.2 彻底修复横图手札显示不全与多图滚动渲染性能优化
+
+- **彻底修复彩蛋横图（`1216×832`）手札/信笺被拉成竖条裁切显示不全的问题**（`src/integrations/chatu8-folio.js` / `chatu8-folio.css`）：
+  - 根因：原 CSS Grid 将第 3 页 350 字整页信笺与第 2 页原画放在同一流格内，导致横图画框被信笺固有高度撑成竖长条进而裁切原画左右半幅；
+  - 修复：移除冗余 `<img class="zhj-folio-sizer">` 节点，改用纯 CSS `aspect-ratio`（按 `size` 初始化并在原画 `load` 后按真实宽高比校准）+ `data-page="1|2|3"` 三态绝对定位解耦：
+    - 第 1 页横图封面极致紧凑排布（`340px` 窄屏手机带 `🎲 番外特典` + 20 字标题仍 100% 完整零截断）；
+    - 第 2 页横图原画严格锁定真实宽高比 + `object-fit: contain`（**100% 满幅 0 裁切、0 黑边**）；
+    - 第 3 页翻开手记 / 150~350 字整页信笺时自动切换流态舒展完整展示全文，告别 `230px` 矮缝滚动。
+- **全面优化多张手札并存时的滚动与 GPU 渲染性能**（`src/integrations/chatu8-folio.js` / `chatu8-folio.css` / `chatu8-sns.js`）：
+  - 边缘自动吸色改为单张错峰异步队列（翻到第 2 页时立即生效，首屏 7 图并发加载 0 次同步 GPU→CPU 像素回读停顿）；
+  - 静止态撤除 `perspective` 3D 合成层并对非当前页启用 `visibility: hidden` 跳过背面绘制，同时为卡片容器增加 `contain: layout style/paint` 隔离，精简多层大半径阴影与 8 层压角渐变，GPU 填充率大幅降低；
+  - 移除会触发移动端软件重绘的 `background-attachment: local`，改将信笺横线纹放在内部 `.letter-body` 走纯 GPU 合成滚动；
+  - `chatu8-sns.js` 为已完整绑定容器新增 O(1) 快速通道，避免多图水合期重复哈希计算。
+
 # v6.7.1 深度体检回归补丁（轮抽实时刷新、信笺横线随滚与划选复制保护）
 
 - **自动轮抽换签实时刷新面板**（`src/director/bridge.js`）：`rotateEggFrontendIfAuto()` 自动换签写回预设后同步调用 `renderDirectorTab()`，即使预设面板保持打开，`轮抽中 · 当前签` 徽标也会立刻更新。

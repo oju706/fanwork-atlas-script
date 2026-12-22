@@ -554,6 +554,15 @@
       if (!active || !isEnabled() || !img || !img.isConnected) return false;
       const container = img.closest?.('.st-chatu8-image-container');
       if (!container) return false;
+      // O(1) 快速通道：已完整绑定且未换图的容器直接跳过，避免多图水合期重复哈希计算
+      if (container.classList.contains('fg-folio-bound') && typeof Chatu8FolioRuntime !== 'undefined' && Chatu8FolioRuntime.isContainerBoundWith?.(container, img)) {
+        return true;
+      }
+      const existingSns = boundContainers.get(container);
+      const curSrc = img.currentSrc || img.src || '';
+      if (existingSns && existingSns.imgEl === img && existingSns.boundSrc === curSrc && existingSns.threadEl?.isConnected && existingSns.threadEl.parentNode === container) {
+        return true;
+      }
       const ctx = stAdapter.getContext();
       const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx);
       const { mesId, rawLink } = extractButtonAndMes(img, container);
