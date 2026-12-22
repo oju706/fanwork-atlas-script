@@ -842,3 +842,32 @@ test('Phase 2 UI：导演台服装演出按钮、剧组衣柜抽屉与双Tab选�
   assert.equal(env.doc.getElementById('st_fanwork_greenlight_v1_backdrop').classList.contains('open'), false);
   assert.deepEqual(atlas.OverlayStack.list(), []);
 });
+
+test('v6.8.1 导演台生图数量加减按钮防抖合并：连点 5 次即时回显且仅落盘 1 次，关窗立即冲刷不丢值', async t => {
+  const { atlas, ctx, env } = fixture(t);
+  let saveCalls = 0;
+  ctx.saveSettingsDebounced = () => { saveCalls++; };
+  const preset = makePreset(atlas.DirectorDualCore, 19);
+  connect(ctx, preset);
+  await atlas.init();
+  atlas.toggleModal();
+
+  const modal = env.doc.getElementById('st_fanwork_greenlight_v1_modal');
+  const pane = env.doc.getElementById('fg_pane_director');
+  env.doc.querySelector('.fg-tab[data-tab="director"]').click();
+  const plusBtn = pane.querySelectorAll('[data-dir-action]').find(b => b.dataset.dirAction === 'step' && b.dataset.dirNumber === 'count' && b.dataset.dirValue === '1');
+  const countInput = pane.querySelectorAll('[data-dir-input]').find(el => el.dataset.dirInput === 'count');
+  assert.ok(plusBtn && countInput);
+  assert.equal(countInput.value, '7');
+
+  for (let i = 0; i < 5; i++) {
+    modal.dispatchEvent({ type: 'click', target: plusBtn, stopPropagation() {}, preventDefault() {} });
+  }
+  assert.equal(countInput.value, '12', '连点 5 次应 0 延迟即时更新到 12');
+  assert.equal(saveCalls, 0, '连点期间不应反复同步触发 saveSettings 导致卡顿');
+
+  // 立即关闭弹窗应自动冲刷未提交的步进值，只落盘 1 次
+  atlas.toggleModal();
+  assert.equal(saveCalls, 1, '关闭弹窗时应一次性落盘');
+  assert.equal(atlas.DirectorBridge.capture().count, 12, '持久化后的生图数量应精确为 12');
+});

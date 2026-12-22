@@ -166,6 +166,7 @@
 
   function closeModal() {
     OverlayStack.remove('atlas-modal');
+    if (typeof flushDirectorPending === 'function') flushDirectorPending();
     closeDirectorHelp();
     if (searchHaystackBuilt) { searchHaystack = []; searchHaystackBuilt = false; }
     outfitHaystack = [];

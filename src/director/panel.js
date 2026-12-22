@@ -1,6 +1,7 @@
   // 预挂载的两处入口共享一次读取和一条操作路径。只有帮助层与通用控件区按需渲染。
   let directorPanel = null;
   function renderDirectorTab() { directorPanel?.refresh(); }
+  function flushDirectorPending() { directorPanel?.flush(); }
   function closeDirectorHelp() { directorPanel?.closeHelp(); }
   function cleanupDirector() {
     directorPanel?.dispose();
@@ -192,18 +193,94 @@
     const collapse = buttons.find(b => b.dataset.dirAction === 'collapse');
     let view = null, feedbackTimer = null, opener = null, helpKey = '';
     let customCountOpenId = '', eggSetupOpenId = '', lastPresetKey = '';
+    let pendingStep = null, stepTimer = null;
 
     function hideFeedback() {
       clearTimeout(feedbackTimer);
-      quickFeedback.hidden = feedback.hidden = true;
+      if (!quickFeedback.hidden) quickFeedback.hidden = true;
+      if (!feedback.hidden) feedback.hidden = true;
     }
     function flash(message, warn = false) {
-      hideFeedback();
+      clearTimeout(feedbackTimer);
       const bar = activeTab === 'status' ? quickFeedback : feedback;
-      bar.textContent = message;
+      const other = bar === quickFeedback ? feedback : quickFeedback;
+      if (!other.hidden) other.hidden = true;
+      if (bar.textContent !== message) bar.textContent = message;
       bar.classList.toggle('fg-dir-warn', warn);
-      bar.hidden = false;
+      if (bar.hidden) bar.hidden = false;
       feedbackTimer = setTimeout(hideFeedback, warn ? 4600 : 2600);
+    }
+    function clearPendingStep() {
+      if (stepTimer) { clearTimeout(stepTimer); stepTimer = null; }
+      pendingStep = null;
+    }
+    function applyOptimisticStep(kind, nextVal) {
+      const nextCount = kind === 'count' ? nextVal : view.count;
+      const maxC = Math.ceil(nextCount / 2);
+      const nextClimax = kind === 'climax' ? nextVal : (view.engine === '多格' && view.climax !== null ? Math.min(view.climax, maxC) : view.climax);
+      const nextEggCount = kind === 'eggCount' ? nextVal : view.eggCount;
+      const eff = { count: nextCount, climax: nextClimax, eggCount: nextEggCount };
+      for (const input of inputs) {
+        const k = input.dataset.dirInput;
+        if (k === 'climax' && input.max !== String(maxC)) input.max = String(maxC);
+        const s = String(eff[k] ?? '');
+        if (input.value !== s) input.value = s;
+      }
+      for (const el of labels) {
+        const k = el.dataset.dirText;
+        if (k === 'count') {
+          const s = String(nextCount);
+          if (el.textContent !== s) el.textContent = s;
+        } else if (k === 'limit') {
+          const s = `0–${maxC}${nextClimax > maxC ? ' · 超出上限' : ''}`;
+          if (el.textContent !== s) el.textContent = s;
+        }
+      }
+      if (kind === 'count' && view.mix && !view.custom.length) {
+        const preview = buildMixVariablesAndPreview(nextCount, view.mix, view.gen);
+        for (const el of labels) {
+          const k = el.dataset.dirText;
+          if (k === 'sPreview' || k === 'mPreview') {
+            if (el.textContent !== preview[k]) el.textContent = preview[k];
+          }
+        }
+      }
+      for (const b of buttons) {
+        const { dirAction: act, dirValue: val, dirNumber: dn } = b.dataset;
+        if (act === 'count') {
+          const sel = String(nextCount === Number(val));
+          if (b.getAttribute('aria-pressed') !== sel) b.setAttribute('aria-pressed', sel);
+        } else if (act === 'step') {
+          const isCount = dn === 'count', isEggC = dn === 'eggCount';
+          const lo = (isCount || isEggC) ? 1 : 0;
+          const hi = isCount ? 30 : (isEggC ? 5 : maxC);
+          const dis = !view.writable || (Number(val) < 0 ? eff[dn] <= lo : eff[dn] >= hi);
+          if (b.disabled !== dis) b.disabled = dis;
+        }
+      }
+    }
+    function flushPendingStep() {
+      if (!pendingStep) return;
+      const job = pendingStep;
+      clearPendingStep();
+      if (!view || job.value === view[job.kind]) return;
+      apply({ kind: job.kind, value: job.value });
+    }
+    function queueStep(kind, delta) {
+      if (!view || !view.writable) return;
+      if (pendingStep && pendingStep.kind !== kind) flushPendingStep();
+      if (!view || !view.writable) return;
+      const isCount = kind === 'count', isEggC = kind === 'eggCount';
+      const lo = (isCount || isEggC) ? 1 : 0;
+      const hi = isCount ? 30 : (isEggC ? 5 : Math.ceil(view.count / 2));
+      const base = pendingStep ? pendingStep.value : view[kind];
+      if (!Number.isInteger(base)) return;
+      const nextVal = Math.max(lo, Math.min(hi, base + delta));
+      if (nextVal === base) return;
+      pendingStep = { kind, value: nextVal };
+      applyOptimisticStep(kind, nextVal);
+      if (stepTimer) clearTimeout(stepTimer);
+      stepTimer = setTimeout(flushPendingStep, 260);
     }
     function closeHelp() {
       OverlayStack.remove('director-help');
@@ -485,17 +562,22 @@
           text[s + 'Preview'] = custom ? '自定义配方已保护。恢复默认将替换本池的配额和黑白名单。' : preview[s + 'Preview'];
         }
       }
-      for (const el of sections) el.hidden = !show[el.dataset.dirShow];
+      for (const el of sections) {
+        const wantHidden = !show[el.dataset.dirShow];
+        if (el.hidden !== wantHidden) el.hidden = wantHidden;
+      }
       for (const el of labels) {
         const value = String(text[el.dataset.dirText] ?? '');
         if (el.textContent !== value) el.textContent = value;
-        if (el.dataset.dirText === 'preset') el.title = value;
+        if (el.dataset.dirText === 'preset' && el.title !== value) el.title = value;
       }
       if (isDual) {
+        const maxStr = String(max);
         for (const input of inputs) {
           const key = input.dataset.dirInput;
-          input.disabled = !writable;
-          if (key === 'climax') input.max = String(max);
+          const wantDis = !writable;
+          if (input.disabled !== wantDis) input.disabled = wantDis;
+          if (key === 'climax' && input.max !== maxStr) input.max = maxStr;
           const value = String(view[key] ?? '');
           if (input.value !== value) input.value = value;
         }
@@ -503,8 +585,11 @@
           const { dirAction: kind, dirValue: value, dirScope: s, dirNumber } = b.dataset;
           if (['help', 'refresh', 'collapse', 'eggs', 'director', 'wardrobe-crew', 'ctrl-undo'].includes(kind)) continue;
           let selected;
-          b.disabled = !writable;
-          if (!connected) continue;
+          let wantDis = !writable;
+          if (!connected) {
+            if (b.disabled !== wantDis) b.disabled = wantDis;
+            continue;
+          }
           if (kind === 'engine') selected = engine === value;
           if (kind === 'mode') selected = mode === value;
           if (kind === 'bubble' || kind === 'egg') selected = view[kind] === '开';
@@ -519,34 +604,40 @@
             const isEggC = dirNumber === 'eggCount';
             const lo = (isCount || isEggC) ? 1 : 0;
             const hi = isCount ? 30 : (isEggC ? 5 : max);
-            b.disabled ||= Number(value) < 0 ? view[dirNumber] <= lo : view[dirNumber] >= hi;
+            wantDis ||= Number(value) < 0 ? view[dirNumber] <= lo : view[dirNumber] >= hi;
           }
           if (kind === 'mix' && mix) {
-            b.disabled ||= view.custom.includes(s) && value !== 'reset';
+            wantDis ||= view.custom.includes(s) && value !== 'reset';
             if (value === 'base') selected = mix[s + 'Base'];
             else if (value === 'tweet_dual') selected = s === 's' && !mix.sBase && mix.sCarriers.includes('tweet') && mix.sCarriers.length === 2;
             else if (value.includes(':')) selected = mix[s + 'Ratio'] === value;
             else if (!['all', 'reset', 'plain', 'carriers'].includes(value)) selected = mix[s + 'Carriers'].includes(value);
           }
-          if (selected !== undefined) b.setAttribute('aria-pressed', String(selected));
+          if (b.disabled !== wantDis) b.disabled = wantDis;
+          if (selected !== undefined) {
+            const nextPressed = String(selected);
+            if (b.getAttribute('aria-pressed') !== nextPressed) b.setAttribute('aria-pressed', nextPressed);
+          }
         }
-        genQuickBar.innerHTML = '';
-        genGrid.innerHTML = '';
+        if (genQuickBar.firstChild) genQuickBar.innerHTML = '';
+        if (genGrid.firstChild) genGrid.innerHTML = '';
       } else if (isGen) {
         renderGenericQuickBar(view);
         renderGenericPane(view);
       } else {
-        genQuickBar.innerHTML = '';
-        genGrid.innerHTML = '';
+        if (genQuickBar.firstChild) genQuickBar.innerHTML = '';
+        if (genGrid.firstChild) genGrid.innerHTML = '';
       }
     }
 
     function refresh() {
+      flushPendingStep();
       hideFeedback();
       sync(DirectorBridge.capture());
     }
     function apply(action) {
       if (!view) return;
+      if (pendingStep) flushPendingStep();
       const result = DirectorBridge.commit(view, action);
       if (result.ok) {
         if (action.kind === 'ctrl-count' || action.kind === 'ctrl-restore-original' || action.kind === 'ctrl-undo') customCountOpenId = '';
@@ -559,6 +650,7 @@
       flash(result.message, !result.ok);
     }
     function commitNumber(input) {
+      clearPendingStep();
       const kind = input.dataset.dirInput;
       const value = Number(input.value);
       if (!input.value.trim() || !Number.isInteger(value)) {
@@ -623,7 +715,7 @@
         const rail = quick.querySelector('#fg_dir_quick_bar');
         if (rail) rail.scrollLeft = 0;
       } else if (kind === 'step') {
-        apply({ kind: dirNumber, value: view[dirNumber] + Number(value) });
+        queueStep(dirNumber, Number(value));
       } else if (kind === 'eggMode') {
         if (value === '自动轮抽') {
           const already = Boolean(cfg.directorEggAutoRotate);
@@ -666,5 +758,5 @@
       });
     }
     help.addEventListener('cancel', e => { e.preventDefault(); closeHelp(); });
-    directorPanel = { refresh, closeHelp, dispose() { hideFeedback(); closeHelp(); help.remove(); } };
+    directorPanel = { refresh, flush: flushPendingStep, closeHelp, dispose() { flushPendingStep(); hideFeedback(); closeHelp(); help.remove(); } };
   }

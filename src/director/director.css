@@ -135,7 +135,7 @@
 #__MODAL_ID__ :is(.fg-dir-tiers,.fg-dir-pol-tiers,.fg-dir-egg-tiers,.fg-dir-counts) button {padding-inline:3px}
 @media(max-width:480px) {#__MODAL_ID__ .fg-dir-egg-tiers {grid-template-columns:repeat(3,minmax(0,1fr))}}
 #__MODAL_ID__ .fg-dir-step {display:inline-flex;gap:4px;align-items:center;flex:none;font-variant-numeric:tabular-nums}
-#__MODAL_ID__ .fg-dir-step button {width:36px;padding:0;font-size:18px}
+#__MODAL_ID__ .fg-dir-step button {width:36px;padding:0;font-size:18px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
 #__MODAL_ID__ .fg-dir-step input {width:56px;font-size:16px;padding-inline:0;appearance:textfield;cursor:text}
 #__MODAL_ID__ .fg-dir-step input::-webkit-inner-spin-button, #__MODAL_ID__ .fg-dir-step input::-webkit-outer-spin-button {appearance:none;margin:0}
 #__MODAL_ID__ .fg-dir-step b {text-align:center;min-width:2ch}

@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.8.0';
+const SCRIPT_VERSION = '6.8.1';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -7514,7 +7514,7 @@ const rec = lastUndoMap.get(presetName);
 if (!rec || rec.entries !== entries || !rec.changes.length) return false;
 return rec.changes.every(c => entries.includes(c.item) && c.item[c.key] === c.applied);
 }
-function locate() {
+function locate({skipEditorCheck = false} = {}) {
 const ctx = stAdapter.getContext();
 const settings = ctx?.extensionSettings?.['st-chatu8'];
 const profileName = text(settings?.current_llm_request_type_profile);
@@ -7558,7 +7558,7 @@ if (target.error) return locked(target.error,{schemaWarning});
 const shared = Object.keys(configs).filter(key => key !== 'image_gen' && configs[key]?.context_profile === presetName);
 let reason = '';
 if (moyutaiRuntime.sandboxBorrowed) reason = '摸鱼台正在借用智绘姬参数，请等待恢复后刷新。';
-else if (editorBusy(settings,presetName)) reason = '智绘姬正在编辑该预设，请完成编辑并关闭编辑器后刷新。';
+else if (!skipEditorCheck && editorBusy(settings,presetName)) reason = '智绘姬正在编辑该预设，请完成编辑并关闭编辑器后刷新。';
 else if (shared.length) reason = '正文生图与 ' + shared.join('、') + ' 共用同一预设。请先在智绘姬为正文生图选择独立预设。';
 else if (hasReadOnlyTarget(adapter.id,target)) reason = '智绘姬预设包含只读字段，未做修改。';
 else if (!stAdapter.canSaveSettings(ctx)) reason = '酒馆保存接口暂不可用，请稍后刷新。';
@@ -7569,9 +7569,9 @@ writable:!reason,reason,schemaWarning,canUndo,
 };
 return {view,ctx,entries,target,adapter};
 }
-function capture() {
+function capture(opts) {
 try {
-const snapshot = locate();
+const snapshot = locate(opts);
 const {view} = snapshot;
 if (view.writable) snapshots.set(view,snapshot);
 return view;
@@ -7657,7 +7657,7 @@ scheduleSync(80,'服装演出切换',false);
 const okMsg = isUndoAction
 ? '已撤销上次修改 · 下次生图生效'
 :(changes.length ? '已应用 · 下次生图生效' :'当前配置已就绪');
-return {ok:true,message:okMsg,view:capture()};
+return {ok:true,message:okMsg,view:capture({skipEditorCheck:true})};
 }
 function getPresetEggCount() {
 const v = capture();
@@ -8155,6 +8155,7 @@ return {HELP_CATALOG,HELP_INDEX_MAP,WARDROBE_HELP,buildLiveHelpHint,atlasOvervie
 })();
 let directorPanel = null;
 function renderDirectorTab() {directorPanel?.refresh();}
+function flushDirectorPending() {directorPanel?.flush();}
 function closeDirectorHelp() {directorPanel?.closeHelp();}
 function cleanupDirector() {
 directorPanel?.dispose();
@@ -8342,17 +8343,93 @@ const inputs = nodes('[data-dir-input]');
 const collapse = buttons.find(b => b.dataset.dirAction === 'collapse');
 let view = null,feedbackTimer = null,opener = null,helpKey = '';
 let customCountOpenId = '',eggSetupOpenId = '',lastPresetKey = '';
+let pendingStep = null,stepTimer = null;
 function hideFeedback() {
 clearTimeout(feedbackTimer);
-quickFeedback.hidden = feedback.hidden = true;
+if (!quickFeedback.hidden) quickFeedback.hidden = true;
+if (!feedback.hidden) feedback.hidden = true;
 }
 function flash(message,warn = false) {
-hideFeedback();
+clearTimeout(feedbackTimer);
 const bar = activeTab === 'status' ? quickFeedback :feedback;
-bar.textContent = message;
+const other = bar === quickFeedback ? feedback :quickFeedback;
+if (!other.hidden) other.hidden = true;
+if (bar.textContent !== message) bar.textContent = message;
 bar.classList.toggle('fg-dir-warn',warn);
-bar.hidden = false;
+if (bar.hidden) bar.hidden = false;
 feedbackTimer = setTimeout(hideFeedback,warn ? 4600 :2600);
+}
+function clearPendingStep() {
+if (stepTimer) {clearTimeout(stepTimer);stepTimer = null;}
+pendingStep = null;
+}
+function applyOptimisticStep(kind,nextVal) {
+const nextCount = kind === 'count' ? nextVal :view.count;
+const maxC = Math.ceil(nextCount / 2);
+const nextClimax = kind === 'climax' ? nextVal :(view.engine === '多格' && view.climax !== null ? Math.min(view.climax,maxC) :view.climax);
+const nextEggCount = kind === 'eggCount' ? nextVal :view.eggCount;
+const eff = {count:nextCount,climax:nextClimax,eggCount:nextEggCount};
+for (const input of inputs) {
+const k = input.dataset.dirInput;
+if (k === 'climax' && input.max !== String(maxC)) input.max = String(maxC);
+const s = String(eff[k] ?? '');
+if (input.value !== s) input.value = s;
+}
+for (const el of labels) {
+const k = el.dataset.dirText;
+if (k === 'count') {
+const s = String(nextCount);
+if (el.textContent !== s) el.textContent = s;
+} else if (k === 'limit') {
+const s = `0–${maxC}${nextClimax > maxC ? ' · 超出上限' :''}`;
+if (el.textContent !== s) el.textContent = s;
+}
+}
+if (kind === 'count' && view.mix && !view.custom.length) {
+const preview = buildMixVariablesAndPreview(nextCount,view.mix,view.gen);
+for (const el of labels) {
+const k = el.dataset.dirText;
+if (k === 'sPreview' || k === 'mPreview') {
+if (el.textContent !== preview[k]) el.textContent = preview[k];
+}
+}
+}
+for (const b of buttons) {
+const {dirAction:act,dirValue:val,dirNumber:dn} = b.dataset;
+if (act === 'count') {
+const sel = String(nextCount === Number(val));
+if (b.getAttribute('aria-pressed') !== sel) b.setAttribute('aria-pressed',sel);
+} else if (act === 'step') {
+const isCount = dn === 'count',isEggC = dn === 'eggCount';
+const lo = (isCount || isEggC) ? 1 :0;
+const hi = isCount ? 30 :(isEggC ? 5 :maxC);
+const dis = !view.writable || (Number(val) < 0 ? eff[dn] <= lo :eff[dn] >= hi);
+if (b.disabled !== dis) b.disabled = dis;
+}
+}
+}
+function flushPendingStep() {
+if (!pendingStep) return;
+const job = pendingStep;
+clearPendingStep();
+if (!view || job.value === view[job.kind]) return;
+apply({kind:job.kind,value:job.value});
+}
+function queueStep(kind,delta) {
+if (!view || !view.writable) return;
+if (pendingStep && pendingStep.kind !== kind) flushPendingStep();
+if (!view || !view.writable) return;
+const isCount = kind === 'count',isEggC = kind === 'eggCount';
+const lo = (isCount || isEggC) ? 1 :0;
+const hi = isCount ? 30 :(isEggC ? 5 :Math.ceil(view.count / 2));
+const base = pendingStep ? pendingStep.value :view[kind];
+if (!Number.isInteger(base)) return;
+const nextVal = Math.max(lo,Math.min(hi,base + delta));
+if (nextVal === base) return;
+pendingStep = {kind,value:nextVal};
+applyOptimisticStep(kind,nextVal);
+if (stepTimer) clearTimeout(stepTimer);
+stepTimer = setTimeout(flushPendingStep,260);
 }
 function closeHelp() {
 OverlayStack.remove('director-help');
@@ -8627,17 +8704,22 @@ show[s + 'Ratio'] = !custom && mix[s + 'Base'] && mix[s + 'Carriers'].length > 0
 text[s + 'Preview'] = custom ? '自定义配方已保护。恢复默认将替换本池的配额和黑白名单。' :preview[s + 'Preview'];
 }
 }
-for (const el of sections) el.hidden = !show[el.dataset.dirShow];
+for (const el of sections) {
+const wantHidden = !show[el.dataset.dirShow];
+if (el.hidden !== wantHidden) el.hidden = wantHidden;
+}
 for (const el of labels) {
 const value = String(text[el.dataset.dirText] ?? '');
 if (el.textContent !== value) el.textContent = value;
-if (el.dataset.dirText === 'preset') el.title = value;
+if (el.dataset.dirText === 'preset' && el.title !== value) el.title = value;
 }
 if (isDual) {
+const maxStr = String(max);
 for (const input of inputs) {
 const key = input.dataset.dirInput;
-input.disabled = !writable;
-if (key === 'climax') input.max = String(max);
+const wantDis = !writable;
+if (input.disabled !== wantDis) input.disabled = wantDis;
+if (key === 'climax' && input.max !== maxStr) input.max = maxStr;
 const value = String(view[key] ?? '');
 if (input.value !== value) input.value = value;
 }
@@ -8645,8 +8727,11 @@ for (const b of buttons) {
 const {dirAction:kind,dirValue:value,dirScope:s,dirNumber} = b.dataset;
 if (['help','refresh','collapse','eggs','director','wardrobe-crew','ctrl-undo'].includes(kind)) continue;
 let selected;
-b.disabled = !writable;
-if (!connected) continue;
+let wantDis = !writable;
+if (!connected) {
+if (b.disabled !== wantDis) b.disabled = wantDis;
+continue;
+}
 if (kind === 'engine') selected = engine === value;
 if (kind === 'mode') selected = mode === value;
 if (kind === 'bubble' || kind === 'egg') selected = view[kind] === '开';
@@ -8661,33 +8746,39 @@ const isCount = dirNumber === 'count';
 const isEggC = dirNumber === 'eggCount';
 const lo = (isCount || isEggC) ? 1 :0;
 const hi = isCount ? 30 :(isEggC ? 5 :max);
-b.disabled ||= Number(value) < 0 ? view[dirNumber] <= lo :view[dirNumber] >= hi;
+wantDis ||= Number(value) < 0 ? view[dirNumber] <= lo :view[dirNumber] >= hi;
 }
 if (kind === 'mix' && mix) {
-b.disabled ||= view.custom.includes(s) && value !== 'reset';
+wantDis ||= view.custom.includes(s) && value !== 'reset';
 if (value === 'base') selected = mix[s + 'Base'];
 else if (value === 'tweet_dual') selected = s === 's' && !mix.sBase && mix.sCarriers.includes('tweet') && mix.sCarriers.length === 2;
 else if (value.includes(':')) selected = mix[s + 'Ratio'] === value;
 else if (!['all','reset','plain','carriers'].includes(value)) selected = mix[s + 'Carriers'].includes(value);
 }
-if (selected !== undefined) b.setAttribute('aria-pressed',String(selected));
+if (b.disabled !== wantDis) b.disabled = wantDis;
+if (selected !== undefined) {
+const nextPressed = String(selected);
+if (b.getAttribute('aria-pressed') !== nextPressed) b.setAttribute('aria-pressed',nextPressed);
 }
-genQuickBar.innerHTML = '';
-genGrid.innerHTML = '';
+}
+if (genQuickBar.firstChild) genQuickBar.innerHTML = '';
+if (genGrid.firstChild) genGrid.innerHTML = '';
 } else if (isGen) {
 renderGenericQuickBar(view);
 renderGenericPane(view);
 } else {
-genQuickBar.innerHTML = '';
-genGrid.innerHTML = '';
+if (genQuickBar.firstChild) genQuickBar.innerHTML = '';
+if (genGrid.firstChild) genGrid.innerHTML = '';
 }
 }
 function refresh() {
+flushPendingStep();
 hideFeedback();
 sync(DirectorBridge.capture());
 }
 function apply(action) {
 if (!view) return;
+if (pendingStep) flushPendingStep();
 const result = DirectorBridge.commit(view,action);
 if (result.ok) {
 if (action.kind === 'ctrl-count' || action.kind === 'ctrl-restore-original' || action.kind === 'ctrl-undo') customCountOpenId = '';
@@ -8700,6 +8791,7 @@ sync(result.view);
 flash(result.message,!result.ok);
 }
 function commitNumber(input) {
+clearPendingStep();
 const kind = input.dataset.dirInput;
 const value = Number(input.value);
 if (!input.value.trim() || !Number.isInteger(value)) {
@@ -8763,7 +8855,7 @@ apply({kind:'mode',value:view.engine === value ? view.mode :value + '_轮换'});
 const rail = quick.querySelector('#fg_dir_quick_bar');
 if (rail) rail.scrollLeft = 0;
 } else if (kind === 'step') {
-apply({kind:dirNumber,value:view[dirNumber] + Number(value)});
+queueStep(dirNumber,Number(value));
 } else if (kind === 'eggMode') {
 if (value === '自动轮抽') {
 const already = Boolean(cfg.directorEggAutoRotate);
@@ -8806,7 +8898,7 @@ sync(view);
 });
 }
 help.addEventListener('cancel',e => {e.preventDefault();closeHelp();});
-directorPanel = {refresh,closeHelp,dispose() {hideFeedback();closeHelp();help.remove();}};
+directorPanel = {refresh,flush:flushPendingStep,closeHelp,dispose() {flushPendingStep();hideFeedback();closeHelp();help.remove();}};
 }
 const NAI_TEXT_RE = /(?:^|[^A-Za-z0-9_])(Text:|teXt:)/g;
 const NAI_HAS_T = /Text:|teXt:/;
@@ -9893,6 +9985,7 @@ setTimeout(syncViewportBox,60);
 }
 function closeModal() {
 OverlayStack.remove('atlas-modal');
+if (typeof flushDirectorPending === 'function') flushDirectorPending();
 closeDirectorHelp();
 if (searchHaystackBuilt) {searchHaystack = [];searchHaystackBuilt = false;}
 outfitHaystack = [];

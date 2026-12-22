@@ -54,7 +54,7 @@
       return rec.changes.every(c => entries.includes(c.item) && c.item[c.key] === c.applied);
     }
 
-    function locate() {
+    function locate({ skipEditorCheck = false } = {}) {
       const ctx = stAdapter.getContext();
       const settings = ctx?.extensionSettings?.['st-chatu8'];
       const profileName = text(settings?.current_llm_request_type_profile);
@@ -101,7 +101,7 @@
       const shared = Object.keys(configs).filter(key => key !== 'image_gen' && configs[key]?.context_profile === presetName);
       let reason = '';
       if (moyutaiRuntime.sandboxBorrowed) reason = '摸鱼台正在借用智绘姬参数，请等待恢复后刷新。';
-      else if (editorBusy(settings, presetName)) reason = '智绘姬正在编辑该预设，请完成编辑并关闭编辑器后刷新。';
+      else if (!skipEditorCheck && editorBusy(settings, presetName)) reason = '智绘姬正在编辑该预设，请完成编辑并关闭编辑器后刷新。';
       else if (shared.length) reason = '正文生图与 ' + shared.join('、') + ' 共用同一预设。请先在智绘姬为正文生图选择独立预设。';
       else if (hasReadOnlyTarget(adapter.id, target)) reason = '智绘姬预设包含只读字段，未做修改。';
       else if (!stAdapter.canSaveSettings(ctx)) reason = '酒馆保存接口暂不可用，请稍后刷新。';
@@ -113,9 +113,9 @@
       return { view, ctx, entries, target, adapter };
     }
 
-    function capture() {
+    function capture(opts) {
       try {
-        const snapshot = locate();
+        const snapshot = locate(opts);
         const { view } = snapshot;
         if (view.writable) snapshots.set(view, snapshot);
         return view;
@@ -207,7 +207,7 @@
       const okMsg = isUndoAction
         ? '已撤销上次修改 · 下次生图生效'
         : (changes.length ? '已应用 · 下次生图生效' : '当前配置已就绪');
-      return { ok: true, message: okMsg, view: capture() };
+      return { ok: true, message: okMsg, view: capture({ skipEditorCheck: true }) };
     }
     function getPresetEggCount() {
       const v = capture();

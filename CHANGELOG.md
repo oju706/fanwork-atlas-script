@@ -1,3 +1,8 @@
+# v6.8.1 修复生图数量/高潮页/彩蛋数量加减按钮（−/+）连点卡顿
+
+- **零延迟乐观步进 + 260ms 防抖合并落盘**（`src/director/panel.js` / `src/ui/float-ball.js`）：点击预设页与首页快捷卡的 `−` / `+` 按钮时，界面数字、上限禁用态与轮换配额预览在 `<1ms` 内即时更新；连续点击自动合并为停手后单次写入与单次 `saveSettings`（切其他按钮、刷新或关闭面板时立即冲刷，绝不丢值），彻底消除连点触发多次整包 `extension_settings` 序列化和彩蛋世界书重写造成的掉帧卡顿。
+- **消除点击期双重布局回流与多余 DOM 重写**（`src/director/bridge.js` / `panel.js` / `director.css`）：`commit()` 后置刷新跳过同回合内重复的 `editorBusy()` 同步布局检测；`sync()` 与 `flash()` 改为按需差量更新，避免反复重排 `:has()` sticky 横幅；为移动端 `−` / `+` 按钮补充 `user-select: none` 防连点误选。
+
 # v6.8.0 剧组选角套皮、本聊天同人精准选型与「少的更少」动态锁衣柜（双核 19/20 & 全预设通用特征适配）
 
 - **按聊天彻底隔离的剧组与三槽动态衣柜引擎**（`src/director/wardrobe-casting.js`）：
