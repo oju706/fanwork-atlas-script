@@ -487,33 +487,54 @@
 
         const saveBtn = wrap.querySelector('[data-folio-act="save"]');
         if (saveBtn && typeof Chatu8BoundVault !== 'undefined') {
+          let saving = false;
           saveBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            if (savedRecId) {
-              await Chatu8BoundVault.removeCard(savedRecId);
-              savedRecId = '';
-              saveBtn.classList.remove('is-saved');
-              saveBtn.textContent = '⭐收藏';
-              if (typeof showToast === 'function') showToast('已从图文相册移除');
-            } else {
-              const ctx = stAdapter.getContext();
-              const rawXml = Chatu8SnsProtocol.serializeFolioNoteToXml(folioData, { skinOverride: curSkin, timeOverride: curTime });
-              const saved = await Chatu8BoundVault.saveCard({
-                characterId: ctx?.characterId ?? '',
-                carrierType: 'folio',
-                imgUrl: curImgSrc,
-                size: `${aspectW}x${aspectH}` || sizeStr || '832x1216',
-                title: folioData.title || '秘藏手札',
-                rawFrontendXml: rawXml,
-                skinOverride: curSkin,
-                timeOverride: curTime || null,
-              });
-              if (saved) {
-                savedRecId = saved.id;
-                saveBtn.classList.add('is-saved');
-                saveBtn.textContent = '★已藏';
-                if (typeof showToast === 'function') showToast('⭐ 已收藏至图文绑定相册');
+            if (saving) return;
+            saving = true;
+            try {
+              if (savedRecId) {
+                await Chatu8BoundVault.removeCard(savedRecId);
+                savedRecId = '';
+                saveBtn.classList.remove('is-saved');
+                saveBtn.textContent = '⭐收藏';
+                if (typeof showToast === 'function') showToast('已从图文相册移除');
+              } else {
+                const liveImgSrc = (typeof opts.getImgSrc === 'function' ? opts.getImgSrc() : '') || curImgSrc;
+                if (!liveImgSrc) {
+                  if (typeof showToast === 'function') showToast('图片尚未加载完成，请稍候再点收藏', true);
+                  return;
+                }
+                curImgSrc = liveImgSrc;
+                const imgNode = (typeof opts.getImgEl === 'function' ? opts.getImgEl() : null) || wrap.querySelector('.art-img-full');
+                const persistUrl = Chatu8BoundVault.snapshotBlobImg ? Chatu8BoundVault.snapshotBlobImg(imgNode, liveImgSrc) : liveImgSrc;
+                const ctx = stAdapter.getContext();
+                const rawXml = Chatu8SnsProtocol.serializeFolioNoteToXml(folioData, { skinOverride: curSkin, timeOverride: curTime });
+                const saved = await Chatu8BoundVault.saveCard({
+                  cardId: opts.cardId || '',
+                  characterId: ctx?.characterId ?? '',
+                  carrierType: 'folio',
+                  imgUrl: persistUrl,
+                  size: `${aspectW}x${aspectH}` || sizeStr || '832x1216',
+                  title: folioData.title || '秘藏手札',
+                  rawFrontendXml: rawXml,
+                  skinOverride: curSkin,
+                  timeOverride: curTime || null,
+                  isBonusEgg: Boolean(opts.isBonusEgg),
+                });
+                if (saved) {
+                  savedRecId = saved.id;
+                  saveBtn.classList.add('is-saved');
+                  saveBtn.textContent = '★已藏';
+                  if (typeof showToast === 'function') showToast('⭐ 已收藏至图文绑定相册');
+                } else if (typeof showToast === 'function') {
+                  showToast('收藏失败：未获取到有效图片地址', true);
+                }
               }
+            } catch (err) {
+              if (typeof showToast === 'function') showToast('收藏失败：' + (err?.message || err), true);
+            } finally {
+              saving = false;
             }
           });
         }
@@ -551,8 +572,8 @@
       renderInner();
       root.appendChild(wrap);
 
-      if (!opts.inAlbum && typeof Chatu8BoundVault !== 'undefined' && curImgSrc) {
-        Chatu8BoundVault.findByUrl(curImgSrc, 'folio').then((hit) => {
+      if (!opts.inAlbum && typeof Chatu8BoundVault !== 'undefined' && (curImgSrc || opts.cardId)) {
+        Chatu8BoundVault.findByUrl(curImgSrc, 'folio', opts.cardId || '').then((hit) => {
           if (!hit || !host.isConnected) return;
           savedRecId = hit.id;
           const btn = wrap.querySelector('[data-folio-act="save"]');
@@ -614,6 +635,13 @@
         },
         onOpenOriginal() {
           try { img.click(); } catch {}
+        },
+        getImgEl() {
+          return container.querySelector?.(':scope > img') || img;
+        },
+        getImgSrc() {
+          const live = container.querySelector?.(':scope > img') || img;
+          return String(live?.currentSrc || live?.src || '').trim();
         },
       });
       container.appendChild(hostEl);
@@ -749,6 +777,7 @@
             if (parsed) {
               wrap.appendChild(buildFolioCardElement(topDoc, viewing.imgUrl, viewing.size, parsed, {
                 inAlbum: true,
+                isBonusEgg: Boolean(viewing.isBonusEgg),
                 orient: viewIsLand ? 'landscape' : 'portrait',
                 skinOverride: viewing.skinOverride || parsed.skin,
                 timeOverride: viewing.timeOverride ?? parsed.time,
@@ -765,7 +794,7 @@
             }
           } else if (viewing.carrierType === 'sns' && typeof Chatu8SnsRuntime !== 'undefined' && typeof Chatu8SnsRuntime.buildSnsPreviewCard === 'function') {
             const parsed = Chatu8SnsProtocol.parseSnsRepliesFromXml(viewing.rawFrontendXml);
-            wrap.appendChild(Chatu8SnsRuntime.buildSnsPreviewCard(topDoc, viewing.imgUrl, parsed));
+            wrap.appendChild(Chatu8SnsRuntime.buildSnsPreviewCard(topDoc, viewing.imgUrl, parsed, { isBonusEgg: Boolean(viewing.isBonusEgg) }));
           } else {
             const img = topDoc.createElement('img');
             img.src = viewing.imgUrl;
@@ -793,7 +822,7 @@
         for (const rec of items) {
           const card = topDoc.createElement('div');
           card.className = 'fg-album-card';
-          const badge = rec.carrierType === 'folio' ? '📔 手札' : (rec.carrierType === 'sns' ? '🐦 推文' : '🖼 原生纯图');
+          const badge = `${rec.isBonusEgg ? '🎲 ' : ''}${rec.carrierType === 'folio' ? '📔 手札' : (rec.carrierType === 'sns' ? '🐦 推文' : '🖼 原生纯图')}`;
           card.innerHTML = `<img class="fg-album-thumb" src="${escHtml(rec.imgUrl)}" loading="lazy" decoding="async" alt="${escHtml(rec.title)}"/>
             <div class="fg-album-meta"><div class="fg-album-title">${escHtml(rec.title)}</div><div class="fg-album-sub"><span>${badge}</span></div></div>`;
           card.addEventListener('click', () => { viewing = rec; renderAlbum(); });

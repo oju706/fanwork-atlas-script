@@ -1,3 +1,16 @@
+# v6.9.1 选角多维筛选池、角色视觉预览、单项撤回与彩蛋收藏/纯原创扫描体验升级
+
+- **选角与挑脸 7 项体验升级（零预设改动，对 `st-chatu8-dna` 100% 只读零篡改）**（`src/director/casting-match.js` / `wardrobe-casting.js` / `wardrobe-ui.js` / `director.css` / `core/config.js`）：
+  - **23 作品分类 + 热度范围 + 多作品池**：支持 `+ 只看 / − 排除` 23 个图鉴作品分类、`minPosts ~ maxPosts` 热度区间快捷档（黄金/冷门/热门）与自定义区间（反写自动互换），以及按中文/英文/别名搜索指定作品池或点「看全员」直达该作品角色列表，同时作用于「按特征推荐」与「搜索全部角色」并按聊天持久化；
+  - **让玩家看清候选角色长什么样**：每张候选卡新增详细中文外貌素描（`CastingMatch.sketch`）、一键「🔎 必应看图（免梯）」与「Danbooru」外链，并支持按需开启「🖼️ 显示角色参考缩略图（Danbooru 全年龄）」（会话缓存、并发限流、点图放大且 `Esc` 逐层关闭）；
+  - **借脸权重 4 档（`0.8 ~ 1.0`）**：角色卡支持 `0.8 常规 / 0.85 / 0.9 偏像 / 1.0 还原` 一键切换，仅作用于借脸角色、不影响原作本尊；
+  - **全部排除项可单项取消与恢复 + 单特征独立恢复自动读取**：排除词（UC）支持点击 `[tag ×]` 单项取消与 `[+ 恢复 tag]` 恢复（自动联动清理 `human ears` / `no eyewear` / `no headwear`），推荐卡片支持「暂不推荐」与顶部胶囊恢复；特征编辑每项明示「自动读取（当前：…）」并提供单项 `↩ 恢复此项`（不改动其他手填项）。
+- **状态页「纯原创模式」轻胶囊与双向同步**（`src/director/wardrobe-ui.js` / `director.css`）：
+  - 将当前聊天的「含同人 / 纯原创（防撞名串戏）」切换提至状态页扫描卡内，与衣柜抽屉双向同步；纯原创模式仅关闭本聊天的动漫同名自动联想，**手动中转、手选借脸、手选原作、DIY 与衣柜均照常独立生效**。
+- **番外彩蛋收藏体验修复与评论防丢加固**（`src/storage/bound-vault.js` / `integrations/chatu8-sns.js` / `chatu8-folio.js` / `chatu8-sns-protocol.js` / `chatu8-bilingual.js` / `director/dual-core.js`）：
+  - 修复番外推文收藏图标状态倒置（改为清晰的 `☆ 收藏` → 金色高亮 `⭐ 已藏` + 手机大热区 + 防连点并发锁）、折叠彩蛋实时取图、`blob:` 临时图自动转 WebP 快照持久化及按 `cardId` 跨刷新命中、相册保留 `🎲 番外特典` 徽章；
+  - 加固 ToolCall JSON 转义换行还原、紧跟 `</image>` 后 `<sns_replies>` 归属、`番外推文` 多行 6/8 列模板与 `isBonusEggTitle` 识别。
+
 # v6.9.0 预设页发现性与常用方案、角色匹配引擎重构、零黑话衣柜、双核 21 四档与彩蛋防掉卡
 
 - **预设页重做与「我的常用方案」系统**（`src/director/features.js` / `profiles.js` / `panel.js` / `dual-core.js` / `controls.js` / `bridge.js` / `panel-status.js` / `help-data.js`）：

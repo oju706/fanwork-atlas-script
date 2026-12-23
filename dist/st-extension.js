@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.9.0';
+const SCRIPT_VERSION = '6.9.1';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -134,6 +134,7 @@ wardrobeAutoAuditionPending:false,
 wardrobeRange:'balanced',
 wardrobeMinPostsExplicit:false,
 wardrobeCompact:false,
+wardrobeShowThumbnails:false,
 wardrobeLockBaseWhenNoDna:true,
 wardrobeProtectCanonOutfit:true,
 wardrobeStrictHairEye:true,
@@ -187,6 +188,7 @@ wardrobeAutoAuditionPending:parsed.wardrobeAutoAuditionExplicit !== true && (par
 wardrobeRange:['balanced','popular','all'].includes(parsed.wardrobeRange) ? parsed.wardrobeRange :'balanced',
 wardrobeMinPostsExplicit:parsed.wardrobeMinPostsExplicit ?? [100,300].includes(parsed.wardrobeMinPosts),
 wardrobeCompact:parsed.wardrobeCompact === true,
+wardrobeShowThumbnails:parsed.wardrobeShowThumbnails === true,
 wardrobeLockBaseWhenNoDna:parsed.wardrobeLockBaseWhenNoDna !== false,
 wardrobeProtectCanonOutfit:parsed.wardrobeProtectCanonOutfit !== false,
 wardrobeStrictHairEye:parsed.wardrobeStrictHairEye !== false,
@@ -6058,7 +6060,7 @@ const pureArtBase =
 '彩蛋第 2 页图片的 `<prompts>` 保持原版纯画作彩蛋形式不变：按抽到的绿灯内容或画面张力自由选用**单图、二格或多格漫画、分屏或媒介 UI**（单图用 `This is a single borderless full-page panel` 或常规单图写法；分格漫画 `<uc>` 不排斥 `comic`），**不套画内 `scrapbook` 手账/丝绒相框，且除非彩蛋画面内容本身含角色对白或衣服印字/标牌/屏幕等场景文字，否则严禁在画内签写手札短题或彩蛋标题 `Text:`**；';
 if (mode === '番外推文') {
 const snsTail = isBubOn
-? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 `<sns_replies>`（严格按标准 6 列发帖 + 8 列回复格式：1 行 `@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁瞎编，如 刚刚)|🔁 转发数 · ♡ 点赞数` + 2~4 行 `@reply|评论角色名|@账号ID|-或v|时间(如 1分钟前)|@被回复账号ID|围观该番外彩蛋画面的角色吐槽/起哄/破防评论|♡ 点赞数`）！'
+? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出以下 `<sns_replies>`（严格按 6 列发帖 + 8 列回复，严禁省略评论！）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁瞎编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|围观该番外彩蛋画面的角色吐槽或起哄评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或补充吐槽|♡ 19\n</sns_replies>'
 :'当前全局文字为【关】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。';
 return {
 '彩蛋互动形态':'番外推文',
@@ -29701,8 +29703,22 @@ if (msg && typeof msg === 'object') {
 const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content :'';
 let content = typeof msg.content === 'string' ? msg.content :'';
 if (!content && Array.isArray(msg.tool_calls) && msg.tool_calls.length) {
+const allowKeys = ['buffer_content','content','reply','text','output','result','xml','payload','message'];
 content = msg.tool_calls
-.map((tc) => (tc && tc.function && typeof tc.function.arguments === 'string' ? tc.function.arguments :''))
+.map((tc) => {
+const rawArgs = tc && tc.function && typeof tc.function.arguments === 'string' ? tc.function.arguments :'';
+const trimmed = rawArgs.trim();
+if (trimmed.startsWith('{')) {
+try {
+const parsed = JSON.parse(trimmed);
+if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+const vals = allowKeys.map(k => (typeof parsed[k] === 'string' && parsed[k].trim() ? parsed[k] :'')).filter(Boolean);
+if (vals.length) return vals.join('\n\n');
+}
+} catch {}
+}
+return rawArgs;
+})
 .filter(Boolean)
 .join('\n\n');
 }
@@ -30184,7 +30200,8 @@ scope = rawInput.slice(promptsEnd + 10);
 }
 const blockMatch = scope.match(/<sns_replies>([\s\S]*?)<\/sns_replies>/i);
 if (!blockMatch && requireAfterPrompts) return null;
-const body = blockMatch ? blockMatch[1] :(/@(?:poster|reply)\s*[|｜]/i.test(scope) ? scope :'');
+const bodyRaw = blockMatch ? blockMatch[1] :(/@(?:poster|reply)\s*[|｜]/i.test(scope) ? scope :'');
+const body = !bodyRaw.includes('\n') && /\\n\s*@/i.test(bodyRaw) ? bodyRaw.replace(/\\n/g,'\n') :bodyRaw;
 if (!body.trim()) return null;
 const lines = body
 .replace(/<!--[\s\S]*?-->/g,'')
@@ -30262,7 +30279,8 @@ scope = rawInput.slice(promptsEnd + 10);
 }
 const m = scope.match(/<folio_note>([\s\S]*?)<\/folio_note>/i);
 if (!m && requireAfterPrompts) return null;
-const body = m ? m[1] :(/@(?:cover|upper|lower|p[1-4]|sign|seal)\s*[|｜]/i.test(scope) ? scope :'');
+const bodyRaw = m ? m[1] :(/@(?:cover|upper|lower|p[1-4]|sign|seal)\s*[|｜]/i.test(scope) ? scope :'');
+const body = !bodyRaw.includes('\n') && /\\n\s*@/i.test(bodyRaw) ? bodyRaw.replace(/\\n/g,'\n') :bodyRaw;
 if (!body.trim()) return null;
 const data = {
 rawBlock:m ? m[0] :`<folio_note>\n${body.trim()}\n</folio_note>`,
@@ -30384,7 +30402,7 @@ folio.signName || '',
 ].join('\n'));
 }
 function isBonusEggTitle(titleStyled) {
-return /^[\[【（(]*\s*(?:🎲\s*)?(?:番外)?彩蛋/i.test(String(titleStyled || '').trim());
+return /(?:^[\[【（(]*\s*(?:[🎲🎁]\s*)?(?:番外(?:[·\s]*(?:彩蛋|特典|推文|手札|笔记))?|彩蛋)|[🎲🎁]\s*(?:番外|彩蛋|特典)|番外(?:彩蛋|特典|推文))/i.test(String(titleStyled || '').trim());
 }
 function extractChatu8ImageBlocks(rawLlmText) {
 if (typeof rawLlmText !== 'string' || !/<(?:sns_replies|folio_note)>/i.test(rawLlmText)) return [];
@@ -30392,17 +30410,19 @@ const cleaned = stripCommentsAndThinking(rawLlmText);
 const targetText = cleaned;
 const autoVelvet = typeof cfg === 'undefined' ? true :(cfg.folioAutoVelvet !== false);
 const blocks = [];
-const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>/gi;
+const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>(?:\s*(<(?:sns_replies|folio_note)>[\s\S]*?<\/(?:sns_replies|folio_note)>))?/gi;
 let m;
 let sourceIndex = 0;
 while ((m = imgRe.exec(targetText)) !== null) {
 const inner = m[1];
+const trailing = m[2] || '';
+const combined = trailing ? (inner + '\n' + trailing) :inner;
 const anchorText = trimCap(inner.match(/<regex>([\s\S]*?)<\/regex>/i)?.[1] || '',300);
 const title = trimCap(inner.match(/<title_styled>([\s\S]*?)<\/title_styled>/i)?.[1] || '',160);
 const isBonusEgg = isBonusEggTitle(title);
 const proj = projectChatu8ImageBlock(inner);
-const folio = parseFolioNoteFromXml(inner,{requireAfterPrompts:true,rawPromptsXml:inner,autoVelvet});
-const sns = folio ? null :parseSnsRepliesFromXml(inner,{requireAfterPrompts:true});
+const folio = parseFolioNoteFromXml(combined,{requireAfterPrompts:true,rawPromptsXml:inner,autoVelvet});
+const sns = folio ? null :parseSnsRepliesFromXml(combined,{requireAfterPrompts:true});
 blocks.push({
 sourceIndex,
 anchorText,
@@ -30981,6 +31001,7 @@ s.createIndex('imgUrl','imgUrl',{unique:false});
 };
 req.onsuccess = () => resolve(req.result);
 req.onerror = () => {dbFailed = true;dbPromise = null;resolve(null);};
+req.onblocked = () => {dbPromise = null;resolve(null);};
 } catch {
 dbFailed = true;
 dbPromise = null;
@@ -30995,6 +31016,7 @@ const imgUrl = String(input?.imgUrl || '').trim();
 const carrierType = input?.carrierType === 'folio' || input?.carrierType === 'sns' ? input.carrierType :'image';
 return {
 id:String(input?.id || `${charId || 'global'}_${Date.now()}_${Math.random().toString(36).slice(2,6)}`),
+cardId:String(input?.cardId || ''),
 characterId:charId,
 carrierType,
 imgUrl,
@@ -31003,8 +31025,31 @@ title:String(input?.title || '收藏画面').slice(0,120),
 rawFrontendXml:String(input?.rawFrontendXml || ''),
 skinOverride:input?.skinOverride ? String(input.skinOverride) :null,
 timeOverride:input?.timeOverride ? String(input.timeOverride) :null,
+isBonusEgg:Boolean(input?.isBonusEgg),
 savedAt:Number(input?.savedAt) || Date.now(),
 };
+}
+function snapshotBlobImg(img,rawUrl) {
+const url = String(rawUrl || '').trim();
+if (!url || !/^blob:/i.test(url)) return url;
+try {
+if (!img || !img.naturalWidth || !img.naturalHeight || !topDoc?.createElement) return url;
+const maxSide = 1280;
+const scale = Math.min(1,maxSide / Math.max(img.naturalWidth,img.naturalHeight));
+const w = Math.max(1,Math.round(img.naturalWidth * scale));
+const h = Math.max(1,Math.round(img.naturalHeight * scale));
+const cv = topDoc.createElement('canvas');
+cv.width = w;cv.height = h;
+const g = cv.getContext?.('2d');
+if (!g) return url;
+g.drawImage(img,0,0,w,h);
+const webp = cv.toDataURL('image/webp',0.86);
+if (webp && webp.startsWith('data:image/')) return webp;
+const jpg = cv.toDataURL('image/jpeg',0.88);
+return (jpg && jpg.startsWith('data:image/')) ? jpg :url;
+} catch {
+return url;
+}
 }
 async function saveCard(input) {
 const rec = normalizeRecord(input);
@@ -31018,6 +31063,7 @@ const tx = db.transaction(STORE_NAME,'readwrite');
 tx.objectStore(STORE_NAME).put(rec);
 tx.oncomplete = () => resolve();
 tx.onerror = () => resolve();
+tx.onabort = () => resolve();
 } catch {resolve();}
 });
 return rec;
@@ -31034,6 +31080,7 @@ const tx = db.transaction(STORE_NAME,'readwrite');
 tx.objectStore(STORE_NAME).delete(key);
 tx.oncomplete = () => resolve();
 tx.onerror = () => resolve();
+tx.onabort = () => resolve();
 } catch {resolve();}
 });
 }
@@ -31046,8 +31093,9 @@ try {
 const tx = db.transaction(STORE_NAME,'readonly');
 const req = tx.objectStore(STORE_NAME).getAll();
 req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result :[]);
-req.onerror = () => resolve([]);
-} catch {resolve([]);}
+req.onerror = () => resolve([...memFallback.values()]);
+tx.onabort = () => resolve([...memFallback.values()]);
+} catch {resolve([...memFallback.values()]);}
 });
 } else {
 rows = [...memFallback.values()];
@@ -31056,11 +31104,13 @@ const filterChar = String(characterId || '');
 if (filterChar) rows = rows.filter(r => r && String(r.characterId || '') === filterChar);
 return rows.sort((a,b) => (Number(b.savedAt) || 0) - (Number(a.savedAt) || 0));
 }
-async function findByUrl(imgUrl,carrierType = '') {
+async function findByUrl(imgUrl,carrierType = '',cardId = '') {
 const url = String(imgUrl || '').trim();
-if (!url) return null;
+const cid = String(cardId || '').trim();
+if (!url && !cid) return null;
 const all = await listCards();
-return all.find(r => r && r.imgUrl === url && (!carrierType || r.carrierType === carrierType)) || null;
+return all.find(r => r && (!carrierType || r.carrierType === carrierType) &&
+((url && r.imgUrl === url) || (cid && r.cardId === cid))) || null;
 }
 function collectNativeChatu8AlbumItems(existingUrls = new Set()) {
 const out = [];
@@ -31096,6 +31146,7 @@ DB_NAME,
 STORE_NAME,
 getReadNativeAlbum,
 setReadNativeAlbum,
+snapshotBlobImg,
 saveCard,
 removeCard,
 listCards,
@@ -31737,12 +31788,14 @@ const first = tags.find(tag => / hair$/.test(tag) && primary(extractCharTraits(t
 const accent = tags.filter(tag => /(?:streak|highlight|tips|inner hair)/.test(tag)).reduce((mask,tag) => mask | extractCharTraits(tag.split(' ')[0] + ' hair') & 4092,0);
 const ambiguous = tags.some(tag => /^(?:gradient|two.tone|split.color) hair$/.test(tag));
 const main = ambiguous && !accent ? 0 :primary(color) || (accent && first ? primary(extractCharTraits(first)) :0);
-const features = tags.filter(tag => glasses.test(tag) || beast.test(tag) || /^(?:halo|horns?|wings|tails?|mole(?: under .*?)?|(?:sharp|narrow|wide) eyes|(?:blunt|parted) bangs|freckles|fangs?|slit pupils|tareme|tsurime)$/.test(tag));
+const features = tags.filter(tag => glasses.test(tag) || beast.test(tag) || /^(?:halo|horns?|wings|tails?|mole(?: under .*?)?|(?:sharp|narrow|wide) eyes|(?:blunt|parted|swept) bangs|sidelocks|ahoge|freckles|fangs?|slit pupils|heart-shaped pupils|tareme|tsurime|jitome)$/.test(tag));
+const outfitRaw = text.match(/服装\s*tag(?:是|为|[：:])([^。\n]+)/i)?.[1] || '';
+const outfitTags = split(outfitRaw).slice(0,6);
 const accessories = split(text.match(/(?:服装|身材)\s*tag(?:是|为|[：:])[^。\n]+/gi)?.join(', ').replace(/(?:服装|身材)\s*tag(?:是|为|[：:])/gi,'') || '');
 return {idx,cid:recordIds[idx],...identityTags(idx,text),trait:verified,genderMask:verified & 3,hairMask:color,
 primaryHairBit:main,accentHairMask:accent | (color & 4092 & ~main),eyeMask:verified & eyeMask,
 hairLength:lengths[hair & 3],hairStyle:hair & ~3,hairTone:tones[(flags & FLAGS.tone) >>> 5],flags,
-tags:[...new Set([...tags,...accessories.filter(tag => headwear.test(tag) || tag === 'maid' || glasses.test(tag) || creature.test(tag))])],features};
+tags:[...new Set([...tags,...accessories.filter(tag => headwear.test(tag) || tag === 'maid' || glasses.test(tag) || creature.test(tag))])],features,outfitTags};
 }
 async function readSkins(indices) {
 const token = generation,version = indexVersion;
@@ -31769,6 +31822,64 @@ out.set(idx,meta);
 }
 return out;
 }
+const SKETCH_FALLBACK_ZH = {
+tsurime:'吊眼',tareme:'垂眼',jitome:'半睁眼','sharp eyes':'锐利眼型','narrow eyes':'细长眼',
+'wide eyes':'圆大眼','blunt bangs':'齐刘海','parted bangs':'中分/偏分刘海','swept bangs':'斜刘海',
+'sidelocks':'鬓发','ahoge':'呆毛','mole under eye':'泪痣','mole under mouth':'唇边痣',
+freckles:'雀斑',fang:'小虎牙',fangs:'小虎牙','slit pupils':'竖瞳','heart-shaped pupils':'爱心瞳',
+'cat ears':'猫耳','fox ears':'狐耳','rabbit ears':'兔耳','bunny ears':'兔耳','wolf ears':'狼耳',
+'dog ears':'犬耳','animal ears':'兽耳',glasses:'眼镜',eyewear:'眼镜',monocle:'单片眼镜',
+halo:'光环',wings:'翅膀',horns:'角',tail:'尾巴','maid headdress':'女仆头饰',
+'school uniform':'校服','sailor collar':'水手服',kimono:'和服',dress:'连衣裙',
+'maid':'女仆装',armor:'盔甲','military uniform':'军装',hoodie:'卫衣',blazer:'西装外套',
+};
+function translateAtom(tag) {
+const clean = plain(tag);
+if (!clean) return '';
+if (typeof tagZhLookup === 'function') {
+const info = tagZhLookup(clean.replace(/ /g,'_')) || tagZhLookup(clean);
+const zh = typeof info === 'string' ? info :(info?.zh || info?.cn || info?.t || '');
+if (zh && zh !== clean) return zh;
+}
+return SKETCH_FALLBACK_ZH[clean] || '';
+}
+function sketch(meta) {
+if (!meta) return '';
+const base = label(meta);
+const extras = [];
+for (const t of (meta.features || [])) {
+const zh = translateAtom(t);
+if (zh && !base.includes(zh) && !extras.includes(zh)) extras.push(zh);
+}
+for (const t of (meta.outfitTags || []).slice(0,4)) {
+const zh = translateAtom(t);
+if (zh && !base.includes(zh) && !extras.includes(zh)) extras.push('原衣:' + zh);
+}
+return extras.length ? `${base}${base ? ' · ' :''}${extras.slice(0,6).join(' · ')}` :base;
+}
+function matchesWorkFilter(wtag,filter) {
+if (!filter) return true;
+const incW = filter.includeWorks?.length ? new Set(filter.includeWorks) :null;
+const excW = filter.excludeWorks?.length ? new Set(filter.excludeWorks) :null;
+if (incW && !incW.has(wtag)) return false;
+if (excW && excW.has(wtag)) return false;
+const incC = filter.includeCats?.length ? new Set(filter.includeCats) :null;
+const excC = filter.excludeCats?.length ? new Set(filter.excludeCats) :null;
+if (!incC && !excC) return true;
+const w = workByTag.get(wtag);
+const wm = packWorkMeta?.[wtag];
+const cat = w?.cat || (Array.isArray(wm) ? wm[0] :'') || '';
+const sub = w?.sub || (Array.isArray(wm) ? wm[1] :'') || '';
+if (incC && !incC.has(sub) && !incC.has(cat)) return false;
+if (excC && (excC.has(sub) || excC.has(cat))) return false;
+return true;
+}
+function clampWeight(raw,fallback) {
+const n = Number(raw);
+if (!Number.isFinite(n) || n <= 0) return fallback;
+const clamped = Math.max(0.8,Math.min(1.0,Math.round(n * 20) / 20));
+return Number(clamped.toFixed(2));
+}
 function label(meta) {
 const labels = [meta.genderMask === 1 ? '女' :meta.genderMask === 2 ? '男' :'',
 ...HAIR_BITS.flatMap(([bit],idx) => meta.hairMask & bit ? [idx === 3 && meta.hairTone ? ['','白发','银发','灰发'][tones.indexOf(meta.hairTone)] :hairNames[idx]] :[]),
@@ -31792,9 +31903,13 @@ function buildFacePlan(role = {},target = {},source = {},options = {}) {
 const canon = role.identityMode === 'fanwork' || role.castStatus === 'canon';
 const diff = differences(target,source),kept = [],removed = [],reasons = [];
 const pair = [source.ctag,source.wtag].filter(Boolean).join(', ');
-const weight = canon || role.identityMode === 'cos_oc' ? '1.0' :'0.8';
+const defaultWeight = canon || role.identityMode === 'cos_oc' ? 1.0 :0.8;
+const numWeight = canon ? 1.0 :clampWeight(options.faceWeight ?? role.faceWeight,defaultWeight);
+const weight = Number.isInteger(numWeight) ? numWeight.toFixed(1) :String(numWeight);
 const positive = source.ctag ? [weight + '::' + pair + '::'] :[];
 const tags = Array.isArray(source.tags) ? source.tags :split(source.tags || source.appearance);
+const cancelledSet = new Set((options.cancelledUc ?? role.cancelledUc ?? []).map(t => plain(t)).filter(Boolean));
+const linkedPosByRemoved = new Map();
 if (!canon && source.ctag) {
 positive.push('alternate costume');
 const keep = options.keepSkinTraits ?? role.keepSkinTraits;
@@ -31803,7 +31918,11 @@ const present = tags.filter(tag => pattern.test(tag));
 if (target[field] === true) kept.push(target[field + 'Tag'] || present[0] || fallback);
 else if (!keep && (target[field] === false || options.removeUnknown || role.removeUnknown) && present.length) {
 removed.push(...present);
-if (replacement) positive.push(replacement);
+if (replacement) {
+const allCancelled = present.every(t => cancelledSet.has(plain(t)));
+if (!allCancelled) positive.push(replacement);
+for (const t of present) linkedPosByRemoved.set(plain(t),replacement);
+}
 } else if (field !== 'headwear' || keep) kept.push(...present);
 };
 feature('ears',beast,'human ears','animal ears');
@@ -31843,9 +31962,11 @@ positive.push(...kept);
 reasons.push(...(diff.length ? diff :['已知外貌符合']),'只借长相，衣服按当前角色设置');
 } else reasons.push(canon ? '原作本人，保留原作特征' :'按正文和档案画脸');
 const positives = [...new Set(positive.filter(Boolean))];
-const negatives = [...new Set(removed)].filter(tag => !positives.includes(tag));
+const rawNegatives = [...new Set(removed)].filter(tag => !positives.includes(tag));
+const negatives = rawNegatives.filter(tag => !cancelledSet.has(plain(tag)));
+const cancelledRemoved = rawNegatives.filter(tag => cancelledSet.has(plain(tag)));
 return {positive:positives.join(', '),negative:negatives.join(', '),kept:[...new Set(kept)],removed:negatives,
-differences:diff,reasons,source:{cid:source.cid,ctag:source.ctag,wtag:source.wtag,tags,fields:target.sources || {}}};
+cancelledRemoved,weight:numWeight,differences:diff,reasons,source:{cid:source.cid,ctag:source.ctag,wtag:source.wtag,tags,fields:target.sources || {}}};
 }
 function canMatch(target) {
 const hair = target.primaryHairBit ?? primary(target.hairMask);
@@ -31907,6 +32028,9 @@ async function recommend(options,{usedCids = new Set(),activeCanonWorkTags = new
 const target = {...options,primaryHairBit:options.primaryHairBit ?? primary(options.hairMask)};
 const approximate = options.approximate ?? (options.strict ?? cfg.wardrobeStrictHairEye) === false;
 const size = options.limit || 8,hard = options.minPosts ?? (cfg.wardrobeMinPostsExplicit ? cfg.wardrobeMinPosts :0);
+const maxPosts = Number(options.maxPosts) > 0 ? Number(options.maxPosts) :0;
+const workFilter = (options.includeCats?.length || options.excludeCats?.length || options.includeWorks?.length || options.excludeWorks?.length)
+? {includeCats:options.includeCats,excludeCats:options.excludeCats,includeWorks:options.includeWorks,excludeWorks:options.excludeWorks} :null;
 const threshold = ({popular:300,all:0,balanced:50})[cfg.wardrobeRange] ?? 50;
 const excluded = new Set([...usedCids,...cfg.blockedIds,...(options.excluded || [])].map(person));
 const avoid = new Set(recent),previous = new Set(options.previousCids || []);
@@ -31932,9 +32056,10 @@ if (diff) (diff.length ? near :exact).push(score(meta,diff));
 let clock = performance.now(),count = 0;
 for (const idx of indices(target)) {
 if ((++count & 1023) === 0 && performance.now() - clock >= 6) {await pause();check();clock = performance.now();}
-const cid = recordIds[idx],flags = castingFlags[idx];
-if (!cid || idToIdx.get(cid) !== idx || excluded.has(person(cid)) || activeCanonWorkTags.has(workAt(idx)) ||
-flags & (FLAGS.creature | FLAGS.costume) || postsAt(idx) < hard) continue;
+const cid = recordIds[idx],flags = castingFlags[idx],wtag = workAt(idx),p = postsAt(idx);
+if (!cid || idToIdx.get(cid) !== idx || excluded.has(person(cid)) || activeCanonWorkTags.has(wtag) ||
+flags & (FLAGS.creature | FLAGS.costume) || p < hard || (maxPosts && p > maxPosts) ||
+(workFilter && !matchesWorkFilter(wtag,workFilter))) continue;
 const hot = hotMeta(idx);
 if (target.genderMask && hot.genderMask && hot.genderMask !== target.genderMask ||
 target.primaryHairBit && (hot.hairMask & 4092) && !(target.primaryHairBit & hot.hairMask)) continue;
@@ -32004,7 +32129,7 @@ return false;
 for (const [name] of [...choices].sort((left,right) => left[1].length - right[1].length)) place(name,new Set());
 return result;
 }
-return {CASTING_SCHEMA_VERSION,STYLE,FLAGS,lengths,styles,hairNames,eyeNames,encode,hairBits,toneOf,primary,label,
+return {CASTING_SCHEMA_VERSION,STYLE,FLAGS,lengths,styles,hairNames,eyeNames,encode,hairBits,toneOf,primary,label,sketch,matchesWorkFilter,clampWeight,
 rebuild,rebuildAsync,hydrate,person,indices,traitAt,workAt,postsAt,identityTags,readSkins,grade,canMatch,candidate,
 buildFacePlan,recommend,assign,get castingHair() {return castingHair;},get castingFlags() {return castingFlags;},
 get progress() {return {pending,total:records.length,ready};}};
@@ -32028,7 +32153,7 @@ const safeKey = s => typeof s === 'string' && s.length > 0 && s.length <= 80 &&
 !own(Object.prototype,s) && !/[|<>\r\n\x00-\x1f]/.test(s);
 const currentKey = () => Chatu8SnsStore.getCurrentChatKey();
 const unique = list => [...new Set(list.filter(Boolean))];
-const optionKeys = ['wardrobeAutoAudition','wardrobeLockBaseWhenNoDna','wardrobeProtectCanonOutfit','wardrobeStrictHairEye','wardrobeMinPosts','wardrobeRange','wardrobeCompact'];
+const optionKeys = ['wardrobeAutoAudition','wardrobeLockBaseWhenNoDna','wardrobeProtectCanonOutfit','wardrobeStrictHairEye','wardrobeMinPosts','wardrobeRange','wardrobeCompact','wardrobeShowThumbnails'];
 function getConfig() {
 return Object.fromEntries([...optionKeys,'wardrobeAutoAuditionPending'].map(key => [key,cfg[key]]));
 }
@@ -32050,6 +32175,30 @@ if (!isDestroyed) scheduleSync(80,'衣柜造型同步',false);
 return next;
 }
 const slots = ['base','erotic','swimsuit'];
+const strList = list => Array.isArray(list) ? unique(list.map(x => String(x || '').trim()).filter(Boolean)).slice(0,64) :[];
+function normalizeCastingFilter(raw = {}) {
+let minPosts = Math.max(0,Math.min(1000000,Math.floor(Number(raw?.minPosts) || 0)));
+let maxPosts = Math.max(0,Math.min(1000000,Math.floor(Number(raw?.maxPosts) || 0)));
+if (maxPosts > 0 && maxPosts < minPosts) [minPosts,maxPosts] = [maxPosts,minPosts];
+return {
+includeCats:strList(raw?.includeCats),
+excludeCats:strList(raw?.excludeCats),
+includeWorks:strList(raw?.includeWorks),
+excludeWorks:strList(raw?.excludeWorks),
+minPosts,
+maxPosts,
+};
+}
+function normalizeRejectedFaces(raw = {}) {
+const out = {};
+if (!raw || typeof raw !== 'object') return out;
+for (const [k,v] of Object.entries(raw)) {
+if (!safeKey(k) || !Array.isArray(v)) continue;
+const list = strList(v);
+if (list.length) out[k] = list;
+}
+return out;
+}
 function createRole(patch = {}) {
 const {castingSecondaryCid,hardLockOutfit,...fields} = patch;
 const lockedSlots = {...patch.lockedSlots};
@@ -32063,6 +32212,8 @@ identityMode:'auto',castStatus:'pending',boundCanonCid:'',castingPrimaryCid:'',
 rerollNonce:0,keepSkinTraits:false,outfitOverride:'follow',
 basePrompt:'',eroticPrompt:'',eroticBaseHash:'',eroticDirty:false,swimsuitPrompt:'',swimsuitDirty:false,
 lastSeenFloor:0,genderHint:'',hairHint:'',eyeHint:'',rev:0,...fields,lockedSlots,
+faceWeight:CastingMatch.clampWeight(patch.faceWeight,0),
+cancelledUc:strList(patch.cancelledUc),
 traitHints:{...patch.traitHints},slotRev:{...patch.slotRev},
 };
 }
@@ -32077,7 +32228,10 @@ return {
 chatKey,updatedAt:raw.updatedAt || Date.now(),storyMode:raw.storyMode === 'original' ? 'original' :'fanwork',
 blockedMatches:{...raw.blockedMatches},restoredMatches:{...raw.restoredMatches},
 activeCandidateMap:{...raw.activeCandidateMap},activeCandidateRules:{...raw.activeCandidateRules},
-mutedGreenlightNames:{...raw.mutedGreenlightNames},roles,
+mutedGreenlightNames:{...raw.mutedGreenlightNames},
+castingFilter:normalizeCastingFilter(raw.castingFilter),
+rejectedFaces:normalizeRejectedFaces(raw.rejectedFaces),
+roles,
 };
 }
 function serial(task) {
@@ -32383,7 +32537,20 @@ return role.castStatus === 'bound' && idx !== undefined && !matchesTraits(traitA
 function recommend(store,options) {
 const excluded = buildCastingExclusionSets(store,options.greenlightHits || recentHits(store.chatKey));
 const seed = fnv1a32([store.chatKey,options.seedKey,options.rerollNonce || 0].join('/'));
-return CastingMatch.recommend({role:{keepSkinTraits:options.keepSkinTraits},...options},{...excluded,seed,recent:recentCastLru});
+const f = options.ignoreStoreFilter ? {} :(store.castingFilter || {});
+const rejected = (options.seedKey && store.rejectedFaces?.[options.seedKey]) || [];
+const merged = {
+role:{keepSkinTraits:options.keepSkinTraits},
+...options,
+includeCats:options.includeCats ?? f.includeCats,
+excludeCats:options.excludeCats ?? f.excludeCats,
+includeWorks:options.includeWorks ?? f.includeWorks,
+excludeWorks:options.excludeWorks ?? f.excludeWorks,
+minPosts:options.minPosts !== undefined ? options.minPosts :(f.minPosts || undefined),
+maxPosts:options.maxPosts !== undefined ? options.maxPosts :(f.maxPosts || undefined),
+excluded:[...(options.excluded || []),...rejected],
+};
+return CastingMatch.recommend(merged,{...excluded,seed,recent:recentCastLru});
 }
 async function recommendFaces(options = {}) {
 return recommend(options.chatStore || await loadChatStore(options.chatKey),options);
@@ -32393,10 +32560,63 @@ const limit = clampInt(options.limit,8,12,10);
 const {exact,near} = await recommendFaces({...options,limit});
 return exact.concat(near).slice(0,limit);
 }
-function queryCastingCatalog({chatKey = currentKey(),query = '',gender,hairMask,eyeMask,
-minPosts = 0,workTag,page = 1,pageSize = 30} = {}) {
+function listWorkCategories() {
+const buckets = new Map();
+for (const w of workCatalog) {
+const name = w?.sub || '';
+if (!name) continue;
+const entry = buckets.get(name) || {name,cat:w.cat || 'other',workCount:0,charCount:0};
+entry.workCount++;
+entry.charCount += w.count || 0;
+buckets.set(name,entry);
+}
+if (!buckets.size && packWorkMeta) {
+for (const wm of Object.values(packWorkMeta)) {
+const name = Array.isArray(wm) ? wm[1] :'';
+if (!name) continue;
+const entry = buckets.get(name) || {name,cat:(Array.isArray(wm) ? wm[0] :'') || 'other',workCount:0,charCount:0};
+entry.workCount++;
+buckets.set(name,entry);
+}
+}
+return [...buckets.values()].sort((a,b) => (b.charCount - a.charCount) || (b.workCount - a.workCount) || a.name.localeCompare(b.name,'zh'));
+}
+function searchWorksForCasting(q = '',limit = 24) {
+const kw = String(q || '').trim().toLowerCase();
+const out = [];
+for (const w of workCatalog) {
+if (!w?.wtag) continue;
+if (kw && !String(w.searchStr || '').includes(kw) &&
+!String(w.cnLabel || '').toLowerCase().includes(kw) &&
+!String(w.origLabel || '').toLowerCase().includes(kw) &&
+!w.wtag.toLowerCase().includes(kw) &&
+!String(w.sub || '').toLowerCase().includes(kw)) continue;
+out.push({wtag:w.wtag,cnLabel:w.cnLabel || w.origLabel || w.wtag,sub:w.sub || '',count:w.count || 0});
+}
+out.sort((a,b) => (b.count - a.count) || a.cnLabel.localeCompare(b.cnLabel,'zh'));
+return out.slice(0,clampInt(limit,1,100,24));
+}
+function updateCastingFilter(patch = {},chatKey = currentKey()) {
 return serial(async () => {
 const store = await load(chatKey);
+store.castingFilter = normalizeCastingFilter({...store.castingFilter,...patch});
+await save(store);
+return createChatStore(chatKey,store);
+});
+}
+function queryCastingCatalog({chatKey = currentKey(),query = '',gender,hairMask,eyeMask,
+minPosts,maxPosts,workTag,includeCats,excludeCats,includeWorks,excludeWorks,useStoreFilter = false,page = 1,pageSize = 30} = {}) {
+return serial(async () => {
+const store = await load(chatKey);
+const f = useStoreFilter ? (store.castingFilter || {}) :{};
+const effMin = minPosts !== undefined ? Number(minPosts) || 0 :(f.minPosts || 0);
+const effMax = maxPosts !== undefined ? Number(maxPosts) || 0 :(f.maxPosts || 0);
+const effIncC = includeCats ?? f.includeCats;
+const effExcC = excludeCats ?? f.excludeCats;
+const effIncW = includeWorks ?? f.includeWorks;
+const effExcW = excludeWorks ?? f.excludeWorks;
+const workFilter = (effIncC?.length || effExcC?.length || effIncW?.length || effExcW?.length)
+? {includeCats:effIncC,excludeCats:effExcC,includeWorks:effIncW,excludeWorks:effExcW} :null;
 const bound = new Map(),canon = new Set(cfg.pinnedIds);
 for (const [name,role] of Object.entries(store.roles)) {
 if (role.castStatus === 'canon') canon.add(role.boundCanonCid);
@@ -32410,11 +32630,14 @@ const items = [];
 let total = 0;
 for (let i = 0;i < records.length;i++) {
 const rec = records[i],wtag = workAt(i),trait = traitAt(i),posts = postsAt(i);
-if ((workTag && workTag !== wtag) || posts < minPosts || !matchesTraits(trait,hints) ||
-(eyeMask && !(trait & eyeMask & EYE_MASK))) continue;
+if ((workTag && workTag !== wtag) || posts < effMin || (effMax > 0 && posts > effMax) ||
+(workFilter && !CastingMatch.matchesWorkFilter(wtag,workFilter)) ||
+!matchesTraits(trait,hints) || (eyeMask && !(trait & eyeMask & EYE_MASK))) continue;
 const cid = recordIds[i];
+const wCn = workByTag.get(wtag)?.cnLabel || '';
 if (q && !String(rec[0]).toLowerCase().includes(q) && !cid.toLowerCase().includes(q) &&
 !String(rec[6] || '').toLowerCase().includes(q) && !wtag.toLowerCase().includes(q) &&
+!wCn.toLowerCase().includes(q) &&
 !rec[1]?.some(k => String(k).toLowerCase().includes(q))) continue;
 if (total++ < offset || items.length >= size) continue;
 items.push({idx:i,cid,name:rec[0],...identityTags(i,rec[3]),trait,posts,
@@ -32502,10 +32725,10 @@ if (!names.length) return {candidates,rules,meta};
 if (postsForMisses !== recordPosts) {misses.clear();postsForMisses = recordPosts;}
 const occupied = buildCastingExclusionSets(store,hits);
 const context = JSON.stringify([store.chatKey,indexVersion,diyRevision,cfg.wardrobeRange,cfg.wardrobeMinPosts,cfg.wardrobeMinPostsExplicit,
-cfg.blockedIds,[...occupied.usedCids],[...occupied.activeCanonWorkTags],CastingMatch.progress.pending]);
+cfg.blockedIds,store.castingFilter,[...occupied.usedCids],[...occupied.activeCanonWorkTags],CastingMatch.progress.pending]);
 for (const name of names) {
 const role = store.roles[name],hints = traits.get(name);
-const key = JSON.stringify([context,name,hints,role.rerollNonce]);
+const key = JSON.stringify([context,name,hints,role.rerollNonce,store.rejectedFaces?.[name] || []]);
 if (misses.has(key)) {keys.set(name,key);continue;}
 const pool = await recommend(store,{...hints,role,seedKey:name,rerollNonce:role.rerollNonce,greenlightHits:hits,
 limit:Math.max(10,names.length),approximate:false});
@@ -32825,12 +33048,13 @@ if (!isDestroyed && chatKey === currentKey()) scheduleSync(80,'指定同人本�
 return {ok:true,evicted,store:createChatStore(chatKey,store)};
 });
 }
-function bindRoleSkin(roleName,{primaryCid,identityMode,keepSkinTraits,eyeCorrection,expectedRev} = {},chatKey = currentKey()) {
+function bindRoleSkin(roleName,{primaryCid,identityMode,keepSkinTraits,eyeCorrection,faceWeight,cancelledUc,expectedRev} = {},chatKey = currentKey()) {
 if (!safeKey(roleName) || primaryCid && !idToIdx.has(primaryCid)) return Promise.resolve({ok:false});
 return serial(async () => {
 const store = await load(chatKey);
 const role = store.roles[roleName] || createRole();
 if (expectedRev !== undefined && role.rev !== expectedRev) return {ok:false};
+const changedCid = primaryCid !== undefined && role.castingPrimaryCid !== (primaryCid || '');
 role.identityMode = primaryCid && identityMode === 'cos_oc' ? 'cos_oc' :'oc';
 role.boundCanonCid = '';
 delete role.previousFace;
@@ -32840,6 +33064,9 @@ role.rerollNonce++;
 }
 if (primaryCid !== undefined) role.castingPrimaryCid = primaryCid || '';
 role.eyeCorrection = eyeCorrection || 0;
+if (faceWeight !== undefined) role.faceWeight = CastingMatch.clampWeight(faceWeight,0);
+if (Array.isArray(cancelledUc)) role.cancelledUc = strList(cancelledUc);
+else if (changedCid) role.cancelledUc = [];
 role.needsReselect = false;
 role.rev++;
 if (typeof keepSkinTraits === 'boolean') role.keepSkinTraits = keepSkinTraits;
@@ -32894,7 +33121,8 @@ getConfig,updateConfig,createRole,createChatStore,loadChatStore,saveChatStore,on
 captureCandidateMap,captureCandidateRules,captureCandidateSnapshot,setRoleCanonicalCid,bindRoleSkin,resolveBoundCanonHits,eyeMaskOf,hairLengthOf,resolveRoleHairLength,getRoleTraitHints,
 readDnaLibrary,dnaForm,dnaHasFanworkIp,auditionHints,matchesTraits,skinMismatch,recentText,
 buildCastingExclusionSets,evictCollidingOcSkinsWhenCanonArrives,filterGreenlightHits,
-sampleCastingCandidates,queryCastingCatalog,readChatu8DnaRecords,computeCoarseGarmentHash,
+sampleCastingCandidates,queryCastingCatalog,listWorkCategories,searchWorksForCasting,updateCastingFilter,
+readChatu8DnaRecords,computeCoarseGarmentHash,
 buildFacePlan,readSkins,faceFor,actorCid,currentCard,hairMaskOf,dnaNameIndex,outfitChoice,recommendFaces,validName,
 getCurrentHits:() => hitHistory.get(currentKey())?.hits || [],
 detectPresentAndNewRoles,buildWardrobeRelayPayloadAsync,parseAndApplyWardrobeSave,
@@ -32906,13 +33134,17 @@ const hairOptions = HAIR_BITS.map(([bit],index) => [bit,CastingMatch.hairNames[i
 const eyeOptions = EYE_BITS.map(([bit],index) => [bit,CastingMatch.eyeNames[index]]);
 const genders = [[1,'女'],[2,'男']];
 const outfits = [['follow','跟随顶部设置'],['original','👗 按剧情正常穿'],['erotic','🔥 擦边走光'],['direct_peek','💋 直球走光'],['swimsuit','👙 单独穿泳装']];
+const weights = [[0.8,'0.8 常规'],[0.85,'0.85'],[0.9,'0.9 偏像'],[1,'1.0 还原']];
+const postPresets = [[0,0,'不限'],[150,2500,'黄金 150~2500'],[20,250,'冷门 20~250'],[250,0,'热门 ≥250']];
 const slots = {base:'日常衣服',erotic:'走光改造（两档共用）',swimsuit:'泳装'};
 const identities = [['fanwork','原作本人'],['cos_oc','借原作长相换衣'],['oc','原创角色']];
 const chatKey = () => Chatu8SnsStore.getCurrentChatKey();
 const crewExpanded = new Set(),plans = new Map();
+const thumbCache = new Map(),thumbPending = new Set(),thumbQueue = [];
+let thumbInflight = 0;
 let crewDlg,pickerDlg,crewStore,scene,library,pickerFocus,crewFocus,editingSlot,editName;
 let crewText = '',crewMessage = '',query = '',historyOpen = false,mutedOpen = false,addRoleOpen = false;
-let pickerState = {},crewRequest = 0,pickerRequest = 0,viewRequest = 0;
+let pickerState = {},crewRequest = 0,pickerRequest = 0,viewRequest = 0,statusStoryReq = 0,statusStoryBusy = false;
 const select = (id,label,rows,current,empty = '未指定') => `<label>${label} <select id="${id}" class="fg-wd-sel">${(empty ? [['',empty],...rows] :rows).map(([value,text]) => `<option value="${esc(value)}"${String(current) === String(value) ? ' selected' :''}>${esc(text)}</option>`).join('')}</select></label>`;
 const button = (act,text,name = '',value = '',active) => `<button type="button" data-wd-act="${act}" data-wd-role="${esc(name)}" data-wd-val="${esc(value)}"${active === undefined ? '' :' aria-pressed="'+active+'"'}>${esc(text)}</button>`;
 const note = text => `<div class="fg-wd-muted fg-wd-explain">${esc(text)}</div>`;
@@ -32931,6 +33163,118 @@ const name = cleanDisplayCharName(records[idx][0]);
 const wtag = recordWorkTag[idx] || records[idx][7] || '';
 const wLabel = (wtag && workByTag.get(wtag)?.cnLabel) || '';
 return wLabel ? `${name}（${wLabel}）` :name;
+}
+function workLabelByTag(wtag) {
+if (!wtag) return '';
+return workByTag.get(wtag)?.cnLabel || wtag;
+}
+function refUrls(cid,ctag,wtag) {
+const idx = idToIdx.get(cid);
+const name = idx !== undefined && records[idx] ? cleanDisplayCharName(records[idx][0]) :(ctag || '');
+const workCn = workByTag.get(wtag)?.cnLabel || '';
+const q = [name,workCn].filter(Boolean).join(' ');
+return {
+bing:'https://cn.bing.com/images/search?q=' + encodeURIComponent(q),
+danbooru:ctag ? 'https://danbooru.donmai.us/posts?tags=' + encodeURIComponent(ctag + ' rating:g') :'',
+};
+}
+function renderThumbHtml(ctag,labelText) {
+const key = String(ctag || '').trim().toLowerCase();
+if (!key) return '';
+const entry = thumbCache.get(key);
+if (!entry) return `<div class="fg-wd-thumb-slot" data-thumb-ctag="${esc(key)}"><span>加载参考图…</span></div>`;
+if (entry.status === 'ok' && entry.preview) {
+return `<div class="fg-wd-thumb-slot is-ready" data-thumb-ctag="${esc(key)}"><img src="${esc(entry.preview)}" alt="${esc(labelText)}" loading="lazy" referrerpolicy="no-referrer" data-wp-act="zoom-thumb" data-wp-cid="${esc(key)}" data-wp-value="${esc(labelText)}"></div>`;
+}
+return `<div class="fg-wd-thumb-slot is-empty" data-thumb-ctag="${esc(key)}"><span>${entry.status === 'err' ? '直连受限，点下方看图' :'暂无全年龄参考图'}</span></div>`;
+}
+function patchThumbSlots(key) {
+if (!pickerDlg || !isOpen(pickerDlg)) return;
+const entry = thumbCache.get(key);
+pickerDlg.querySelectorAll('.fg-wd-thumb-slot[data-thumb-ctag]').forEach(slot => {
+if (slot.dataset.thumbCtag !== key) return;
+const labelText = slot.dataset.thumbLabel || key;
+if (entry?.status === 'ok' && entry.preview) {
+slot.className = 'fg-wd-thumb-slot is-ready';
+slot.innerHTML = `<img src="${esc(entry.preview)}" alt="${esc(labelText)}" loading="lazy" referrerpolicy="no-referrer" data-wp-act="zoom-thumb" data-wp-cid="${esc(key)}" data-wp-value="${esc(labelText)}">`;
+} else {
+slot.className = 'fg-wd-thumb-slot is-empty';
+slot.innerHTML = `<span>${entry?.status === 'err' ? '直连受限，点下方看图' :'暂无全年龄参考图'}</span>`;
+}
+});
+}
+async function fetchDanbooruThumb(key) {
+let timer;
+try {
+const ctrl = typeof AbortController === 'function' ? new AbortController() :null;
+if (ctrl) timer = setTimeout(() => ctrl.abort(),7000);
+const url = 'https://danbooru.donmai.us/posts.json?tags=' + encodeURIComponent(key) + '+rating:g&limit=6';
+const res = await fetch(url,{signal:ctrl?.signal,credentials:'omit'});
+if (!res.ok) throw new Error('HTTP ' + res.status);
+const posts = await res.json();
+const valid = Array.isArray(posts) ? posts.filter(p => p && p.preview_file_url) :[];
+const scorePost = p => {
+const t = String(p.tag_string || '');
+const solo = /\bsolo\b/.test(t) ? 100000 :0;
+const bad = /\b(?:monochrome|greyscale|sketch|comic|4koma|lineart)\b/.test(t) ? -50000 :0;
+return solo + bad + (Number(p.fav_count) || 0);
+};
+valid.sort((a,b) => scorePost(b) - scorePost(a));
+const best = valid[0];
+if (thumbCache.size >= 240) thumbCache.delete(thumbCache.keys().next().value);
+if (best) {
+thumbCache.set(key,{
+status:'ok',
+preview:best.preview_file_url,
+large:best.large_file_url || best.file_url || best.preview_file_url,
+page:best.id ? 'https://danbooru.donmai.us/posts/' + best.id :'',
+});
+} else {
+thumbCache.set(key,{status:'empty'});
+}
+} catch {
+if (thumbCache.size >= 240) thumbCache.delete(thumbCache.keys().next().value);
+thumbCache.set(key,{status:'err'});
+} finally {
+clearTimeout(timer);
+thumbPending.delete(key);
+patchThumbSlots(key);
+}
+}
+function pumpThumbQueue() {
+if (!cfg.wardrobeShowThumbnails || !isOpen(pickerDlg)) {thumbQueue.length = 0;return;}
+while (thumbInflight < 3 && thumbQueue.length) {
+const key = thumbQueue.shift();
+if (!key || thumbCache.has(key) || thumbPending.has(key)) continue;
+thumbPending.add(key);
+thumbInflight++;
+fetchDanbooruThumb(key).finally(() => {
+thumbInflight = Math.max(0,thumbInflight - 1);
+pumpThumbQueue();
+});
+}
+}
+function scheduleThumbsForVisible() {
+if (!cfg.wardrobeShowThumbnails || !pickerDlg || !isOpen(pickerDlg)) return;
+thumbQueue.length = 0;
+pickerDlg.querySelectorAll('.fg-wd-thumb-slot[data-thumb-ctag]').forEach(slot => {
+const key = slot.dataset.thumbCtag;
+if (key && !thumbCache.has(key) && !thumbPending.has(key)) thumbQueue.push(key);
+});
+pumpThumbQueue();
+}
+function openThumbZoom(key,labelText) {
+const entry = thumbCache.get(key);
+if (!entry || entry.status !== 'ok') return;
+const host = pickerDlg?.querySelector('.fg-wd-dialog-box');
+if (!host) return;
+host.querySelector('#fg_wd_thumb_zoom')?.remove();
+const box = topDoc.createElement('div');
+box.id = 'fg_wd_thumb_zoom';
+box.className = 'fg-wd-zoom';
+box.innerHTML = `<div class="fg-wd-zoom-card"><img src="${esc(entry.large || entry.preview)}" alt="${esc(labelText)}" referrerpolicy="no-referrer"><div class="fg-wd-zoom-bar"><b>${esc(labelText)}</b>${entry.page ? `<a href="${esc(entry.page)}" target="_blank" rel="noopener noreferrer">打开 Danbooru 原帖</a>` :''}<button type="button" data-wp-act="close-zoom">关闭大图</button></div></div>`;
+box.addEventListener('click',e => {if (e.target === box) box.remove();});
+host.appendChild(box);
 }
 function shortChatLabel(chatKey) {
 const s = String(chatKey || '');
@@ -32971,7 +33315,12 @@ pickerDlg = topDoc.createElement('dialog');
 pickerDlg.id = 'fg_wardrobe_picker_dlg';
 pickerDlg.className = 'fg-director fg-wd-dlg fg-wd-picker-dlg';
 pickerDlg.setAttribute('aria-label','自己挑脸');
-pickerDlg.addEventListener('cancel',(e) => {e.preventDefault();closePickerDrawer();});
+pickerDlg.addEventListener('cancel',(e) => {
+e.preventDefault();
+const zoom = pickerDlg.querySelector('#fg_wd_thumb_zoom');
+if (zoom) {zoom.remove();return;}
+closePickerDrawer();
+});
 pickerDlg.addEventListener('click',onPickerClick);
 pickerDlg.addEventListener('change',onPickerFilterChange);
 pickerDlg.addEventListener('input',onPickerInput);
@@ -32983,6 +33332,9 @@ if (ev === 'keydown' && e.key === 'Enter' && e.target.id === 'fg_wd_cat_q') {
 e.preventDefault();
 pickerState.page = 1;
 loadPickerCatalog();
+} else if (ev === 'keydown' && e.key === 'Enter' && (e.target.id === 'fg_wd_f_min' || e.target.id === 'fg_wd_f_max')) {
+e.preventDefault();
+pickerAction({wpAct:'apply-posts'}).catch(error);
 }
 }
 });
@@ -33010,6 +33362,8 @@ dlg.removeAttribute('open');
 }
 function closePickerDrawer() {
 pickerRequest++;
+thumbQueue.length = 0;
+pickerDlg?.querySelector('#fg_wd_thumb_zoom')?.remove();
 clearTimeout(pickerState.searchTimer);
 OverlayStack.remove('wardrobe-picker');
 hideDlg(pickerDlg);
@@ -33092,16 +33446,73 @@ if (active() && btn) btn.disabled = false;
 function openCrewDrawer() {
 return refreshCrew(true);
 }
+function paintStoryBar(bar,mode) {
+if (!bar) return;
+const isOrig = mode === 'original';
+bar.innerHTML = isOrig
+? `<button type="button" class="fg-btn sm sec fg-wd-story-pill is-orig" data-wd-story-toggle="fanwork">📝 纯原创模式 · 已关动漫同名扫描（仅本聊天，点切回）</button><div class="fg-wd-story-note">防原创角色撞名串戏；手动中转、手选借脸、DIY 与衣柜照常独立生效。</div>`
+:`<button type="button" class="fg-btn sm sec fg-wd-story-pill" data-wd-story-toggle="original" title="仅对当前聊天生效：关闭动漫同名自动联想，保留手动中转、手选借脸、DIY 与衣柜">🎭 本聊天扫描：含同人（点切纯原创防撞名）</button>`;
+}
+async function toggleStatusStoryMode(nextMode,modal) {
+if (statusStoryBusy) return;
+statusStoryBusy = true;
+try {
+const key = chatKey();
+const fresh = await wardrobe.loadChatStore(key);
+fresh.storyMode = nextMode === 'original' ? 'original' :'fanwork';
+const saved = await wardrobe.saveChatStore(fresh);
+if (key !== chatKey() || isDestroyed) return;
+if (crewStore?.chatKey === key) crewStore = saved;
+paintStoryBar(modal?.querySelector?.('#fg_wd_story_bar'),saved.storyMode);
+if (isOpen(crewDlg)) await renderCrew();
+if (cfg.enabled && records.length) runSync(true,'切换本聊天故事类型').catch(() => {});
+showToast(saved.storyMode === 'original'
+? '📝 已切换为纯原创模式（仅本聊天关闭动漫同名扫描，手动中转/借脸/DIY/衣柜照常生效）'
+:'🎭 已切回含同人角色扫描（仅本聊天）');
+} catch (err) {
+error(err);
+} finally {
+statusStoryBusy = false;
+}
+}
 function syncStatusEntry(modal = topDoc.getElementById(MODAL_ID)) {
 if (!modal) return;
 const btn = modal.querySelector('#fg_open_wardrobe_crew');
-if (!btn) return;
+if (btn) {
 const ws = typeof DirectorBridge !== 'undefined' ? DirectorBridge.getWardrobeSettings() :{wardrobeMode:'原装'};
 const modeTag = ({色气暴改:' · 🔥暴改',直球走光:' · 💋直球走光',泳装:' · 👙泳装'})[ws.wardrobeMode] || '';
 const mutedCnt = Array.isArray(lastMutedGreenlightHits) ? lastMutedGreenlightHits.length :0;
 const mutedTag = mutedCnt > 0 ? ` · 静音${mutedCnt}` :'';
 btn.textContent = `👗 角色长相与衣柜${modeTag}${mutedTag}`;
 btn.classList.toggle('fg-wd-entry-hot',Boolean(modeTag || mutedCnt > 0));
+}
+const scopeBar = modal.querySelector('#fg_scope_bar');
+if (!scopeBar) return;
+let storyBar = modal.querySelector('#fg_wd_story_bar');
+if (!storyBar) {
+storyBar = topDoc.createElement('div');
+storyBar.id = 'fg_wd_story_bar';
+storyBar.className = 'fg-wd-story-bar';
+storyBar.addEventListener('click',(e) => {
+const t = e.target.closest?.('[data-wd-story-toggle]');
+if (!t) return;
+e.stopPropagation();
+toggleStatusStoryMode(t.dataset.wdStoryToggle,modal);
+});
+if (typeof scopeBar.insertAdjacentElement === 'function') scopeBar.insertAdjacentElement('afterend',storyBar);
+else if (typeof scopeBar.parentNode?.insertBefore === 'function') scopeBar.parentNode.insertBefore(storyBar,scopeBar.nextSibling || null);
+else scopeBar.parentNode?.appendChild?.(storyBar);
+}
+const key = chatKey();
+if (crewStore?.chatKey === key) {
+paintStoryBar(storyBar,crewStore.storyMode);
+} else {
+const req = ++statusStoryReq;
+wardrobe.loadChatStore(key).then((st) => {
+if (req !== statusStoryReq || key !== chatKey() || isDestroyed || !storyBar.isConnected) return;
+paintStoryBar(storyBar,st.storyMode);
+}).catch(() => {});
+}
 }
 const roleOf = name => crewStore.roles[name] || wardrobe.createRole();
 const hintsOf = name => scene.traits.get(name) || wardrobe.auditionHints(name,roleOf(name),library.records[name],crewText,scene);
@@ -33111,14 +33522,32 @@ const valueOf = id => topDoc.getElementById('fg_wd_'+id)?.value || '';
 const hot = idx => CastingMatch.postsAt(idx) ? '热度 ' + CastingMatch.postsAt(idx) :'热度未知';
 function traitForm(name = '') {
 const role = roleOf(name),skip = '忽略此项';
+const autoHints = name ? wardrobe.auditionHints(name,{
+...role,genderHint:0,hairHint:0,eyeHint:0,hairLengthHint:'',hairStyleHint:0,
+ignoreGender:false,ignoreHair:false,ignoreEyes:false,
+},library.records[name],crewText,scene) :{};
+const genderName = m => m === 1 ? '女' :m === 2 ? '男' :'';
+const maskNames = (mask,bits,names) => bits.flatMap(([bit],i) => (mask & bit) ? [names[i]] :[]).join('/');
+const autoLabel = val => val ? `自动读取（当前：${val}）` :'自动读取（未识别）';
+const autoGender = genderName(autoHints.genderMask);
+const autoHair = maskNames(autoHints.hairMask || 0,HAIR_BITS,CastingMatch.hairNames);
+const autoEyes = maskNames(autoHints.eyeMask || 0,EYE_BITS,CastingMatch.eyeNames);
+const autoLen = ({short:'短发',medium:'中长发',long:'长发'})[autoHints.hairLength] || '';
+const autoStyle = CastingMatch.styles.filter(([k]) => (autoHints.hairStyle || 0) & CastingMatch.STYLE[k]).map(([,cn]) => cn).join('/');
+const curGender = role.ignoreGender ? 'ignore' :wardrobe.getRoleTraitHints(role).genderMask;
+const curHair = role.ignoreHair ? 'ignore' :wardrobe.getRoleTraitHints(role).hairMask;
+const curEyes = role.ignoreEyes ? 'ignore' :wardrobe.eyeMaskOf(role.eyeHint);
+const curLen = role.hairLengthHint || '';
+const curStyle = role.hairStyleHint || '';
+const fieldRow = (selHtml,fieldKey,isManual) => `<span class="fg-wd-trait-field">${selHtml}${name && isManual ? button('reset-trait','↩ 恢复此项',name,fieldKey) :''}</span>`;
 return `<div class="fg-wd-add-box"><div class="fg-wd-actions">${name ? '' :'<input id="fg_wd_add_name" maxlength="80" placeholder="姓名" aria-label="姓名">'}
-        ${select('fg_wd_gender','性别',[...genders,['ignore',skip]],role.ignoreGender ? 'ignore' :wardrobe.getRoleTraitHints(role).genderMask)}
-        ${select('fg_wd_hair','发色',[...hairOptions,['ignore',skip]],role.ignoreHair ? 'ignore' :wardrobe.getRoleTraitHints(role).hairMask)}
-        ${select('fg_wd_eyes','瞳色',[...eyeOptions,['ignore',skip]],role.ignoreEyes ? 'ignore' :wardrobe.eyeMaskOf(role.eyeHint))}
-        ${select('fg_wd_length','发长',[['short','短发'],['medium','中长发'],['long','长发'],['ignore',skip]],role.hairLengthHint)}
-        ${select('fg_wd_style','发型',CastingMatch.styles.map(([key,cn]) => [CastingMatch.STYLE[key],cn]).concat([['ignore',skip]]),role.hairStyleHint)}
-        ${button('save-traits',name ? '保存特征' :'添加角色',name)}${name ? button('reset-traits','恢复自动读取',name) :''}${button('cancel-traits','取消')}</div>
-        ${note('手填优先，未指定的内容会从档案、角色卡和正文补齐。')}</div>`;
+        ${fieldRow(select('fg_wd_gender','性别',[...genders,['ignore',skip]],curGender,name ? autoLabel(autoGender) :'未指定'),'gender',Boolean(curGender))}
+        ${fieldRow(select('fg_wd_hair','发色',[...hairOptions,['ignore',skip]],curHair,name ? autoLabel(autoHair) :'未指定'),'hair',Boolean(curHair))}
+        ${fieldRow(select('fg_wd_eyes','瞳色',[...eyeOptions,['ignore',skip]],curEyes,name ? autoLabel(autoEyes) :'未指定'),'eyes',Boolean(curEyes))}
+        ${fieldRow(select('fg_wd_length','发长',[['short','短发'],['medium','中长发'],['long','长发'],['ignore',skip]],curLen,name ? autoLabel(autoLen) :'未指定'),'length',Boolean(curLen))}
+        ${fieldRow(select('fg_wd_style','发型',CastingMatch.styles.map(([key,cn]) => [CastingMatch.STYLE[key],cn]).concat([['ignore',skip]]),curStyle,name ? autoLabel(autoStyle) :'未指定'),'style',Boolean(curStyle))}
+        ${button('save-traits',name ? '保存特征' :'添加角色',name)}${name ? button('reset-traits','全部恢复自动',name) :''}${button('cancel-traits','取消')}</div>
+        ${note('手填优先，留空或点单项「↩ 恢复此项」会立即切回自动读取（不改动其他手动项，也不修改档案库原文）。')}</div>`;
 }
 function showSlots(name,role) {
 return `<div class="fg-wd-slots">${Object.entries(slots).map(([slot,label]) => {
@@ -33135,8 +33564,14 @@ plans.set(id,plan);
 const words = (field,label) => `<div class="fg-wd-words"><b>${label}</b><code>${esc(plan[field] || (field === 'positive' ? '按正文描写画脸' :'无'))}</code>${plan[field] ? (picker ? pickButton('copy','复制'+label,id,field) :button('copy','复制'+label,name,field)) :''}</div>`;
 const fields = {genderMask:'性别',hairMask:'发色',eyeMask:'瞳色',hairLength:'发长',hairStyle:'发型',ears:'兽耳',glasses:'眼镜',accentHairMask:'挑染'};
 const why = Object.entries(plan.source.fields).filter(([key]) => fields[key]).map(([key,source]) => fields[key]+'来自'+source);
-return `<div class="fg-wd-preview"><strong>本次角色画图词</strong>${words('positive','正面词')}${words('negative','排除词')}
-        <details><summary>为什么这样配</summary>${esc([...plan.reasons,...why].join('；'))}<br>保留：${esc(plan.kept.join(', ') || '无额外要求')}<br>去除：${esc(plan.removed.join(', ') || '无')}<br>差异：${esc(plan.differences.join('、') || '未发现明确冲突')}</details></div>`;
+const cancelled = Array.isArray(plan.cancelledRemoved) ? plan.cancelledRemoved :[];
+const ucChips = !picker && (plan.removed.length || cancelled.length) ? `<div class="fg-wd-uc-bar"><span class="fg-wd-muted">排除项（点击可单项取消或恢复）：</span>${
+plan.removed.map(t => `<button type="button" class="fg-wd-uc-chip" data-wd-act="cancel-uc" data-wd-role="${esc(name)}" data-wd-val="${esc(t)}" title="点击取消此项排除">${esc(t)} ×</button>`).join('')
+}${
+cancelled.map(t => `<button type="button" class="fg-wd-uc-chip is-restorable" data-wd-act="restore-uc" data-wd-role="${esc(name)}" data-wd-val="${esc(t)}" title="点击重新启用此项排除">+ 恢复 ${esc(t)}</button>`).join('')
+}${cancelled.length > 1 ? button('reset-uc','恢复全部排除',name) :''}</div>` :'';
+return `<div class="fg-wd-preview"><strong>本次角色画图词</strong>${words('positive','正面词')}${words('negative','排除词')}${ucChips}
+        <details><summary>为什么这样配</summary>${esc([...plan.reasons,...why].join('；'))}<br>保留：${esc(plan.kept.join(', ') || '无额外要求')}<br>去除：${esc(plan.removed.join(', ') || '无')}${cancelled.length ? '<br>已手动取消排除：' + esc(cancelled.join(', ')) :''}<br>差异：${esc(plan.differences.join('、') || '未发现明确冲突')}</details></div>`;
 }
 function roleCard(name,skins) {
 const role = roleOf(name),hints = hintsOf(name),canon = isCanon(name,role),cid = faceId(name,role);
@@ -33158,7 +33593,8 @@ return `<article class="fg-wd-role-card"><div class="fg-wd-role-line1"><strong>$
         ${editName === name ? traitForm(name) :''}${switcher('identity',identities,role.identityMode)}${action('identity','恢复根据档案判断','auto')}
         ${ref ? `<div>角色卡提到参考：${esc(ref)}${action('reference','只借脸型','oc')}${action('reference','用原作长相换衣','cos_oc')}${action('ignore-ref','忽略')}</div>` :''}
         <div><b>长相 · </b>${esc(cid ? recLabelByCid(cid)+' · '+(skin?.wtag || '')+' · '+hot(idx) :'按正文描写画脸')}</div>
-        ${skin ? `<div>${esc(CastingMatch.label(skin))} · ${esc(plan.reasons.join('；'))}</div>` :''}
+        ${skin ? `<div>${esc(CastingMatch.sketch(skin))} · ${esc(plan.reasons.join('；'))}</div>` :''}
+        ${!canon && cid ? `<div class="fg-wd-weight-row"><span class="fg-wd-muted">借脸权重（0.8~1.0）：</span><div class="fg-wd-seg">${weights.map(([w,lbl]) => button('weight',lbl,name,String(w),Math.abs((plan.weight || 0.8) - w) < 0.01)).join('')}</div></div>${(plan.weight || 0.8) >= 0.95 && plan.differences.length ? `<div class="fg-wd-muted">提示：高权重可能带出原角色的${esc(plan.differences.join('、'))}。</div>` :''}` :''}
         ${reason ? `<div role="status">${esc(reason)}</div>` :''}${role.previousFace ? '档案更新，已换为同发色候选。'+action('undo-face','撤销') :''}
         ${!records.length ? '<div>载入角色库后可挑脸。</div>' :''}
         <div class="fg-wd-actions">${!canon ? action('match',cid ? '换一张' :'按特征配一张') :''}${action('open-picker',canon ? '选择原作人物或形态' :'自己挑脸')}${!canon && (cid || role.castReason !== 'manual_native') ? action('native','不用借脸') :''}</div>
@@ -33173,13 +33609,14 @@ function settings() {
 const toggle = (key,text) => `<label><input type="checkbox" data-wd-cfg="${key}" ${cfg[key] ? 'checked' :''}> ${text}</label>`;
 return `<div class="fg-wd-toolbar"><input type="search" id="fg_wd_search" value="${esc(query)}" placeholder="搜索当前和历史角色" aria-label="搜索当前和历史角色">
         ${button('add','提前加角色')}<button type="button" id="fg_wd_refresh" data-wd-act="refresh">重新读取当前聊天</button>
-        ${select('fg_wd_story','故事类型',[['fanwork','含同人角色'],['original','纯原创故事']],crewStore.storyMode,'')}
+        ${select('fg_wd_story','故事类型',[['fanwork','含同人角色（自动认动漫名）'],['original','纯原创故事（防撞名串戏）']],crewStore.storyMode,'')}
         ${toggle('wardrobeAutoAudition','新角色自动配脸')}${toggle('wardrobeCompact','精简说明')}
         ${select('fg_wd_strict','匹配要求',[['strict','只看完全符合'],['near','另看近似，手动确认']],cfg.wardrobeStrictHairEye ? 'strict' :'near','')}
         ${select('fg_wd_range','候选范围',[['balanced','优先常见，不足再找冷门'],['popular','优先热门'],['all','全部热度']],cfg.wardrobeRange,'')}
         <details><summary>衣柜设置</summary>${toggle('wardrobeLockBaseWhenNoDna','自动记住第一套日常衣服')}${toggle('wardrobeProtectCanonOutfit','原作角色服装保护')}
         <div class="fg-wd-muted">保护只阻挡全局色气改造。全局泳装全员生效，单人选「按剧情正常穿」可独立豁免。</div></details></div>
-        ${note('自动配脸仅用于性别和主发色明确的新角色；纯原创故事不查找动漫同名人物，保留手选和钉选。')}`;
+        ${crewStore.storyMode === 'original' ? '<div class="fg-wd-story-banner">📝 当前为纯原创故事（仅本聊天生效）：已关闭动漫同名自动联想，防原创角色撞名串戏；手动中转、借脸、手选原作、DIY 和衣柜均照常独立生效，随时切回即可恢复。</div>' :''}
+        ${note('自动配脸仅用于性别和主发色明确的新角色；纯原创故事仅对当前聊天生效，不查找动漫同名人物，保留手动中转、借脸、手选和 DIY。')}`;
 }
 async function renderCrew() {
 if (!crewDlg || !crewStore || crewStore.chatKey !== chatKey()) return;
@@ -33246,7 +33683,7 @@ await renderCrew();
 function onCrewChange(event) {
 const {id,dataset,value,checked} = event.target;
 if (crewStore.chatKey !== chatKey()) return;
-if (id === 'fg_wd_story') return changeStore('',(_,store) => {store.storyMode = value;}).catch(error);
+if (id === 'fg_wd_story') return changeStore('',(_,store) => {store.storyMode = value;}).then(() => syncStatusEntry()).catch(error);
 if (id === 'fg_wd_strict') wardrobe.updateConfig({wardrobeStrictHairEye:value === 'strict'});
 else if (id === 'fg_wd_range') wardrobe.updateConfig({wardrobeRange:value});
 else if (dataset.wdCfg) wardrobe.updateConfig({[dataset.wdCfg]:checked});
@@ -33316,6 +33753,25 @@ delete store.roles[name];delete store.mutedGreenlightNames[name];
 } else if (act === 'reset-traits') {
 for (const key of ['genderHint','hairHint','eyeHint','hairStyleHint','hairLengthHint','traitHints','ignoreEyes','ignoreGender','ignoreHair','lockedTraits']) delete role[key];
 editName = '';
+} else if (act === 'reset-trait') {
+if (value === 'gender') {role.genderHint = 0;role.ignoreGender = false;}
+else if (value === 'hair') {role.hairHint = 0;role.ignoreHair = false;}
+else if (value === 'eyes') {role.eyeHint = 0;role.ignoreEyes = false;}
+else if (value === 'length') role.hairLengthHint = '';
+else if (value === 'style') role.hairStyleHint = 0;
+else return false;
+delete role.lastConfirmedTraits;
+role.rerollNonce++;
+} else if (act === 'weight') {
+role.faceWeight = CastingMatch.clampWeight(value,0.8);
+} else if (act === 'cancel-uc') {
+const tag = String(value || '').trim();
+if (!tag) return false;
+role.cancelledUc = [...new Set([...(role.cancelledUc || []),tag])];
+} else if (act === 'restore-uc') {
+role.cancelledUc = (role.cancelledUc || []).filter(t => t !== value);
+} else if (act === 'reset-uc') {
+role.cancelledUc = [];
 } else if (act === 'identity') {
 const cid = wardrobe.actorCid(role);
 delete role.previousFace;
@@ -33358,6 +33814,7 @@ clearTimeout(pickerState.searchTimer);
 const role = roleOf(roleName);
 pickerFocus = topDoc.activeElement;
 pickerState = {roleName,tab,query:search,page:1,mode,nonce:role.rerollNonce,keep:role.keepSkinTraits,
+filterOpen:false,workQuery:'',
 catalog:[],exact:[],near:[],previous:new Set(role.seenFaces),key:chatKey(),rev:role.rev,version:indexVersion,epoch:chatSessionEpoch};
 showDlg(pickerDlg);
 OverlayStack.push('wardrobe-picker',closePickerDrawer,() => isOpen(pickerDlg));
@@ -33378,7 +33835,7 @@ rerollNonce:state.nonce,previousCids:state.previous,limit:8,cancelled,approximat
 if (cancelled()) return;
 Object.assign(state,pool);
 } else {
-const page = await wardrobe.queryCastingCatalog({...state,chatKey:state.key,pageSize:16});
+const page = await wardrobe.queryCastingCatalog({...state,chatKey:state.key,useStoreFilter:true,pageSize:16});
 if (cancelled()) return;
 const details = await wardrobe.readSkins(page.items.map(item => item.idx));
 if (cancelled()) return;
@@ -33390,40 +33847,92 @@ if (!cancelled()) {state.loading = false;renderPicker();}
 }
 function candidateCard(item) {
 const state = pickerState,name = state.roleName,hints = hintsOf(name),catalog = state.tab === 'catalog';
-const mode = state.mode || (roleOf(name).identityMode === 'cos_oc' ? 'cos_oc' :'oc');
-const role = {...roleOf(name),identityMode:mode,castStatus:'bound',keepSkinTraits:state.keep};
+const curRole = roleOf(name);
+const mode = state.mode || (curRole.identityMode === 'cos_oc' ? 'cos_oc' :'oc');
+const role = {...curRole,identityMode:mode,castStatus:'bound',keepSkinTraits:state.keep,
+cancelledUc:item.cid === curRole.castingPrimaryCid ? curRole.cancelledUc :[]};
 const plan = wardrobe.buildFacePlan(role,hints,item);
 const btn = (act,label) => pickButton(act,label,item.cid);
-const actions = catalog ? btn('pick-primary','只借脸型') + btn('pick-cos','用原作长相换衣') + btn('pick-canon','这是原作本人') :btn('pick-primary','就用这张脸');
+const actions = catalog ? btn('pick-primary','只借脸型') + btn('pick-cos','用原作长相换衣') + btn('pick-canon','这是原作本人')
+:btn('pick-primary','就用这张脸') + pickButton('reject-face','暂不推荐',item.cid);
 const diff = plan.differences.join('、');
-return `<article class="fg-wd-cand"><b>${esc(recLabelByCid(item.cid))}</b><div class="fg-wd-cand-meta">${esc(item.wtag)} · ${hot(item.idx)}<br>${esc(CastingMatch.label(item))}</div>
+const title = recLabelByCid(item.cid);
+const subCat = workByTag.get(item.wtag)?.sub || '';
+const urls = refUrls(item.cid,item.ctag,item.wtag);
+const thumbHtml = cfg.wardrobeShowThumbnails && item.ctag
+? renderThumbHtml(item.ctag,title).replace('data-thumb-ctag=',`data-thumb-label="${esc(title)}" data-thumb-ctag=`) :'';
+return `<article class="fg-wd-cand"><div class="fg-wd-cand-head">${thumbHtml}<div class="fg-wd-cand-info"><b>${esc(title)}</b>
+        <div class="fg-wd-cand-meta">${subCat ? `<span class="fg-wd-chip-soft">${esc(subCat)}</span> ` :''}${esc(item.wtag)} · ${hot(item.idx)}</div>
+        <div class="fg-wd-sketch">${esc(CastingMatch.sketch(item) || CastingMatch.label(item))}</div>
+        <div class="fg-wd-ref-links"><a href="${esc(urls.bing)}" target="_blank" rel="noopener noreferrer">🔎 必应看图</a>${urls.danbooru ? `<a href="${esc(urls.danbooru)}" target="_blank" rel="noopener noreferrer">Danbooru</a>` :''}</div>
+        </div></div>
         ${diff ? '<div>需要确认：'+esc(diff)+'</div>' :note(item.tier === 'B' ? '外貌符合，资料较少。' :'已识别的外貌符合。')}
         ${item.alreadyBoundBy || item.canonInUse ? '<div>已用于 '+esc(item.alreadyBoundBy || '原作人物')+'</div>' :''}
         ${preview(plan,name,'pick:'+item.cid,true)}<div class="fg-wd-cand-acts">${actions}</div></article>`;
+}
+function renderWorkSuggest(q = '') {
+const works = wardrobe.searchWorksForCasting(q,8);
+if (!works.length) return '<div class="fg-wd-muted">没有匹配的作品。</div>';
+return works.map(w => `<div class="fg-wd-work-row"><span><b>${esc(w.cnLabel)}</b> <small>${esc(w.sub || w.wtag)} · ${w.count}人</small></span><span class="fg-wd-actions">${pickButton('work-inc','+ 只看',w.wtag)}${pickButton('work-exc','− 排除',w.wtag)}${pickButton('work-browse','看全员',w.wtag)}</span></div>`).join('');
+}
+function renderPickerFilterPanel(state) {
+const f = crewStore?.castingFilter || {includeCats:[],excludeCats:[],includeWorks:[],excludeWorks:[],minPosts:0,maxPosts:0};
+const rejected = crewStore?.rejectedFaces?.[state.roleName] || [];
+const activeCount = f.includeCats.length + f.excludeCats.length + f.includeWorks.length + f.excludeWorks.length + (f.minPosts || f.maxPosts ? 1 :0);
+const cats = wardrobe.listWorkCategories();
+const chips = [
+...(f.minPosts || f.maxPosts ? [`<button type="button" class="fg-wd-fchip" data-wp-act="clear-posts">热度: ${f.minPosts || 0}~${f.maxPosts || '不限'} ×</button>`] :[]),
+...f.includeCats.map(c => `<button type="button" class="fg-wd-fchip is-inc" data-wp-act="rm-cat-inc" data-wp-value="${esc(c)}">只看分类: ${esc(c)} ×</button>`),
+...f.excludeCats.map(c => `<button type="button" class="fg-wd-fchip is-exc" data-wp-act="rm-cat-exc" data-wp-value="${esc(c)}">排除分类: ${esc(c)} ×</button>`),
+...f.includeWorks.map(w => `<button type="button" class="fg-wd-fchip is-inc" data-wp-act="rm-work-inc" data-wp-value="${esc(w)}">只看作品: ${esc(workLabelByTag(w))} ×</button>`),
+...f.excludeWorks.map(w => `<button type="button" class="fg-wd-fchip is-exc" data-wp-act="rm-work-exc" data-wp-value="${esc(w)}">排除作品: ${esc(workLabelByTag(w))} ×</button>`),
+...rejected.map(cid => `<button type="button" class="fg-wd-fchip is-exc" data-wp-act="unreject-face" data-wp-cid="${esc(cid)}">暂不推荐: ${esc(recLabelByCid(cid))} ×</button>`),
+];
+const chipsBar = chips.length ? `<div class="fg-wd-fchips">${chips.join('')}${activeCount ? pickButton('clear-filters','清空筛选池') :''}</div>` :'';
+return `${chipsBar}<details class="fg-wd-filter-box" id="fg_wd_filter_details"${state.filterOpen ? ' open' :''}>
+        <summary>🎛️ 筛选池（23 作品分类 / 热度范围 / 指定作品）· ${activeCount ? `已启用 ${activeCount} 项` :'未限定'}</summary>
+        <div class="fg-wd-filter-body">
+          <div class="fg-wd-filter-row"><span class="fg-wd-muted">热度范围：</span>${postPresets.map(([mn,mx,lbl]) => pickButton('posts-preset',lbl,'',`${mn}:${mx}`,f.minPosts === mn && f.maxPosts === mx)).join('')}
+            <span class="fg-wd-posts-custom"><input id="fg_wd_f_min" type="number" min="0" max="1000000" value="${f.minPosts || ''}" placeholder="最低" aria-label="最低热度"> ~ <input id="fg_wd_f_max" type="number" min="0" max="1000000" value="${f.maxPosts || ''}" placeholder="最高(不限)" aria-label="最高热度">${pickButton('apply-posts','应用')}</span></div>
+          <div class="fg-wd-filter-row"><label>作品分类 <select id="fg_wd_f_cat" class="fg-wd-sel">${cats.length ? cats.map(c => `<option value="${esc(c.name)}"${state.selectedCat === c.name ? ' selected' :''}>${esc(c.name)}（${c.charCount}人）</option>`).join('') :'<option value="">暂无分类（请先载入图鉴包）</option>'}</select></label>${pickButton('cat-inc','+ 只看此分类')}${pickButton('cat-exc','− 排除此分类')}</div>
+          <div class="fg-wd-filter-row fg-wd-work-pick"><input id="fg_wd_f_work_q" type="search" value="${esc(state.workQuery || '')}" placeholder="按作品名或英文 tag 搜索（如 原神、碧蓝档案、fgo）" aria-label="搜索作品">
+            <div class="fg-wd-work-suggest" id="fg_wd_work_suggest">${renderWorkSuggest(state.workQuery || '')}</div></div>
+        </div></details>`;
 }
 function renderPicker() {
 for (const id of plans.keys()) if (id.startsWith('pick:')) plans.delete(id);
 const state = pickerState,hints = hintsOf(state.roleName),smart = state.tab === 'smart';
 const grid = list => `<div class="fg-wd-cand-grid">${list.map(candidateCard).join('')}</div>`;
-const focus = topDoc.activeElement?.id === 'fg_wd_cat_q',cursor = topDoc.activeElement?.selectionStart;
+const focusId = topDoc.activeElement?.id,cursor = topDoc.activeElement?.selectionStart;
 const tools = smart ? `<div class="fg-wd-actions">${pickButton('reroll','换一批')}${pickButton('native','不用借脸')}
         ${cfg.wardrobeStrictHairEye && !state.nearEnabled ? pickButton('allow-near','查看近似') :''}</div>` :
-`<div class="fg-wd-cat-bar"><input id="fg_wd_cat_q" type="search" aria-label="搜索姓名、作品或画图词" value="${esc(state.query)}" placeholder="姓名、作品、画图词">${pickButton('search','搜索')}</div>
-        <div class="fg-wd-cat-filters">${select('fg_wd_genderFilter','性别',genders,state.gender,'全部')}${select('fg_wd_hairMask','发色',hairOptions,state.hairMask,'全部')}${select('fg_wd_eyeMask','瞳色',eyeOptions,state.eyeMask,'全部')}${select('fg_wd_minPosts','最低热度',[[50,50],[100,100],[300,300]],state.minPosts,'不限')}</div>`;
+`<div class="fg-wd-cat-bar"><input id="fg_wd_cat_q" type="search" aria-label="搜索姓名、作品或画图词" value="${esc(state.query)}" placeholder="姓名、作品中文/英文、画图词">${pickButton('search','搜索')}</div>
+        <div class="fg-wd-cat-filters">${select('fg_wd_genderFilter','性别',genders,state.gender,'全部')}${select('fg_wd_hairMask','发色',hairOptions,state.hairMask,'全部')}${select('fg_wd_eyeMask','瞳色',eyeOptions,state.eyeMask,'全部')}</div>`;
 const results = state.loading ? '正在读取角色资料…' :state.error ? esc(state.error)+pickButton('search','重试') :smart ?
 !CastingMatch.canMatch(hints) ? '需先确认性别和主发色。'+pickButton('traits','补充特征') :
-`<h3>完全符合 · ${state.exact.length} 人</h3>${grid(state.exact)}${state.exact.length ? '' :'暂无完全符合的脸，先按正文画。'}
+`<h3>完全符合 · ${state.exact.length} 人</h3>${grid(state.exact)}${state.exact.length ? '' :'暂无完全符合的脸，可放宽上方筛选池或先按正文画。'}
           ${state.incomplete ? '部分资料暂不可用，请稍后重试。' :''}${state.near.length ? '<h3>近似 · 需你确认</h3>'+grid(state.near) :''}` :
 `<b>找到 ${state.total} 人</b>${grid(state.catalog)}<div class="fg-wd-pager">${state.page > 1 ? pickButton('prev','上一页') :''}第 ${state.page} 页${state.total > 16*state.page ? pickButton('next','下一页') :''}</div>`;
 pickerDlg.innerHTML = `<section class="fg-dir-dialog fg-wd-dialog-box"><header class="fg-dir-top fg-wd-hd"><div><h2>为 ${esc(state.roleName)} 挑脸</h2>${esc(CastingMatch.label(hints))}</div>${pickButton('close','返回衣柜')}</header>
         <div class="fg-wd-tabs">${pickButton('tab','按特征推荐','','smart',smart)}${pickButton('tab',`搜索全部角色（${records.length} 人）`,'','catalog',!smart)}</div>
-        <div class="fg-dir-scroll fg-wd-body"><label><input id="fg_wd_keep" type="checkbox" ${state.keep ? 'checked' :''}> 保留参考角色特征</label>${note('未说明的耳朵、眼镜等不会被随意去掉。近似人选只有你确认后才会使用。')}${tools}${results}</div></section>`;
-if (focus) {
-const input = pickerDlg.querySelector('#fg_wd_cat_q');
+        <div class="fg-dir-scroll fg-wd-body"><div class="fg-wd-toggles"><label><input id="fg_wd_keep" type="checkbox" ${state.keep ? 'checked' :''}> 保留参考角色特征</label>
+        <label><input id="fg_wd_thumb_toggle" type="checkbox" ${cfg.wardrobeShowThumbnails ? 'checked' :''}> 🖼️ 显示角色参考缩略图（Danbooru 全年龄）</label></div>
+        ${note('未说明的耳朵、眼镜等不会被随意去掉；每张卡片均提供中文外貌素描与必应/Danbooru 看原图入口。')}${renderPickerFilterPanel(state)}${tools}${results}</div></section>`;
+const det = pickerDlg.querySelector('#fg_wd_filter_details');
+if (det) det.addEventListener('toggle',() => {state.filterOpen = det.open;});
+if (focusId === 'fg_wd_cat_q' || focusId === 'fg_wd_f_work_q') {
+const input = pickerDlg.querySelector('#' + focusId);
 input?.focus?.({preventScroll:true});input?.setSelectionRange?.(cursor,cursor);
 }
+scheduleThumbsForVisible();
 }
 function onPickerInput(event) {
+if (event.target.id === 'fg_wd_f_work_q') {
+pickerState.workQuery = event.target.value;
+const box = pickerDlg?.querySelector('#fg_wd_work_suggest');
+if (box) box.innerHTML = renderWorkSuggest(pickerState.workQuery);
+return;
+}
 if (event.target.id !== 'fg_wd_cat_q') return;
 pickerRequest++;pickerState.query = event.target.value;pickerState.page = 1;
 clearTimeout(pickerState.searchTimer);
@@ -33432,7 +33941,12 @@ pickerState.searchTimer = setTimeout(() => loadPickerCatalog().catch(error),220)
 function onPickerFilterChange(event) {
 const field = event.target.id.replace('fg_wd_','');
 if (field === 'keep') {pickerState.keep = event.target.checked;renderPicker();return;}
-if (['genderFilter','hairMask','eyeMask','minPosts'].includes(field)) {
+if (field === 'thumb_toggle') {
+wardrobe.updateConfig({wardrobeShowThumbnails:event.target.checked});
+renderPicker();
+return;
+}
+if (['genderFilter','hairMask','eyeMask'].includes(field)) {
 pickerState[field === 'genderFilter' ? 'gender' :field] = Number(event.target.value);
 pickerState.page = 1;
 loadPickerCatalog().catch(error);
@@ -33444,9 +33958,20 @@ if (!btn) return;
 event.stopPropagation();
 pickerAction(btn.dataset).catch(error);
 }
+async function mutateFilter(fn) {
+const next = await wardrobe.updateCastingFilter(fn(crewStore?.castingFilter || {}),pickerState.key);
+if (next.chatKey === chatKey()) crewStore = next;
+pickerState.page = 1;
+}
 async function pickerAction({wpAct:act,wpCid:cid,wpValue:value}) {
 const state = pickerState,name = state.roleName;
+const detEl = pickerDlg?.querySelector('#fg_wd_filter_details');
+if (detEl) state.filterOpen = detEl.open;
+const catEl = pickerDlg?.querySelector('#fg_wd_f_cat');
+if (catEl?.value) state.selectedCat = catEl.value;
 if (act === 'close' || !validPicker(state)) return closePickerDrawer();
+if (act === 'close-zoom') {pickerDlg?.querySelector('#fg_wd_thumb_zoom')?.remove();return;}
+if (act === 'zoom-thumb') {openThumbZoom(cid,value);return;}
 if (act === 'copy') return copyWords(cid,value);
 if (act === 'traits') {closePickerDrawer();editName = name;return renderCrew();}
 if (act === 'native') return finish(await wardrobe.bindRoleSkin(name,{primaryCid:'',expectedRev:state.rev}));
@@ -33456,11 +33981,52 @@ else if (act === 'reroll') {
 state.nonce++;
 for (const item of state.exact.concat(state.near)) state.previous.add(item.cid);
 } else if (act === 'prev' || act === 'next') state.page += act === 'prev' ? -1 :1;
-else if (act.startsWith('pick-')) {
+else if (act === 'posts-preset') {
+const [mn,mx] = String(value || '0:0').split(':').map(Number);
+await mutateFilter(() => ({minPosts:mn || 0,maxPosts:mx || 0}));
+} else if (act === 'apply-posts') {
+const mn = Number(pickerDlg?.querySelector('#fg_wd_f_min')?.value) || 0;
+const mx = Number(pickerDlg?.querySelector('#fg_wd_f_max')?.value) || 0;
+await mutateFilter(() => ({minPosts:mn,maxPosts:mx}));
+} else if (act === 'clear-posts') {
+await mutateFilter(() => ({minPosts:0,maxPosts:0}));
+} else if (act === 'cat-inc' || act === 'cat-exc') {
+const cat = pickerDlg?.querySelector('#fg_wd_f_cat')?.value;
+if (!cat) return;
+await mutateFilter(f => act === 'cat-inc'
+? {includeCats:[...f.includeCats,cat],excludeCats:f.excludeCats.filter(x => x !== cat)}
+:{excludeCats:[...f.excludeCats,cat],includeCats:f.includeCats.filter(x => x !== cat)});
+} else if (act === 'rm-cat-inc') {
+await mutateFilter(f => ({includeCats:f.includeCats.filter(x => x !== value)}));
+} else if (act === 'rm-cat-exc') {
+await mutateFilter(f => ({excludeCats:f.excludeCats.filter(x => x !== value)}));
+} else if (act === 'work-inc' || act === 'work-exc') {
+if (!cid) return;
+await mutateFilter(f => act === 'work-inc'
+? {includeWorks:[...f.includeWorks,cid],excludeWorks:f.excludeWorks.filter(x => x !== cid)}
+:{excludeWorks:[...f.excludeWorks,cid],includeWorks:f.includeWorks.filter(x => x !== cid)});
+} else if (act === 'work-browse') {
+if (!cid) return;
+await mutateFilter(f => ({includeWorks:[cid],excludeWorks:f.excludeWorks.filter(x => x !== cid)}));
+state.tab = 'catalog';state.query = '';state.page = 1;
+} else if (act === 'rm-work-inc') {
+await mutateFilter(f => ({includeWorks:f.includeWorks.filter(x => x !== value)}));
+} else if (act === 'rm-work-exc') {
+await mutateFilter(f => ({excludeWorks:f.excludeWorks.filter(x => x !== value)}));
+} else if (act === 'clear-filters') {
+await mutateFilter(() => ({includeCats:[],excludeCats:[],includeWorks:[],excludeWorks:[],minPosts:0,maxPosts:0}));
+} else if (act === 'reject-face' || act === 'unreject-face') {
+if (!cid) return;
+const fresh = await wardrobe.loadChatStore(state.key);
+const cur = fresh.rejectedFaces[name] || [];
+fresh.rejectedFaces[name] = act === 'reject-face' ? [...new Set([...cur,cid])] :cur.filter(x => x !== cid);
+if (!fresh.rejectedFaces[name].length) delete fresh.rejectedFaces[name];
+crewStore = await wardrobe.saveChatStore(fresh);
+} else if (act.startsWith('pick-')) {
 const item = (state.tab === 'smart' ? state.exact.concat(state.near) :state.catalog).find(row => row.cid === cid);
 if (!item || state.loading) return;
 const mode = act === 'pick-canon' ? 'fanwork' :act === 'pick-cos' || state.tab === 'smart' && roleOf(name).identityMode === 'cos_oc' ? 'cos_oc' :'oc';
-const hints = hintsOf(name),role = {identityMode:mode,keepSkinTraits:state.keep};
+const hints = hintsOf(name),curRole = roleOf(name),role = {identityMode:mode,keepSkinTraits:state.keep,faceWeight:curRole.faceWeight};
 const plan = wardrobe.buildFacePlan(role,hints,item,{confirmed:true});
 const warning = [...plan.differences];
 if (item.canonInUse || item.alreadyBoundBy) warning.push('这张脸已有人使用');
@@ -34224,8 +34790,12 @@ openBoundAlbumModal();
 });
 const saveBtn = wrap.querySelector('[data-folio-act="save"]');
 if (saveBtn && typeof Chatu8BoundVault !== 'undefined') {
+let saving = false;
 saveBtn.addEventListener('click',async (e) => {
 e.stopPropagation();
+if (saving) return;
+saving = true;
+try {
 if (savedRecId) {
 await Chatu8BoundVault.removeCard(savedRecId);
 savedRecId = '';
@@ -34233,24 +34803,41 @@ saveBtn.classList.remove('is-saved');
 saveBtn.textContent = '⭐收藏';
 if (typeof showToast === 'function') showToast('已从图文相册移除');
 } else {
+const liveImgSrc = (typeof opts.getImgSrc === 'function' ? opts.getImgSrc() :'') || curImgSrc;
+if (!liveImgSrc) {
+if (typeof showToast === 'function') showToast('图片尚未加载完成，请稍候再点收藏',true);
+return;
+}
+curImgSrc = liveImgSrc;
+const imgNode = (typeof opts.getImgEl === 'function' ? opts.getImgEl() :null) || wrap.querySelector('.art-img-full');
+const persistUrl = Chatu8BoundVault.snapshotBlobImg ? Chatu8BoundVault.snapshotBlobImg(imgNode,liveImgSrc) :liveImgSrc;
 const ctx = stAdapter.getContext();
 const rawXml = Chatu8SnsProtocol.serializeFolioNoteToXml(folioData,{skinOverride:curSkin,timeOverride:curTime});
 const saved = await Chatu8BoundVault.saveCard({
+cardId:opts.cardId || '',
 characterId:ctx?.characterId ?? '',
 carrierType:'folio',
-imgUrl:curImgSrc,
+imgUrl:persistUrl,
 size:`${aspectW}x${aspectH}` || sizeStr || '832x1216',
 title:folioData.title || '秘藏手札',
 rawFrontendXml:rawXml,
 skinOverride:curSkin,
 timeOverride:curTime || null,
+isBonusEgg:Boolean(opts.isBonusEgg),
 });
 if (saved) {
 savedRecId = saved.id;
 saveBtn.classList.add('is-saved');
 saveBtn.textContent = '★已藏';
 if (typeof showToast === 'function') showToast('⭐ 已收藏至图文绑定相册');
+} else if (typeof showToast === 'function') {
+showToast('收藏失败：未获取到有效图片地址',true);
 }
+}
+} catch (err) {
+if (typeof showToast === 'function') showToast('收藏失败：' + (err?.message || err),true);
+} finally {
+saving = false;
 }
 });
 }
@@ -34285,8 +34872,8 @@ if (artImg.complete && artImg.naturalWidth) onUpdated();
 };
 renderInner();
 root.appendChild(wrap);
-if (!opts.inAlbum && typeof Chatu8BoundVault !== 'undefined' && curImgSrc) {
-Chatu8BoundVault.findByUrl(curImgSrc,'folio').then((hit) => {
+if (!opts.inAlbum && typeof Chatu8BoundVault !== 'undefined' && (curImgSrc || opts.cardId)) {
+Chatu8BoundVault.findByUrl(curImgSrc,'folio',opts.cardId || '').then((hit) => {
 if (!hit || !host.isConnected) return;
 savedRecId = hit.id;
 const btn = wrap.querySelector('[data-folio-act="save"]');
@@ -34341,6 +34928,13 @@ if (ctx && mesId >= 0) Chatu8SnsStore.updateMessageCardFolioMeta(ctx,mesId,card.
 },
 onOpenOriginal() {
 try {img.click();} catch {}
+},
+getImgEl() {
+return container.querySelector?.(':scope > img') || img;
+},
+getImgSrc() {
+const live = container.querySelector?.(':scope > img') || img;
+return String(live?.currentSrc || live?.src || '').trim();
 },
 });
 container.appendChild(hostEl);
@@ -34462,6 +35056,7 @@ const parsed = Chatu8SnsProtocol.parseFolioNoteFromXml(viewing.rawFrontendXml);
 if (parsed) {
 wrap.appendChild(buildFolioCardElement(topDoc,viewing.imgUrl,viewing.size,parsed,{
 inAlbum:true,
+isBonusEgg:Boolean(viewing.isBonusEgg),
 orient:viewIsLand ? 'landscape' :'portrait',
 skinOverride:viewing.skinOverride || parsed.skin,
 timeOverride:viewing.timeOverride ?? parsed.time,
@@ -34478,7 +35073,7 @@ Chatu8BoundVault.saveCard(viewing);
 }
 } else if (viewing.carrierType === 'sns' && typeof Chatu8SnsRuntime !== 'undefined' && typeof Chatu8SnsRuntime.buildSnsPreviewCard === 'function') {
 const parsed = Chatu8SnsProtocol.parseSnsRepliesFromXml(viewing.rawFrontendXml);
-wrap.appendChild(Chatu8SnsRuntime.buildSnsPreviewCard(topDoc,viewing.imgUrl,parsed));
+wrap.appendChild(Chatu8SnsRuntime.buildSnsPreviewCard(topDoc,viewing.imgUrl,parsed,{isBonusEgg:Boolean(viewing.isBonusEgg)}));
 } else {
 const img = topDoc.createElement('img');
 img.src = viewing.imgUrl;
@@ -34504,7 +35099,7 @@ grid.className = 'fg-album-grid';
 for (const rec of items) {
 const card = topDoc.createElement('div');
 card.className = 'fg-album-card';
-const badge = rec.carrierType === 'folio' ? '📔 手札' :(rec.carrierType === 'sns' ? '🐦 推文' :'🖼 原生纯图');
+const badge = `${rec.isBonusEgg ? '🎲 ' :''}${rec.carrierType === 'folio' ? '📔 手札' :(rec.carrierType === 'sns' ? '🐦 推文' :'🖼 原生纯图')}`;
 card.innerHTML = `<img class="fg-album-thumb" src="${escHtml(rec.imgUrl)}" loading="lazy" decoding="async" alt="${escHtml(rec.title)}"/>
             <div class="fg-album-meta"><div class="fg-album-title">${escHtml(rec.title)}</div><div class="fg-album-sub"><span>${badge}</span></div></div>`;
 card.addEventListener('click',() => {viewing = rec;renderAlbum();});
@@ -34534,7 +35129,7 @@ closeBoundAlbumModal,
 })();
 const Chatu8SnsRuntime = (() => {
 const SNS_HOST_CSS = ".st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{--sns-bg: #ffffff;--sns-fg: #0f1419;--sns-sub: #536471;--sns-border: #eff3f4;--sns-accent: #1d9bf0;--sns-like: #f91880;--sns-hover: rgba(15,20,25,0.035);box-sizing: border-box !important;display: flex !important;flex-direction: column !important;width: 100% !important;max-width: 100% !important;min-width: 0 !important;min-height: 0 !important;height: auto !important;margin: 10px auto !important;padding: 0 !important;border-radius: 16px !important;overflow: hidden !important;background: var(--sns-bg) !important;color: var(--sns-fg) !important;border: 1px solid rgba(128,128,128,0.22) !important;box-shadow: 0 8px 26px rgba(0,0,0,0.18) !important;text-align: left !important;line-height: normal !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::before,.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::after{content: none !important;display: none !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card.theme-dark{--sns-bg: #0f1419;--sns-fg: #e7e9ea;--sns-sub: #71767b;--sns-border: #2f3336;--sns-hover: rgba(255,255,255,0.035);border-color: #2f3336 !important;box-shadow: 0 10px 30px rgba(0,0,0,0.52) !important}@media (min-width: 640px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"portrait\"]{width: min(100%,430px) !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"landscape\"]{width: min(100%,580px) !important}}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > img{display: block !important;width: 100% !important;max-width: 100% !important;max-height: none !important;height: auto !important;margin: 0 !important;padding: 0 !important;border: 0 !important;border-radius: 0 !important;box-shadow: none !important;box-sizing: border-box !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > .fg-sns-thread{display: block;width: 100%;margin: 0;padding: 0;box-sizing: border-box}.st-chatu8-collapse-wrapper.fg-sns-collapse[data-collapsed=\"false\"] > .st-chatu8-collapse-content{max-height: none !important}@media (max-width: 480px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{border-radius: 13px !important;margin: 8px 0 !important}}";
-const SNS_THREAD_CSS = ":host{display: block;width: 100%;box-sizing: border-box;background: var(--sns-bg,#ffffff);color: var(--sns-fg,#0f1419);font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.45}*{box-sizing: border-box}.sns-meta{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 14px;border-top: 1px solid var(--sns-border,#eff3f4);border-bottom: 1px solid var(--sns-border,#eff3f4);font-size: 12.5px;color: var(--sns-sub,#536471);flex-wrap: wrap}.sns-poster{display: inline-flex;align-items: center;gap: 4px;min-width: 0;max-width: 100%}.sns-bonus-pill{display: inline-flex;align-items: center;padding: 1px 6px;border-radius: 99px;font-size: 10.5px;font-weight: 700;letter-spacing: 0.02em;background: rgba(245,158,11,0.16);color: #b45309;border: 1px solid rgba(245,158,11,0.36);white-space: nowrap;flex-shrink: 0}:host-context(.theme-dark) .sns-bonus-pill{background: rgba(251,191,36,0.16);color: #fcd34d;border-color: rgba(251,191,36,0.36)}.sns-name{font-weight: 700;color: var(--sns-fg,#0f1419);white-space: nowrap;flex-shrink: 0}.sns-handle{color: var(--sns-sub,#536471);overflow: hidden;text-overflow: ellipsis;white-space: nowrap;min-width: 0;flex-shrink: 1}.sns-v{width: 15px;height: 15px;flex-shrink: 0;fill: var(--sns-accent,#1d9bf0)}.sns-list{display: flex;flex-direction: column}.sns-item{padding: 10px 14px;border-bottom: 1px solid var(--sns-border,#eff3f4);transition: background-color 0.14s ease}.sns-item:last-child{border-bottom: none}.sns-item:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}.sns-item.is-folded{display: none}.sns-head{display: flex;align-items: center;gap: 5px;font-size: 13.5px;min-width: 0}.sns-dot,.sns-time{color: var(--sns-sub,#536471);font-size: 12.5px;white-space: nowrap;flex-shrink: 0}.sns-replyto{font-size: 12px;color: var(--sns-sub,#536471);margin-top: 1px}.sns-replyto span{color: var(--sns-accent,#1d9bf0)}.sns-body{margin-top: 4px;font-size: 14px;color: var(--sns-fg,#0f1419);word-break: break-word;white-space: pre-wrap}.sns-acts{display: flex;align-items: center;gap: 22px;margin-top: 6px;font-size: 12px;color: var(--sns-sub,#536471);user-select: none}.sns-likebtn,.sns-toolbtn{all: unset;cursor: pointer;display: inline-flex;align-items: center;gap: 4px;color: var(--sns-sub,#536471);transition: color 0.14s ease,transform 0.12s ease}.sns-toolbtn{padding: 0 3px;font-size: 13px}.sns-toolbtn:hover{color: var(--sns-fg,#0f1419);transform: scale(1.08)}.sns-likebtn:hover,.sns-likebtn.liked{color: var(--sns-like,#f91880)}.sns-likebtn.liked{font-weight: 600}.sns-likebtn.liked:active{transform: scale(1.16)}.sns-more{all: unset;box-sizing: border-box;width: 100%;padding: 9px 14px;font-size: 13px;color: var(--sns-accent,#1d9bf0);cursor: pointer;border-top: 1px solid var(--sns-border,#eff3f4)}.sns-more:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}@media (max-width: 480px){.sns-meta,.sns-item{padding: 8px 11px}.sns-head{font-size: 13px}.sns-body{font-size: 13.5px}}";
+const SNS_THREAD_CSS = ":host{display: block;width: 100%;box-sizing: border-box;background: var(--sns-bg,#ffffff);color: var(--sns-fg,#0f1419);font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.45}*{box-sizing: border-box}.sns-meta{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 14px;border-top: 1px solid var(--sns-border,#eff3f4);border-bottom: 1px solid var(--sns-border,#eff3f4);font-size: 12.5px;color: var(--sns-sub,#536471);flex-wrap: wrap}.sns-poster{display: inline-flex;align-items: center;gap: 4px;min-width: 0;max-width: 100%}.sns-bonus-pill{display: inline-flex;align-items: center;padding: 1px 6px;border-radius: 99px;font-size: 10.5px;font-weight: 700;letter-spacing: 0.02em;background: rgba(245,158,11,0.16);color: #b45309;border: 1px solid rgba(245,158,11,0.36);white-space: nowrap;flex-shrink: 0}:host-context(.theme-dark) .sns-bonus-pill{background: rgba(251,191,36,0.16);color: #fcd34d;border-color: rgba(251,191,36,0.36)}.sns-name{font-weight: 700;color: var(--sns-fg,#0f1419);white-space: nowrap;flex-shrink: 0}.sns-handle{color: var(--sns-sub,#536471);overflow: hidden;text-overflow: ellipsis;white-space: nowrap;min-width: 0;flex-shrink: 1}.sns-v{width: 15px;height: 15px;flex-shrink: 0;fill: var(--sns-accent,#1d9bf0)}.sns-list{display: flex;flex-direction: column}.sns-item{padding: 10px 14px;border-bottom: 1px solid var(--sns-border,#eff3f4);transition: background-color 0.14s ease}.sns-item:last-child{border-bottom: none}.sns-item:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}.sns-item.is-folded{display: none}.sns-head{display: flex;align-items: center;gap: 5px;font-size: 13.5px;min-width: 0}.sns-dot,.sns-time{color: var(--sns-sub,#536471);font-size: 12.5px;white-space: nowrap;flex-shrink: 0}.sns-replyto{font-size: 12px;color: var(--sns-sub,#536471);margin-top: 1px}.sns-replyto span{color: var(--sns-accent,#1d9bf0)}.sns-body{margin-top: 4px;font-size: 14px;color: var(--sns-fg,#0f1419);word-break: break-word;white-space: pre-wrap}.sns-acts{display: flex;align-items: center;gap: 22px;margin-top: 6px;font-size: 12px;color: var(--sns-sub,#536471);user-select: none}.sns-likebtn,.sns-toolbtn{all: unset;cursor: pointer;display: inline-flex;align-items: center;gap: 4px;color: var(--sns-sub,#536471);transition: color 0.14s ease,transform 0.12s ease}.sns-toolbtn{padding: 2px 7px;min-height: 24px;border-radius: 99px;font-size: 11.5px;border: 1px solid var(--sns-border,#eff3f4);background: var(--sns-hover,rgba(128,128,128,0.08))}.sns-toolbtn:hover{color: var(--sns-fg,#0f1419);transform: scale(1.04)}.sns-toolbtn.is-saved{color: #f59e0b;border-color: rgba(245,158,11,0.55);background: rgba(245,158,11,0.16);font-weight: 700}.sns-likebtn:hover,.sns-likebtn.liked{color: var(--sns-like,#f91880)}.sns-likebtn.liked{font-weight: 600}.sns-likebtn.liked:active{transform: scale(1.16)}.sns-more{all: unset;box-sizing: border-box;width: 100%;padding: 9px 14px;font-size: 13px;color: var(--sns-accent,#1d9bf0);cursor: pointer;border-top: 1px solid var(--sns-border,#eff3f4)}.sns-more:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}@media (max-width: 480px){.sns-meta,.sns-item{padding: 8px 11px}.sns-head{font-size: 13px}.sns-body{font-size: 13.5px}}";
 const STYLE_ID = 'fg_sns_card_style_v1';
 const FOLD_THRESHOLD = 3;
 const BATCH_TTL_MS = 10 * 60 * 1000;
@@ -34666,7 +35261,7 @@ for (const c of cls.split(/\s+/)) if (c) n.classList?.add(c);
 if (txt !== undefined && txt !== null) n.textContent = String(txt);
 return n;
 }
-function buildThreadElement(doc,card,{imgSrc = '',inAlbum = false} = {}) {
+function buildThreadElement(doc,card,{imgSrc = '',getImgSrc = null,getImgEl = null,inAlbum = false} = {}) {
 const host = elText(doc,'div','fg-sns-thread');
 host.dataset.cardId = card.id;
 const stopEv = (e) => {e.stopPropagation();};
@@ -34686,6 +35281,74 @@ ensureHostStyle(doc,true);
 const sns = card.sns;
 const pref = Chatu8SnsStore.getPrefSync(card.id);
 const likedSet = new Set(pref.liked || []);
+const resolveImgSrc = () => String((typeof getImgSrc === 'function' ? getImgSrc() :'') || imgSrc || '').trim();
+const mountTools = (right,titleFallback) => {
+if (inAlbum || typeof Chatu8BoundVault === 'undefined') return;
+let savedId = '',saving = false;
+const saveBtn = elText(doc,'button','sns-toolbtn','☆ 收藏');
+saveBtn.type = 'button';
+saveBtn.title = '收藏图文到绑定相册';
+const setSavedUi = (id) => {
+savedId = id || '';
+saveBtn.classList.toggle('is-saved',Boolean(savedId));
+saveBtn.textContent = savedId ? '⭐ 已藏' :'☆ 收藏';
+};
+saveBtn.addEventListener('click',async (e) => {
+e.stopPropagation();
+if (saving) return;
+saving = true;
+try {
+if (savedId) {
+await Chatu8BoundVault.removeCard(savedId);
+setSavedUi('');
+if (typeof showToast === 'function') showToast('已从图文相册移除');
+} else {
+const liveUrl = resolveImgSrc();
+if (!liveUrl) {
+if (typeof showToast === 'function') showToast('图片尚未加载完成，请稍候再点收藏',true);
+return;
+}
+const imgNode = typeof getImgEl === 'function' ? getImgEl() :null;
+const persistUrl = Chatu8BoundVault.snapshotBlobImg ? Chatu8BoundVault.snapshotBlobImg(imgNode,liveUrl) :liveUrl;
+const ctx = stAdapter.getContext();
+const saved = await Chatu8BoundVault.saveCard({
+cardId:card.id || '',
+characterId:ctx?.characterId ?? '',
+carrierType:'sns',
+imgUrl:persistUrl,
+size:card.size || '832x1216',
+title:titleFallback || '推文收藏',
+rawFrontendXml:Chatu8SnsProtocol.serializeSnsRepliesToXml(sns),
+isBonusEgg:Boolean(card.isBonusEgg),
+});
+if (saved) {
+setSavedUi(saved.id);
+if (typeof showToast === 'function') showToast('⭐ 已收藏推文图文至相册');
+} else if (typeof showToast === 'function') {
+showToast('收藏失败：未获取到有效图片地址',true);
+}
+}
+} catch (err) {
+if (typeof showToast === 'function') showToast('收藏失败：' + (err?.message || err),true);
+} finally {
+saving = false;
+}
+});
+const initUrl = resolveImgSrc();
+if (initUrl || card.id) {
+Chatu8BoundVault.findByUrl(initUrl,'sns',card.id || '').then(hit => {
+if (hit && host.isConnected) setSavedUi(hit.id);
+}).catch(() => {});
+}
+right.appendChild(saveBtn);
+if (typeof Chatu8FolioRuntime !== 'undefined') {
+const albBtn = elText(doc,'button','sns-toolbtn','📖 相册');
+albBtn.type = 'button';
+albBtn.title = '打开图文绑定相册';
+albBtn.addEventListener('click',(e) => {e.stopPropagation();Chatu8FolioRuntime.openBoundAlbumModal();});
+right.appendChild(albBtn);
+}
+};
 if (sns.poster) {
 const p = sns.poster;
 const metaBar = elText(doc,'div','sns-meta');
@@ -34699,47 +35362,16 @@ left.appendChild(elText(doc,'span','sns-time',p.time));
 metaBar.appendChild(left);
 const right = elText(doc,'span','sns-poster');
 right.appendChild(elText(doc,'span','',p.stats));
-if (!inAlbum && imgSrc && typeof Chatu8BoundVault !== 'undefined') {
-let savedId = '';
-const saveBtn = elText(doc,'button','sns-toolbtn','⭐');
-saveBtn.type = 'button';
-saveBtn.title = '收藏图文到绑定相册';
-saveBtn.addEventListener('click',async (e) => {
-e.stopPropagation();
-if (savedId) {
-await Chatu8BoundVault.removeCard(savedId);
-savedId = '';
-saveBtn.textContent = '⭐';
-if (typeof showToast === 'function') showToast('已从图文相册移除');
-} else {
-const ctx = stAdapter.getContext();
-const saved = await Chatu8BoundVault.saveCard({
-characterId:ctx?.characterId ?? '',
-carrierType:'sns',
-imgUrl:imgSrc,
-size:card.size || '832x1216',
-title:p.name || '推文收藏',
-rawFrontendXml:Chatu8SnsProtocol.serializeSnsRepliesToXml(sns),
-});
-if (saved) {
-savedId = saved.id;
-saveBtn.textContent = '★';
-if (typeof showToast === 'function') showToast('⭐ 已收藏推文图文至相册');
-}
-}
-});
-Chatu8BoundVault.findByUrl(imgSrc,'sns').then(hit => {
-if (hit && host.isConnected) {savedId = hit.id;saveBtn.textContent = '★';}
-}).catch(() => {});
-right.appendChild(saveBtn);
-if (typeof Chatu8FolioRuntime !== 'undefined') {
-const albBtn = elText(doc,'button','sns-toolbtn','📖');
-albBtn.type = 'button';
-albBtn.title = '打开图文绑定相册';
-albBtn.addEventListener('click',(e) => {e.stopPropagation();Chatu8FolioRuntime.openBoundAlbumModal();});
-right.appendChild(albBtn);
-}
-}
+mountTools(right,p.name || '推文收藏');
+metaBar.appendChild(right);
+root.appendChild(metaBar);
+} else if (!inAlbum && (card.isBonusEgg || (sns.replies && sns.replies.length))) {
+const metaBar = elText(doc,'div','sns-meta');
+const left = elText(doc,'span','sns-poster');
+if (card.isBonusEgg) left.appendChild(elText(doc,'span','sns-bonus-pill','🎲 番外特典'));
+metaBar.appendChild(left);
+const right = elText(doc,'span','sns-poster');
+mountTools(right,card.isBonusEgg ? '番外推文' :'推文收藏');
 metaBar.appendChild(right);
 root.appendChild(metaBar);
 }
@@ -34842,7 +35474,7 @@ if (ctx && mesId >= 0) Chatu8SnsStore.updateMessageCardTheme(ctx,mesId,card.id,t
 }
 }
 }
-function buildSnsPreviewCard(doc,imgUrl,snsData) {
+function buildSnsPreviewCard(doc,imgUrl,snsData,opts = {}) {
 const box = doc.createElement('div');
 box.className = 'st-chatu8-image-container fg-sns-bound st-chatu8-sns-card theme-dark';
 box.style.cssText = 'width:100%;max-width:430px;margin:0 auto;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,.15);background:#15181e;';
@@ -34851,7 +35483,7 @@ img.src = imgUrl;
 img.style.cssText = 'width:100%;display:block;';
 box.appendChild(img);
 if (snsData) {
-box.appendChild(buildThreadElement(doc,{id:'al_' + Chatu8SnsProtocol.fnv1aHex(imgUrl),sns:snsData},{imgSrc:imgUrl,inAlbum:true}));
+box.appendChild(buildThreadElement(doc,{id:'al_' + Chatu8SnsProtocol.fnv1aHex(imgUrl),sns:snsData,isBonusEgg:Boolean(opts.isBonusEgg)},{imgSrc:imgUrl,inAlbum:true}));
 }
 return box;
 }
@@ -34892,7 +35524,14 @@ container.classList.toggle('theme-light',initTheme !== 'dark');
 container.setAttribute('data-orient',initOrient);
 const collapseWrap = container.closest?.('.st-chatu8-collapse-wrapper');
 if (collapseWrap) collapseWrap.classList.add('fg-sns-collapse');
-const threadEl = buildThreadElement(doc,card,{imgSrc});
+const threadEl = buildThreadElement(doc,card,{
+imgSrc,
+getImgEl:() => container.querySelector?.(':scope > img') || img,
+getImgSrc() {
+const live = container.querySelector?.(':scope > img') || img;
+return String(live?.currentSrc || live?.src || '').trim();
+},
+});
 container.appendChild(threadEl);
 if (existing?.disconnectSrc) {
 try {existing.disconnectSrc();} catch {}
@@ -35458,12 +36097,13 @@ wardrobeSave = WardrobeCasting.parseAndApplyWardrobeSave(
 answer,chatKey,reqMeta?.candidates,reqMeta?.candidateRules,reqMeta?.snapshot
 ).catch(() => null);
 }
-const hasImageXml = /<image\b/i.test(raw || answer);
-if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch) || !/<(?:sns_replies|folio_note)>/i.test(raw)) {
+const cardSource = (answer && /<(?:sns_replies|folio_note)>/i.test(answer)) ? answer :raw;
+const hasImageXml = /<image\b/i.test(answer || raw);
+if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch) || !/<(?:sns_replies|folio_note)>/i.test(cardSource)) {
 if (hasImageXml) scheduleAutoEggRotate();
 return wardrobeSave;
 }
-const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(raw);
+const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(cardSource);
 if (!blocks.some(b => (b.folio || b.sns) && !b.ambiguous)) {
 if (blocks.some(b => b.ambiguous)) stats.ignoredAmbiguous++;
 if (hasImageXml) scheduleAutoEggRotate();

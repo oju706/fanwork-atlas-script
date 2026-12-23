@@ -34,6 +34,7 @@
           };
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => { dbFailed = true; dbPromise = null; resolve(null); };
+          req.onblocked = () => { dbPromise = null; resolve(null); };
         } catch {
           dbFailed = true;
           dbPromise = null;
@@ -49,6 +50,7 @@
       const carrierType = input?.carrierType === 'folio' || input?.carrierType === 'sns' ? input.carrierType : 'image';
       return {
         id: String(input?.id || `${charId || 'global'}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
+        cardId: String(input?.cardId || ''),
         characterId: charId,
         carrierType,
         imgUrl,
@@ -57,8 +59,32 @@
         rawFrontendXml: String(input?.rawFrontendXml || ''),
         skinOverride: input?.skinOverride ? String(input.skinOverride) : null,
         timeOverride: input?.timeOverride ? String(input.timeOverride) : null,
+        isBonusEgg: Boolean(input?.isBonusEgg),
         savedAt: Number(input?.savedAt) || Date.now(),
       };
+    }
+
+    function snapshotBlobImg(img, rawUrl) {
+      const url = String(rawUrl || '').trim();
+      if (!url || !/^blob:/i.test(url)) return url;
+      try {
+        if (!img || !img.naturalWidth || !img.naturalHeight || !topDoc?.createElement) return url;
+        const maxSide = 1280;
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const cv = topDoc.createElement('canvas');
+        cv.width = w; cv.height = h;
+        const g = cv.getContext?.('2d');
+        if (!g) return url;
+        g.drawImage(img, 0, 0, w, h);
+        const webp = cv.toDataURL('image/webp', 0.86);
+        if (webp && webp.startsWith('data:image/')) return webp;
+        const jpg = cv.toDataURL('image/jpeg', 0.88);
+        return (jpg && jpg.startsWith('data:image/')) ? jpg : url;
+      } catch {
+        return url;
+      }
     }
 
     async function saveCard(input) {
@@ -73,6 +99,7 @@
           tx.objectStore(STORE_NAME).put(rec);
           tx.oncomplete = () => resolve();
           tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
         } catch { resolve(); }
       });
       return rec;
@@ -90,6 +117,7 @@
           tx.objectStore(STORE_NAME).delete(key);
           tx.oncomplete = () => resolve();
           tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
         } catch { resolve(); }
       });
     }
@@ -103,8 +131,9 @@
             const tx = db.transaction(STORE_NAME, 'readonly');
             const req = tx.objectStore(STORE_NAME).getAll();
             req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
-            req.onerror = () => resolve([]);
-          } catch { resolve([]); }
+            req.onerror = () => resolve([...memFallback.values()]);
+            tx.onabort = () => resolve([...memFallback.values()]);
+          } catch { resolve([...memFallback.values()]); }
         });
       } else {
         rows = [...memFallback.values()];
@@ -114,11 +143,13 @@
       return rows.sort((a, b) => (Number(b.savedAt) || 0) - (Number(a.savedAt) || 0));
     }
 
-    async function findByUrl(imgUrl, carrierType = '') {
+    async function findByUrl(imgUrl, carrierType = '', cardId = '') {
       const url = String(imgUrl || '').trim();
-      if (!url) return null;
+      const cid = String(cardId || '').trim();
+      if (!url && !cid) return null;
       const all = await listCards();
-      return all.find(r => r && r.imgUrl === url && (!carrierType || r.carrierType === carrierType)) || null;
+      return all.find(r => r && (!carrierType || r.carrierType === carrierType) &&
+        ((url && r.imgUrl === url) || (cid && r.cardId === cid))) || null;
     }
 
     // 仅当用户主动拨开「同时读取智绘姬原生纯图相册」开关时按需调用，平时严格 0 扫描。
@@ -158,6 +189,7 @@
       STORE_NAME,
       getReadNativeAlbum,
       setReadNativeAlbum,
+      snapshotBlobImg,
       saveCard,
       removeCard,
       listCards,

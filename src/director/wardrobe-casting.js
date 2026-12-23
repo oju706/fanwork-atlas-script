@@ -19,7 +19,7 @@
     const currentKey = () => Chatu8SnsStore.getCurrentChatKey();
     const unique = list => [...new Set(list.filter(Boolean))];
 
-    const optionKeys = ['wardrobeAutoAudition', 'wardrobeLockBaseWhenNoDna', 'wardrobeProtectCanonOutfit', 'wardrobeStrictHairEye', 'wardrobeMinPosts', 'wardrobeRange', 'wardrobeCompact'];
+    const optionKeys = ['wardrobeAutoAudition', 'wardrobeLockBaseWhenNoDna', 'wardrobeProtectCanonOutfit', 'wardrobeStrictHairEye', 'wardrobeMinPosts', 'wardrobeRange', 'wardrobeCompact', 'wardrobeShowThumbnails'];
     function getConfig() {
       return Object.fromEntries([...optionKeys,'wardrobeAutoAuditionPending'].map(key => [key, cfg[key]]));
     }
@@ -43,6 +43,30 @@
     }
 
     const slots = ['base','erotic','swimsuit'];
+    const strList = list => Array.isArray(list) ? unique(list.map(x => String(x || '').trim()).filter(Boolean)).slice(0, 64) : [];
+    function normalizeCastingFilter(raw = {}) {
+      let minPosts = Math.max(0, Math.min(1000000, Math.floor(Number(raw?.minPosts) || 0)));
+      let maxPosts = Math.max(0, Math.min(1000000, Math.floor(Number(raw?.maxPosts) || 0)));
+      if (maxPosts > 0 && maxPosts < minPosts) [minPosts, maxPosts] = [maxPosts, minPosts];
+      return {
+        includeCats: strList(raw?.includeCats),
+        excludeCats: strList(raw?.excludeCats),
+        includeWorks: strList(raw?.includeWorks),
+        excludeWorks: strList(raw?.excludeWorks),
+        minPosts,
+        maxPosts,
+      };
+    }
+    function normalizeRejectedFaces(raw = {}) {
+      const out = {};
+      if (!raw || typeof raw !== 'object') return out;
+      for (const [k, v] of Object.entries(raw)) {
+        if (!safeKey(k) || !Array.isArray(v)) continue;
+        const list = strList(v);
+        if (list.length) out[k] = list;
+      }
+      return out;
+    }
     function createRole(patch = {}) {
       const { castingSecondaryCid, hardLockOutfit, ...fields } = patch;
       const lockedSlots = { ...patch.lockedSlots };
@@ -56,6 +80,8 @@
         rerollNonce: 0, keepSkinTraits: false, outfitOverride: 'follow',
         basePrompt: '', eroticPrompt: '', eroticBaseHash: '', eroticDirty: false, swimsuitPrompt: '', swimsuitDirty: false,
         lastSeenFloor: 0, genderHint: '', hairHint: '', eyeHint: '', rev: 0, ...fields, lockedSlots,
+        faceWeight: CastingMatch.clampWeight(patch.faceWeight, 0),
+        cancelledUc: strList(patch.cancelledUc),
         traitHints:{ ...patch.traitHints }, slotRev:{ ...patch.slotRev },
       };
     }
@@ -71,7 +97,10 @@
         chatKey, updatedAt: raw.updatedAt || Date.now(), storyMode: raw.storyMode === 'original' ? 'original' : 'fanwork',
         blockedMatches:{ ...raw.blockedMatches }, restoredMatches:{ ...raw.restoredMatches },
         activeCandidateMap: { ...raw.activeCandidateMap }, activeCandidateRules: { ...raw.activeCandidateRules },
-        mutedGreenlightNames: { ...raw.mutedGreenlightNames }, roles,
+        mutedGreenlightNames: { ...raw.mutedGreenlightNames },
+        castingFilter: normalizeCastingFilter(raw.castingFilter),
+        rejectedFaces: normalizeRejectedFaces(raw.rejectedFaces),
+        roles,
       };
     }
 
@@ -408,7 +437,20 @@
     function recommend(store, options) {
       const excluded = buildCastingExclusionSets(store, options.greenlightHits || recentHits(store.chatKey));
       const seed = fnv1a32([store.chatKey,options.seedKey,options.rerollNonce || 0].join('/'));
-      return CastingMatch.recommend({ role:{ keepSkinTraits:options.keepSkinTraits }, ...options }, { ...excluded, seed, recent:recentCastLru });
+      const f = options.ignoreStoreFilter ? {} : (store.castingFilter || {});
+      const rejected = (options.seedKey && store.rejectedFaces?.[options.seedKey]) || [];
+      const merged = {
+        role:{ keepSkinTraits:options.keepSkinTraits },
+        ...options,
+        includeCats: options.includeCats ?? f.includeCats,
+        excludeCats: options.excludeCats ?? f.excludeCats,
+        includeWorks: options.includeWorks ?? f.includeWorks,
+        excludeWorks: options.excludeWorks ?? f.excludeWorks,
+        minPosts: options.minPosts !== undefined ? options.minPosts : (f.minPosts || undefined),
+        maxPosts: options.maxPosts !== undefined ? options.maxPosts : (f.maxPosts || undefined),
+        excluded: [...(options.excluded || []), ...rejected],
+      };
+      return CastingMatch.recommend(merged, { ...excluded, seed, recent:recentCastLru });
     }
     async function recommendFaces(options = {}) {
       return recommend(options.chatStore || await loadChatStore(options.chatKey), options);
@@ -418,10 +460,63 @@
       const { exact, near } = await recommendFaces({ ...options, limit });
       return exact.concat(near).slice(0,limit);
     }
-    function queryCastingCatalog({ chatKey = currentKey(), query = '', gender, hairMask, eyeMask,
-      minPosts = 0, workTag, page = 1, pageSize = 30 } = {}) {
+    function listWorkCategories() {
+      const buckets = new Map();
+      for (const w of workCatalog) {
+        const name = w?.sub || '';
+        if (!name) continue;
+        const entry = buckets.get(name) || { name, cat: w.cat || 'other', workCount: 0, charCount: 0 };
+        entry.workCount++;
+        entry.charCount += w.count || 0;
+        buckets.set(name, entry);
+      }
+      if (!buckets.size && packWorkMeta) {
+        for (const wm of Object.values(packWorkMeta)) {
+          const name = Array.isArray(wm) ? wm[1] : '';
+          if (!name) continue;
+          const entry = buckets.get(name) || { name, cat: (Array.isArray(wm) ? wm[0] : '') || 'other', workCount: 0, charCount: 0 };
+          entry.workCount++;
+          buckets.set(name, entry);
+        }
+      }
+      return [...buckets.values()].sort((a, b) => (b.charCount - a.charCount) || (b.workCount - a.workCount) || a.name.localeCompare(b.name, 'zh'));
+    }
+    function searchWorksForCasting(q = '', limit = 24) {
+      const kw = String(q || '').trim().toLowerCase();
+      const out = [];
+      for (const w of workCatalog) {
+        if (!w?.wtag) continue;
+        if (kw && !String(w.searchStr || '').includes(kw) &&
+            !String(w.cnLabel || '').toLowerCase().includes(kw) &&
+            !String(w.origLabel || '').toLowerCase().includes(kw) &&
+            !w.wtag.toLowerCase().includes(kw) &&
+            !String(w.sub || '').toLowerCase().includes(kw)) continue;
+        out.push({ wtag: w.wtag, cnLabel: w.cnLabel || w.origLabel || w.wtag, sub: w.sub || '', count: w.count || 0 });
+      }
+      out.sort((a, b) => (b.count - a.count) || a.cnLabel.localeCompare(b.cnLabel, 'zh'));
+      return out.slice(0, clampInt(limit, 1, 100, 24));
+    }
+    function updateCastingFilter(patch = {}, chatKey = currentKey()) {
       return serial(async () => {
         const store = await load(chatKey);
+        store.castingFilter = normalizeCastingFilter({ ...store.castingFilter, ...patch });
+        await save(store);
+        return createChatStore(chatKey, store);
+      });
+    }
+    function queryCastingCatalog({ chatKey = currentKey(), query = '', gender, hairMask, eyeMask,
+      minPosts, maxPosts, workTag, includeCats, excludeCats, includeWorks, excludeWorks, useStoreFilter = false, page = 1, pageSize = 30 } = {}) {
+      return serial(async () => {
+        const store = await load(chatKey);
+        const f = useStoreFilter ? (store.castingFilter || {}) : {};
+        const effMin = minPosts !== undefined ? Number(minPosts) || 0 : (f.minPosts || 0);
+        const effMax = maxPosts !== undefined ? Number(maxPosts) || 0 : (f.maxPosts || 0);
+        const effIncC = includeCats ?? f.includeCats;
+        const effExcC = excludeCats ?? f.excludeCats;
+        const effIncW = includeWorks ?? f.includeWorks;
+        const effExcW = excludeWorks ?? f.excludeWorks;
+        const workFilter = (effIncC?.length || effExcC?.length || effIncW?.length || effExcW?.length)
+          ? { includeCats: effIncC, excludeCats: effExcC, includeWorks: effIncW, excludeWorks: effExcW } : null;
         const bound = new Map(), canon = new Set(cfg.pinnedIds);
         for (const [name, role] of Object.entries(store.roles)) {
           if (role.castStatus === 'canon') canon.add(role.boundCanonCid);
@@ -435,11 +530,14 @@
         let total = 0;
         for (let i = 0; i < records.length; i++) {
           const rec = records[i], wtag = workAt(i), trait = traitAt(i), posts = postsAt(i);
-          if ((workTag && workTag !== wtag) || posts < minPosts || !matchesTraits(trait, hints) ||
-              (eyeMask && !(trait & eyeMask & EYE_MASK))) continue;
+          if ((workTag && workTag !== wtag) || posts < effMin || (effMax > 0 && posts > effMax) ||
+              (workFilter && !CastingMatch.matchesWorkFilter(wtag, workFilter)) ||
+              !matchesTraits(trait, hints) || (eyeMask && !(trait & eyeMask & EYE_MASK))) continue;
           const cid = recordIds[i];
+          const wCn = workByTag.get(wtag)?.cnLabel || '';
           if (q && !String(rec[0]).toLowerCase().includes(q) && !cid.toLowerCase().includes(q) &&
               !String(rec[6] || '').toLowerCase().includes(q) && !wtag.toLowerCase().includes(q) &&
+              !wCn.toLowerCase().includes(q) &&
               !rec[1]?.some(k => String(k).toLowerCase().includes(q))) continue;
           if (total++ < offset || items.length >= size) continue;
           items.push({ idx: i, cid, name: rec[0], ...identityTags(i, rec[3]), trait, posts,
@@ -533,10 +631,10 @@
       if (postsForMisses !== recordPosts) { misses.clear(); postsForMisses = recordPosts; }
       const occupied = buildCastingExclusionSets(store,hits);
       const context = JSON.stringify([store.chatKey,indexVersion,diyRevision,cfg.wardrobeRange,cfg.wardrobeMinPosts,cfg.wardrobeMinPostsExplicit,
-        cfg.blockedIds,[...occupied.usedCids],[...occupied.activeCanonWorkTags],CastingMatch.progress.pending]);
+        cfg.blockedIds,store.castingFilter,[...occupied.usedCids],[...occupied.activeCanonWorkTags],CastingMatch.progress.pending]);
       for (const name of names) {
         const role = store.roles[name], hints = traits.get(name);
-        const key = JSON.stringify([context,name,hints,role.rerollNonce]);
+        const key = JSON.stringify([context,name,hints,role.rerollNonce,store.rejectedFaces?.[name] || []]);
         if (misses.has(key)) { keys.set(name,key); continue; }
         const pool = await recommend(store,{ ...hints, role, seedKey:name, rerollNonce:role.rerollNonce, greenlightHits:hits,
           limit:Math.max(10,names.length), approximate:false });
@@ -865,12 +963,13 @@
       });
     }
 
-    function bindRoleSkin(roleName, { primaryCid, identityMode, keepSkinTraits, eyeCorrection, expectedRev } = {}, chatKey = currentKey()) {
+    function bindRoleSkin(roleName, { primaryCid, identityMode, keepSkinTraits, eyeCorrection, faceWeight, cancelledUc, expectedRev } = {}, chatKey = currentKey()) {
       if (!safeKey(roleName) || primaryCid && !idToIdx.has(primaryCid)) return Promise.resolve({ ok: false });
       return serial(async () => {
         const store = await load(chatKey);
         const role = store.roles[roleName] || createRole();
         if (expectedRev !== undefined && role.rev !== expectedRev) return { ok:false };
+        const changedCid = primaryCid !== undefined && role.castingPrimaryCid !== (primaryCid || '');
         role.identityMode = primaryCid && identityMode === 'cos_oc' ? 'cos_oc' : 'oc';
         role.boundCanonCid = '';
         delete role.previousFace;
@@ -880,6 +979,9 @@
         }
         if (primaryCid !== undefined) role.castingPrimaryCid = primaryCid || '';
         role.eyeCorrection = eyeCorrection || 0;
+        if (faceWeight !== undefined) role.faceWeight = CastingMatch.clampWeight(faceWeight, 0);
+        if (Array.isArray(cancelledUc)) role.cancelledUc = strList(cancelledUc);
+        else if (changedCid) role.cancelledUc = [];
         role.needsReselect = false;
         role.rev++;
         if (typeof keepSkinTraits === 'boolean') role.keepSkinTraits = keepSkinTraits;
@@ -937,7 +1039,8 @@
       captureCandidateMap, captureCandidateRules, captureCandidateSnapshot, setRoleCanonicalCid, bindRoleSkin, resolveBoundCanonHits, eyeMaskOf, hairLengthOf, resolveRoleHairLength, getRoleTraitHints,
       readDnaLibrary, dnaForm, dnaHasFanworkIp, auditionHints, matchesTraits, skinMismatch, recentText,
       buildCastingExclusionSets, evictCollidingOcSkinsWhenCanonArrives, filterGreenlightHits,
-      sampleCastingCandidates, queryCastingCatalog, readChatu8DnaRecords, computeCoarseGarmentHash,
+      sampleCastingCandidates, queryCastingCatalog, listWorkCategories, searchWorksForCasting, updateCastingFilter,
+      readChatu8DnaRecords, computeCoarseGarmentHash,
       buildFacePlan, readSkins, faceFor, actorCid, currentCard, hairMaskOf, dnaNameIndex, outfitChoice, recommendFaces, validName,
       getCurrentHits:() => hitHistory.get(currentKey())?.hits || [],
       detectPresentAndNewRoles, buildWardrobeRelayPayloadAsync, parseAndApplyWardrobeSave,

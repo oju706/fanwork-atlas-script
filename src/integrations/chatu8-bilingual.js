@@ -2276,8 +2276,22 @@
         const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content : '';
         let content = typeof msg.content === 'string' ? msg.content : '';
         if (!content && Array.isArray(msg.tool_calls) && msg.tool_calls.length) {
+          const allowKeys = ['buffer_content', 'content', 'reply', 'text', 'output', 'result', 'xml', 'payload', 'message'];
           content = msg.tool_calls
-            .map((tc) => (tc && tc.function && typeof tc.function.arguments === 'string' ? tc.function.arguments : ''))
+            .map((tc) => {
+              const rawArgs = tc && tc.function && typeof tc.function.arguments === 'string' ? tc.function.arguments : '';
+              const trimmed = rawArgs.trim();
+              if (trimmed.startsWith('{')) {
+                try {
+                  const parsed = JSON.parse(trimmed);
+                  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    const vals = allowKeys.map(k => (typeof parsed[k] === 'string' && parsed[k].trim() ? parsed[k] : '')).filter(Boolean);
+                    if (vals.length) return vals.join('\n\n');
+                  }
+                } catch {}
+              }
+              return rawArgs;
+            })
             .filter(Boolean)
             .join('\n\n');
         }

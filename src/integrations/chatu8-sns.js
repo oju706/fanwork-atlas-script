@@ -142,7 +142,7 @@
       return n;
     }
 
-    function buildThreadElement(doc, card, { imgSrc = '', inAlbum = false } = {}) {
+    function buildThreadElement(doc, card, { imgSrc = '', getImgSrc = null, getImgEl = null, inAlbum = false } = {}) {
       const host = elText(doc, 'div', 'fg-sns-thread');
       host.dataset.cardId = card.id;
 
@@ -167,6 +167,75 @@
       const pref = Chatu8SnsStore.getPrefSync(card.id);
       const likedSet = new Set(pref.liked || []);
 
+      const resolveImgSrc = () => String((typeof getImgSrc === 'function' ? getImgSrc() : '') || imgSrc || '').trim();
+      const mountTools = (right, titleFallback) => {
+        if (inAlbum || typeof Chatu8BoundVault === 'undefined') return;
+        let savedId = '', saving = false;
+        const saveBtn = elText(doc, 'button', 'sns-toolbtn', '☆ 收藏');
+        saveBtn.type = 'button';
+        saveBtn.title = '收藏图文到绑定相册';
+        const setSavedUi = (id) => {
+          savedId = id || '';
+          saveBtn.classList.toggle('is-saved', Boolean(savedId));
+          saveBtn.textContent = savedId ? '⭐ 已藏' : '☆ 收藏';
+        };
+        saveBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (saving) return;
+          saving = true;
+          try {
+            if (savedId) {
+              await Chatu8BoundVault.removeCard(savedId);
+              setSavedUi('');
+              if (typeof showToast === 'function') showToast('已从图文相册移除');
+            } else {
+              const liveUrl = resolveImgSrc();
+              if (!liveUrl) {
+                if (typeof showToast === 'function') showToast('图片尚未加载完成，请稍候再点收藏', true);
+                return;
+              }
+              const imgNode = typeof getImgEl === 'function' ? getImgEl() : null;
+              const persistUrl = Chatu8BoundVault.snapshotBlobImg ? Chatu8BoundVault.snapshotBlobImg(imgNode, liveUrl) : liveUrl;
+              const ctx = stAdapter.getContext();
+              const saved = await Chatu8BoundVault.saveCard({
+                cardId: card.id || '',
+                characterId: ctx?.characterId ?? '',
+                carrierType: 'sns',
+                imgUrl: persistUrl,
+                size: card.size || '832x1216',
+                title: titleFallback || '推文收藏',
+                rawFrontendXml: Chatu8SnsProtocol.serializeSnsRepliesToXml(sns),
+                isBonusEgg: Boolean(card.isBonusEgg),
+              });
+              if (saved) {
+                setSavedUi(saved.id);
+                if (typeof showToast === 'function') showToast('⭐ 已收藏推文图文至相册');
+              } else if (typeof showToast === 'function') {
+                showToast('收藏失败：未获取到有效图片地址', true);
+              }
+            }
+          } catch (err) {
+            if (typeof showToast === 'function') showToast('收藏失败：' + (err?.message || err), true);
+          } finally {
+            saving = false;
+          }
+        });
+        const initUrl = resolveImgSrc();
+        if (initUrl || card.id) {
+          Chatu8BoundVault.findByUrl(initUrl, 'sns', card.id || '').then(hit => {
+            if (hit && host.isConnected) setSavedUi(hit.id);
+          }).catch(() => {});
+        }
+        right.appendChild(saveBtn);
+        if (typeof Chatu8FolioRuntime !== 'undefined') {
+          const albBtn = elText(doc, 'button', 'sns-toolbtn', '📖 相册');
+          albBtn.type = 'button';
+          albBtn.title = '打开图文绑定相册';
+          albBtn.addEventListener('click', (e) => { e.stopPropagation(); Chatu8FolioRuntime.openBoundAlbumModal(); });
+          right.appendChild(albBtn);
+        }
+      };
+
       if (sns.poster) {
         const p = sns.poster;
         const metaBar = elText(doc, 'div', 'sns-meta');
@@ -180,47 +249,16 @@
         metaBar.appendChild(left);
         const right = elText(doc, 'span', 'sns-poster');
         right.appendChild(elText(doc, 'span', '', p.stats));
-        if (!inAlbum && imgSrc && typeof Chatu8BoundVault !== 'undefined') {
-          let savedId = '';
-          const saveBtn = elText(doc, 'button', 'sns-toolbtn', '⭐');
-          saveBtn.type = 'button';
-          saveBtn.title = '收藏图文到绑定相册';
-          saveBtn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            if (savedId) {
-              await Chatu8BoundVault.removeCard(savedId);
-              savedId = '';
-              saveBtn.textContent = '⭐';
-              if (typeof showToast === 'function') showToast('已从图文相册移除');
-            } else {
-              const ctx = stAdapter.getContext();
-              const saved = await Chatu8BoundVault.saveCard({
-                characterId: ctx?.characterId ?? '',
-                carrierType: 'sns',
-                imgUrl: imgSrc,
-                size: card.size || '832x1216',
-                title: p.name || '推文收藏',
-                rawFrontendXml: Chatu8SnsProtocol.serializeSnsRepliesToXml(sns),
-              });
-              if (saved) {
-                savedId = saved.id;
-                saveBtn.textContent = '★';
-                if (typeof showToast === 'function') showToast('⭐ 已收藏推文图文至相册');
-              }
-            }
-          });
-          Chatu8BoundVault.findByUrl(imgSrc, 'sns').then(hit => {
-            if (hit && host.isConnected) { savedId = hit.id; saveBtn.textContent = '★'; }
-          }).catch(() => {});
-          right.appendChild(saveBtn);
-          if (typeof Chatu8FolioRuntime !== 'undefined') {
-            const albBtn = elText(doc, 'button', 'sns-toolbtn', '📖');
-            albBtn.type = 'button';
-            albBtn.title = '打开图文绑定相册';
-            albBtn.addEventListener('click', (e) => { e.stopPropagation(); Chatu8FolioRuntime.openBoundAlbumModal(); });
-            right.appendChild(albBtn);
-          }
-        }
+        mountTools(right, p.name || '推文收藏');
+        metaBar.appendChild(right);
+        root.appendChild(metaBar);
+      } else if (!inAlbum && (card.isBonusEgg || (sns.replies && sns.replies.length))) {
+        const metaBar = elText(doc, 'div', 'sns-meta');
+        const left = elText(doc, 'span', 'sns-poster');
+        if (card.isBonusEgg) left.appendChild(elText(doc, 'span', 'sns-bonus-pill', '🎲 番外特典'));
+        metaBar.appendChild(left);
+        const right = elText(doc, 'span', 'sns-poster');
+        mountTools(right, card.isBonusEgg ? '番外推文' : '推文收藏');
         metaBar.appendChild(right);
         root.appendChild(metaBar);
       }
@@ -336,7 +374,7 @@
       }
     }
 
-    function buildSnsPreviewCard(doc, imgUrl, snsData) {
+    function buildSnsPreviewCard(doc, imgUrl, snsData, opts = {}) {
       const box = doc.createElement('div');
       box.className = 'st-chatu8-image-container fg-sns-bound st-chatu8-sns-card theme-dark';
       box.style.cssText = 'width:100%;max-width:430px;margin:0 auto;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,.15);background:#15181e;';
@@ -345,7 +383,7 @@
       img.style.cssText = 'width:100%;display:block;';
       box.appendChild(img);
       if (snsData) {
-        box.appendChild(buildThreadElement(doc, { id: 'al_' + Chatu8SnsProtocol.fnv1aHex(imgUrl), sns: snsData }, { imgSrc: imgUrl, inAlbum: true }));
+        box.appendChild(buildThreadElement(doc, { id: 'al_' + Chatu8SnsProtocol.fnv1aHex(imgUrl), sns: snsData, isBonusEgg: Boolean(opts.isBonusEgg) }, { imgSrc: imgUrl, inAlbum: true }));
       }
       return box;
     }
@@ -394,7 +432,14 @@
       const collapseWrap = container.closest?.('.st-chatu8-collapse-wrapper');
       if (collapseWrap) collapseWrap.classList.add('fg-sns-collapse');
 
-      const threadEl = buildThreadElement(doc, card, { imgSrc });
+      const threadEl = buildThreadElement(doc, card, {
+        imgSrc,
+        getImgEl: () => container.querySelector?.(':scope > img') || img,
+        getImgSrc() {
+          const live = container.querySelector?.(':scope > img') || img;
+          return String(live?.currentSrc || live?.src || '').trim();
+        },
+      });
       container.appendChild(threadEl);
       if (existing?.disconnectSrc) {
         try { existing.disconnectSrc(); } catch {}
@@ -1021,14 +1066,15 @@
           answer, chatKey, reqMeta?.candidates, reqMeta?.candidateRules, reqMeta?.snapshot
         ).catch(() => null);
       }
-      // 生图 LLM 真正返回并完成本轮解析后，再推进彩蛋自动轮抽（避免小说正文阶段空转串台）
-      const hasImageXml = /<image\b/i.test(raw || answer);
-      if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch) || !/<(?:sns_replies|folio_note)>/i.test(raw)) {
+      // 优先使用不含 reasoning_content 的可见/ToolCall 解包正文提取推文与手札，防思考段示例串台或 JSON 转义换行丢评论
+      const cardSource = (answer && /<(?:sns_replies|folio_note)>/i.test(answer)) ? answer : raw;
+      const hasImageXml = /<image\b/i.test(answer || raw);
+      if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch) || !/<(?:sns_replies|folio_note)>/i.test(cardSource)) {
         if (hasImageXml) scheduleAutoEggRotate();
         return wardrobeSave;
       }
 
-      const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(raw);
+      const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(cardSource);
       if (!blocks.some(b => (b.folio || b.sns) && !b.ambiguous)) {
         if (blocks.some(b => b.ambiguous)) stats.ignoredAmbiguous++;
         if (hasImageXml) scheduleAutoEggRotate();

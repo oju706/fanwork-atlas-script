@@ -185,7 +185,8 @@
       }
       const blockMatch = scope.match(/<sns_replies>([\s\S]*?)<\/sns_replies>/i);
       if (!blockMatch && requireAfterPrompts) return null;
-      const body = blockMatch ? blockMatch[1] : (/@(?:poster|reply)\s*[|｜]/i.test(scope) ? scope : '');
+      const bodyRaw = blockMatch ? blockMatch[1] : (/@(?:poster|reply)\s*[|｜]/i.test(scope) ? scope : '');
+      const body = !bodyRaw.includes('\n') && /\\n\s*@/i.test(bodyRaw) ? bodyRaw.replace(/\\n/g, '\n') : bodyRaw;
       if (!body.trim()) return null;
 
       const lines = body
@@ -269,7 +270,8 @@
       }
       const m = scope.match(/<folio_note>([\s\S]*?)<\/folio_note>/i);
       if (!m && requireAfterPrompts) return null;
-      const body = m ? m[1] : (/@(?:cover|upper|lower|p[1-4]|sign|seal)\s*[|｜]/i.test(scope) ? scope : '');
+      const bodyRaw = m ? m[1] : (/@(?:cover|upper|lower|p[1-4]|sign|seal)\s*[|｜]/i.test(scope) ? scope : '');
+      const body = !bodyRaw.includes('\n') && /\\n\s*@/i.test(bodyRaw) ? bodyRaw.replace(/\\n/g, '\n') : bodyRaw;
       if (!body.trim()) return null;
 
       const data = {
@@ -398,7 +400,7 @@
     }
 
     function isBonusEggTitle(titleStyled) {
-      return /^[\[【（(]*\s*(?:🎲\s*)?(?:番外)?彩蛋/i.test(String(titleStyled || '').trim());
+      return /(?:^[\[【（(]*\s*(?:[🎲🎁]\s*)?(?:番外(?:[·\s]*(?:彩蛋|特典|推文|手札|笔记))?|彩蛋)|[🎲🎁]\s*(?:番外|彩蛋|特典)|番外(?:彩蛋|特典|推文))/i.test(String(titleStyled || '').trim());
     }
 
     function extractChatu8ImageBlocks(rawLlmText) {
@@ -407,17 +409,20 @@
       const targetText = cleaned;
       const autoVelvet = typeof cfg === 'undefined' ? true : (cfg.folioAutoVelvet !== false);
       const blocks = [];
-      const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>/gi;
+      // 兼容模型偶尔把 <sns_replies> 或 <folio_note> 紧跟写在 </image> 之后的情况
+      const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>(?:\s*(<(?:sns_replies|folio_note)>[\s\S]*?<\/(?:sns_replies|folio_note)>))?/gi;
       let m;
       let sourceIndex = 0;
       while ((m = imgRe.exec(targetText)) !== null) {
         const inner = m[1];
+        const trailing = m[2] || '';
+        const combined = trailing ? (inner + '\n' + trailing) : inner;
         const anchorText = trimCap(inner.match(/<regex>([\s\S]*?)<\/regex>/i)?.[1] || '', 300);
         const title = trimCap(inner.match(/<title_styled>([\s\S]*?)<\/title_styled>/i)?.[1] || '', 160);
         const isBonusEgg = isBonusEggTitle(title);
         const proj = projectChatu8ImageBlock(inner);
-        const folio = parseFolioNoteFromXml(inner, { requireAfterPrompts: true, rawPromptsXml: inner, autoVelvet });
-        const sns = folio ? null : parseSnsRepliesFromXml(inner, { requireAfterPrompts: true });
+        const folio = parseFolioNoteFromXml(combined, { requireAfterPrompts: true, rawPromptsXml: inner, autoVelvet });
+        const sns = folio ? null : parseSnsRepliesFromXml(combined, { requireAfterPrompts: true });
         blocks.push({
           sourceIndex,
           anchorText,

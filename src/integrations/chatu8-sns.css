@@ -203,8 +203,21 @@
   color: var(--sns-sub, #536471);
   transition: color 0.14s ease, transform 0.12s ease;
 }
-.sns-toolbtn { padding: 0 3px; font-size: 13px; }
-.sns-toolbtn:hover { color: var(--sns-fg, #0f1419); transform: scale(1.08); }
+.sns-toolbtn {
+  padding: 2px 7px;
+  min-height: 24px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  border: 1px solid var(--sns-border, #eff3f4);
+  background: var(--sns-hover, rgba(128, 128, 128, 0.08));
+}
+.sns-toolbtn:hover { color: var(--sns-fg, #0f1419); transform: scale(1.04); }
+.sns-toolbtn.is-saved {
+  color: #f59e0b;
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.16);
+  font-weight: 700;
+}
 .sns-likebtn:hover, .sns-likebtn.liked { color: var(--sns-like, #f91880); }
 .sns-likebtn.liked { font-weight: 600; }
 .sns-likebtn.liked:active { transform: scale(1.16); }

@@ -267,12 +267,14 @@
       const accent = tags.filter(tag => /(?:streak|highlight|tips|inner hair)/.test(tag)).reduce((mask, tag) => mask | extractCharTraits(tag.split(' ')[0] + ' hair') & 4092, 0);
       const ambiguous = tags.some(tag => /^(?:gradient|two.tone|split.color) hair$/.test(tag));
       const main = ambiguous && !accent ? 0 : primary(color) || (accent && first ? primary(extractCharTraits(first)) : 0);
-      const features = tags.filter(tag => glasses.test(tag) || beast.test(tag) || /^(?:halo|horns?|wings|tails?|mole(?: under .*?)?|(?:sharp|narrow|wide) eyes|(?:blunt|parted) bangs|freckles|fangs?|slit pupils|tareme|tsurime)$/.test(tag));
+      const features = tags.filter(tag => glasses.test(tag) || beast.test(tag) || /^(?:halo|horns?|wings|tails?|mole(?: under .*?)?|(?:sharp|narrow|wide) eyes|(?:blunt|parted|swept) bangs|sidelocks|ahoge|freckles|fangs?|slit pupils|heart-shaped pupils|tareme|tsurime|jitome)$/.test(tag));
+      const outfitRaw = text.match(/服装\s*tag(?:是|为|[：:])([^。\n]+)/i)?.[1] || '';
+      const outfitTags = split(outfitRaw).slice(0, 6);
       const accessories = split(text.match(/(?:服装|身材)\s*tag(?:是|为|[：:])[^。\n]+/gi)?.join(', ').replace(/(?:服装|身材)\s*tag(?:是|为|[：:])/gi,'') || '');
       return { idx, cid: recordIds[idx], ...identityTags(idx, text), trait: verified, genderMask: verified & 3, hairMask: color,
         primaryHairBit: main, accentHairMask: accent | (color & 4092 & ~main), eyeMask: verified & eyeMask,
         hairLength: lengths[hair & 3], hairStyle: hair & ~3, hairTone: tones[(flags & FLAGS.tone) >>> 5], flags,
-        tags: [...new Set([...tags,...accessories.filter(tag => headwear.test(tag) || tag === 'maid' || glasses.test(tag) || creature.test(tag))])], features };
+        tags: [...new Set([...tags,...accessories.filter(tag => headwear.test(tag) || tag === 'maid' || glasses.test(tag) || creature.test(tag))])], features, outfitTags };
     }
     async function readSkins(indices) {
       const token = generation, version = indexVersion;
@@ -299,6 +301,64 @@
       }
       return out;
     }
+    const SKETCH_FALLBACK_ZH = {
+      tsurime: '吊眼', tareme: '垂眼', jitome: '半睁眼', 'sharp eyes': '锐利眼型', 'narrow eyes': '细长眼',
+      'wide eyes': '圆大眼', 'blunt bangs': '齐刘海', 'parted bangs': '中分/偏分刘海', 'swept bangs': '斜刘海',
+      'sidelocks': '鬓发', 'ahoge': '呆毛', 'mole under eye': '泪痣', 'mole under mouth': '唇边痣',
+      freckles: '雀斑', fang: '小虎牙', fangs: '小虎牙', 'slit pupils': '竖瞳', 'heart-shaped pupils': '爱心瞳',
+      'cat ears': '猫耳', 'fox ears': '狐耳', 'rabbit ears': '兔耳', 'bunny ears': '兔耳', 'wolf ears': '狼耳',
+      'dog ears': '犬耳', 'animal ears': '兽耳', glasses: '眼镜', eyewear: '眼镜', monocle: '单片眼镜',
+      halo: '光环', wings: '翅膀', horns: '角', tail: '尾巴', 'maid headdress': '女仆头饰',
+      'school uniform': '校服', 'sailor collar': '水手服', kimono: '和服', dress: '连衣裙',
+      'maid': '女仆装', armor: '盔甲', 'military uniform': '军装', hoodie: '卫衣', blazer: '西装外套',
+    };
+    function translateAtom(tag) {
+      const clean = plain(tag);
+      if (!clean) return '';
+      if (typeof tagZhLookup === 'function') {
+        const info = tagZhLookup(clean.replace(/ /g, '_')) || tagZhLookup(clean);
+        const zh = typeof info === 'string' ? info : (info?.zh || info?.cn || info?.t || '');
+        if (zh && zh !== clean) return zh;
+      }
+      return SKETCH_FALLBACK_ZH[clean] || '';
+    }
+    function sketch(meta) {
+      if (!meta) return '';
+      const base = label(meta);
+      const extras = [];
+      for (const t of (meta.features || [])) {
+        const zh = translateAtom(t);
+        if (zh && !base.includes(zh) && !extras.includes(zh)) extras.push(zh);
+      }
+      for (const t of (meta.outfitTags || []).slice(0, 4)) {
+        const zh = translateAtom(t);
+        if (zh && !base.includes(zh) && !extras.includes(zh)) extras.push('原衣:' + zh);
+      }
+      return extras.length ? `${base}${base ? ' · ' : ''}${extras.slice(0, 6).join(' · ')}` : base;
+    }
+    function matchesWorkFilter(wtag, filter) {
+      if (!filter) return true;
+      const incW = filter.includeWorks?.length ? new Set(filter.includeWorks) : null;
+      const excW = filter.excludeWorks?.length ? new Set(filter.excludeWorks) : null;
+      if (incW && !incW.has(wtag)) return false;
+      if (excW && excW.has(wtag)) return false;
+      const incC = filter.includeCats?.length ? new Set(filter.includeCats) : null;
+      const excC = filter.excludeCats?.length ? new Set(filter.excludeCats) : null;
+      if (!incC && !excC) return true;
+      const w = workByTag.get(wtag);
+      const wm = packWorkMeta?.[wtag];
+      const cat = w?.cat || (Array.isArray(wm) ? wm[0] : '') || '';
+      const sub = w?.sub || (Array.isArray(wm) ? wm[1] : '') || '';
+      if (incC && !incC.has(sub) && !incC.has(cat)) return false;
+      if (excC && (excC.has(sub) || excC.has(cat))) return false;
+      return true;
+    }
+    function clampWeight(raw, fallback) {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n <= 0) return fallback;
+      const clamped = Math.max(0.8, Math.min(1.0, Math.round(n * 20) / 20));
+      return Number(clamped.toFixed(2));
+    }
     function label(meta) {
       const labels = [meta.genderMask === 1 ? '女' : meta.genderMask === 2 ? '男' : '',
         ...HAIR_BITS.flatMap(([bit], idx) => meta.hairMask & bit ? [idx === 3 && meta.hairTone ? ['','白发','银发','灰发'][tones.indexOf(meta.hairTone)] : hairNames[idx]] : []),
@@ -322,9 +382,13 @@
       const canon = role.identityMode === 'fanwork' || role.castStatus === 'canon';
       const diff = differences(target, source), kept = [], removed = [], reasons = [];
       const pair = [source.ctag,source.wtag].filter(Boolean).join(', ');
-      const weight = canon || role.identityMode === 'cos_oc' ? '1.0' : '0.8';
+      const defaultWeight = canon || role.identityMode === 'cos_oc' ? 1.0 : 0.8;
+      const numWeight = canon ? 1.0 : clampWeight(options.faceWeight ?? role.faceWeight, defaultWeight);
+      const weight = Number.isInteger(numWeight) ? numWeight.toFixed(1) : String(numWeight);
       const positive = source.ctag ? [weight + '::' + pair + '::'] : [];
       const tags = Array.isArray(source.tags) ? source.tags : split(source.tags || source.appearance);
+      const cancelledSet = new Set((options.cancelledUc ?? role.cancelledUc ?? []).map(t => plain(t)).filter(Boolean));
+      const linkedPosByRemoved = new Map();
       if (!canon && source.ctag) {
         positive.push('alternate costume');
         const keep = options.keepSkinTraits ?? role.keepSkinTraits;
@@ -333,7 +397,11 @@
           if (target[field] === true) kept.push(target[field + 'Tag'] || present[0] || fallback);
           else if (!keep && (target[field] === false || options.removeUnknown || role.removeUnknown) && present.length) {
             removed.push(...present);
-            if (replacement) positive.push(replacement);
+            if (replacement) {
+              const allCancelled = present.every(t => cancelledSet.has(plain(t)));
+              if (!allCancelled) positive.push(replacement);
+              for (const t of present) linkedPosByRemoved.set(plain(t), replacement);
+            }
           } else if (field !== 'headwear' || keep) kept.push(...present);
         };
         feature('ears', beast, 'human ears', 'animal ears');
@@ -373,9 +441,11 @@
         reasons.push(...(diff.length ? diff : ['已知外貌符合']), '只借长相，衣服按当前角色设置');
       } else reasons.push(canon ? '原作本人，保留原作特征' : '按正文和档案画脸');
       const positives = [...new Set(positive.filter(Boolean))];
-      const negatives = [...new Set(removed)].filter(tag => !positives.includes(tag));
+      const rawNegatives = [...new Set(removed)].filter(tag => !positives.includes(tag));
+      const negatives = rawNegatives.filter(tag => !cancelledSet.has(plain(tag)));
+      const cancelledRemoved = rawNegatives.filter(tag => cancelledSet.has(plain(tag)));
       return { positive: positives.join(', '), negative: negatives.join(', '), kept: [...new Set(kept)], removed: negatives,
-        differences: diff, reasons, source: { cid:source.cid, ctag:source.ctag, wtag:source.wtag, tags, fields:target.sources || {} } };
+        cancelledRemoved, weight: numWeight, differences: diff, reasons, source: { cid:source.cid, ctag:source.ctag, wtag:source.wtag, tags, fields:target.sources || {} } };
     }
     function canMatch(target) {
       const hair = target.primaryHairBit ?? primary(target.hairMask);
@@ -437,6 +507,9 @@
       const target = { ...options, primaryHairBit:options.primaryHairBit ?? primary(options.hairMask) };
       const approximate = options.approximate ?? (options.strict ?? cfg.wardrobeStrictHairEye) === false;
       const size = options.limit || 8, hard = options.minPosts ?? (cfg.wardrobeMinPostsExplicit ? cfg.wardrobeMinPosts : 0);
+      const maxPosts = Number(options.maxPosts) > 0 ? Number(options.maxPosts) : 0;
+      const workFilter = (options.includeCats?.length || options.excludeCats?.length || options.includeWorks?.length || options.excludeWorks?.length)
+        ? { includeCats: options.includeCats, excludeCats: options.excludeCats, includeWorks: options.includeWorks, excludeWorks: options.excludeWorks } : null;
       const threshold = ({ popular:300, all:0, balanced:50 })[cfg.wardrobeRange] ?? 50;
       const excluded = new Set([...usedCids,...cfg.blockedIds,...(options.excluded || [])].map(person));
       const avoid = new Set(recent), previous = new Set(options.previousCids || []);
@@ -462,9 +535,10 @@
       let clock = performance.now(), count = 0;
       for (const idx of indices(target)) {
         if ((++count & 1023) === 0 && performance.now() - clock >= 6) { await pause(); check(); clock = performance.now(); }
-        const cid = recordIds[idx], flags = castingFlags[idx];
-        if (!cid || idToIdx.get(cid) !== idx || excluded.has(person(cid)) || activeCanonWorkTags.has(workAt(idx)) ||
-            flags & (FLAGS.creature | FLAGS.costume) || postsAt(idx) < hard) continue;
+        const cid = recordIds[idx], flags = castingFlags[idx], wtag = workAt(idx), p = postsAt(idx);
+        if (!cid || idToIdx.get(cid) !== idx || excluded.has(person(cid)) || activeCanonWorkTags.has(wtag) ||
+            flags & (FLAGS.creature | FLAGS.costume) || p < hard || (maxPosts && p > maxPosts) ||
+            (workFilter && !matchesWorkFilter(wtag, workFilter))) continue;
         const hot = hotMeta(idx);
         if (target.genderMask && hot.genderMask && hot.genderMask !== target.genderMask ||
             target.primaryHairBit && (hot.hairMask & 4092) && !(target.primaryHairBit & hot.hairMask)) continue;
@@ -534,7 +608,7 @@
       for (const [name] of [...choices].sort((left,right) => left[1].length - right[1].length)) place(name,new Set());
       return result;
     }
-    return { CASTING_SCHEMA_VERSION, STYLE, FLAGS, lengths, styles, hairNames, eyeNames, encode, hairBits, toneOf, primary, label,
+    return { CASTING_SCHEMA_VERSION, STYLE, FLAGS, lengths, styles, hairNames, eyeNames, encode, hairBits, toneOf, primary, label, sketch, matchesWorkFilter, clampWeight,
       rebuild, rebuildAsync, hydrate, person, indices, traitAt, workAt, postsAt, identityTags, readSkins, grade, canMatch, candidate,
       buildFacePlan, recommend, assign, get castingHair() { return castingHair; }, get castingFlags() { return castingFlags; },
       get progress() { return { pending, total:records.length, ready }; } };

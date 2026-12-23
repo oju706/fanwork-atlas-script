@@ -249,6 +249,11 @@
 
 /* v6.8 剧组选角与衣柜 & 双 Tab 试镜/本尊选型抽屉 */
 #__MODAL_ID__ .fg-wd-entry-hot {border-color:var(--fg-pin-bd)!important;color:var(--fg-pin-tx)!important;background:var(--fg-pin-bg)!important;font-weight:650}
+#__MODAL_ID__ .fg-wd-story-bar {display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:2px 0 8px}
+#__MODAL_ID__ .fg-wd-story-pill {max-width:100%;white-space:normal;text-align:left;line-height:1.35}
+#__MODAL_ID__ .fg-wd-story-pill.is-orig {border-color:var(--fg-pin-bd)!important;color:var(--fg-pin-tx)!important;background:var(--fg-pin-bg)!important;font-weight:650}
+#__MODAL_ID__ .fg-wd-story-note, #__MODAL_ID__ .fg-wd-story-banner {font-size:12px;line-height:1.5;color:var(--fg-pin-tx)}
+#__MODAL_ID__ .fg-wd-story-banner {padding:7px 10px;border-radius:10px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd)}
 #__MODAL_ID__ .fg-wd-dlg {
   position:fixed;inset:0;margin:auto;
   padding:max(8px,var(--fg-safe-top)) max(8px,var(--fg-safe-right)) max(8px,var(--fg-safe-bottom)) max(8px,var(--fg-safe-left));
@@ -313,10 +318,36 @@
 #__MODAL_ID__ .fg-wd-warn-badge {display:inline-flex;align-items:center;padding:2px 7px;border-radius:99px;font-size:11px;font-weight:650;background:var(--fg-pin-bg);color:var(--fg-pin-tx);border:1px solid var(--fg-pin-bd)}
 #__MODAL_ID__ .fg-wd-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px 12px;background:var(--fg-card);border-bottom:1px solid var(--fg-border)}
 #__MODAL_ID__ .fg-wd-cat-bar {display:flex;flex-direction:column;gap:7px;padding:9px;border-radius:11px;background:var(--fg-card);border:1px solid var(--fg-border)}
-#__MODAL_ID__ .fg-wd-cat-filters {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#__MODAL_ID__ .fg-wd-cat-filters {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #__MODAL_ID__ .fg-wd-cand-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #__MODAL_ID__ .fg-wd-cand {display:flex;flex-direction:column;gap:6px;padding:9px 10px;border-radius:11px;background:var(--fg-card);border:1px solid var(--fg-border)}
+#__MODAL_ID__ .fg-wd-cand-head {display:flex;gap:8px;align-items:flex-start}
+#__MODAL_ID__ .fg-wd-cand-info {flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px}
 #__MODAL_ID__ .fg-wd-cand-meta {font-size:12px;color:var(--fg-muted);line-height:1.45;word-break:break-word}
+#__MODAL_ID__ .fg-wd-sketch {font-size:12px;color:var(--fg-text);line-height:1.45}
+#__MODAL_ID__ .fg-wd-ref-links {display:flex;flex-wrap:wrap;gap:8px;font-size:12px}
+#__MODAL_ID__ .fg-wd-ref-links a {color:var(--fg-accent);text-decoration:none;font-weight:600}
+#__MODAL_ID__ .fg-wd-ref-links a:hover {text-decoration:underline}
+#__MODAL_ID__ .fg-wd-thumb-slot {flex:none;width:72px;height:92px;border-radius:8px;overflow:hidden;border:1px solid var(--fg-border);background:var(--fg-card-soft);display:flex;align-items:center;justify-content:center;text-align:center;font-size:11px;color:var(--fg-muted);padding:3px}
+#__MODAL_ID__ .fg-wd-thumb-slot.is-ready {padding:0;cursor:zoom-in}
+#__MODAL_ID__ .fg-wd-thumb-slot img {width:100%;height:100%;object-fit:cover;display:block}
+#__MODAL_ID__ .fg-wd-zoom {position:fixed;inset:0;z-index:2147483647;background:color-mix(in srgb,var(--fg-text) 78%,transparent);display:flex;align-items:center;justify-content:center;padding:16px}
+#__MODAL_ID__ .fg-wd-zoom-card {max-width:min(94vw,520px);max-height:90vh;background:var(--fg-card);border:1px solid var(--fg-border);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px}
+#__MODAL_ID__ .fg-wd-zoom-card img {max-width:100%;max-height:72vh;object-fit:contain;border-radius:8px}
+#__MODAL_ID__ .fg-wd-zoom-bar {display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:12.5px}
+#__MODAL_ID__ .fg-wd-weight-row, #__MODAL_ID__ .fg-wd-uc-bar, #__MODAL_ID__ .fg-wd-fchips {display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+#__MODAL_ID__ .fg-wd-trait-field {display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%}
+#__MODAL_ID__ .fg-wd-uc-chip, #__MODAL_ID__ .fg-wd-fchip {min-height:26px!important;padding:2px 8px!important;border-radius:99px!important;font-size:11.5px!important;border:1px solid var(--fg-border)}
+#__MODAL_ID__ .fg-wd-uc-chip.is-restorable, #__MODAL_ID__ .fg-wd-fchip.is-inc {background:var(--fg-green-bg);color:var(--fg-green-tx);border-color:var(--fg-green-bd)}
+#__MODAL_ID__ .fg-wd-fchip.is-exc {background:var(--fg-pin-bg);color:var(--fg-pin-tx);border-color:var(--fg-pin-bd)}
+#__MODAL_ID__ .fg-wd-filter-box {border:1px solid var(--fg-border);border-radius:11px;padding:6px 10px;background:var(--fg-card)}
+#__MODAL_ID__ .fg-wd-filter-body {display:flex;flex-direction:column;gap:8px;padding-top:6px}
+#__MODAL_ID__ .fg-wd-filter-row {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#__MODAL_ID__ .fg-wd-posts-custom {display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+#__MODAL_ID__ .fg-wd-posts-custom input {width:76px;min-height:30px;padding:3px 6px;border:1px solid var(--fg-border);border-radius:8px;background:var(--fg-input,var(--fg-card));color:var(--fg-text);font:inherit;font-size:12px}
+#__MODAL_ID__ .fg-wd-work-pick {flex-direction:column;align-items:stretch}
+#__MODAL_ID__ .fg-wd-work-suggest {display:flex;flex-direction:column;gap:4px;max-height:180px;overflow-y:auto}
+#__MODAL_ID__ .fg-wd-work-row {display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;padding:5px 7px;border-radius:8px;background:var(--fg-card-soft);font-size:12px}
 #__MODAL_ID__ .fg-wd-cand-acts {display:flex;flex-wrap:wrap;gap:5px;margin-top:auto}
 #__MODAL_ID__ .fg-wd-cand-acts button {flex:1 1 118px;min-height:36px;padding:4px 8px;font-size:12px}
 #__MODAL_ID__ .fg-wd-empty {grid-column:1/-1;padding:24px 12px;text-align:center;color:var(--fg-muted);font-size:var(--fg-small);background:var(--fg-card);border:1px dashed var(--fg-border);border-radius:12px}
@@ -327,5 +358,5 @@
   #__MODAL_ID__ .fg-wd-body {padding:9px}
   #__MODAL_ID__ .fg-wd-ov-seg {width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   #__MODAL_ID__ .fg-wd-cat-bar input {flex-basis:100%!important}
-  #__MODAL_ID__ .fg-wd-body button {min-height:40px;padding-inline:6px}
+  #__MODAL_ID__ .fg-wd-body button {min-height:38px;padding-inline:6px}
 }

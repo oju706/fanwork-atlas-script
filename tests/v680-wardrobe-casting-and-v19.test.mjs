@@ -553,7 +553,7 @@ test('无 IDB 回退存档可跨实例恢复，禁用自动配脸后仍能手选
   atlas.buildIndex(pack());
   const daily = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '{小葵}「你好」' });
   assert.deepEqual(W.getConfig(), {
-    wardrobeRange:'balanced',wardrobeCompact:false,wardrobeAutoAuditionPending:false,
+    wardrobeRange:'balanced',wardrobeCompact:false,wardrobeShowThumbnails:false,wardrobeAutoAuditionPending:false,
     wardrobeAutoAudition: false, wardrobeLockBaseWhenNoDna: false, wardrobeProtectCanonOutfit: true, wardrobeStrictHairEye: true, wardrobeMinPosts: 50,
   });
   assert.throws(() => W.updateConfig({ wardrobeMinPosts: 25 }), /无效/);
