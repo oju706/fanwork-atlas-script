@@ -190,9 +190,9 @@
     return `https://danbooru.donmai.us/posts?tags=${encodeURIComponent(t)}`;
   }
 
-  function scanTextForMatches(text) {
+  function scanTextForMatches(text, onlyIndices = null) {
     if (!text || records.length === 0) return [];
-    ensureMainBigramIndex();
+    if (!onlyIndices) ensureMainBigramIndex();
     const __scT0 = performance.now();
     const textLower = text.toLowerCase();
     const scopeSet = cfg.scopeWorks.length > 0 ? new Set(cfg.scopeWorks) : null;
@@ -206,42 +206,44 @@
     scanEpoch++;
     if (scanEpoch >= 0xfffffff0) { scanStamp.fill(0); scanEpoch = 1; }
     const epoch = scanEpoch;
-    const candidates = [];
+    const candidates = onlyIndices || [];
 
-    for (let s = 0; s < shortList.length; s++) {
-      const idx = shortList[s];
-      if (scanStamp[idx] !== epoch) {
-        scanStamp[idx] = epoch;
-        candidates.push(idx);
+    if (!onlyIndices) {
+      for (let s = 0; s < shortList.length; s++) {
+        const idx = shortList[s];
+        if (scanStamp[idx] !== epoch) {
+          scanStamp[idx] = epoch;
+          candidates.push(idx);
+        }
       }
-    }
 
-    const seenTextBg = new Set();
-    const len = textLower.length;
-    for (let i = 0; i < len - 1; i++) {
-      const bg = textLower.slice(i, i + 2);
-      if (seenTextBg.has(bg)) continue;
-      seenTextBg.add(bg);
-      const bucket = bigramMap.get(bg);
-      if (bucket) {
-        for (let b = 0; b < bucket.length; b++) {
-          const idx = bucket[b];
-          if (scanStamp[idx] !== epoch) {
-            scanStamp[idx] = epoch;
-            candidates.push(idx);
+      const seenTextBg = new Set();
+      const len = textLower.length;
+      for (let i = 0; i < len - 1; i++) {
+        const bg = textLower.slice(i, i + 2);
+        if (seenTextBg.has(bg)) continue;
+        seenTextBg.add(bg);
+        const bucket = bigramMap.get(bg);
+        if (bucket) {
+          for (let b = 0; b < bucket.length; b++) {
+            const idx = bucket[b];
+            if (scanStamp[idx] !== epoch) {
+              scanStamp[idx] = epoch;
+              candidates.push(idx);
+            }
           }
         }
       }
-    }
 
-    if (scopeExtraMap && scopeExtraMap.size > 0) {
-      for (const [eIdx, exArr] of scopeExtraMap.entries()) {
-        if (scanStamp[eIdx] !== epoch) {
-          for (let x = 0; x < exArr.length; x++) {
-            if (textLower.includes(String(exArr[x]).toLowerCase())) {
-              scanStamp[eIdx] = epoch;
-              candidates.push(eIdx);
-              break;
+      if (scopeExtraMap && scopeExtraMap.size > 0) {
+        for (const [eIdx, exArr] of scopeExtraMap.entries()) {
+          if (scanStamp[eIdx] !== epoch) {
+            for (let x = 0; x < exArr.length; x++) {
+              if (textLower.includes(String(exArr[x]).toLowerCase())) {
+                scanStamp[eIdx] = epoch;
+                candidates.push(eIdx);
+                break;
+              }
             }
           }
         }

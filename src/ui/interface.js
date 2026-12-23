@@ -151,6 +151,7 @@
   function updateAtlasAppearance(modal) {
     const skin = getSkinObj(cfg.skin);
     modal.setAttribute('data-skin', skin.id);
+    modal.setAttribute('data-power-style', cfg.powerToggleStyle === 'dot' ? 'dot' : 'pill');
     modal.classList.toggle('dark', cfg.theme === 'dark');
     const night = modal.querySelector('#fg_daynight');
     night.title = cfg.theme === 'dark' ? '切到浅色' : '切到深色';
@@ -158,6 +159,9 @@
     modal.querySelector('#fg_remember_tab').checked = cfg.rememberLastTab;
     for (const button of modal.querySelectorAll('[data-theme-option]')) {
       button.setAttribute('aria-pressed', String(button.dataset.themeOption === cfg.theme));
+    }
+    for (const button of modal.querySelectorAll('[data-power-style-opt]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.powerStyleOpt === (cfg.powerToggleStyle === 'dot' ? 'dot' : 'pill')));
     }
     for (const option of modal.querySelectorAll('[data-swatch]')) option.setAttribute('aria-pressed',String(option.dataset.swatch === skin.id));
     const power = modal.querySelector('#fg_power_quick');

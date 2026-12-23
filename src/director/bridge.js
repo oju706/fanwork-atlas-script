@@ -28,7 +28,7 @@
         (typeof e?.content === 'string' && e.content.includes('{@' + 'setvar::拍立得风味档位::') && e.content.includes('{@' + 'setvar::引擎::'))
       ),
       inspect: DirectorDualCore.inspect,
-      plan: DirectorDualCore.plan,
+      plan: DirectorDualCore.plan, planBatch: DirectorDualCore.planBatch,
     };
 
     function hasReadOnlyTarget(adapterId, target) {
@@ -37,6 +37,7 @@
           target.gates.some(g => !Object.getOwnPropertyDescriptor(g.item, 'enabled')?.writable);
       }
       for (const c of target.controls || []) {
+        if (c.kind === 'wardrobe' && [c.modeHit,c.ruleHit,c.genderHit].some(h => h && !Object.getOwnPropertyDescriptor(h.entry,'content')?.writable)) return true;
         if (c.kind === 'count' || c.kind === 'toggle' || c.kind === 'egg-setup') {
           if (!Object.getOwnPropertyDescriptor(c.entry, 'content')?.writable) return true;
         } else if (c.kind === 'entry') {
@@ -48,11 +49,7 @@
       return false;
     }
 
-    function canUndoPreset(presetName, entries) {
-      const rec = lastUndoMap.get(presetName);
-      if (!rec || rec.entries !== entries || !rec.changes.length) return false;
-      return rec.changes.every(c => entries.includes(c.item) && c.item[c.key] === c.applied);
-    }
+    const intact = rec => rec.changes.every(c => c.item[c.key] === c.applied);
 
     function locate({ skipEditorCheck = false } = {}) {
       const ctx = stAdapter.getContext();
@@ -105,12 +102,21 @@
       else if (shared.length) reason = '正文生图与 ' + shared.join('、') + ' 共用同一预设。请先在智绘姬为正文生图选择独立预设。';
       else if (hasReadOnlyTarget(adapter.id, target)) reason = '智绘姬预设包含只读字段，未做修改。';
       else if (!stAdapter.canSaveSettings(ctx)) reason = '酒馆保存接口暂不可用，请稍后刷新。';
-      const canUndo = adapter.id !== 'dual-core' && !reason && canUndoPreset(presetName, entries);
-      const view = {
-        ...base, ...target.state, adapter: adapter.id, connected: true,
-        writable: !reason, reason, schemaWarning, canUndo,
-      };
-      return { view, ctx, entries, target, adapter };
+      const view = { ...base, ...target.state, adapter:adapter.id, connected:true, writable:!reason, reason, schemaWarning };
+      const snap = { view, ctx, entries, target, adapter, preset:settings.test_context_profiles[presetName],
+        epoch:chatSessionEpoch, chat:Chatu8SnsStore.getCurrentChatKey(ctx),
+        linked:JSON.stringify([cfg.directorMix, cfg.directorEggAutoRotate, cfg.directorEggRotIdx, DirectorProfiles.localValues()]) };
+      if (adapter.id === 'dual-core') {
+        // 本地核过的原版配置中心。只用于给出恢复建议，不按文件名认定出厂状态。
+        const known = {14:'34e87239e3df6769',15:'9c10c4cbcca9fe61',17:'48abddfa2db1f0d3',18:'b397bc565e17d70f',
+          19:'31b449b9be4df32d',20:'e34f45d42208d1dd',21:'c23a72de89cfd0de'};
+        view.fingerprint = view.gen+'-'+Chatu8SnsProtocol.fnv1aHex(target.gates.map(g => g.id).sort().join('|')+'|'+target.id);
+        view.factory = known[view.gen] === Chatu8SnsProtocol.fnv1aHex(target.content.replace(/\r/g,''));
+      }
+      const rec = lastUndoMap.get(presetName);
+      view.canUndo = Boolean(!reason && rec && sameTarget(rec.after, snap) && intact(rec));
+      view.undoLabel = view.canUndo ? rec.label : '';
+      return snap;
     }
 
     function capture(opts) {
@@ -125,9 +131,10 @@
       }
     }
 
-    function sameTarget(before, after) {
+    function sameTarget(before, after, crossChat = false) {
       const a = before.target, b = after?.target;
-      if (!b || before.entries !== after.entries || before.adapter !== after.adapter ||
+      if (!b || before.entries !== after.entries || before.adapter !== after.adapter || before.preset !== after.preset ||
+          (!crossChat && (before.epoch !== after.epoch || before.chat !== after.chat)) || before.linked !== after.linked ||
           before.view.profileName !== after.view.profileName || before.view.presetName !== after.view.presetName) {
         return false;
       }
@@ -137,77 +144,160 @@
       }
       const wa = a.watched || [], wb = b.watched || [];
       return wa.length === wb.length && wa.every((w, i) =>
-        w.item === wb[i].item && w.id === wb[i].id && w.content === wb[i].content && w.enabled === wb[i].enabled);
+        w.item === wb[i].item && w.id === wb[i].id && w.name === wb[i].name && w.content === wb[i].content && w.enabled === wb[i].enabled);
     }
 
+    function batch(target, payload, adapter, options) {
+      if (adapter.id !== 'dual-core') return adapter.planBatch(target, payload);
+      const p = { ...payload }, local = {};
+      if (Object.hasOwn(p, 'eggAutoRotate')) {
+        local.directorEggAutoRotate = p.eggAutoRotate;
+        if (p.eggAutoRotate) {
+          const pool = DirectorDualCore.EGG_ROTATION_POOL;
+          const i = options.rotate ? (cfg.directorEggRotIdx + 1) % pool.length :
+            cfg.directorEggAutoRotate ? cfg.directorEggRotIdx : Math.max(0, pool.indexOf(p.eggMode));
+          local.directorEggRotIdx = i;
+          p.eggMode = pool[i];
+        }
+      }
+      return { ...adapter.planBatch(target, p, options), local };
+    }
+    function preview(view, payload, options = {}) {
+      const snap = snapshots.get(view);
+      if (!snap) throw new Error(view?.reason || drift);
+      const plan = batch(snap.target, payload, snap.adapter, options);
+      return { skipped: plan.skipped || [], matched: plan.matched, count: plan.changes.length };
+    }
+    function applyProfile(profile, options = {}) {
+      const flushed = flushDirectorPending();
+      const view = flushed?.view || options.view || capture();
+      if (flushed && !flushed.ok) return flushed;
+      const check = DirectorProfiles.compatibility(profile, view);
+      if (!check.ok || (check.skipped.length && !options.allowPartial) ||
+          (options.auto && (check.skipped.length || view.repairs || view.gen > 21 || profile.id === 'builtin_spicy'))) {
+        return { ...check, ok: false, view, message: check.message || '需要手动确认' };
+      }
+      const result = commit(view, { kind:'batch', payload:check.payload, label:profile.name, auto:options.auto,
+        allowPartial:options.allowPartial, localPrefs:check.localPrefs, previous:DirectorProfiles.current(view).id || '' });
+      if (result.ok) DirectorProfiles.select(profile, result.view);
+      return result;
+    }
+    function applyCombo(view, patch, label) {
+      const flushed = flushDirectorPending();
+      if (flushed && !flushed.ok) return flushed;
+      return commit(flushed?.view || view, { kind:'batch', payload:patch, label });
+    }
+    // 一次绑定链只保留第一次进入前的值。切到另一张绑定卡时合并新增差异。
+    let binding = null;
+    function boundIntact(view) {
+      const snap = snapshots.get(view);
+      return !!binding && !!snap && sameTarget(binding.after, snap, true) && intact(binding);
+    }
+    function leaveBinding(view, restore) {
+      const rec = binding;
+      const valid = boundIntact(view);
+      binding = null;
+      if (!restore || !rec || !valid) return null;
+      return commit(view, { kind:'restore', rec, auto:true, label:'进入绑定卡前的设置' });
+    }
     function commit(view, action) {
       const before = snapshots.get(view);
       const current = capture();
       const after = snapshots.get(current);
-      const fail = message => ({ ok: false, message, view: current });
-      if (!before) return fail(view?.reason || drift);
-      if (view.profileName !== current.profileName || view.presetName !== current.presetName) return fail(drift);
-      if (!current.writable) return fail(current.connected ? current.reason : drift);
-      if (!sameTarget(before, after)) return fail(drift);
-
-      let plan;
-      let isUndoAction = false;
-      if (action?.kind === 'ctrl-undo' && after.adapter.id !== 'dual-core') {
-        if (!canUndoPreset(current.presetName, after.entries)) return fail(drift);
-        const rec = lastUndoMap.get(current.presetName);
-        plan = { changes: rec.changes.map(c => ({ item: c.item, key: c.key, value: c.old })) };
-        isUndoAction = true;
-      } else {
-        try { plan = after.adapter.plan(after.target, action); }
-        catch (err) { return fail(err.message); }
+      const fail = message => ({ ok: false, message, view:current });
+      const undoing = action?.kind === 'ctrl-undo';
+      const conflict = '设置已有新变化，无法直接撤销';
+      if (!before || !after || !sameTarget(before, after)) {
+        if (undoing) return fail(conflict);
+        if (before && (view.profileName !== current.profileName || view.presetName !== current.presetName)) return fail(drift);
+        return fail(!before ? view?.reason || drift : current.connected && !current.writable ? current.reason : drift);
       }
+      const continueBinding = action?.rotation && boundIntact(view);
+      let plan, previous;
+      try {
+        if (undoing || action.kind === 'restore') {
+          const rec = undoing ? lastUndoMap.get(current.presetName) : action.rec;
+          if (!rec || !intact(rec) || !sameTarget(rec.after, after, !undoing)) return fail(conflict);
+          previous = rec.previous;
+          plan = { changes: rec.changes.map(c => ({ item:c.item, key:c.key, value:c.old })) };
+        } else if (action.kind === 'materials' || action.kind === 'batch') {
+          const materials = action.kind === 'materials';
+          plan = materials ? { changes:[] } : batch(after.target, action.payload, after.adapter, {});
+          const prefs = DirectorProfiles.validateLocal(materials ? {materials:!eggCfg.enabled} : action.localPrefs || {});
+          if (Object.hasOwn(prefs, 'wardrobeAutoAudition')) Object.assign(prefs, { wardrobeAutoAuditionExplicit:true, wardrobeAutoAuditionPending:false });
+          if (Object.hasOwn(prefs, 'wardrobeMinPosts')) prefs.wardrobeMinPostsExplicit = true;
+          for (const [k,value] of Object.entries(prefs)) {
+            const item = k === 'materials' ? eggCfg : cfg;
+            const key = item === eggCfg ? 'enabled' : k;
+            if (item[key] !== value) plan.changes.push({item,key,value});
+          }
+          if (plan.skipped?.length && (!action.allowPartial || action.auto)) return fail(plan.skipped.join('、'));
+        } else if (action.kind === 'eggMode' && after.adapter.id === 'dual-core') {
+          const auto = action.value === '自动轮抽';
+          plan = batch(after.target, { eggAutoRotate:auto, ...(auto ? {} : {eggMode:action.value}) }, after.adapter,
+            { rotate:auto && cfg.directorEggAutoRotate });
+        } else plan = after.adapter.plan(after.target, action);
+      } catch (err) { return fail(err.message); }
 
-      const { changes, mix, recordOriginal, undoable } = plan;
-      // 在第一次赋值前检查整批字段，异常时按相反顺序撤回，避免出现只改了一半的互斥组。
+      const { changes, mix, recordOriginal, records = [], local = {} } = plan;
+      if (mix) local.directorMix = { presetName:current.presetName, mix };
+      for (const [key,value] of Object.entries(local)) {
+        if (JSON.stringify(cfg[key]) !== JSON.stringify(value)) changes.push({item:cfg,key,value});
+      }
+      const hostChanged = changes.some(c => c.item !== cfg && c.item !== eggCfg);
+      const materialsChanged = changes.some(c => c.item === eggCfg);
+      const wardrobeChanged = changes.some(c => c.item === cfg && c.key.startsWith('wardrobe'));
       const undo = [];
       try {
-        if (changes.some(({ item, key }) => !Object.getOwnPropertyDescriptor(item, key)?.writable)) {
+        if (changes.some(({item,key}) => !Object.getOwnPropertyDescriptor(item,key)?.writable))
           return fail('智绘姬预设包含只读字段，未做修改。');
-        }
-        for (const { item, key, value } of changes) {
-          undo.push({ item, key, old: item[key], applied: value });
+        for (const {item,key,value} of changes) {
+          undo.push({ item, key, old:item[key], applied:value });
           item[key] = value;
         }
-        if (changes.length) stAdapter.saveSettings(after.ctx);
+        if (hostChanged) stAdapter.saveSettings(after.ctx);
       } catch {
-        for (const { item, key, old } of undo.reverse()) {
-          try { item[key] = old; } catch {}
+        for (const {item,key,old} of undo.reverse()) { try { item[key] = old; } catch {} }
+        return fail('酒馆未能应用修改，请检查后刷新。');
+      }
+      if (recordOriginal) records.push(recordOriginal);
+      for (const {key,value} of records)
+        if (!Object.hasOwn(cfg.directorOriginals,key)) cfg.directorOriginals = { ...cfg.directorOriginals, [key]:value };
+      const saved = (!records.length && !materialsChanged && !changes.some(c => c.item === cfg)) ||
+        DirectorProfiles.persist(materialsChanged);
+      const next = capture();
+      const post = snapshots.get(next);
+      const label = action.label || DirectorFeatures.actionLabel(action, next);
+      if (undoing || undo.length) lastUndoMap.clear();
+      if (undoing) {
+        next.canUndo = false;
+        next.undoLabel = '';
+        if (previous !== undefined) DirectorProfiles.select(DirectorProfiles.get(previous), next);
+      }
+      if (!undoing && undo.length && post) {
+        lastUndoMap.set(current.presetName, { after:post, changes:undo, label, previous:action.previous });
+        next.canUndo = true;
+        next.undoLabel = label;
+      }
+      if (((action.auto && action.kind === 'batch') || continueBinding) && post) {
+        const merged = binding?.changes.slice() || [];
+        for (const c of undo) {
+          const i = merged.findIndex(b => b.item === c.item && b.key === c.key);
+          if (i < 0) merged.push(c);
+          else merged[i] = { ...c, old:merged[i].old };
         }
-        return { ok: false, message: '酒馆未能应用修改，请检查后刷新。', view: capture() };
-      }
-
-      if (isUndoAction) {
-        lastUndoMap.delete(current.presetName);
-      } else if (undoable && undo.length) {
-        lastUndoMap.set(current.presetName, { entries: after.entries, changes: undo });
-      }
-      if (recordOriginal && (recordOriginal.key || current.presetName)) {
-        const origKey = recordOriginal.key || current.presetName;
-        if (!cfg.directorOriginals || typeof cfg.directorOriginals !== 'object' || Array.isArray(cfg.directorOriginals)) {
-          cfg.directorOriginals = {};
-        }
-        if (!Object.prototype.hasOwnProperty.call(cfg.directorOriginals, origKey)) {
-          cfg.directorOriginals[origKey] = recordOriginal.value;
-          saveCfgDebounced();
-        }
-      }
-      if (mix) {
-        cfg.directorMix = { presetName: current.presetName, mix };
-        saveCfgDebounced();
-      }
-      snapshots.delete(view);
-      if (changes.length && ['wardrobeMode', 'wardrobeGender', 'ctrl-wardrobe-mode', 'ctrl-wardrobe-gender', 'ctrl-undo'].includes(action?.kind)) {
-        scheduleSync(80, '服装演出切换', false);
-      }
-      const okMsg = isUndoAction
-        ? '已撤销上次修改 · 下次生图生效'
-        : (changes.length ? '已应用 · 下次生图生效' : '当前配置已就绪');
-      return { ok: true, message: okMsg, view: capture({ skipEditorCheck: true }) };
+        binding = { after:post, changes:merged.filter(c => c.old !== c.applied) };
+      } else if (!action.auto && !action.rotation && (undo.length || action.kind === 'batch')) DirectorProfiles.manual();
+      const eggCount = v => v.eggCount ?? v.controls?.find(c => c.isEggCount)?.value;
+      const wardrobe = wardrobeChanged || current.wardrobeMode !== next.wardrobeMode || current.wardrobeGender !== next.wardrobeGender;
+      if (wardrobe) WardrobeUI.syncStatusEntry();
+      // 素材开关变化触发的同步会按最终数量准备彩蛋，无需再抽一次。
+      if (materialsChanged || wardrobe) scheduleSync(80, materialsChanged ? '图鉴彩蛋素材切换' : '服装演出切换', materialsChanged);
+      if (!materialsChanged && eggCount(current) !== eggCount(next)) eggSyncWithPresetCount().catch(() => {});
+      if (undo.length) snapshots.delete(view);
+      const message = !saved ? DirectorProfiles.storageWarning : undoing ? '已撤销上次修改 · 下次生图生效' :
+        undo.length ? '已应用 · 下次生图生效' : '当前配置已就绪';
+      return { ok:true, message, view:next, saved, changed:!!undo.length };
     }
     function getPresetEggCount() {
       const v = capture();
@@ -234,10 +324,8 @@
       const cap = DirectorDualCore.capabilities(v.gen);
       if (!cap.eggInteract) return null;
       const pool = DirectorDualCore.EGG_ROTATION_POOL;
-      cfg.directorEggRotIdx = ((cfg.directorEggRotIdx || 0) + 1) % pool.length;
-      saveCfgDebounced();
+      const res = commit(v, { kind:'eggMode', value:'自动轮抽', rotation:true });
       const nextPicked = pool[cfg.directorEggRotIdx];
-      const res = commit(v, { kind: 'eggMode', value: nextPicked });
       if (res.ok && typeof renderDirectorTab === 'function') {
         try { renderDirectorTab(); } catch {}
       }
@@ -249,5 +337,10 @@
         ? { wardrobeMode: view.wardrobeMode, wardrobeGender: view.wardrobeGender || '仅女角' }
         : { wardrobeMode: '原装', wardrobeGender: '仅女角' };
     }
-    return { capture, commit, applyMutation: commit, getWardrobeSettings, getPresetEggCount, rotateEggFrontendIfAuto };
+    function isCurrent(view) {
+      const before = snapshots.get(view);
+      return !!before && sameTarget(before,snapshots.get(capture()));
+    }
+    return { capture, isCurrent, commit, applyMutation:commit, preview, applyProfile, applyCombo, boundIntact, leaveBinding,
+      getWardrobeSettings, getPresetEggCount, rotateEggFrontendIfAuto };
   })();

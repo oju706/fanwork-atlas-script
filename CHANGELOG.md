@@ -1,3 +1,19 @@
+# v6.9.0 预设页发现性与常用方案、角色匹配引擎重构、零黑话衣柜、双核 21 四档与彩蛋防掉卡
+
+- **预设页重做与「我的常用方案」系统**（`src/director/features.js` / `profiles.js` / `panel.js` / `dual-core.js` / `controls.js` / `bridge.js` / `panel-status.js` / `help-data.js`）：
+  - 单格 9 种与多格 5 种共 14 种画面模式全部常驻可见、3 列整齐排布，点选一次完成引擎+模式切换；统一功能清单驱动预设页、状态页、站内别称查找（支持「日记 / 漫画大图 / 换脸 / 锁原装 / 撤销」等日常用语）和帮助目录；未启用功能可直接点开查看排版示意、只保存偏好或组合应用；
+  - 新增「我的常用方案」：内置「日常图文混排 / 纯净漫画 / 福利换装」3 套只读模板，支持自建保存、更新、改名、删除清绑、按角色卡绑定自动切换与离开恢复、升级新预设提醒、以及防注入校验的分享码导出导入；
+  - `DirectorDualCore.planBatch` 与 `DirectorControls.planBatch` 实现原子单次保存（同值 0 保存），全面放开双核一键安全撤销并支持外部修改保护。
+- **匹配引擎重构、多标签索引与零黑话角色衣柜**（`src/director/casting-match.js` / `wardrobe-casting.js` / `wardrobe-ui.js` / `integrations/chatu8-dna.js` / `sync-controller.js` / `core/indexer.js` / `storage/idb.js`）：
+  - 新增独立 `castingHair`（`Uint16Array` 多标签发型+发长）与 `castingFlags`（`Uint8Array` 非人形/皮肤折叠/戴眼镜/兽耳标志）+ 性别×单发色有序分组索引（与全表遍历 100% 顺序等价，旧缓存渐进补齐）；
+  - 修复西幻中点 `dnaForm` 与分人分字段跨句外貌取证（含否定句、引语隔离、主发色/挑染分离）；实现精确优先（1 人也留）、近似改瞳待确认（异色瞳禁误套）、多人同场二分图全局分配、`buildFacePlan` 统一透明画图词预览与三态差分剥离（绝不误砍猫耳/眼镜）；
+  - 彻底解耦「出场角色上屏」与「自动配脸」（新装默认关闭自动配脸，旧档弹出一次性确认），删除混合副脸（含带版本备份的安全迁移），新增 `cos_oc` 借原作长相换衣、按槽固定衣服、纯原创故事模式与整窗缓存防重扫；零黑话重做角色卡与挑脸弹窗。
+- **`pri双核全体验21` 四档服装演出与 6 项防掉前端修复**（`src/director/dual-core.js` / `wardrobe-casting.js` / `integrations/chatu8-sns.js` / `chatu8-sns-protocol.js` / `sync-controller.js`）：
+  - 服装演出升级 4 档（`👗 按剧情正常穿 / 🔥 真空擦边走光 / 💋 真空直球走光 / 👙 全员泳装`），两档走光改造共用 `erotic` 衣柜槽；**全局泳装对同人本尊与原创全员生效**，单人显式设为「按剧情正常穿」可独立豁免；
+  - 根治任意彩蛋与同段紧邻图片掉前端 6 大 Bug（`extractButtonAndMes` 四级回溯定位与正序配对、闭合提示彩蛋豁免、`<size>` 剥离括号后缀、全量扫描 `<hidden>` 外置彩蛋、放宽嵌套 `img` 选择器与折叠框双拍监听、12s 轮询窗口、彩蛋轮抽移至生图 `onLlmResponse` 后），补齐防推理污染的 ToolCall 专用 `<wardrobe_save>` 提取与标准 6/8 列番外推文协议。
+- **顶栏自动扫描开关双样式与窄屏排版精修**（`src/ui/appearance.css` / `modal-mount.js` / `interface.js` / `core/config.js` / `director.css`）：
+  - 手机顶栏自动扫描开关默认升级为清晰带字胶囊（`● 运行中` / `● 已暂停`），并在「设置 → 外观 → 扫描开关」提供「文字胶囊 / 极简圆点」两种格式自由切换；全界面通过桌面与 `430 / 390 / 360 / 320px` 真实 Chrome 零溢出验收。
+
 # v6.8.4 档案库「发色 + 瞳色完全相同」严格硬匹配
 
 - **严格发瞳一致（默认开启，剧组顶栏可一键切换）**（`src/director/wardrobe-casting.js` / `src/core/config.js` / `src/director/wardrobe-ui.js`）：

@@ -16,10 +16,11 @@
 
     function chineseHair(value) {
       return String(value || '').replace(/粉红/g, '粉').replace(/橘/g, '橙').replace(/乌黑|墨黑/g, '黑')
-        .match(/[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩]色?(?:中长|及腰|长|短|齐肩)?(?:直|卷|盘|波浪|碎|头)?[发髮]/)?.[0]?.[0] || '';
+        .match(/[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩]色?的?(?:中长|及腰|长|短|齐肩|直|卷|盘|波浪|碎|头)*[发髮]|黑长直/)?.[0]?.[0] || '';
     }
 
     function hairMaskOf(value) {
+      if (typeof value === 'number') return value & HAIR_MASK;
       const text = String(value || '').normalize('NFKC').trim().toLowerCase().replace(/粉红/g, '粉').replace(/橘/g, '橙');
       if (!text) return 0;
       let bits = extractCharTraits(text) & HAIR_MASK;
@@ -40,6 +41,7 @@
     }
 
     function eyeMaskOf(value) {
+      if (typeof value === 'number') return value & EYE_MASK;
       const text = String(value || '').trim().toLowerCase();
       if (!text) return 0;
       let bits = extractCharTraits(text) & EYE_MASK;
@@ -64,8 +66,8 @@
       const s = String(value || '').normalize('NFKC').toLowerCase().replace(/_/g, ' ');
       if (!s) return '';
       if (/\b(?:very short|short|pixie|buzz|bob)(?:[\s-]+(?:hair|cut))\b/.test(s) || /(?:极短|超短|齐耳|寸头|波波头|短[发髮])/.test(s)) return 'short';
-      if (/\b(?:medium|shoulder[\s-]+length)(?:[\s-]+hair)?\b/.test(s) || /(?:中长[发髮]|齐肩|及肩|过肩|中[发髮])/.test(s)) return 'medium';
-      if (/\b(?:absurdly long|very long|long|waist[\s-]+length|hip[\s-]+length|knee[\s-]+length|floor[\s-]+length)(?:[\s-]+hair)?\b/.test(s) || /(?:黑长直|及腰|及臀|及膝|长直|长卷|披肩长|长[发髮])/.test(s)) return 'long';
+      if (/\b(?:medium|shoulder[\s-]+length)[\s-]+hair\b|^medium$/.test(s) || /(?:中长[发髮]|齐肩|及肩|过肩|中[发髮])/.test(s)) return 'medium';
+      if (/\b(?:long|(?:waist|hip|knee|floor)[\s-]+length)[\s-]+hair\b|^long$/.test(s) || /(?:黑长直|及腰|及臀|及膝|长直|长卷|披肩长|长[发髮])/.test(s)) return 'long';
       return '';
     }
 
@@ -150,24 +152,39 @@
     }
 
     // 形态本身独立存档，只有会随剧情切换的状态后缀不参与衣柜主键。
-    function dnaForm(raw) {
+    function dnaForm(raw, declared = '') {
       const full = String(raw || '').trim();
       const mark = full.match(/\s*[\[【（(](当前|非当前|永久封印)[\]】）)]$/);
       const stripped = mark ? full.slice(0, mark.index).trim() : full;
       const name = safeKey(stripped) ? stripped : full;
-      const parts = name.match(/^(.+?)\s*(?:·(.+)|[（(【\[](.+?)[）)】\]])$/);
-      const form = parts ? (parts[2] || parts[3]).trim().replace(/形态$/, '') : '';
-      return { name, base: parts ? parts[1] : name, form, status: mark?.[1] || '' };
+      const parts = name.match(/^(.+)\s*(?:·([^·]+)|[（(【\[](.+?)[）)】\]])$/);
+      const tail = (parts?.[2] || parts?.[3] || '').trim();
+      const form = parts && (declared === true || declared === tail || /^(?:日常|默认|普通|常服|白天|夜间|夜晚|战斗|觉醒|幼年|成年|人形|兽形|本体|原初|变身|黑化|睡衣|泳装)$|形态$/.test(tail)) ? tail.replace(/形态$/, '') : '';
+      return { name, base: form ? parts[1].trim() : name, form, status: mark?.[1] || '' };
+    }
+
+    function dnaForms(records) {
+      const entries = Object.entries(records || {}), groups = new Map();
+      for (const [name, rec] of entries) {
+        const info = dnaForm(rec['姓名'] || name, true);
+        if (info.form && info.status) groups.set(info.base, (groups.get(info.base) || 0) | (info.status === '当前' ? 1 : 2));
+      }
+      return new Map(entries.map(([name, rec]) => {
+        const raw = rec['姓名'] || name;
+        const shared = groups.get(dnaForm(raw, true).base) === 3;
+        return [name, dnaForm(raw, shared || rec['形态'] || rec.form)];
+      }));
     }
 
     function dnaNameIndex(records) {
       const names = new Map(), aliases = new Map(), current = new Map();
-      for (const [name, rec] of Object.entries(records || {})) {
-        const info = dnaForm(rec['姓名'] || name);
+      for (const [name, info] of dnaForms(records)) {
+        const rec = records[name];
         names.set(name, name);
         if (info.status === '当前') current.set(info.base, name);
         if (info.status === '永久封印') continue;
-        for (const alias of dnaAliases(rec)) {
+        const first = info.base.split('·')[0];
+        for (const alias of [...dnaAliases(rec), ...(first !== info.base && first.length >= 2 && safeKey(first) ? [first] : [])]) {
           if (!aliases.has(alias)) aliases.set(alias, name);
           else if (aliases.get(alias) !== name) aliases.set(alias, '');
         }
@@ -208,8 +225,7 @@
         // 对齐 DNA 的 renderList / formGroups。全局栏维持入库顺序，本卡按本名分组，当前形态优先。
         const globalNames = Object.keys(globals);
         const globalGroups = new Set(globalNames.map(n => dnaForm(n).base));
-        const rows = Object.keys(local).filter(n => key !== '__shared__' || !own(globals, n))
-          .map(n => dnaForm(local[n]['姓名'] || n));
+        const rows = [...dnaForms(local).values()].filter(info => key !== '__shared__' || !own(globals, info.name));
         rows.sort((a, b) => Number(globalGroups.has(b.base)) - Number(globalGroups.has(a.base)) ||
           a.base.localeCompare(b.base, 'zh') || Number(b.status === '当前') - Number(a.status === '当前') ||
           Number(!!a.form) - Number(!!b.form) || a.name.localeCompare(b.name, 'zh'));
@@ -222,22 +238,27 @@
       return readDnaLibrary(stCtx)?.records ?? null;
     }
 
-    function mentionedDnaNames(text, dna, names) {
-      const found = new Set();
-      // 先取完整形态名，防止“甲·夜间”中的“甲”再命中当前形态。
-      for (const [name, rec] of Object.entries(dna || {})) {
-        const info = dnaForm(rec['姓名'] || name);
-        if (info.form && text.includes(name)) {
-          if (info.status !== '永久封印') found.add(name);
-          text = text.replaceAll(name, ' ');
+    function mentions(text, names) {
+      const matches = [];
+      for (const [word, name] of names) {
+        if (!word) continue;
+        let start = text.indexOf(word);
+        while (start >= 0) {
+          matches.push({ name, start, end:start + word.length });
+          start = text.indexOf(word, start + word.length);
         }
       }
-      for (const [word, name] of names) {
-        if (name && text.includes(word) && dnaForm(dna[name]?.['姓名']).status !== '永久封印') found.add(name);
-      }
-      return found;
+      let cursor = 0;
+      return matches.sort((left,right) => left.start - right.start || right.end - left.end).filter(item => {
+        if (item.start < cursor) return false;
+        cursor = item.end;
+        return true;
+      });
     }
 
+    function mentionedDnaNames(text, dna, names) {
+      return new Set(mentions(text, names).map(item => item.name).filter(name => name && dnaForm(dna?.[name]?.['姓名']).status !== '永久封印'));
+    }
     const GARMENT_SLOTS = ['上身内层', '上身外层', '下身主层', '连体'];
     function computeCoarseGarmentHash(rec) {
       if (!rec) return '';
@@ -269,26 +290,105 @@
       return parts.length ? fnv1a32(JSON.stringify(parts.sort())).toString(16).padStart(8, '0') : '';
     }
 
-    function auditionHints(name, role, dna, text = '') {
-      const hints = getRoleTraitHints(role, dna);
-      if (!name || !text) return hints;
-      // 优先取对话头的单人括注，不能从相邻的说话人或台词中借用外貌。
-      const header = text.lastIndexOf('{' + name + '}');
-      const start = header >= 0 ? header + 1 : text.lastIndexOf(name);
-      if (start < 0) return hints;
-      const after = text.slice(start + name.length, start + name.length + 84).replace(/^[}】]?\s*[：:]?\s*/, '');
-      const note = after.match(/^[（(]([^()（）{}【】\n]{0,80})[）)]/)?.[1];
-      const left = text.slice(Math.max(0, start - 20), start).split(/[，。！？；、\n{}【】「」]/).pop();
-      const local = note ?? (left + ' ' + after.split(/[，。！？；、\n{}【】「」]/)[0].slice(0, 32));
-      const g = local.match(/[男女](?:性|生|孩|人|子|士|角)|少女|少年|\b(?:1?girl|1?boy|female|male)\b/i)?.[0];
-      hints.genderMask ||= genderMaskOf(g);
-      hints.hairMask ||= hairMaskOf(chineseHair(local)) || (extractCharTraits(local) & HAIR_MASK);
-      hints.eyeMask ||= eyeMaskOf(extractChineseEye(local)) || (extractCharTraits(local) & EYE_MASK);
-      return hints;
+    function currentCard(ctx = stAdapter.getContext()) {
+      if (!ctx || ctx.groupId != null && ctx.groupId !== '' || ctx.selected_group) return {};
+      const card = ctx.characters?.[ctx.characterId] || ctx.character;
+      const name = String(card?.name || ctx.name2 || '').trim();
+      if (!safeKey(name)) return {};
+      const text = [card?.description, card?.data?.description, card?.creatorcomment, card?.data?.creator_notes, card?.notes].filter(Boolean).join('\n');
+      return { name, text, reference:text.match(/(?:立绘|外貌|脸模|形象)(?:参考|参照|原型)?\s*[:：]\s*([^\n，,。;；]{1,60})/)?.[1]?.trim() || '' };
+    }
+
+    function collectDescriptions(text, names) {
+      const byName = new Map();
+      let subject = '';
+      for (const passage of String(text).split(/([「」『』“”"\n])/)) {
+        if (/^[「」『』“”"\n]$/.test(passage)) { subject = ''; continue; }
+        for (const clause of passage.split(/[。！？；，,;!?]/)) {
+          const hits = mentions(clause, names);
+          if (!hits.length && subject) {
+            if (/^\s*(?:[他她]们|另一|对方|旁边|那位|(?![他她])[\u3400-\u9fff·]{2,6}(?:留着|长着|梳着|有一头|戴着|是个|是一位|身穿))/.test(clause)) subject = '';
+            else byName.get(subject).push(clause);
+          }
+          for (const [pos, item] of hits.entries()) {
+            subject = item.name;
+            if (!subject) continue;
+            if (!byName.has(subject)) byName.set(subject, []);
+            const left = clause.slice(pos ? hits[pos-1].end : 0, item.start).split(/(?:和|与|跟|看见|望向|对着|以及|还有)/).pop();
+            const right = clause.slice(item.end, hits[pos+1]?.start).split(/(?:和|与|跟|看见|望向|对着|以及|还有)/)[0];
+            byName.get(subject).push((!pos || /的\s*$/.test(left) ? left : '') + ' ' + right);
+          }
+        }
+      }
+      return byName;
+    }
+
+    function traitsOf(raw) {
+      const text = String(raw || '').replace(/(?:临时|假装|假发|曾经|原本|看似)[^,，。;；\n]{0,24}/g, '')
+        .replace(/(?:并非|不是|不再是|不像|并不|非)(?:(?!而是|实际|却是|[,，。;；\n]).){1,28}/g, ' ');
+      const accent = /(?:挑染|发梢|发尾|发尖|一缕|几缕|夹杂|夹着)\s*(?:为|是|呈|染成|的|了|[:：])?\s*((?:浅|深|亮|淡)?[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩]色?|[a-z]+)|([黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩]色?|\b[a-z]+)[\s_]*(?:挑染|发梢|发尾|发尖|streaks?|tips?|highlights?)/gi;
+      let accentHairMask = 0;
+      const base = text.replace(accent, (all, after, before) => { accentHairMask |= hairMaskOf(after || before); return ' '; });
+      const gender = text.match(/少女|少年|[男女](?:性|生|孩|人|子|士|角)|(?<![\u4e00-\u9fff])[男女](?![\u4e00-\u9fff])|\b(?:1?girl|1?boy|female|male|woman|man)\b/i)?.[0];
+      const hairMask = hairMaskOf(chineseHair(base)) || (extractCharTraits(base) & HAIR_MASK);
+      const info = { genderMask:genderMaskOf(gender), hairMask, accentHairMask,
+        eyeMask:eyeMaskOf(extractChineseEye(text)) || (extractCharTraits(text) & EYE_MASK), hairLength:hairLengthOf(text),
+        hairStyle:CastingMatch.hairBits(text, true) & ~3, hairTone:CastingMatch.toneOf(base) };
+      for (const [field, expression, tag] of [['glasses','眼镜|glasses','glasses'], ['ears','猫耳|猫娘|兽耳|狐耳|兔耳|(?:cat|animal|fox|rabbit)[ _]ears','animal ears'],
+        ['headwear','帽子|头饰|headwear|hat','hat'], ['halo','光环|halo','halo'], ['wings','翅膀|双翼|wings','wings'], ['horns','犄角|双角|horns','horns'], ['tail','尾巴|tail','tail']]) {
+        const match = text.match(new RegExp('(没(?:有)?|不戴|不带|无|摘下|去掉|no |without )?(' + expression + ')', 'i'));
+        if (match) {
+          info[field] = !match[1];
+          info[field+'Tag'] = ({猫耳:'cat ears',猫娘:'cat ears',狐耳:'fox ears',兔耳:'rabbit ears'})[match[2]] || tag;
+        }
+      }
+      if (/渐变|双色发|阴阳发|gradient hair|two.tone hair/i.test(base) && !/主发色|底色/.test(base)) info.ambiguous = true;
+      return info;
+    }
+
+    function auditionHints(name, role, dna, text = '', context = {}) {
+      role ||= {};
+      const card = context.card || currentCard();
+      const names = context.names || new Map([[name,name]]);
+      const parts = (context.descriptions || collectDescriptions(text,names)).get(name) || [];
+      const result = { sources:{} };
+      function merge(layer, source) {
+        for (const [field, value] of Object.entries(layer)) {
+          if (own(result.sources, field) || !value && value !== false) continue;
+          result[field] = value;
+          result.sources[field] = source;
+        }
+      }
+      const manual = getRoleTraitHints(role);
+      merge({ ...manual, hairLength:role.hairLengthHint || hairLengthOf(role.hairHint), hairTone:CastingMatch.toneOf(role.hairHint),
+        hairStyle:role.hairStyleHint || CastingMatch.hairBits(role.hairHint,true) & ~3, ...role.traitHints }, '手填');
+      if (dna) {
+        const head = dna['头部DNA'] || dna.head_dna || dna.headDNA || '';
+        const headText = typeof head === 'string' ? head : Object.values(head).join(', ');
+        const look = [dna['发色'] || dna.hairColor,headText,dna['上半身外貌串'],dna['外貌特征'],dna.appearance,dna['核心DNA']].filter(Boolean).join(', ');
+        const style = head['当前发型'] || headText.match(/当前发型\s*[:：]?\s*[{｛]([^}｝]+)/)?.[1];
+        const fields = traitsOf(look);
+        const explicit = dna['发色'] || dna.hairColor || head['发色'] || headText.match(/发色\s*[:：]?\s*[{｛]([^}｝]+)/)?.[1];
+        merge({ ...fields, ...getRoleTraitHints(null,dna), hairMask:hairMaskOf(explicit) || fields.hairMask || (dnaTraits(dna) & HAIR_MASK),
+          hairTone:CastingMatch.toneOf(explicit) || fields.hairTone, hairLength:dnaHairLength(dna),
+          hairStyle:(CastingMatch.hairBits(style,true) & ~3) || fields.hairStyle }, '当前档案');
+      }
+      if (card.name === name || names.get(card.name) === name) merge(traitsOf(card.text), '角色卡');
+      for (const part of parts.slice().reverse()) merge(traitsOf(part), '正文');
+      if (role.ignoreEyes) result.eyeMask = 0;
+      if (role.ignoreGender) result.genderMask = 0;
+      if (role.ignoreHair) result.hairMask = 0;
+      if (role.hairStyleHint === 'ignore') result.hairStyle = 0;
+      if (role.hairLengthHint === 'ignore') result.hairLength = '';
+      result.locked = Array.isArray(role.lockedTraits) ? role.lockedTraits : [];
+      for (const field of ['genderMask','hairMask','eyeMask','hairStyle','accentHairMask']) result[field] ||= 0;
+      result.primaryHairBit = result.ambiguous && result.sources.hairMask === result.sources.ambiguous ? 0 : CastingMatch.primary(result.hairMask);
+      if (result.primaryHairBit !== 32) result.hairTone = '';
+      return result;
     }
 
     return {
-      HAIR_MASK, EYE_MASK, genderMaskOf, eyeMaskOf, hairLengthOf, resolveRoleHairLength, dnaHasFanworkIp, dnaTraits, getRoleTraitHints,
-      dnaForm, dnaNameIndex, readDnaLibrary, readChatu8DnaRecords, mentionedDnaNames, computeCoarseGarmentHash, auditionHints,
+      HAIR_MASK, EYE_MASK, genderMaskOf, hairMaskOf, eyeMaskOf, hairLengthOf, resolveRoleHairLength, dnaHasFanworkIp, dnaTraits, getRoleTraitHints,
+      dnaForm, dnaNameIndex, readDnaLibrary, readChatu8DnaRecords, mentionedDnaNames, computeCoarseGarmentHash, auditionHints, currentCard, collectDescriptions,
     };
   }

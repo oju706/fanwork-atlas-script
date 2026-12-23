@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.8.4';
+  const SCRIPT_VERSION = '6.9.0';
   const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
   const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
   const topWin = (() => {
@@ -87,11 +87,17 @@
     floatMode: 'edge',      // 'edge' 贴边微条 | 'pill' 扁平胶囊 | 'hidden' 完全隐藏
     floatTopPct: 74,        // 悬浮球纵向位置百分比 (12~88)
     theme: 'light',         // 'light' 浅色 | 'dark' 深色
+    powerToggleStyle: 'pill', // 'pill' 文字胶囊（默认） | 'dot' 极简圆点
     rememberLastTab: false,
     lastActiveTab: 'status',
     directorQuickCollapsed: false,
     directorMix: null,
     directorOriginals: {},
+    directorSavedProfiles: [],
+    directorCardProfileMap: {},
+    directorDefaultProfileId: '',
+    directorUiPrefs: { compactHelp:false, quickModes:['单格_纯插图','多格_纯漫画'], dismissIntro:false,
+      seenNewFeatures:[], dismissedUpgradeFingerprints:[] },
     directorEggAutoRotate: false,
     directorEggRotIdx: 0,
     fontScale: 'auto',      // 字体缩放：'auto'(按屏幕比例) | 0.9 | 1 | 1.12 | 1.25
@@ -122,7 +128,12 @@
     moyutaiConfirmGenUserSet: false,
     fixNaiTextNewlines: true, // 无侵入修复智绘姬 NovelAI V4.5/V5 Text: 换行丢失与后缀倒序
     enableSnsReplies: true,   // 无侵入拼接智绘姬 <sns_replies> 推特评论区与 <folio_note> 三页手札
-    wardrobeAutoAudition: true,
+    wardrobeAutoAudition: false,
+    wardrobeAutoAuditionExplicit: false,
+    wardrobeAutoAuditionPending: false,
+    wardrobeRange: 'balanced',
+    wardrobeMinPostsExplicit: false,
+    wardrobeCompact: false,
     wardrobeLockBaseWhenNoDna: true,
     wardrobeProtectCanonOutfit: true,
     wardrobeStrictHairEye: true,
@@ -148,9 +159,19 @@
         floatMode: ['edge', 'pill', 'hidden'].includes(floatMode) ? floatMode : 'edge',
         floatTopPct: clampInt(parsed.floatTopPct, 12, 88, DEFAULT_CFG.floatTopPct),
         theme: parsed.theme === 'dark' ? 'dark' : 'light',
+        powerToggleStyle: parsed.powerToggleStyle === 'dot' ? 'dot' : 'pill',
         rememberLastTab: parsed.rememberLastTab === true,
         lastActiveTab: typeof parsed.lastActiveTab === 'string' ? parsed.lastActiveTab : 'status',
         directorQuickCollapsed: parsed.directorQuickCollapsed === true,
+        directorSavedProfiles: Array.isArray(parsed.directorSavedProfiles) ? parsed.directorSavedProfiles : [],
+        directorCardProfileMap: parsed.directorCardProfileMap && typeof parsed.directorCardProfileMap === 'object' &&
+          !Array.isArray(parsed.directorCardProfileMap) ? parsed.directorCardProfileMap : {},
+        directorDefaultProfileId: typeof parsed.directorDefaultProfileId === 'string' ? parsed.directorDefaultProfileId : '',
+        directorUiPrefs: Object.fromEntries(Object.entries(DEFAULT_CFG.directorUiPrefs).map(([key,def]) => {
+          const v = parsed.directorUiPrefs?.[key];
+          return [key, Array.isArray(def) ? (Array.isArray(v) && v.every(x => typeof x === 'string') ? v.slice(-64) : def) :
+            typeof v === 'boolean' ? v : def];
+        })),
         directorOriginals: (parsed.directorOriginals && typeof parsed.directorOriginals === 'object' && !Array.isArray(parsed.directorOriginals)) ? parsed.directorOriginals : {},
         directorEggAutoRotate: parsed.directorEggAutoRotate === true,
         directorEggRotIdx: Number.isFinite(Number(parsed.directorEggRotIdx)) ? Math.abs(Math.trunc(Number(parsed.directorEggRotIdx))) % 3 : 0,
@@ -164,7 +185,12 @@
         chatu8FullReplyViewer: parsed.chatu8FullReplyViewer === true,
         fixNaiTextNewlines: parsed.fixNaiTextNewlines !== false,
         enableSnsReplies: parsed.enableSnsReplies !== false,
-        wardrobeAutoAudition: parsed.wardrobeAutoAudition !== false,
+        wardrobeAutoAudition: parsed.wardrobeAutoAudition === true && parsed.wardrobeAutoAuditionExplicit === true,
+        wardrobeAutoAuditionExplicit: parsed.wardrobeAutoAuditionExplicit === true,
+        wardrobeAutoAuditionPending: parsed.wardrobeAutoAuditionExplicit !== true && (parsed.wardrobeAutoAudition === true || parsed.wardrobeAutoAuditionPending === true),
+        wardrobeRange: ['balanced', 'popular', 'all'].includes(parsed.wardrobeRange) ? parsed.wardrobeRange : 'balanced',
+        wardrobeMinPostsExplicit: parsed.wardrobeMinPostsExplicit ?? [100, 300].includes(parsed.wardrobeMinPosts),
+        wardrobeCompact: parsed.wardrobeCompact === true,
         wardrobeLockBaseWhenNoDna: parsed.wardrobeLockBaseWhenNoDna !== false,
         wardrobeProtectCanonOutfit: parsed.wardrobeProtectCanonOutfit !== false,
         wardrobeStrictHairEye: parsed.wardrobeStrictHairEye !== false,

@@ -355,6 +355,7 @@
       if (card.folio && typeof Chatu8FolioRuntime !== 'undefined') {
         const ok = Chatu8FolioRuntime.mountFolioOnContainer(img, container, card, ctx, mesId);
         if (ok) {
+          container.setAttribute('data-fg-card-id', card.id);
           watchBoundSpan(container.closest?.('.st-chatu8-image-span'));
           stats.mounts++;
         }
@@ -385,6 +386,7 @@
       const initTheme = card.theme === 'dark' ? 'dark' : 'light';
 
       container.classList.add('fg-sns-bound', 'st-chatu8-sns-card');
+      container.setAttribute('data-fg-card-id', card.id);
       container.classList.toggle('theme-dark', initTheme === 'dark');
       container.classList.toggle('theme-light', initTheme !== 'dark');
       container.setAttribute('data-orient', initOrient);
@@ -434,6 +436,10 @@
       return true;
     }
 
+    const IMG_SEL = '.st-chatu8-image-container img:not(.fg-folio-art):not(.fg-sns-avatar)';
+    const claimedBtnBySpan = new WeakMap();
+    const consumedWardrobeReqs = new Set();
+
     function watchBoundSpan(span) {
       if (!span || watchedSpans.has(span) || typeof topWin?.MutationObserver !== 'function') return;
       try {
@@ -443,7 +449,7 @@
             for (const m of muts) {
               const targetSpan = m.target;
               if (!targetSpan || !targetSpan.isConnected) continue;
-              const newImg = targetSpan.querySelector?.('.st-chatu8-image-container > img');
+              const newImg = targetSpan.querySelector?.(IMG_SEL);
               if (newImg) scheduleImgMount(newImg);
             }
           });
@@ -461,24 +467,150 @@
       watchedSpans.clear();
     }
 
-    function extractButtonAndMes(img, container) {
+    function isImgTagButton(el) {
+      if (!el) return false;
+      return el.matches ? el.matches('button.image-tag-button') : (el.tagName === 'BUTTON' && Boolean(el.classList?.contains('image-tag-button')));
+    }
+
+    function isButtonClaimedByOther(btn, selfSpan, mesEl) {
+      if (!btn || !mesEl) return false;
+      const spans = mesEl.querySelectorAll?.('.st-chatu8-image-span') || [];
+      for (const s of spans) {
+        if (s === selfSpan) continue;
+        if (claimedBtnBySpan.get(s) === btn) return true;
+        if (s.dataset?.requestId && btn.dataset?.requestId && s.dataset.requestId === btn.dataset.requestId) return true;
+      }
+      return false;
+    }
+
+    function extractButtonAndMes(img, container, ctx = null, chatKey = '') {
       const span = container.closest?.('.st-chatu8-image-span') || img.closest?.('.st-chatu8-image-span') || null;
-      let btn = span?.previousElementSibling || null;
-      if (!btn && span?.parentNode?.children) {
-        const idx = span.parentNode.children.indexOf(span);
-        if (idx > 0) btn = span.parentNode.children[idx - 1];
-      }
-      if (btn && !(btn.matches ? btn.matches('button.image-tag-button') : (btn.tagName === 'BUTTON' && btn.classList?.contains('image-tag-button')))) {
-        btn = null;
-      }
-      if (btn && span?.dataset?.requestId && btn.dataset?.requestId && btn.dataset.requestId !== span.dataset.requestId) {
-        btn = null;
-      }
       const mesEl = (span || container).closest?.('.mes') || null;
       const rawMesId = mesEl?.getAttribute?.('mesid');
       const mesId = rawMesId != null && rawMesId !== '' && Number.isInteger(Number(rawMesId)) ? Number(rawMesId) : -1;
+      const doc = container.ownerDocument || topDoc;
+      let btn = null;
+
+      // 第一优先级：data-request-id 精确直连（无论中间隔了多少张相邻图、<br> 或折叠层都精准命中）
+      const reqId = span?.dataset?.requestId || '';
+      if (reqId) {
+        const scope = mesEl || doc;
+        const esc = typeof topWin?.CSS?.escape === 'function' ? topWin.CSS.escape(reqId) : reqId.replace(/"/g, '\\"');
+        const hit = scope?.querySelector?.(`button.image-tag-button[data-request-id="${esc}"]`) || null;
+        if (hit && isImgTagButton(hit)) btn = hit;
+      }
+
+      // 第二优先级：向前跨节点回溯（跨过相邻的 .st-chatu8-image-span、<br>、空白/内联修饰节点，并跳过已被其他 span 认领的按钮）
+      // 当出现 <button_1><button_2><span_1><span_2> 连续堆叠时，优先取最前面未被认领的按钮以保持 1→1、2→2 正序配对！
+      if (!btn && span) {
+        const siblings = span.parentNode?.children ? Array.from(span.parentNode.children) : [];
+        const idx = siblings.indexOf(span);
+        const candidates = [];
+        if (idx > 0) {
+          for (let i = idx - 1, steps = 0; i >= 0 && steps < 12; i--, steps++) {
+            const cand = siblings[i];
+            if (isImgTagButton(cand)) {
+              if (reqId && cand.dataset?.requestId && cand.dataset.requestId !== reqId) continue;
+              if (!isButtonClaimedByOther(cand, span, mesEl)) candidates.push(cand);
+              continue;
+            }
+            const tag = String(cand?.tagName || '').toUpperCase();
+            const isPassThrough = cand?.classList?.contains?.('st-chatu8-image-span') ||
+              cand?.classList?.contains?.('st-chatu8-collapse-wrapper') ||
+              tag === 'BR' || tag === 'SPAN' || tag === 'EM' || tag === 'STRONG' || tag === 'I' || tag === 'B' || tag === 'SMALL';
+            if (!isPassThrough) break;
+          }
+        } else if (span.previousElementSibling) {
+          let prev = span.previousElementSibling;
+          for (let steps = 0; prev && steps < 12; prev = prev.previousElementSibling, steps++) {
+            if (isImgTagButton(prev)) {
+              if (reqId && prev.dataset?.requestId && prev.dataset.requestId !== reqId) continue;
+              if (!isButtonClaimedByOther(prev, span, mesEl)) candidates.push(prev);
+              continue;
+            }
+            const tag = String(prev?.tagName || '').toUpperCase();
+            const isPassThrough = prev?.classList?.contains?.('st-chatu8-image-span') ||
+              prev?.classList?.contains?.('st-chatu8-collapse-wrapper') ||
+              tag === 'BR' || tag === 'SPAN' || tag === 'EM' || tag === 'STRONG';
+            if (!isPassThrough) break;
+          }
+        }
+        if (candidates.length === 1) {
+          btn = candidates[0];
+        } else if (candidates.length > 1) {
+          // 多个连续未认领按钮紧邻在前（如 <btn1><btn2><span1><span2>）：取最早的未认领按钮维持正序对齐
+          btn = candidates[candidates.length - 1];
+        }
+      }
+
+      // 第三优先级：同楼未绑定按钮序位与哈希对齐
+      if (!btn && span && mesEl) {
+        const allBtns = Array.from(mesEl.querySelectorAll?.('button.image-tag-button') || []);
+        const allSpans = Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-span') || []);
+        const spanIdx = allSpans.indexOf(span);
+        const msg = (ctx?.chat && mesId >= 0) ? ctx.chat[mesId] : null;
+        const persisted = msg ? Chatu8SnsStore.readMessageCards(msg) : [];
+        const hasDigestMatch = (candidateBtn) => {
+          const link = candidateBtn?.dataset?.link || '';
+          if (!link) return false;
+          const d = Chatu8SnsProtocol.digestChatu8ButtonLink(link);
+          if (!d.normDigest && !d.looseDigest && !d.tagDigest) return false;
+          if (matchCardInList(persisted, d)) return true;
+          const matched = matchPendingBlock(d, chatKey, snsEpoch);
+          return Boolean(matched.block && (matched.block.folio || matched.block.sns));
+        };
+        if (spanIdx >= 0 && spanIdx < allBtns.length) {
+          const aligned = allBtns[spanIdx];
+          if (aligned && !isButtonClaimedByOther(aligned, span, mesEl) &&
+              (!reqId || !aligned.dataset?.requestId || aligned.dataset.requestId === reqId) &&
+              hasDigestMatch(aligned)) {
+            btn = aligned;
+          }
+        }
+        if (!btn) {
+          const freeBtns = allBtns.filter(b => !isButtonClaimedByOther(b, span, mesEl) &&
+            (!reqId || !b.dataset?.requestId || b.dataset.requestId === reqId) && hasDigestMatch(b));
+          if (freeBtns.length === 1) btn = freeBtns[0];
+        }
+      }
+
+      if (btn && span) claimedBtnBySpan.set(span, btn);
       const rawLink = btn?.dataset?.link || '';
       return { span, btn, mesEl, mesId, rawLink };
+    }
+
+    function findSingleUnmountedBonusEgg(container, mesEl, msg, chatKey) {
+      if (!mesEl) return null;
+      const inCollapse = Boolean(container.closest?.('.st-chatu8-collapse-wrapper'));
+      const allContainers = Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-container') || []);
+      const isLastContainer = allContainers.length > 0 && allContainers[allContainers.length - 1] === container;
+      if (!inCollapse && !isLastContainer) return null;
+
+      // 收集本楼已挂载卡片 ID，避免重复挂载同一张彩蛋卡
+      const mountedIds = new Set();
+      for (const el of (mesEl.querySelectorAll?.('.st-chatu8-image-container[data-fg-card-id]') || [])) {
+        const cid = el.getAttribute?.('data-fg-card-id');
+        if (cid) mountedIds.add(cid);
+      }
+      const persisted = msg ? Chatu8SnsStore.readMessageCards(msg) : [];
+      const unmountedPersistedEggs = persisted.filter(c => c.isBonusEgg && !mountedIds.has(c.id));
+      if (unmountedPersistedEggs.length === 1) {
+        return { card: unmountedPersistedEggs[0], block: null };
+      }
+      const unmountedPendingEggs = [];
+      for (const batch of pendingBatches.values()) {
+        if (batch.epoch !== snsEpoch) continue;
+        if (batch.chatKey && chatKey && batch.chatKey !== chatKey) continue;
+        for (const b of batch.blocks) {
+          if (!b.bound && b.isBonusEgg && (b.folio || b.sns) && !b.ambiguous) {
+            unmountedPendingEggs.push(b);
+          }
+        }
+      }
+      if (unmountedPendingEggs.length === 1) {
+        return { card: null, block: unmountedPendingEggs[0] };
+      }
+      return null;
     }
 
     function matchCardInList(cards, digests) {
@@ -595,12 +727,26 @@
       }
       const ctx = stAdapter.getContext();
       const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx);
-      const { mesId, rawLink } = extractButtonAndMes(img, container);
-      if (!rawLink) return false;
+      const { mesEl, mesId, rawLink } = extractButtonAndMes(img, container, ctx, chatKey);
+      const msg = (ctx?.chat && mesId >= 0) ? ctx.chat[mesId] : null;
+      if (!rawLink) {
+        // 第四优先级：单彩蛋终极兜底（仅在折叠彩蛋区或本楼最末位图且恰有 1 张未挂载彩蛋卡时触发）
+        const fallback = findSingleUnmountedBonusEgg(container, mesEl, msg, chatKey);
+        if (fallback) {
+          if (fallback.card) return mountCardOnContainer(img, container, fallback.card, ctx, mesId);
+          if (fallback.block) {
+            const card = createCardFromBlock(fallback.block);
+            fallback.block.bound = true;
+            if (msg && mesId >= 0) Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, persist: true });
+            pruneStaleBatches();
+            return mountCardOnContainer(img, container, card, ctx, mesId);
+          }
+        }
+        return false;
+      }
 
       const digests = Chatu8SnsProtocol.digestChatu8ButtonLink(rawLink);
       if (!digests.normDigest && !digests.looseDigest) return false;
-      const msg = (ctx?.chat && mesId >= 0) ? ctx.chat[mesId] : null;
       const swipeId = Chatu8SnsStore.getSwipeId(msg);
 
       // 优先级 S：当前消息 + 当前 swipe 已持久化的 extra.fg_sns_replies
@@ -662,7 +808,7 @@
     function scanFloorElement(mesEl) {
       if (!mesEl || !active || !isEnabled()) return;
       stats.domScans++;
-      const imgs = mesEl.querySelectorAll?.('.st-chatu8-image-container > img') || [];
+      const imgs = mesEl.querySelectorAll?.(IMG_SEL) || [];
       for (const img of imgs) {
         if (img.complete && img.naturalWidth > 0) resolveAndMountImg(img);
         else resolveAndMountImg(img); // 允许尚未解码完成时先挂骨架并在 load 时校准吸色
@@ -674,7 +820,7 @@
           const idoc = fr.contentDocument;
           if (!idoc) continue;
           ensureDocListeners(idoc);
-          const fImgs = idoc.querySelectorAll?.('.st-chatu8-image-container > img') || [];
+          const fImgs = idoc.querySelectorAll?.(IMG_SEL) || [];
           for (const fImg of fImgs) resolveAndMountImg(fImg);
         } catch {}
       }
@@ -721,7 +867,7 @@
 
     function scheduleBoundedBatchChecks() {
       clearRetryTimers();
-      for (const delay of [0, 80, 300, 1000, 2500]) {
+      for (const delay of [0, 80, 300, 1000, 2500, 6000, 12000]) {
         const t = setTimeout(() => {
           if (!active || !isEnabled() || pendingBatches.size === 0) {
             clearRetryTimers();
@@ -774,20 +920,80 @@
       }).catch(() => {});
     }
 
+    const ALLOWED_TOOL_ARG_KEYS = ['buffer_content', 'content', 'reply', 'text', 'output', 'result', 'xml', 'payload', 'message'];
+
+    function extractToolCallText(toolCalls) {
+      if (!Array.isArray(toolCalls) || !toolCalls.length) return '';
+      const chunks = [];
+      for (const tc of toolCalls) {
+        const rawArgs = tc?.function?.arguments;
+        if (typeof rawArgs !== 'string' || !rawArgs.trim()) continue;
+        const trimmed = rawArgs.trim();
+        if (trimmed.startsWith('{')) {
+          try {
+            const parsed = JSON.parse(trimmed);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              const found = [];
+              for (const k of ALLOWED_TOOL_ARG_KEYS) {
+                if (typeof parsed[k] === 'string' && parsed[k].trim()) found.push(parsed[k]);
+              }
+              if (found.length) { chunks.push(found.join('\n\n')); continue; }
+            }
+          } catch {}
+        }
+        chunks.push(rawArgs);
+      }
+      return chunks.join('\n\n');
+    }
+
+    // 专用于衣柜回传：只读可见回答或允许的 ToolCall 参数字段，绝不误吞 reasoning_content / 推理示例。
+    function extractWardrobeSaveAnswer(payload) {
+      if (!payload || typeof payload !== 'object') return '';
+      const d = payload.data !== undefined ? payload.data : payload;
+      if (typeof d === 'string') return d;
+      if (d && typeof d === 'object') {
+        const msg = d.choices?.[0]?.message;
+        if (msg && typeof msg === 'object') {
+          if (typeof msg.content === 'string' && msg.content.trim()) return msg.content;
+          const tcText = extractToolCallText(msg.tool_calls);
+          if (tcText) return tcText;
+          return '';
+        }
+        if (typeof d.reply === 'string' && d.reply.trim()) return d.reply;
+        if (typeof d.content === 'string' && d.content.trim()) return d.content;
+        if (typeof d.text === 'string' && d.text.trim()) return d.text;
+        if (typeof d.result === 'string' && d.result.trim()) return d.result;
+      }
+      if (typeof payload.reply === 'string' && payload.reply.trim()) return payload.reply;
+      if (typeof payload.text === 'string' && payload.text.trim()) return payload.text;
+      if (typeof payload.result === 'string' && payload.result.trim()) return payload.result;
+      return '';
+    }
+
     function onLlmRequest(payload) {
       if (isDestroyed || !payload || typeof payload !== 'object') return;
       const reqId = payload.id || payload.requestId;
       if (!reqId) return;
       pruneStaleBatches();
       const chatKey = Chatu8SnsStore.getCurrentChatKey();
+      const snapshot = WardrobeCasting.captureCandidateSnapshot?.(chatKey) || null;
       reqMetaMap.set(String(reqId), {
         chatKey,
         chatEpoch: chatSessionEpoch,
-        candidates: WardrobeCasting.captureCandidateMap(chatKey),
-        candidateRules: WardrobeCasting.captureCandidateRules(chatKey),
+        candidates: snapshot?.candidates || WardrobeCasting.captureCandidateMap(chatKey),
+        candidateRules: snapshot?.rules || WardrobeCasting.captureCandidateRules(chatKey),
+        snapshot,
         epoch: snsEpoch,
         ts: Date.now(),
       });
+    }
+
+    function scheduleAutoEggRotate() {
+      if (typeof DirectorBridge === 'undefined' || typeof DirectorBridge.rotateEggFrontendIfAuto !== 'function') return;
+      setTimeout(() => {
+        if (isDestroyed) return;
+        try { DirectorBridge.rotateEggFrontendIfAuto(); } catch {}
+      }, 0);
     }
 
     function onLlmResponse(payload) {
@@ -796,22 +1002,37 @@
       const raw = typeof extractChatu8FullReplyText === 'function'
         ? extractChatu8FullReplyText(payload)
         : String(payload.result || payload.data?.reply || '');
-      if (!raw) return;
+      const answer = extractWardrobeSaveAnswer(payload);
+      if (!raw && !answer) return;
 
       const reqId = String(payload.id || payload.requestId || ('b_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)));
       const reqMeta = reqMetaMap.get(reqId);
       const chatKey = Chatu8SnsStore.getCurrentChatKey();
       if (reqMeta && (reqMeta.chatKey !== chatKey || reqMeta.chatEpoch !== chatSessionEpoch)) return;
-      // 衣柜跟随生图回传，独立于推文/手札的启停和 DOM 生命周期。
-      const answer = payload.data?.choices?.[0]?.message?.content ?? raw;
-      const wardrobeSave = /<wardrobe_save>/i.test(answer)
-        ? WardrobeCasting.parseAndApplyWardrobeSave(answer, chatKey, reqMeta?.candidates, reqMeta?.candidateRules).catch(() => null) : null;
-      if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch) || !/<(?:sns_replies|folio_note)>/i.test(raw)) return wardrobeSave;
+      // 衣柜跟随生图回传，独立于推文/手札的启停和 DOM 生命周期，且同一请求仅消费一次。
+      let wardrobeSave = null;
+      if (answer && /<wardrobe_save>/i.test(answer) && !consumedWardrobeReqs.has(reqId)) {
+        consumedWardrobeReqs.add(reqId);
+        if (consumedWardrobeReqs.size > 120) {
+          const first = consumedWardrobeReqs.values().next().value;
+          consumedWardrobeReqs.delete(first);
+        }
+        wardrobeSave = WardrobeCasting.parseAndApplyWardrobeSave(
+          answer, chatKey, reqMeta?.candidates, reqMeta?.candidateRules, reqMeta?.snapshot
+        ).catch(() => null);
+      }
+      // 生图 LLM 真正返回并完成本轮解析后，再推进彩蛋自动轮抽（避免小说正文阶段空转串台）
+      const hasImageXml = /<image\b/i.test(raw || answer);
+      if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch) || !/<(?:sns_replies|folio_note)>/i.test(raw)) {
+        if (hasImageXml) scheduleAutoEggRotate();
+        return wardrobeSave;
+      }
 
       const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(raw);
       if (!blocks.some(b => (b.folio || b.sns) && !b.ambiguous)) {
         if (blocks.some(b => b.ambiguous)) stats.ignoredAmbiguous++;
-        return;
+        if (hasImageXml) scheduleAutoEggRotate();
+        return wardrobeSave;
       }
 
       pendingBatches.set(reqId, {
@@ -823,6 +1044,7 @@
       pruneStaleBatches();
       hasWork = true;
       scheduleBoundedBatchChecks();
+      scheduleAutoEggRotate();
       return wardrobeSave;
     }
 
@@ -840,14 +1062,21 @@
       if (!header) return;
       const wrapper = header.closest?.('.st-chatu8-collapse-wrapper');
       if (!wrapper) return;
-      const raf = topWin?.requestAnimationFrame || ((fn) => setTimeout(fn, 16));
-      raf(() => {
+      const sweepWrapper = () => {
         if (!active || !isEnabled() || !wrapper.isConnected) return;
-        if (wrapper.dataset?.collapsed === 'false') {
-          const imgs = wrapper.querySelectorAll?.('.st-chatu8-image-container > img') || [];
-          for (const img of imgs) resolveAndMountImg(img);
+        const mesEl = wrapper.closest?.('.mes');
+        const rawMesId = mesEl?.getAttribute?.('mesid');
+        const mesId = rawMesId != null && rawMesId !== '' && Number.isInteger(Number(rawMesId)) ? Number(rawMesId) : -1;
+        if (mesEl && mesId >= 0 && pendingBatches.size > 0) {
+          const ctx = stAdapter.getContext();
+          prebindButtonsInElement(mesEl, mesId, ctx, Chatu8SnsStore.getCurrentChatKey(ctx));
         }
-      });
+        const imgs = wrapper.querySelectorAll?.(IMG_SEL) || [];
+        for (const img of imgs) resolveAndMountImg(img);
+      };
+      const raf = topWin?.requestAnimationFrame || ((fn) => setTimeout(fn, 16));
+      raf(sweepWrapper);
+      setTimeout(sweepWrapper, 120);
     }
 
     function ensureDocListeners(doc) {
@@ -908,7 +1137,7 @@
           if (done || !active || !isEnabled() || capturedEpoch !== snsEpoch) return;
           if (reqId && topDoc?.querySelectorAll) {
             const esc = typeof topWin?.CSS?.escape === 'function' ? topWin.CSS.escape(reqId) : reqId.replace(/"/g, '\\"');
-            const imgs = topDoc.querySelectorAll(`span[data-request-id="${esc}"] .st-chatu8-image-container > img`);
+            const imgs = topDoc.querySelectorAll(`span[data-request-id="${esc}"] ${IMG_SEL}`);
             if (imgs.length > 0) {
               for (const img of imgs) resolveAndMountImg(img);
               done = true;
@@ -934,6 +1163,7 @@
             if (rec?.disconnectSrc) rec.disconnectSrc();
             c.classList.remove('fg-sns-bound', 'st-chatu8-sns-card', 'theme-light', 'theme-dark');
             c.removeAttribute('data-orient');
+            c.removeAttribute('data-fg-card-id');
           }
           const wraps = doc.querySelectorAll?.('.fg-sns-collapse') || [];
           for (const w of wraps) w.classList.remove('fg-sns-collapse');

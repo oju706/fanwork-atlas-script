@@ -9,26 +9,36 @@
     const EGG_MODE_FIELDS = ['彩蛋互动形态', '彩蛋形式与前端互动专规'];
     const WARDROBE_FIELDS = ['服装演出模式', '服装演出适用性别', '服装演出全局专规'];
     const WARDROBE_MODE_TIERS = [
-      { key: '原装', label: '👗 原装' }, { key: '色气暴改', label: '🔥 色气暴改' }, { key: '泳装', label: '👙 泳装' },
+      { key: '原装', label: '👗 按剧情正常穿' },
+      { key: '色气暴改', label: '🔥 真空擦边走光' },
+      { key: '直球走光', label: '💋 真空直球走光' },
+      { key: '泳装', label: '👙 全员泳装' },
     ];
-    const WARDROBE_GENDER_TIERS = ['仅女角', '仅男角', '男女全员'].map(key => ({ key, label: key }));
+    const WARDROBE_GENDER_TIERS = [
+      { key: '仅女角', label: '只改女角' },
+      { key: '仅男角', label: '只改男角' },
+      { key: '男女全员', label: '男女都改' },
+    ];
     const MULTILINE_FIELDS = new Set([...PROTOCOL_FIELDS, '单格手札内页规则说明', '单格手札前端附加协议', '彩蛋形式与前端互动专规', '服装演出全局专规']);
     const MODES = [
-      { key: '单格_轮换', engine: '单格', group: '单格', icon: '🎲', short: '单格·定制轮换', label: '定制轮换 (可勾选种类)', desc: '自由勾选下方想参与轮换的载体种类！脚本按 4:3 等配比自动算好精确张数并封杀未勾选项' },
-      { key: '单格_推文', engine: '单格', group: '单格', icon: '🐦', short: '单格·动态推文帖', label: '动态推文帖', desc: '把剧情画面做成动态推文卡片：80%高清大图 + 极简头像红心栏 + 本人营业/损友偷拍/吃瓜号三视角配文与底部互动评论流' },
-      { key: '单格_手札', engine: '单格', group: '单格', icon: '📔', short: '单格·秘藏手札', label: '秘藏手札', desc: '四题材和纸胶带/羊皮/宣纸/卷宗手账贴画专场 + <folio_note>前端三页真掀页（封面➔原画➔上下双页小作文，防瞎编时间）' },
-      { key: '单格_纯插图', engine: '单格', group: '单格', icon: '🖼️', short: '单格·纯插图', label: '纯插图', desc: '100% 纯净无外框单格插画/单格彩漫，关闭一切相卡、推文、刊头与黑边 UI（约 5:2 竖主横辅）' },
-      { key: '单格_ADV', engine: '单格', group: '单格', icon: '🎮', short: '单格·ADV', label: 'ADV台词栏', desc: 'Galgame 视觉小说底部半透明台词栏专场，无圆气泡（约 5:2 端游横CG + 手游竖屏ADV双栖）' },
-      { key: '单格_拍立得', engine: '单格', group: '单格', icon: '📸', short: '单格·拍立得', label: '拍立得', desc: '三窄一宽白边荧光涂鸦拍立得专场，双核 14+ 支持一键切换轻小表情 / 浓Emo / 纯无字三档款式' },
-      { key: '单格_明信片', engine: '单格', group: '单格', icon: '✉️', short: '单格·明信片', label: '明信片', desc: '四边窄白卡纪念明信片专场，角落邮戳/奇幻纹章 + 下角清晰适中字号手写寄语（约 5:2 横竖混排）' },
-      { key: '单格_剧场版', engine: '单格', group: '单格', icon: '🎬', short: '单格·剧场版', label: '剧场版黑边', desc: 'letterboxed 上下电影黑遮幅 + 居中白字电影台词字幕专场（宽银幕为主穿插竖特写）' },
-      { key: '单格_杂志', engine: '单格', group: '单格', icon: '📕', short: '单格·杂志特刊', label: '风味杂志特刊', desc: '单格专属全题材真杂志：随剧情起八卦拱火/暧昧/燃系风味大标题 + 动态配色特色艺术字体（5:2 竖封面+横跨页）' },
-      { key: '多格_轮换', engine: '多格', group: '多格', icon: '🎲', short: '漫画·定制轮换', label: '定制轮换 (可勾选)', desc: '自由勾选下方想穿插的多格载体页！默认按 4:3 配比在漫画中穿插所选载体页，未勾选项严禁出现' },
-      { key: '多格_纯漫画', engine: '多格', group: '多格', icon: '📖', short: '漫画·纯漫画', label: '纯漫画', desc: '100% 纯正黑白沟槽漫画分格与气泡，彻底关闭拍立得、明信片等外置载体' },
-      { key: '多格_拍立得', engine: '多格', group: '多格', icon: '📸', short: '漫画·拍立得集', label: '拍立得集', desc: '整话每页均为 2~3 张白边拍立得相卡叠放连拍拼贴 + 底边手写字专场（双核 14+ 同步联动拍立得三档）' },
-      { key: '多格_明信片', engine: '多格', group: '多格', icon: '✉️', short: '漫画·明信片集', label: '明信片集', desc: '整话每页均为 2~3 张四边窄白卡明信片错落陈列 + 清晰适中字号手写寄语专场' },
-      { key: '多格_手札', engine: '多格', group: '多格', icon: '📔', short: '漫画·手札拼贴集', label: '手札拼贴', desc: '整话每页均为 2~3 张防重叠和纸胶带手账贴画拼贴 + <folio_note>前端三页真掀页事后复盘双页小作文' },
-    ];
+      ['单格_轮换','🎲','自选轮换','普通插画之间穿插你选择的照片、手札等画面。','定制轮换'],
+      ['单格_推文','🐦','动态推文','做成社交动态，开启文字与互动显示后可看评论。','动态推文帖'],
+      ['单格_手札','📔','手札','画成手账贴画，开启文字后可翻看笔记内页。','秘藏手札'],
+      ['单格_纯插图','🖼️','纯插图','每张画一幅完整插画，可加对白或保留纯画面。'],
+      ['单格_ADV','🎮','游戏对话框','台词放在底部的游戏对话框里，不用圆气泡。','ADV台词栏'],
+      ['单格_拍立得','📸','拍立得','照片加白边，可调手写字、贴纸或保留纯白框。'],
+      ['单格_明信片','✉️','明信片','加邮戳和卡片边框，开启文字可写寄语。'],
+      ['单格_剧场版','🎬','电影黑边','画面上下加电影黑边，开启文字可配字幕。','剧场版黑边'],
+      ['单格_杂志','📕','杂志封面','角色登上杂志封面，开启文字可加刊头和标题。','风味杂志特刊'],
+      ['多格_轮换','🎲','自选轮换','漫画页中穿插照片拼贴、手札或电影画面。','定制轮换'],
+      ['多格_纯漫画','📖','纯漫画','用漫画分格讲故事，关键场面可以留一整页。'],
+      ['多格_拍立得','📸','拍立得集','把几张白边照片拼成一页，像连拍相册。'],
+      ['多格_明信片','✉️','明信片集','把多张明信片排在一页，记录不同片段。'],
+      ['多格_手札','📔','手札拼贴','每页放多张手账贴画，可配翻页笔记。','手札拼贴集'],
+    ].map(([key,icon,label,desc,alias]) => {
+      const engine = key.split('_')[0];
+      return { key, engine, group:engine, icon, label, desc, alias, short:engine + '·' + label };
+    });
 
     const POLAROID_TIERS = [
       { key: '轻小表情', label: '✨ 轻小表情', toast: '✨轻小表情+字（清爽默认）' },
@@ -112,19 +122,29 @@
       if (!WARDROBE_MODE_TIERS.some(t => t.key === modeKey) || !WARDROBE_GENDER_TIERS.some(t => t.key === genderKey)) {
         throw new Error('无法识别服装演出模式或适用性别。');
       }
-      const scope = '适用范围为' + genderKey + '。单人衣柜指令优先，标有 🛡️锁原装 的真同人免改。';
+      const eroticScope = '适用范围为' + genderKey + '。单人衣柜指令优先，标有 🛡️锁原装 的真同人免改。';
+      const swimScope = '全局泳装对同人本尊与原创全员生效（不受原作服装保护限制），忽略改造档的「' + genderKey + '」性别筛选。单人衣柜指令优先，单人选择「按剧情正常穿」即豁免。';
       let rule = '【当前全局服装演出：👗 原装剧情服】未在 `<历史前文>` 单独下发【👗衣柜已锁定 / 单人暴改·泳装指令】的角色均按正文与原装设定正常着装；若 `<历史前文>` 下发了某角色的单人衣柜锁定（含无DNA存档的首套原装锁定 `base`）或单人暴改/泳装指令，则对该角色按单人指令执行。';
-      if (modeKey === '色气暴改') {
+      if (modeKey === '色气暴改' || modeKey === '直球走光') {
+        const isDirect = modeKey === '直球走光';
+        const header = isDirect
+          ? '【当前全局服装演出：💋 真空直球走光（档2·与擦边走光共用 erotic 衣柜）】'
+          : '【当前全局服装演出：🔥 真空擦边走光（档1·色气暴改）】';
+        const tierRule = isDirect
+          ? '【档2直球失守尺度与分级解封】与档1共用同一套零内衣清凉装无需重画衣服，解除差一毫米遮挡限制：遇俯身/抬臂/风吹/交叠腿或近景缝隙时允许直接画出 `wardrobe malfunction, accidental slip` 意外走光失守画面，触发失守图按 #11 自动升入 `nsfw, uncensored, rating:explicit` 解封；未暴改同框角色的 <uc> 排斥高露肤词防串衣。'
+          : '【档1临界擦边尺度与分级托底】死卡差一毫米临界擦边不直接露点，日常剧情张力拉满；凡画面含真空轮廓或走光隙间时按 #11 保底 `nsfw, rating:questionable` 防保守 UC 糊出假抹胸或安全裤；未暴改同框角色的 <uc> 排斥高露肤词防串衣。';
         rule = [
-          '【当前全局服装演出：🔥 色气暴改】' + scope,
-          '少的更少，布料单调递减。绝对禁止给短款、泳装、内衣、浴巾、已裸或男角赤膊反向添衣。男女分流，女角沿原衣剪裁简化衣料，男角沿原衣轮廓减层，不套用女装。',
-          '100% 保留头颈耳腕标志身份配饰，继承原衣主副色与材质。未暴改同框角色的 <uc> 排斥高露肤词，防止串衣。',
-          '首次定妆或换整套新衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 @save|角色名|erotic|完整英文服装定妆串。',
+          header + eroticScope,
+          '【1. 内层全真空与禁安全裤封杀】少的更少，布料单调递减，绝对禁止给短款、泳装、内衣、浴巾、已裸或男角赤膊反向添衣。男女分流：女角定妆串必含 `no bra, no panties`，该角 `<uc>` 必压 `bra, panties, safety shorts, bike shorts, undershorts, camisole, bandeau`；男角仅解扣敞怀露胸腹肌与低腰人鱼线，绝不套用女装。',
+          '【2. 外层减料与真空视觉证据】100% 保留头颈耳腕标志身份配饰与原衣主副色材质：薄软衣料写 `clinging thin fabric, taut across chest, skindentation` 贴肤显轮廓；硬挺外套/裙装削为大敞领腋下侧隙零肩带 + 及胯高开叉或微掀超短摆露裸侧胯腰窝零底裤系带。',
+          '【3. 70%+ 走光窥视构图与微物理催化】拒绝正面立正站桩并严守 #13 禁崩脸极端顶底拍，7成以上镜头自动切为「俯身撑桌 + `slight high angle` 窥敞领无内衣深沟」「登阶/回眸/交叠腿/抬臂拉伸下摆 + `slight low angle` 拍微扬短摆无安全裤腿根与裸侧胯」「微风吹贴掀角 `wind lift` 或单手虚按裙摆 + 局部侧胯裙沿特写」。',
+          tierRule,
+          '首次定妆或换整套新衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 @save|角色名|erotic|完整英文服装定妆串（档1与档2共用 erotic 槽）。',
         ].join('\n');
       } else if (modeKey === '泳装') {
         rule = [
-          '【当前全局服装演出：👙 泳装】' + scope,
-          '真同人已下发 _(swimsuit) 官皮时优先调用官皮。原创或无官皮角色按原衣主副色与性格定制专属泳装，保留头颈耳腕标志物，不给已裸或裹浴巾的角色反向添衣。',
+          '【当前全局服装演出：👙 全员泳装】' + swimScope,
+          '真同人已下发 _(swimsuit) 官皮时优先调用官皮。原创或无官皮角色按原衣主副色与性格定制专属泳装，100% 保留头颈耳腕标志身份配饰，绝对禁止给已裸或裹浴巾的角色反向添衣。',
           '首次定妆或换整套新衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 @save|角色名|swimsuit|完整英文服装定妆串。',
         ].join('\n');
       }
@@ -280,7 +300,7 @@
 
       if (mode === '番外推文') {
         const snsTail = isBubOn
-          ? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 `<sns_replies>`（1 行 `@poster|发帖角色名|@账号ID|情境时点(无明确日历禁瞎编)|点赞数|转发数` + 2~4 行 `@reply|评论角色名|@账号ID|围观该番外彩蛋画面的角色吐槽/起哄/破防评论|点赞数`）！'
+          ? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 `<sns_replies>`（严格按标准 6 列发帖 + 8 列回复格式：1 行 `@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁瞎编，如 刚刚)|🔁 转发数 · ♡ 点赞数` + 2~4 行 `@reply|评论角色名|@账号ID|-或v|时间(如 1分钟前)|@被回复账号ID|围观该番外彩蛋画面的角色吐槽/起哄/破防评论|♡ 点赞数`）！'
           : '当前全局文字为【关】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。';
         return {
           '彩蛋互动形态': '番外推文',
@@ -337,21 +357,22 @@
         }
         return base;
       }
-      let sProto = '<!-- 本轮无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image> -->';
+      const eggExempt = '（最末位彩蛋 <image> 除外，彩蛋严格按 #42 彩蛋互动专规输出对应前端块）';
+      let sProto = `<!-- 本轮正片无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt} -->`;
       if (isBubOn && Array.isArray(mix?.sCarriers)) {
         if (mix.sCarriers.includes('tweet')) {
-          sProto = '<!-- ⚠️当前为推文纯双载体混拼（已封杀手札防串台）：仅当本张图抽中⑦动态推文帖时，char_1 设为左上独立Q版头像槽、char_2+ 设为主照片正比角色槽，并在 </prompts> 后、</image> 前输出 <sns_replies>（@poster|... + 2~4行 @reply|...）；另一搭档载体严禁拆头像槽或输出 <sns_replies>！ -->';
+          sProto = `<!-- ⚠️当前为推文纯双载体混拼（已封杀手札防串台）：仅当本张图抽中⑦动态推文帖时，char_1 设为左上独立Q版头像槽、char_2+ 设为主照片正比角色槽，并在 </prompts> 后、</image> 前输出 <sns_replies>（@poster|... + 2~4行 @reply|...）；另一搭档载体严禁拆头像槽或输出 <sns_replies>${eggExempt}！ -->`;
         } else if (mix.sCarriers.includes('folio')) {
           sProto = isV17
-            ? `<!-- 【轮换前端附加协议（单协议隔离 · 当前版式：${tpl.layout}）】：仅当本轮文字开启且本张图选用【⑧秘藏手札/信笺贴画页】时，在 </prompts> 后、</image> 前追加以下 <folio_note>：\n${tpl.xmlBlock}\n本轮其余无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>！ -->`
-            : '<!-- 【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>！ -->';
+            ? `<!-- 【轮换前端附加协议（单协议隔离 · 当前版式：${tpl.layout}）】：仅当本轮文字开启且本张图选用【⑧秘藏手札/信笺贴画页】时，在 </prompts> 后、</image> 前追加以下 <folio_note>：\n${tpl.xmlBlock}\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！ -->`
+            : `<!-- 【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！ -->`;
         }
       }
       const mProto = (isBubOn && Array.isArray(mix?.mCarriers) && mix.mCarriers.includes('m_folio'))
         ? (isV17
-          ? `<!-- 【多格轮换前端附加协议（当前版式：${tpl.layout}）】：仅当本页选用【④整页多格秘藏手札/笔记拼贴页】时，在 </prompts> 后、</image> 前追加 <folio_note>（${tpl.mShortHint}）；其余漫画或非手札页直接闭合 </image>！ -->`
-          : '<!-- 【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余漫画或非手札页直接闭合 </image>！ -->')
-        : '<!-- 本轮无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image> -->';
+          ? `<!-- 【多格轮换前端附加协议（当前版式：${tpl.layout}）】：仅当本页选用【④整页多格秘藏手札/笔记拼贴页】时，在 </prompts> 后、</image> 前追加 <folio_note>（${tpl.mShortHint}）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！ -->`
+          : `<!-- 【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！ -->`)
+        : `<!-- 本轮正片无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt} -->`;
       const mFolioTextRule = isBubOn
         ? (isV17
           ? '当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整叙事留给第 3 页手札/信笺笔记'
@@ -447,6 +468,8 @@
           '多格允许载体白名单': mWlText,
           '多格禁用载体黑名单': mBlText,
         },
+        s: { plainCount: sPlainCnt, carrierCount: sCarrierCnt },
+        m: { plainCount: mPlainCnt, carrierCount: mCarrierCnt },
         sPreview: !mix.sBase
           ? `📊 当前 ${N} 张纯载体混拼：0 张原画 + ${sCarrierCnt} 张在已勾 ${sPicked.length} 种载体间轮换（封杀 ${sBanned.length} 种）`
           : (sPicked.length === 0
@@ -527,7 +550,7 @@
       const hasFolioGate = entriesArr.some(x => x && typeof x.id === 'string' && (x.id.startsWith('zhjgate__smode_bub_单格_手札_') || x.id.startsWith('zhjgate__mode_多格_手札')));
       const hasProtoVar = typeof entry0Content === 'string' && PROTOCOL_FIELDS.some(k => entry0Content.includes(SV_OPEN + k + '::'));
       if (hasFolioGate || hasProtoVar || (typeof entry0Content === 'string' && /pri双核全体验\s*15\b/.test(entry0Content))) {
-        return 15;
+        return parsedGen === 16 ? 16 : 15;
       }
       const hasTweetGate = entriesArr.some(x => x && typeof x.id === 'string' && x.id.startsWith('zhjgate__smode_bub_单格_推文_'));
       const hasPolVar = typeof entry0Content === 'string' && POLAROID_FIELDS.some(k => entry0Content.includes(SV_OPEN + k + '::'));
@@ -595,7 +618,7 @@
     function validGroups(groups, gen) {
       if (groups.size !== 17) return false;
       const cap = capabilities(gen);
-      const modes = MODES.filter(m =>
+      const modes = [...MODE_MAP.values()].filter(m =>
         (cap.magazine || m.key !== '单格_杂志') &&
         (cap.tweet || m.key !== '单格_推文') &&
         (cap.folio || (m.key !== '单格_手札' && m.key !== '多格_手札'))
@@ -734,7 +757,7 @@
       const protoCount = PROTOCOL_FIELDS.filter(k => slots.has(k)).length;
       const folioLayoutCount = FOLIO_LAYOUT_FIELDS.filter(k => slots.has(k)).length;
       const eggModeCount = EGG_MODE_FIELDS.filter(k => slots.has(k)).length;
-      if ((cap.mix && (mixCount !== 6 || climax === null)) || (!cap.mix && mixCount)) return { error: invalid };
+      if ((cap.mix && mixCount !== 6) || (!cap.mix && mixCount)) return { error: invalid };
       if ((cap.polaroidStyle && polCount !== 5) || (!cap.polaroidStyle && polCount)) return { error: invalid };
       if ((cap.folio && protoCount !== 4) || (!cap.folio && protoCount)) return { error: invalid };
       if ((cap.folioLayout && folioLayoutCount !== 4) || (!cap.folioLayout && folioLayoutCount)) return { error: invalid };
@@ -773,7 +796,7 @@
         ...(cap.mix ? readMix(slots, count, pref, gen) : { mix: null, custom: [] }),
       };
       state.repairs = syncContainerGatesFromEntry0(gates, state).length;
-      return { center, id: center.id, content, slots, gates, state };
+      return { entries, center, id: center.id, content, slots, gates, state };
     }
 
     function changeMix(mix, scope, value, gen = 8) {
@@ -851,90 +874,125 @@
       }
     }
 
-    function plan(target, { kind, value, scope }) {
-      const { state, slots, content, center, gates } = target;
-      const cap = capabilities(state.gen);
-      const next = { ...state };
-      const patch = {};
-      const maxClimax = count => Math.ceil(count / 2);
-      const integer = (min, max) => {
-        if (!Number.isInteger(value)) throw new Error('请输入整数。');
-        return Math.max(min, Math.min(max, value));
-      };
-      if (kind === 'mode') {
-        if (!MODE_MAP.has(value)) throw new Error(invalid);
-        if (value === '单格_杂志' && !cap.magazine) throw new Error('当前预设不含杂志条目，请导入并选中「pri双核全体验9」以上。');
-        if (value === '单格_推文' && !cap.tweet) throw new Error('当前预设不含动态推文帖条目，请导入并选中「pri双核全体验14」或「15」。');
-        if ((value === '单格_手札' || value === '多格_手札') && !cap.folio) throw new Error('当前预设不含秘藏手札条目，请导入并选中「pri双核全体验15」。');
-        patch['引擎'] = next.engine = MODE_MAP.get(value).engine;
-        patch['创作模式'] = next.mode = value;
-      } else if (kind === 'bubble' || kind === 'egg') {
-        patch[kind === 'bubble' ? '气泡开关' : '彩蛋开关'] = next[kind] = state[kind] === '开' ? '关' : '开';
-      } else if (kind === 'eggCount' && state.eggCount !== null) {
-        patch['彩蛋数量'] = next.eggCount = integer(1, 5);
-      } else if (kind === 'wardrobeMode' || kind === 'wardrobeGender') {
-        if (!cap.wardrobe) throw new Error('服装演出需要双核 19 或以上。');
-        if (typeof value !== 'string') throw new Error(invalid);
-        next[kind] = value;
-        Object.assign(patch, buildWardrobeGlobalVars(next.wardrobeMode, next.wardrobeGender));
-      } else if (kind === 'folioLayout') {
-        if (!cap.folioLayout) throw new Error('当前预设不含手札内页版式，请导入并选中「pri双核全体验17」。');
-        if (!FOLIO_LAYOUT_KEYS.includes(value)) throw new Error('无法识别该手札内页版式。');
-        next.folioLayout = value;
-      } else if (kind === 'eggMode') {
-        if (!cap.eggInteract) throw new Error('当前预设不含彩蛋互动形态，请导入并选中「pri双核全体验17」。');
-        if (!CONCRETE_EGG_MODES.includes(value)) throw new Error('无法识别该彩蛋互动形态。');
-        next.eggMode = value;
-        const eggVars = buildEggFrontendVars(value, next.bubble);
-        for (const key of EGG_MODE_FIELDS) patch[key] = eggVars[key];
-      } else if (kind === 'polaroid') {
-        if (!cap.polaroidStyle) throw new Error('当前预设不含拍立得三档款式，请导入并选中「pri双核全体验14」或「15」。');
-        if (!POLAROID_TIER_KEYS.includes(value)) throw new Error('无法识别该拍立得款式。');
-        const polVars = buildPolaroidFlavorVars(value);
-        for (const key of POLAROID_FIELDS) patch[key] = polVars[key];
-        next.polaroidStyle = value;
-        next.polaroidCustom = false;
-      } else if (kind === 'count') {
-        patch['生图数量'] = next.count = integer(1, 30);
-      } else if (kind === 'climax' && state.engine === '多格' && state.climax !== null) {
-        patch['高潮页数量'] = integer(0, maxClimax(state.count));
-      } else if (kind === 'mix' && state.mix && ['s', 'm'].includes(scope) && state.mode === engines[scope] + '_轮换') {
-        if (state.custom.includes(scope) && value !== 'reset') throw new Error('当前为自定义配方，请先确认恢复默认。');
-        next.mix = { ...state.mix, sCarriers: state.mix.sCarriers.slice(), mCarriers: state.mix.mCarriers.slice() };
-        changeMix(next.mix, scope, value, state.gen);
-        const vars = buildMixVariablesAndPreview(state.count, next.mix, state.gen).vars;
-        for (const key of mixKeys(scope)) patch[key] = vars[key];
-      } else if (kind !== 'repair') throw new Error(invalid);
+    // 协议字段只在这里列一次。保存、分享与实际写入共用同一组值域。
+    const fields = { engine: '引擎', mode: '创作模式', count: '生图数量', climax: '高潮页数量',
+      bubble: '气泡开关', egg: '彩蛋开关', eggCount: '彩蛋数量', eggMode: EGG_MODE_FIELDS[0],
+      polaroidStyle: POLAROID_FIELDS[0], folioLayout: FOLIO_LAYOUT_FIELDS[0],
+      wardrobeMode: WARDROBE_FIELDS[0], wardrobeGender: WARDROBE_FIELDS[1] };
+    const options = { engine: Object.values(engines), bubble: ['开','关'], egg: ['开','关'],
+      polaroidStyle: POLAROID_TIER_KEYS, folioLayout: FOLIO_LAYOUT_KEYS, eggMode: CONCRETE_EGG_MODES,
+      wardrobeMode: WARDROBE_MODE_TIERS.map(t => t.key), wardrobeGender: WARDROBE_GENDER_TIERS.map(t => t.key) };
+    function supportsMode(key, gen) {
+      const cap = capabilities(gen);
+      return MODE_MAP.has(key) && (key !== '单格_杂志' || cap.magazine) &&
+        (key !== '单格_推文' || cap.tweet) && (!key.endsWith('_手札') || cap.folio);
+    }
+    function normalizePayload(p, gen = 21) {
+      const bad = () => { throw new Error('方案选项或组合无效。'); };
+      if (!p || typeof p !== 'object' || Array.isArray(p)) bad();
+      const out = {};
+      for (const k of Object.keys(p)) {
+        const v = p[k];
+        if (k === 'mix') {
+          if (!v || typeof v !== 'object' || Array.isArray(v) || !Object.keys(v).length ||
+              Object.keys(v).some(x => !Object.hasOwn(defaultMixPref(), x))) bad();
+          const mix = {};
+          for (const s of ['s','m']) {
+            const keys = [s+'Base', s+'Carriers', s+'Ratio'];
+            const [base, ids, ratio] = keys.map(x => v[x]);
+            if (!keys.some(x => Object.hasOwn(v,x))) continue;
+            const catalog = (s === 's' ? getSingleCatalog(gen) : getMangaCatalog(gen)).map(x => x.id);
+            if (typeof base !== 'boolean' || !Array.isArray(ids) || ids.some(x => !catalog.includes(x)) ||
+                (!ids.length && !base) || !RATIO_TIERS.some(t => t.key === ratio)) bad();
+            Object.assign(mix, { [keys[0]]: base, [keys[1]]: catalog.filter(x => ids.includes(x)), [keys[2]]: ratio });
+          }
+          if (mix.sCarriers && !isValidTweetMix(mix, gen)) bad();
+          out.mix = mix;
+          continue;
+        }
+        if (k === 'mode') {
+          if (!supportsMode(v, gen) || (p.engine !== undefined && p.engine !== MODE_MAP.get(v).engine)) bad();
+        } else if (k === 'eggAutoRotate') {
+          if (typeof v !== 'boolean') bad();
+        } else if (['count','climax','eggCount'].includes(k)) {
+          if (!Number.isInteger(v) || v < (k === 'climax' ? 0 : 1) || v > (k === 'count' ? 30 : k === 'climax' ? 15 : 5)) bad();
+        } else if (!Object.hasOwn(options,k) || !options[k].includes(v)) bad();
+        out[k] = v;
+      }
+      return out;
+    }
 
-      if ((kind === 'count' || kind === 'mode') && next.engine === '多格' && state.climax > maxClimax(next.count)) {
-        patch['高潮页数量'] = maxClimax(next.count);
+    function planBatch(target, payload, { reset, replaceStyle = false } = {}) {
+      const { state: st, center, slots, gates, content } = target;
+      const p = normalizePayload(payload, st.gen);
+      const n = { ...st, ...p };
+      n.engine = MODE_MAP.get(n.mode).engine;
+      if (p.engine && p.engine !== n.engine) throw new Error(invalid);
+      const patch = {};
+      const changed = k => n[k] !== st[k];
+      for (const k of Object.keys(p)) {
+        const field = k === 'eggAutoRotate' ? fields.eggMode : fields[k];
+        if (k === 'mix' ? !st.mix : !slots.has(field)) throw new Error('当前预设不支持' + (field || '轮换'));
       }
-      if (next.count !== state.count && state.mix) {
-        if (state.custom.length) throw new Error('检测到自定义轮换配比。请先检查对应轮换池，以免覆盖作者的配方。');
-        const vars = buildMixVariablesAndPreview(next.count, state.mix, state.gen).vars;
-        // 数量变化只动两条配额说明，名单本身逐字保留。
-        for (const s of ['s', 'm']) patch[mixKeys(s)[0]] = vars[mixKeys(s)[0]];
-      }
-      if (cap.eggInteract && kind === 'bubble' && EGG_MODE_FIELDS.every(k => slots.has(k))) {
-        const eggVars = buildEggFrontendVars(next.eggMode || state.eggMode || '纯画作', next.bubble);
-        for (const key of EGG_MODE_FIELDS) patch[key] = eggVars[key];
-      }
-      if (cap.folio && (kind === 'mode' || kind === 'bubble' || kind === 'mix' || kind === 'folioLayout') && PROTOCOL_FIELDS.every(k => slots.has(k))) {
-        const pVars = buildSingleProtocolVars(
-          next.mix || state.mix || defaultMixPref(state.gen),
-          next.bubble,
-          next.mode,
-          next.folioLayout || state.folioLayout || '双格手札',
-          state.gen,
-        );
-        for (const key of Object.keys(pVars)) {
-          if (slots.has(key)) patch[key] = pVars[key];
+      if (st.climax != null && (changed('climax') || ((n.engine === '多格' || p.climax != null) && (changed('count') || changed('mode')))))
+        n.climax = Math.min(n.climax, Math.ceil(n.count / 2));
+      for (const [k, key] of Object.entries(fields)) if (changed(k) && slots.has(key)) patch[key] = n[k];
+      const assign = vars => {
+        for (const [key, val] of Object.entries(vars)) if (slots.has(key)) patch[key] = val;
+      };
+      let mixChanged = false;
+      if (st.mix) {
+        n.mix = { ...st.mix, ...p.mix };
+        if (p.mix || changed('count')) {
+          const vars = buildMixVariablesAndPreview(n.count, n.mix, n.gen).vars;
+          for (const s of ['s','m']) {
+            const touched = p.mix?.[s+'Carriers'] && (reset === s ||
+              Object.keys(p.mix).some(k => k[0] === s && JSON.stringify(n.mix[k]) !== JSON.stringify(st.mix[k])));
+            if (st.custom.includes(s) && reset !== s && (touched || changed('count')))
+              throw new Error(engines[s] + '使用自定义轮换配方，请先检查该组。');
+            if (touched) mixChanged = true;
+            for (const key of mixKeys(s).slice(0, touched ? 3 : changed('count') ? 1 : 0)) patch[key] = vars[key];
+          }
         }
       }
+      if (changed('polaroidStyle') || replaceStyle) {
+        if (st.polaroidCustom && !replaceStyle) throw new Error('请先确认覆盖自定义拍立得款式。');
+        assign(buildPolaroidFlavorVars(n.polaroidStyle));
+      }
+      if (changed('wardrobeMode') || changed('wardrobeGender')) assign(buildWardrobeGlobalVars(n.wardrobeMode, n.wardrobeGender));
+      if (st.eggMode && (changed('bubble') || changed('eggMode'))) assign(buildEggFrontendVars(n.eggMode, n.bubble));
+      if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout')))
+        assign(buildSingleProtocolVars(n.mix, n.bubble, n.mode, n.folioLayout || '双格手札', n.gen));
       const updated = replaceValues(content, slots, patch);
-      const changes = syncContainerGatesFromEntry0(gates, next);
+      const changes = syncContainerGatesFromEntry0(gates, n);
       if (updated !== content) changes.unshift({ item: center, key: 'content', value: updated });
-      return { changes, mix: kind === 'mix' ? next.mix : null };
+      // 预演不修改宿主，不依赖配置中心在数组中的位置。
+      if (changes.length) {
+        const overlay = new Map(changes.map(c => [c.item, { ...c.item, [c.key]: c.value }]));
+        const check = inspect(target.entries.map(e => overlay.get(e) || e), n.mix);
+        if (check.error || check.state.repairs) throw new Error(invalid);
+      }
+      return { changes, mix: mixChanged ? n.mix : null, state: n };
+    }
+
+    function plan(target, { kind, value, scope }) {
+      const s = target.state;
+      if (kind === 'repair') return planBatch(target, {});
+      if (kind === 'mode' && value === '单格_杂志' && s.gen < 5) throw new Error('当前预设不含杂志条目。');
+      if (kind === 'mix' && s.mix && Object.hasOwn(engines,scope)) {
+        const mix = { ...s.mix };
+        changeMix(mix, scope, value, s.gen);
+        return planBatch(target, { mix: Object.fromEntries(Object.entries(mix).filter(([k]) => k[0] === scope)) },
+          { reset: value === 'reset' ? scope : null });
+      }
+      if (kind === 'egg' || kind === 'bubble') value = s[kind] === '开' ? '关' : '开';
+      if (kind === 'polaroid') return planBatch(target, { polaroidStyle: value }, { replaceStyle: s.polaroidCustom });
+      if (!Object.hasOwn(fields,kind) || kind === 'engine') throw new Error(invalid);
+      if (['count','climax','eggCount'].includes(kind)) {
+        if (!Number.isInteger(value)) throw new Error('请输入整数。');
+        value = Math.max(kind === 'climax' ? 0 : 1, Math.min(kind === 'count' ? 30 : kind === 'climax' ? 15 : 5, value));
+      }
+      return planBatch(target, { [kind]: value });
     }
 
     return { MODES, POLAROID_TIERS, FOLIO_LAYOUT_TIERS, EGG_INTERACT_TIERS, EGG_ROTATION_POOL,
@@ -944,5 +1002,5 @@
       buildFolioLayoutTemplates, buildEggFrontendVars, buildSingleProtocolVars,
       enforceTweetDualMixRule, isValidTweetMix,
       defaultMixPref, buildMixVariablesAndPreview, parseGateMeta, effectiveBubble, evalGateMeta,
-      detectContainerGen, syncContainerGatesFromEntry0, inspect, plan };
+      detectContainerGen, syncContainerGatesFromEntry0, inspect, plan, planBatch, fields, normalizePayload, supportsMode, changeMix };
   })();

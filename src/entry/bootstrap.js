@@ -8,6 +8,7 @@
     try { if (typeof OverlayStack !== 'undefined') OverlayStack.clear(); } catch {}
     isDestroyed = true;
     cleanupDirector();
+    DirectorProfiles.cleanup();
     try { lifecycleAbort.abort(); } catch {}
     cancelScriptCheck();
     try { removeAtlasWindowListeners(); } catch {}
@@ -59,6 +60,7 @@
     try { if (typeof moyutaiRecoverCrashGuard === 'function') moyutaiRecoverCrashGuard(); } catch {}
     mountUI();
     bindEvents();
+    DirectorProfiles.onChatChanged(true);
     if (isNativeBuild) mountNativeExtension();
     if (typeof scheduleBootReleaseCheck === 'function') scheduleBootReleaseCheck();
     if (eggCfg.enabled) startEggImageObserver();
@@ -90,9 +92,9 @@
   if (isAtlasCommonJS) {
     module.exports = {
       stAdapter,
-      DirectorDualCore, DirectorControls, DirectorBridge, DirectorHelp, renderDirectorTab, directorEggLinkHtml,
+      DirectorDualCore, DirectorControls, DirectorFeatures, DirectorProfiles, DirectorBridge, DirectorHelp, renderDirectorTab, directorEggLinkHtml,
       Chatu8SnsProtocol, Chatu8SnsStore, Chatu8SnsRuntime, Chatu8FolioRuntime, Chatu8BoundVault,
-      WardrobeCasting, WardrobeUI,
+      CastingMatch, WardrobeCasting, WardrobeUI,
       getLastMutedGreenlightHits: () => lastMutedGreenlightHits,
       getLastDiag: () => lastDiag,
       setRecordPosts: posts => { recordPosts = Uint32Array.from(posts); },
@@ -220,7 +222,7 @@
       scanTextForOutfits,
       getOutfit2Gram: () => outfit2Gram,
       cleanViaChatu8Regex,
-      runSync,
+      runSync, scanWindow,
       scheduleSync,
       installChatu8PreGenGate,
       splitNovelAITextBlock,

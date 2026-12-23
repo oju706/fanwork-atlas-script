@@ -129,9 +129,8 @@
   let selectedWorkTag = ''; // 当前作品库 tab 选中的作品 wtag（空=全部）
   let selectedFranchiseId = ''; // 当前钻取的大系列 ID（空=顶层广场，非空=大系列下属小作品）
   let recordTraits = new Int32Array(0);
+  let castingHair = new Uint16Array(0), castingFlags = new Uint8Array(0);
   let traitsHydrated = false;
-  let traitsHydratePromise = null;
-  let traitsHydrateVer = -1;
 
   let worksViewMode = 'dir'; // 'dir' 作品广场 | 'chars' 钻取角色列表
   let selectedCat = 'all';  // 'all' | 'game' | 'acg' | 'other'

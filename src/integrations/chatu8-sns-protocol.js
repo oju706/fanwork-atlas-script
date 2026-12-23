@@ -91,7 +91,7 @@
       const m = s.match(/scene\s*composition\s*:([^;]+)/i);
       if (!m) return '';
       const core = m[1]
-        .replace(/,?\s*\d{3,4}\s*[xX×]\s*\d{3,4}\s*$/i, '')
+        .replace(/,?\s*\d{3,4}\s*[xX×]\s*\d{3,4}(?:\s*[（(][^）)]*[）)])?\s*$/i, '')
         .replace(/[；：，（）！？《》]/g, ch => LOOSE_FW_MAP[ch] || ch)
         .toLowerCase()
         .replace(/\s+/g, '')
@@ -109,6 +109,11 @@
     function extractLastSizeSegment(sizeRaw) {
       const s = String(sizeRaw || '').trim().replace(/，/g, ',');
       if (!s) return '';
+      const all = [...s.matchAll(/(\d{3,4})\s*[xX×]\s*(\d{3,4})/g)];
+      if (all.length) {
+        const last = all[all.length - 1];
+        return `${last[1]}x${last[2]}`;
+      }
       const parts = s.split(',').map(x => x.trim()).filter(Boolean);
       return parts.length ? parts[parts.length - 1] : '';
     }
@@ -212,20 +217,25 @@
           if (replies.length >= MAX_REPLIES) break;
           const hasFullCols = parts.length >= 7;
           const hasLikesCol = parts.length >= 8;
+          const isLegacyFiveCol = parts.length === 5 &&
+            /^(?:[♡♥❤❤️👍]|赞|likes?)?\s*\d[\d.,]*[万kKmM]?$/i.test(parts[4]) &&
+            parts[3] && !/^(?:-|v|认证)$/i.test(parts[3]);
           const rawText = hasFullCols
             ? parts.slice(6, hasLikesCol ? parts.length - 1 : parts.length).join(' | ')
-            : (parts[parts.length - 1] || '');
+            : isLegacyFiveCol
+              ? parts[3]
+              : (parts[parts.length - 1] || '');
           const text = trimCap(rawText, MAX_TEXT_LEN);
-          if (!text) continue;
+          if (!text || (!hasFullCols && !isLegacyFiveCol && /^(?:[♡♥❤❤️👍]|赞|likes?)?\s*\d[\d.,]*[万kKmM]?$/i.test(text))) continue;
           const name = trimCap(parts[1], MAX_FIELD_LEN) || '吃瓜路人';
           const handle = normalizeHandle(parts[2]);
           if (name === '评论角色名1' && handle === '@评论者ID_1') continue;
-          const rawLikes = hasLikesCol ? parts[parts.length - 1] : '♡ 18';
+          const rawLikes = hasLikesCol ? parts[parts.length - 1] : (isLegacyFiveCol ? parts[4] : '♡ 18');
           const item = {
             name,
             handle,
-            verified: /^v$/i.test(parts[3] || '') || parts[3] === '认证',
-            time: trimCap(parts[4], 40) || '1分钟前',
+            verified: !isLegacyFiveCol && (/^v$/i.test(parts[3] || '') || parts[3] === '认证'),
+            time: !isLegacyFiveCol ? (trimCap(parts[4], 40) || '1分钟前') : '刚刚',
             replyTo: hasFullCols ? normalizeHandle(parts[5]) : (poster?.handle || ''),
             text,
             likesNum: extractLikeInt(rawLikes),
@@ -388,17 +398,13 @@
     }
 
     function isBonusEggTitle(titleStyled) {
-      return /^🎲\s*彩蛋/.test(String(titleStyled || '').trim());
+      return /^[\[【（(]*\s*(?:🎲\s*)?(?:番外)?彩蛋/i.test(String(titleStyled || '').trim());
     }
 
     function extractChatu8ImageBlocks(rawLlmText) {
       if (typeof rawLlmText !== 'string' || !/<(?:sns_replies|folio_note)>/i.test(rawLlmText)) return [];
       const cleaned = stripCommentsAndThinking(rawLlmText);
-      let targetText = cleaned;
-      const containerMatches = [...cleaned.matchAll(/<images\b[^>]*>([\s\S]*?)<\/images>/gi)];
-      if (containerMatches.length > 0) {
-        targetText = containerMatches[containerMatches.length - 1][1];
-      }
+      const targetText = cleaned;
       const autoVelvet = typeof cfg === 'undefined' ? true : (cfg.folioAutoVelvet !== false);
       const blocks = [];
       const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>/gi;

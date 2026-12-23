@@ -358,7 +358,9 @@ const MODULE_MANIFEST = [
   // 4. 导演台与图鉴共用皮肤、悬浮球、主弹窗和导航
   'director/dual-core.js',
   'director/controls.js',
+  'director/features.js',
   'director/bridge.js',
+  'director/profiles.js',
   'director/help-data.js',
   'director/panel.js',
   'director/nai-text.js',
@@ -388,6 +390,7 @@ const MODULE_MANIFEST = [
   'storage/sns-store.js',
   'storage/bound-vault.js',
   'integrations/chatu8-dna.js',
+  'director/casting-match.js',
   'director/wardrobe-casting.js',
   'director/wardrobe-ui.js',
   'integrations/tavern-worldbook.js',

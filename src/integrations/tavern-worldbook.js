@@ -45,7 +45,7 @@
           for (let round = 0; round < 6 && endId >= minStart; round++) {
             const startId = Math.max(minStart, endId - step + 1);
             const batch = await stAdapter.getChatMessages(`${startId}-${endId}`, {
-              role: wantRole,
+              role: includeWardrobeFloors ? 'all' : wantRole,
               hide_state: 'unhidden',
             });
             if (Array.isArray(batch) && batch.length > 0) {
@@ -64,7 +64,7 @@
           }
           msgs = collected;
         } else {
-          msgs = await stAdapter.getChatMessages(-1, { role: wantRole, hide_state: 'unhidden' });
+          msgs = await stAdapter.getChatMessages(-1, { role: includeWardrobeFloors ? 'all' : wantRole, hide_state: 'unhidden' });
         }
 
         if (Array.isArray(msgs) && msgs.length > 0) {
@@ -77,12 +77,11 @@
               skippedGreeting = true;
               continue;
             }
-            if (wantRole === 'assistant' && m.role && m.role !== 'assistant') continue;
-            normalized.push({ id: safeId, role: m.role || 'assistant', text: m.message });
+            if (m.role !== 'system') normalized.push({ id:safeId, role:m.role || 'assistant', text:m.message, swipe_id:m.swipe_id, branch_id:m.branch_id });
           }
           // 强制升序，彻底杜绝倒序返回时 .slice(-depth) 误取最旧楼层（第0/1楼）
           normalized.sort((a, b) => a.id - b.id);
-          const picked = normalized.slice(-scanDepth);
+          const picked = normalized.filter(row => wantRole === 'all' || row.role === 'assistant').slice(-scanDepth);
           const maxPickedId = picked.length > 0 ? picked[picked.length - 1].id : -1;
 
           // 如果 ctx.chat 存在更新的有效楼层而 getChatMessages 返回落后，继续走 ctx.chat 兜底
@@ -92,19 +91,19 @@
               const cm = ctxChat[i];
               if (!cm || cm.is_system || typeof cm.mes !== 'string' || !cm.mes.trim()) continue;
               const crole = cm.is_user ? 'user' : 'assistant';
-              if (wantRole === 'assistant' && crole !== 'assistant') continue;
+              if (wantRole === 'assistant' && crole !== 'assistant' && (!includeWardrobeFloors || i <= normalized.at(-1)?.id)) continue;
               ctxHasNewer = true;
               break;
             }
           }
 
-          if (picked.length > 0 && !ctxHasNewer) {
+          if ((picked.length || includeWardrobeFloors && normalized.length) && !ctxHasNewer) {
             return {
               msgCount: picked.length,
               floorIds: picked.map((m) => m.id),
               totalFloors: lastId >= 0 ? lastId + 1 : picked.length,
               skippedGreeting,
-              floors: picked.map((m) => ({ id: m.id, role: m.role, text: m.text })),
+              floors: picked,
               ...(includeWardrobeFloors ? { wardrobeFloors: normalized.slice(-2) } : {}),
               rawText: picked.map((m) => m.text).join('\n\n'),
               labeledText: picked.map((m) => formatEntry(m.id, m.role, m.text)).join('\n\n'),
@@ -119,8 +118,8 @@
     // 尝试 2：直接从 ctx.chat 末尾倒序扫描最新楼层
     try {
       if (ctxChat && ctxChat.length > 0) {
-        const collected = [];
-        for (let i = ctxChat.length - 1; i >= 0 && collected.length < wantDepth; i--) {
+        const collected = [], wardrobeFloors = [];
+        for (let i = ctxChat.length - 1; i >= 0 && (collected.length < scanDepth || includeWardrobeFloors && wardrobeFloors.length < 2); i--) {
           if (shouldSkipZero && i === 0) {
             skippedGreeting = true;
             continue;
@@ -128,18 +127,19 @@
           const m = ctxChat[i];
           if (!m || m.is_system || typeof m.mes !== 'string' || !m.mes.trim()) continue;
           const role = m.is_user ? 'user' : 'assistant';
+          if (includeWardrobeFloors && wardrobeFloors.length < 2) wardrobeFloors.unshift({ id:i,role,text:m.mes });
           if (wantRole === 'assistant' && role !== 'assistant') continue;
           collected.unshift({ id: i, role, mes: m.mes });
         }
         const picked = collected.slice(-scanDepth);
-        if (picked.length > 0) {
+        if (picked.length > 0 || wardrobeFloors.length) {
           return {
             msgCount: picked.length,
             floorIds: picked.map((m) => m.id),
             totalFloors: ctxChat.length,
             skippedGreeting,
             floors: picked.map((m) => ({ id: m.id, role: m.role, text: m.mes })),
-            ...(includeWardrobeFloors ? { wardrobeFloors: collected.slice(-2) } : {}),
+            ...(includeWardrobeFloors ? { wardrobeFloors } : {}),
             rawText: picked.map((m) => m.mes).join('\n\n'),
             labeledText: picked.map((m) => formatEntry(m.id, m.role, m.mes)).join('\n\n'),
           };

@@ -1,4 +1,10 @@
-  // ==================== 顶部 #fg_scope_bar 胶囊栏、诊断面板与命中/屏蔽胶囊刷新 (ui/panel-status.js) ====================
+  // 快捷卡与完整设置共用同一份展示值，连点时也只替换数字和摘要。
+  function directorStatusText(view) {
+    return { next:'下次生图：'+DirectorFeatures.summary(view),
+      profileName:DirectorProfiles.current(view).name,
+      quickBubble:'文字'+(view.bubble || ''), quickEgg:'彩蛋'+(view.egg || '') };
+  }
+
   function updateCloudResourceCenterUI(modal) {
     if (!modal) return;
     const setRow = (statId, badgeId, statTxt, badgeTxt, badgeCls) => {

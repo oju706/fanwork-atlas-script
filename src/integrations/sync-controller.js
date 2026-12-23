@@ -1,5 +1,23 @@
   // ==================== 主同步编排 runSync 与酒馆事件监听 (integrations/sync-controller.js) ====================
   // -------------------- 主同步流程 --------------------
+  let previousWindow;
+  async function scanWindow(text, { chatKey, floors = [], storyMode, force, ctx, totalFloors } = {}) {
+    const key = JSON.stringify([chatKey,chatSessionEpoch,indexVersion,diyRevision,storyMode,totalFloors,
+      floors.map(row => [row.id,row.role,row.swipe_id ?? ctx?.chat?.[row.id]?.swipe_id,row.branch_id ?? ctx?.chat?.[row.id]?.extra?.branch]),
+      cfg.scanDepth,cfg.scanRole,cfg.skipGreeting,cfg.cleanText,cfg.scopeWorks,cfg.scopeMode,cfg.scopeSingleTrigger,cfg.smartSkinFilter,cfg.blockedIds]);
+    if (!force && previousWindow?.key === key && previousWindow.text === text) {
+      perfStats.windowHits = (perfStats.windowHits || 0) + 1;
+      return previousWindow.hits;
+    }
+    let hits;
+    if (storyMode === 'original') {
+      const custom = [...trackedOverriddenBaseIdxs];
+      for (let idx = baseRecordCount; idx < records.length; idx++) custom.push(idx);
+      hits = custom.length ? scanTextForMatches(text,custom) : [];
+    } else hits = await scanTextForMatchesAsync(text);
+    previousWindow = { key,text,hits };
+    return hits;
+  }
   async function runSync(force = false, reason = '手动扫描') {
     if (syncing) {
       pendingResync = true;
@@ -9,10 +27,6 @@
     }
     const needPauseCleanup = !cfg.enabled && lastSyncedEnabled;
     if (!cfg.enabled && !force && !needPauseCleanup) return;
-    if (records.length === 0 && !force && !needPauseCleanup) {
-      updatePanelUI();
-      return;
-    }
 
     if (force) resetChatu8RegexCircuit();
     syncing = true;
@@ -115,14 +129,16 @@
         cleanLen = scanTarget.length;
         preview = fullLabeled;
 
-        let autoHits = await scanTextForMatchesAsync(scanTarget);
-        if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
-        lastBlockedFloorHits = scanBlockedHitsInText(scanTarget);
+        const version = indexVersion;
+        const storyMode = await WardrobeCasting.loadChatStore(chatKey).then(store => store.storyMode, () => 'fanwork');
+        let autoHits = await scanWindow(scanTarget,{ chatKey,ctx,force,storyMode,floors:payload.floors,totalFloors:payload.totalFloors });
+        if (isDestroyed || myChatEpoch !== chatSessionEpoch || version !== indexVersion) return;
+        lastBlockedFloorHits = storyMode === 'original' ? [] : scanBlockedHitsInText(scanTarget);
         const dnaRecords = WardrobeCasting.readChatu8DnaRecords(ctx);
         // 先过滤再计入 maxEntries。衣柜存储故障时照常写入原有绿灯。
         let boundCanonHits = [];
         try {
-          const filtered = await WardrobeCasting.filterGreenlightHits(chatKey, autoHits, dnaRecords);
+          const filtered = await WardrobeCasting.filterGreenlightHits(chatKey, autoHits, dnaRecords, recentFloors);
           if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
           autoHits = filtered.hits;
           lastMutedGreenlightHits = filtered.mutedHits;
@@ -365,17 +381,7 @@
           scheduleSync(200, '收到AI回复');
         }
         if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
-        if (!events.GENERATION_ENDED && typeof DirectorBridge !== 'undefined') {
-          try { DirectorBridge.rotateEggFrontendIfAuto?.(); } catch {}
-        }
       });
-      if (events.GENERATION_ENDED) {
-        listen(events.GENERATION_ENDED, () => {
-          if (typeof DirectorBridge !== 'undefined') {
-            try { DirectorBridge.rotateEggFrontendIfAuto?.(); } catch {}
-          }
-        });
-      }
       listen(events.MESSAGE_SENT, () => {
         if (cfg.scanRole === 'all') scheduleSync(200, '发送消息');
         if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('发送消息');
@@ -401,6 +407,7 @@
       });
       listen(events.CHAT_CHANGED, () => {
         chatSessionEpoch++;
+        DirectorProfiles.onChatChanged();
         lastSyncSig = '';
         lastMutedGreenlightHits = [];
         WardrobeCasting.onChatChanged().catch(() => {});

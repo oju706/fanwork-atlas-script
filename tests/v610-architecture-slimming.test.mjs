@@ -216,7 +216,7 @@ test('cjs_export_api_surface_compat: 模块化入口与瘦身单文件 dist 产�
   assert.deepEqual(Object.keys(distAtlas).sort(), Object.keys(srcAtlas).sort());
 });
 
-test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v6.0.0 显著瘦身及五项红线源码与运行期守恒', () => {
+test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v6.0.0 显著瘦身及五项红线源码与运行期守恒', context => {
   const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'script-meta.json'), 'utf8'));
   assert.match(meta.version, /^6\.\d+\.\d+$/);
   assert.equal(fs.existsSync(path.join(ROOT, 'src', 'eggs', 'moyutai-style.js')), false);
@@ -236,9 +236,9 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   const dnaChunk = slimJsSafe(source('integrations/chatu8-dna.js'), { compact: true });
   assert.ok(dnaChunk.length && distContent.includes(dnaChunk), '只能扣除实际内联的 DNA 档案读取模块');
   const dnaBytes = Buffer.byteLength(dnaChunk, 'utf8');
-  assert.ok(dnaBytes <= 16 * 1024, 'DNA 档案读取、排序及外貌解析预算 16 KB，实际 ' + dnaBytes);
+  assert.ok(dnaBytes <= 22 * 1024, 'DNA 分人分字段取证及档案解析预算 22 KiB，实际 ' + dnaBytes);
 
-  const wardrobeFiles = ['director/wardrobe-casting.js', 'director/wardrobe-ui.js'];
+  const wardrobeFiles = ['director/casting-match.js', 'director/wardrobe-casting.js', 'director/wardrobe-ui.js'];
   const wardrobeChunks = wardrobeFiles.map(rel => slimJsSafe(source(rel), { compact: true }));
   for (const chunk of wardrobeChunks) assert.ok(chunk.length && distContent.includes(chunk), '只能扣除实际内联的选角与衣柜模块');
   const wardrobeBytes = Buffer.byteLength(wardrobeChunks.join(''), 'utf8');
@@ -276,9 +276,10 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
 
   const distBytes = Buffer.byteLength(distContent, 'utf8');
   const savedBytes = V600_BASELINE_BYTES - (distBytes - dnaBytes - directorBytes - wardrobeBytes - snsBytes - folioBytes - updatesBytes);
-  assert.ok(wardrobeBytes <= 90 * 1024, '独立选角与衣柜引擎+双Tab抽屉UI预算 90 KB，实际 ' + wardrobeBytes);
-  assert.ok(directorBytes <= 196 * 1024, '导演台（含双核 19/20、帮助、通用服装/彩蛋适配、Schema v1 和样式）预算 196 KB，实际 ' + directorBytes);
-  assert.ok(snsBytes <= 70 * 1024, 'SNS+手札协议与存储模块（含整页信笺与番外特典）预算 70 KB，实际 ' + snsBytes);
+  context.diagnostic(Object.entries({ savedBytes,wardrobeBytes,dnaBytes,directorBytes }).map(([name,bytes]) => `${name}=${(bytes/1024).toFixed(2)} KiB`).join(' · '));
+  assert.ok(wardrobeBytes <= 115 * 1024, '独立选角与衣柜引擎+双Tab抽屉UI预算 115 KB，实际 ' + wardrobeBytes);
+  assert.ok(directorBytes <= 240 * 1024, '导演台（含双核 19–21、功能清单、常用方案、帮助、通用适配、Schema v1 和样式）预算 240 KB，实际 ' + directorBytes);
+  assert.ok(snsBytes <= 82 * 1024, 'SNS+手札协议与存储模块（含整页信笺、番外特典与四级回溯防掉卡）预算 82 KB，实际 ' + snsBytes);
   assert.ok(folioBytes <= 72 * 1024, '三页手札 7 皮肤自动吸色融合/整页信笺/历史切图同步 + 极简图文绑定相册预算 72 KB，实际 ' + folioBytes);
   assert.ok(updatesBytes <= 16 * 1024, '更新检查与主动提醒模块预算 16 KB，实际 ' + updatesBytes);
   assert.ok(savedBytes >= 180 * 1024, `原图鉴应较 v6.0.0 至少瘦身 180 KB，实际 ${(savedBytes / 1024).toFixed(1)} KB`);

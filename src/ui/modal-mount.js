@@ -108,10 +108,10 @@
               <span id="fg_kpi_outfits" class="fg-kpi-val">0 / 0</span>
             </button>
           </div>
-          <section class="fg-director" id="fg_status_director_quick" aria-label="正文生图预设快捷卡" hidden></section>
+          <section class="fg-director" id="fg_status_director_quick" aria-label="正文生图预设、常用画面和我的方案" hidden></section>
           <div class="fg-dir-feedback" id="fg_director_quick_feedback" role="status" hidden></div>
           <div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin:-2px 0 6px;">
-            <button id="fg_open_wardrobe_crew" class="fg-btn sm sec" type="button" title="管理当前聊天独立剧组选角、同人本尊指定形态与三套衣柜定妆">🎭 剧组与衣柜</button>
+            <button id="fg_open_wardrobe_crew" class="fg-btn sm sec" type="button" aria-label="角色长相与衣柜">👗 角色长相与衣柜</button>
             <button id="fg_open_bound_album" class="fg-btn sm sec" type="button" title="查看收藏的手札与推文图文卡片（原生相册默认关闭零开销）">📖 藏品相册</button>
           </div>
           <div class="fg-status-workbench">
@@ -427,6 +427,12 @@
                   <option value="light">浅色</option>
                   <option value="dark">深色</option>
                 </select>
+            </div>
+            <div class="fg-pref-row"><strong>扫描开关</strong>
+              <div class="fg-theme-options fg-power-style-opts" role="group" aria-label="顶栏自动扫描开关样式">
+                <button type="button" data-power-style-opt="pill">文字胶囊</button>
+                <button type="button" data-power-style-opt="dot">极简圆点</button>
+              </div>
             </div>
             <button type="button" id="fg_settings_guide" class="fg-row"><span>使用说明</span>${atlasIcon('arrow')}</button>
             <label class="fg-row" for="fg_remember_tab">记住上次页签<input type="checkbox" id="fg_remember_tab" /></label>
@@ -820,6 +826,7 @@
       tabBtn.addEventListener('click', () => {
         const nextTab = tabBtn.getAttribute('data-tab') || 'status';
         const prevTab = activeTab;
+        if (prevTab === 'director' || prevTab === 'status') flushDirectorPending();
         if (activeTab && activeTab !== 'guide' && nextTab === 'guide') lastNonGuideTab = activeTab;
         atlasNav.switchPage(activeTab, nextTab);
         activeTab = nextTab;
@@ -2127,6 +2134,13 @@
     modal.querySelector('#fg_theme_sel').addEventListener('change', (e) => {
       cfg.theme = e.target.value === 'dark' ? 'dark' : 'light'; saveCfg(); updatePanelUI();
     });
+    for (const btn of modal.querySelectorAll('[data-power-style-opt]')) {
+      btn.addEventListener('click', () => {
+        cfg.powerToggleStyle = btn.dataset.powerStyleOpt === 'dot' ? 'dot' : 'pill';
+        saveCfg();
+        updateAtlasAppearance(modal);
+      });
+    }
     modal.querySelector('#fg_font_scale').addEventListener('change', (e) => {
       const raw = e.target.value;
       if (raw === 'auto') {

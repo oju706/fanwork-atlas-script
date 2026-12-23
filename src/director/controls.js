@@ -126,7 +126,7 @@
       for (const item of items) {
         if (!item || seen.has(item)) continue;
         seen.add(item);
-        watched.push({ item, id: item.id, content: item.content, enabled: item.enabled !== false });
+        watched.push({ item, id: item.id, name:item.name, content: item.content, enabled: item.enabled !== false });
       }
       return watched;
     }
@@ -274,7 +274,7 @@
               const entry = map.get(entryId);
               if (!entry || entry === schemaEntry || !isAlwaysEntry(entry)) { ok = false; break; }
               usedIds.add(entryId);
-              resolved.push({ label: optLabel, entryId, entry, enabled: entry.enabled !== false });
+              resolved.push({ label: optLabel, key: typeof opt.key === 'string' ? opt.key : '', entryId, entry, enabled: entry.enabled !== false });
             }
             if (!ok) { skipped++; continue; }
             const active = resolved.filter(o => o.enabled);
@@ -289,6 +289,8 @@
           } else {
             skipped++;
           }
+          const ctrl = controls[controls.length - 1];
+          if (ctrl?.id === id) ctrl.stable = [def.key,def.id].find(k => typeof k === 'string' && k.trim()) || '';
         }
 
         if (!controls.length) {
@@ -296,7 +298,7 @@
         }
 
         const watched = collectWatched(watchedItems);
-        const publicControls = controls.map(toPublicControl);
+        const publicControls = controls.map(c => ({ ...toPublicControl(c), stable: c.stable, entryId: c.entry?.id }));
         return {
           watched,
           controls,
@@ -312,7 +314,7 @@
           },
         };
       },
-      plan: planControls,
+      plan: planControls, planBatch,
     };
 
     // ==================== 第三档：通用预设精简适配 ====================
@@ -577,7 +579,7 @@
           },
         };
       },
-      plan: planControls,
+      plan: planControls, planBatch,
     };
 
     function toPublicControl(c) {
@@ -610,7 +612,7 @@
       if (c.kind === 'exclusive') {
         return {
           id: c.id, kind: 'exclusive', label: c.label, activeEntryId: c.activeEntryId,
-          options: c.options.map(o => ({ label: o.label, entryId: o.entryId, enabled: o.enabled })),
+          options: c.options.map(o => ({ label: o.label, key: o.key, entryId: o.entryId, enabled: o.enabled })),
           isEgg: false,
         };
       }
@@ -740,7 +742,93 @@
       throw new Error('未知预设操作。');
     }
 
-    return {
+    // 序号仅供本轮 DOM 委托。可移植控件按声明键或语义签名寻址。
+    const norm = v => String(v || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+    const signature = c => JSON.stringify([c.kind, c.variable, c.label, c.stable, c.options]);
+    function portable(c) {
+      if (c.kind === 'egg-setup') return null;
+      const schema = c.id.startsWith('schema_');
+      const keys = c.options?.map(o => schema ? o.key || o.entryId : norm(o.label));
+      const pick = c.options?.findIndex(o => o.entryId === c.activeEntryId);
+      const value = c.kind === 'count' ? c.value : c.kind === 'exclusive' ? keys[pick] :
+        c.kind === 'wardrobe' ? [c.mode, ...(c.hasGender ? [c.gender] : [])] :
+          c.kind === 'toggle' && ![c.on,c.off].includes(c.value) ? null : c.enabled;
+      return { kind: c.kind, variable: c.variable || '', label: schema ? '' : norm(c.label),
+        stable: schema ? c.stable || c.entryId || '' : '',
+        options: keys ? keys.slice().sort() : c.kind === 'toggle' ? [c.on,c.off] :
+          c.kind === 'wardrobe' ? [c.hasGender ? 'gender' : 'mode'] : [], value };
+    }
+    function safeControl(c) {
+      if (!c || typeof c !== 'object' || Object.keys(c).some(k => !['kind','variable','label','stable','options','value'].includes(k)) ||
+          !['count','toggle','entry','exclusive','wardrobe'].includes(c.kind) ||
+          ![c.variable,c.label,c.stable].every(x => typeof x === 'string' && (!x || isSafeMacroValue(x))) ||
+          !Array.isArray(c.options) || c.options.length > 6 || !c.options.every(isSafeMacroValue) ||
+          new Set(c.options).size !== c.options.length) return false;
+      const v = c.value, len = c.options.length;
+      if (c.kind === 'count') return !len && !!c.variable && typeof v === 'string' &&
+        /^(?:[1-9]|[12]\d|30)(?:-(?:[1-9]|[12]\d|30))?$/.test(v) &&
+        (!v.includes('-') || +v.split('-')[0] <= +v.split('-')[1]) &&
+        (!EGG_COUNT_VARS.includes(c.variable) || /^[1-5]$/.test(v));
+      if (c.kind === 'exclusive') return len >= 2 && c.options.includes(v);
+      if (c.kind === 'wardrobe') return Array.isArray(v) && len === 1 && ['gender','mode'].includes(c.options[0]) && v.length === (c.options[0] === 'gender' ? 2 : 1) &&
+        DirectorDualCore.WARDROBE_MODE_TIERS.some(t => t.key === v[0]) &&
+        (v.length === 1 || DirectorDualCore.WARDROBE_GENDER_TIERS.some(t => t.key === v[1]));
+      return typeof v === 'boolean' && (c.kind === 'toggle' ? len === 2 && !!c.variable : !len);
+    }
+    function planBatch(target, payload) {
+      const skipped = [], records = [], changes = [], edits = new Map(), desired = payload?.controls;
+      if (!Array.isArray(desired) || !desired.length) throw new Error('没有可安全映射的控件。');
+      const available = target.state.controls.map(portable);
+      const candidates = [];
+      for (const src of desired) {
+        const label = src?.label || src?.variable || src?.stable || '控件';
+        const match = a => a && signature(a) === signature(src);
+        const idx = available.findIndex(match);
+        const c = target.controls[idx], dst = available[idx];
+        if (!safeControl(src) || idx < 0 || available.filter(match).length !== 1 || desired.filter(match).length !== 1 ||
+            (c.kind === 'toggle' && ![c.on,c.off].includes(c.value)) ||
+            (c.kind === 'count' && c.isEggCount && !/^[1-5]$/.test(src.value))) {
+          skipped.push(label + ' 未找到唯一且安全的对应项');
+          continue;
+        }
+        const ops = [];
+        const add = (hit, value) => { if (hit) ops.push({ item: hit.entry, slot: hit.slot, value }); };
+        const v = src.value;
+        if (c.kind === 'count') add(c, v);
+        if (c.kind === 'toggle') add(c, v ? c.on : c.off);
+        if (c.kind === 'entry') add(c, v);
+        if (c.kind === 'exclusive') c.options.forEach(o => add(o, (target.schemaEntry ? o.key || o.entryId : norm(o.label)) === v));
+        if (c.kind === 'wardrobe' && JSON.stringify(v) !== JSON.stringify(dst.value)) {
+          const vars = DirectorDualCore.buildWardrobeGlobalVars(...v);
+          add(c.modeHit, vars.服装演出模式);
+          add(c.genderHit, vars.服装演出适用性别);
+          add(c.ruleHit, vars.服装演出全局专规);
+        }
+        candidates.push({ c, ops, label });
+      }
+      const all = candidates.flatMap(x => x.ops);
+      for (const { c, ops, label } of candidates) {
+        if (ops.some(a => all.some(b => a !== b && a.item === b.item && a.slot?.valStart === b.slot?.valStart))) {
+          skipped.push(label + ' 的写入位置有冲突');
+          continue;
+        }
+        for (const {item, slot, value} of ops) {
+          if (slot) {
+            if (slot.value === value) continue;
+            if (c.kind === 'count') records.push({key:c.origKey, value:c.originalValue});
+            if (!edits.has(item)) edits.set(item, []);
+            edits.get(item).push({ slot, value });
+          } else if ((item.enabled !== false) !== value) changes.push({ item, key:'enabled', value });
+        }
+      }
+      for (const [item, list] of edits) {
+        let value = item.content;
+        for (const e of list.sort((a,b) => b.slot.valStart - a.slot.valStart)) value = replaceMacroSpan(value, e.slot, e.value);
+        changes.push({ item, key:'content', value });
+      }
+      return { changes, skipped, records, matched: desired.length - skipped.length };
+    }
+    return { portable, signature, safeControl, planBatch,
       SCHEMA_KEY,
       MAX_SCHEMA_CONTROLS,
       isSafeMacroValue,

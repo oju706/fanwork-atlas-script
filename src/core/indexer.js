@@ -333,6 +333,45 @@
     mainBigramReleased = false;
   }
 
+  function appendWorkBucket(wb) {
+    let bestCn = '', bestCnt = 0;
+    const aliases = [];
+    for (const [k, cnt] of wb.cnFreq.entries()) {
+      aliases.push(k);
+      if (cnt > bestCnt || (cnt === bestCnt && k.length > bestCn.length)) { bestCn = k; bestCnt = cnt; }
+    }
+    const volList = Array.from(wb.volNames);
+    const prettyWtag = wb.wtag.replace(/_\(series\)$/i, '').replace(/_/g, ' ').replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
+    const wmEntry = packWorkMeta[wb.wtag];
+    let cat = 'acg', sub = '经典 / 综合漫改', year = 0, stdCn = '';
+    if (Array.isArray(wmEntry) && wmEntry.length >= 2) {
+      cat = wmEntry[0] || 'acg'; sub = wmEntry[1] || '经典 / 综合漫改'; year = Number(wmEntry[2]) || 0;
+      if (typeof wmEntry[3] === 'string' && wmEntry[3].trim()) stdCn = wmEntry[3].trim();
+    } else {
+      const vStr = volList.join(' ');
+      if (/特摄怪兽/.test(vStr)) { cat = 'other'; sub = '特摄与怪兽'; }
+      else if (/虚拟主播/.test(vStr)) { cat = 'other'; sub = '虚拟主播 / VTuber'; }
+      else if (/欧美动画影视/.test(vStr)) { cat = 'other'; sub = '欧美动画与影视'; }
+      else if (/视觉小说/.test(vStr)) { cat = 'game'; sub = '视觉小说 / Galgame'; }
+      else if (/主机PC单机|宝可梦|数码宝贝/.test(vStr)) { cat = 'game'; sub = '主机 / PC 单机'; }
+      else if (/二游偶像|碧蓝|明日方舟|御城|千年战争|怪物弹珠|智龙迷城|花骑士|赛马娘|米哈游|蔚蓝档案|Fate/.test(vStr)) { cat = 'game'; sub = '二游 / 手游抽卡'; }
+      else if (/高达/.test(vStr)) { cat = 'acg'; sub = '机甲 / 科幻 / 赛博'; }
+    }
+    const cnLabel = stdCn || bestCn || prettyWtag;
+    const metaRegion = (Array.isArray(wmEntry) && typeof wmEntry[4] === 'string') ? wmEntry[4] : '';
+    const metaFranchise = (Array.isArray(wmEntry) && typeof wmEntry[5] === 'string') ? wmEntry[5] : '';
+    const fi = getFranchiseInfo(wb.wtag, metaFranchise);
+    const obj = {
+      wtag: wb.wtag, cnLabel, origLabel: prettyWtag, cat, sub, year,
+      region: inferWorkRegion(wb.wtag, sub, metaRegion), era: getWorkEra(year),
+      franchiseId: fi ? fi.id : '', franchiseLabel: fi ? fi.label : '',
+      count: wb.indices.length, indices: wb.indices,
+      searchStr: `${cnLabel} ${prettyWtag} ${wb.wtag} ${sub} ${year || ''} ${aliases.slice(0, 6).join(' ')} ${volList.join(' ')}`.toLowerCase(),
+    };
+    workCatalog.push(obj);
+    workByTag.set(wb.wtag, obj);
+  }
+
   function buildIndex(pack, skipDiy = false) {
     const __biT0 = performance.now();
     // 递增索引版本号并先作废旧 Worker，杜绝索引切换期间挂起请求返回旧索引命中
@@ -613,66 +652,7 @@
     workCatalog = [];
     workByTag = new Map();
     for (const wb of workBuckets.values()) {
-      let bestCn = '';
-      let bestCnt = 0;
-      const aliases = [];
-      for (const [k, cnt] of wb.cnFreq.entries()) {
-        aliases.push(k);
-        if (cnt > bestCnt || (cnt === bestCnt && k.length > bestCn.length)) {
-          bestCn = k;
-          bestCnt = cnt;
-        }
-      }
-      const volList = Array.from(wb.volNames);
-      const prettyWtag = wb.wtag
-        .replace(/_\(series\)$/i, '')
-        .replace(/_/g, ' ')
-        .replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
-      const wmEntry = packWorkMeta[wb.wtag];
-      let cat = 'acg';
-      let sub = '经典 / 综合漫改';
-      let year = 0;
-      let stdCn = '';
-      if (Array.isArray(wmEntry) && wmEntry.length >= 2) {
-        cat = wmEntry[0] || 'acg';
-        sub = wmEntry[1] || '经典 / 综合漫改';
-        year = Number(wmEntry[2]) || 0;
-        if (typeof wmEntry[3] === 'string' && wmEntry[3].trim()) {
-          stdCn = wmEntry[3].trim();
-        }
-      } else {
-        const vStr = volList.join(' ');
-        if (/特摄怪兽/.test(vStr)) { cat = 'other'; sub = '特摄与怪兽'; }
-        else if (/虚拟主播/.test(vStr)) { cat = 'other'; sub = '虚拟主播 / VTuber'; }
-        else if (/欧美动画影视/.test(vStr)) { cat = 'other'; sub = '欧美动画与影视'; }
-        else if (/视觉小说/.test(vStr)) { cat = 'game'; sub = '视觉小说 / Galgame'; }
-        else if (/主机PC单机|宝可梦|数码宝贝/.test(vStr)) { cat = 'game'; sub = '主机 / PC 单机'; }
-        else if (/二游偶像|碧蓝|明日方舟|御城|千年战争|怪物弹珠|智龙迷城|花骑士|赛马娘|米哈游|蔚蓝档案|Fate/.test(vStr)) { cat = 'game'; sub = '二游 / 手游抽卡'; }
-        else if (/高达/.test(vStr)) { cat = 'acg'; sub = '机甲 / 科幻 / 赛博'; }
-      }
-      const cnLabel = stdCn || bestCn || prettyWtag;
-      const metaRegion = (Array.isArray(wmEntry) && typeof wmEntry[4] === 'string') ? wmEntry[4] : '';
-      const metaFranchise = (Array.isArray(wmEntry) && typeof wmEntry[5] === 'string') ? wmEntry[5] : '';
-      const region = inferWorkRegion(wb.wtag, sub, metaRegion);
-      const era = getWorkEra(year);
-      const fi = getFranchiseInfo(wb.wtag, metaFranchise);
-      const obj = {
-        wtag: wb.wtag,
-        cnLabel,
-        origLabel: prettyWtag,
-        cat,
-        sub,
-        year,
-        region,
-        era,
-        franchiseId: fi ? fi.id : '',
-        franchiseLabel: fi ? fi.label : '',
-        count: wb.indices.length,
-        indices: wb.indices,
-        searchStr: `${cnLabel} ${prettyWtag} ${wb.wtag} ${sub} ${year || ''} ${aliases.slice(0, 6).join(' ')} ${volList.join(' ')}`.toLowerCase(),
-      };
-      workCatalog.push(obj);
-      workByTag.set(wb.wtag, obj);
+      appendWorkBucket(wb);
     }
     // 自动消歧：若多部不同 wtag 的作品共用同一个简称（如多个奥特曼共用「光之国」、多部迪士尼共用「迪士尼」），自动拼接可读作品原名，彻底杜绝同名迷惑卡片
     const labelFreq = new Map();
@@ -710,6 +690,7 @@
     }
     const __biT3 = performance.now();
     traitsHydrated = (__traitsMissingCnt === 0);
+    CastingMatch.rebuild();
     perfStats.buildIndexMs = Number((__biT3 - __biT0).toFixed(1));
     perfStats.buildPhases = `主循环${(__biT1 - __biT0).toFixed(0)}ms${skipMainBigram ? '(免2-gram)' : ''} + 唯一表${(__biT2 - __biT1).toFixed(0)}ms + 目录${(__biT3 - __biT2).toFixed(0)}ms`;
     try { scanWorkerInitTimer = setTimeout(() => { scanWorkerInitTimer = null; initScanWorker(); }, 150); } catch {}
@@ -758,42 +739,7 @@
     workCatalog = [];
     workByTag = new Map();
     for (const wb of workBuckets.values()) {
-      let bestCn = '', bestCnt = 0;
-      const aliases = [];
-      for (const [k, cnt] of wb.cnFreq.entries()) {
-        aliases.push(k);
-        if (cnt > bestCnt || (cnt === bestCnt && k.length > bestCn.length)) { bestCn = k; bestCnt = cnt; }
-      }
-      const volList = Array.from(wb.volNames);
-      const prettyWtag = wb.wtag.replace(/_\(series\)$/i, '').replace(/_/g, ' ').replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
-      const wmEntry = packWorkMeta[wb.wtag];
-      let cat = 'acg', sub = '经典 / 综合漫改', year = 0, stdCn = '';
-      if (Array.isArray(wmEntry) && wmEntry.length >= 2) {
-        cat = wmEntry[0] || 'acg'; sub = wmEntry[1] || '经典 / 综合漫改'; year = Number(wmEntry[2]) || 0;
-        if (typeof wmEntry[3] === 'string' && wmEntry[3].trim()) stdCn = wmEntry[3].trim();
-      } else {
-        const vStr = volList.join(' ');
-        if (/特摄怪兽/.test(vStr)) { cat = 'other'; sub = '特摄与怪兽'; }
-        else if (/虚拟主播/.test(vStr)) { cat = 'other'; sub = '虚拟主播 / VTuber'; }
-        else if (/欧美动画影视/.test(vStr)) { cat = 'other'; sub = '欧美动画与影视'; }
-        else if (/视觉小说/.test(vStr)) { cat = 'game'; sub = '视觉小说 / Galgame'; }
-        else if (/主机PC单机|宝可梦|数码宝贝/.test(vStr)) { cat = 'game'; sub = '主机 / PC 单机'; }
-        else if (/二游偶像|碧蓝|明日方舟|御城|千年战争|怪物弹珠|智龙迷城|花骑士|赛马娘|米哈游|蔚蓝档案|Fate/.test(vStr)) { cat = 'game'; sub = '二游 / 手游抽卡'; }
-        else if (/高达/.test(vStr)) { cat = 'acg'; sub = '机甲 / 科幻 / 赛博'; }
-      }
-      const cnLabel = stdCn || bestCn || prettyWtag;
-      const metaRegion = (Array.isArray(wmEntry) && typeof wmEntry[4] === 'string') ? wmEntry[4] : '';
-      const metaFranchise = (Array.isArray(wmEntry) && typeof wmEntry[5] === 'string') ? wmEntry[5] : '';
-      const fi = getFranchiseInfo(wb.wtag, metaFranchise);
-      const obj = {
-        wtag: wb.wtag, cnLabel, origLabel: prettyWtag, cat, sub, year,
-        region: inferWorkRegion(wb.wtag, sub, metaRegion), era: getWorkEra(year),
-        franchiseId: fi ? fi.id : '', franchiseLabel: fi ? fi.label : '',
-        count: wb.indices.length, indices: wb.indices,
-        searchStr: `${cnLabel} ${prettyWtag} ${wb.wtag} ${sub} ${year || ''} ${aliases.slice(0, 6).join(' ')} ${volList.join(' ')}`.toLowerCase(),
-      };
-      workCatalog.push(obj);
-      workByTag.set(wb.wtag, obj);
+      appendWorkBucket(wb);
     }
     const labelFreq = new Map();
     for (const w of workCatalog) labelFreq.set(w.cnLabel, (labelFreq.get(w.cnLabel) || 0) + 1);
@@ -861,42 +807,7 @@
     let wbTick = 0;
     for (const wb of workBuckets.values()) {
       if ((++wbTick & 511) === 0 && !(await maybeYield())) return false;
-      let bestCn = '', bestCnt = 0;
-      const aliases = [];
-      for (const [k, cnt] of wb.cnFreq.entries()) {
-        aliases.push(k);
-        if (cnt > bestCnt || (cnt === bestCnt && k.length > bestCn.length)) { bestCn = k; bestCnt = cnt; }
-      }
-      const volList = Array.from(wb.volNames);
-      const prettyWtag = wb.wtag.replace(/_\(series\)$/i, '').replace(/_/g, ' ').replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
-      const wmEntry = packWorkMeta[wb.wtag];
-      let cat = 'acg', sub = '经典 / 综合漫改', year = 0, stdCn = '';
-      if (Array.isArray(wmEntry) && wmEntry.length >= 2) {
-        cat = wmEntry[0] || 'acg'; sub = wmEntry[1] || '经典 / 综合漫改'; year = Number(wmEntry[2]) || 0;
-        if (typeof wmEntry[3] === 'string' && wmEntry[3].trim()) stdCn = wmEntry[3].trim();
-      } else {
-        const vStr = volList.join(' ');
-        if (/特摄怪兽/.test(vStr)) { cat = 'other'; sub = '特摄与怪兽'; }
-        else if (/虚拟主播/.test(vStr)) { cat = 'other'; sub = '虚拟主播 / VTuber'; }
-        else if (/欧美动画影视/.test(vStr)) { cat = 'other'; sub = '欧美动画与影视'; }
-        else if (/视觉小说/.test(vStr)) { cat = 'game'; sub = '视觉小说 / Galgame'; }
-        else if (/主机PC单机|宝可梦|数码宝贝/.test(vStr)) { cat = 'game'; sub = '主机 / PC 单机'; }
-        else if (/二游偶像|碧蓝|明日方舟|御城|千年战争|怪物弹珠|智龙迷城|花骑士|赛马娘|米哈游|蔚蓝档案|Fate/.test(vStr)) { cat = 'game'; sub = '二游 / 手游抽卡'; }
-        else if (/高达/.test(vStr)) { cat = 'acg'; sub = '机甲 / 科幻 / 赛博'; }
-      }
-      const cnLabel = stdCn || bestCn || prettyWtag;
-      const metaRegion = (Array.isArray(wmEntry) && typeof wmEntry[4] === 'string') ? wmEntry[4] : '';
-      const metaFranchise = (Array.isArray(wmEntry) && typeof wmEntry[5] === 'string') ? wmEntry[5] : '';
-      const fi = getFranchiseInfo(wb.wtag, metaFranchise);
-      const obj = {
-        wtag: wb.wtag, cnLabel, origLabel: prettyWtag, cat, sub, year,
-        region: inferWorkRegion(wb.wtag, sub, metaRegion), era: getWorkEra(year),
-        franchiseId: fi ? fi.id : '', franchiseLabel: fi ? fi.label : '',
-        count: wb.indices.length, indices: wb.indices,
-        searchStr: `${cnLabel} ${prettyWtag} ${wb.wtag} ${sub} ${year || ''} ${aliases.slice(0, 6).join(' ')} ${volList.join(' ')}`.toLowerCase(),
-      };
-      workCatalog.push(obj);
-      workByTag.set(wb.wtag, obj);
+      appendWorkBucket(wb);
     }
     if (!(await maybeYield())) return false;
     const labelFreq = new Map();
@@ -922,6 +833,7 @@
     }
     const __biT0 = performance.now();
     const myVer = ++indexVersion;
+    contentCache.clear();
     terminateScanWorker();
     let sliceClock = performance.now(), sliceCount = 1;
     const maybeYield = async () => {
@@ -1029,6 +941,8 @@
     const __biT1 = performance.now();
     if (!(await maybeYield())) return false;
     if (!(await syncUniqueNamesAndWorkCatalogAsync(maybeYield))) return false;
+    traitsHydrated = (__traitsMissingCnt === 0);
+    if (!(await CastingMatch.rebuildAsync(maybeYield))) return false;
     if (selectedWorkTag && !workByTag.has(selectedWorkTag)) { selectedWorkTag = ''; selectedFacetIdx = 0; selectedFacetGroup = 'all'; worksViewMode = 'dir'; charPage = 1; }
     if (Array.isArray(cfg.legacyPinnedIndices) && cfg.legacyPinnedIndices.length > 0 && records.length > 0) {
       const migrated = new Set(cfg.pinnedIds);
@@ -1036,7 +950,6 @@
       cfg.pinnedIds = Array.from(migrated); cfg.legacyPinnedIndices = []; saveCfg();
     }
     const __biT3 = performance.now();
-    traitsHydrated = (__traitsMissingCnt === 0);
     perfStats.buildIndexMs = Number((__biT3 - __biT0).toFixed(1));
     perfStats.buildPhases = `切片×${sliceCount}(主循环${(__biT1 - __biT0).toFixed(0)}ms${skipMainBigram ? '·免2-gram' : ''}·服装懒索引 + 目录${(__biT3 - __biT1).toFixed(0)}ms)`;
     try { scanWorkerInitTimer = setTimeout(() => { scanWorkerInitTimer = null; initScanWorker(); }, 120); } catch {}
@@ -1050,6 +963,7 @@
       return { mode: 'full' };
     }
     const baseRecs = basePack.records;
+    contentCache.clear();
     if (records === baseRecs) records = baseRecs.slice();
     packWorkMeta = { ...basePackWorkMeta };
     const nextOverridden = new Set(), upserts = [];
@@ -1113,69 +1027,17 @@
     searchHaystack = []; searchHaystackBuilt = false; charFoldCacheKey = ''; charFoldCacheGroups = null;
     scopeExtraCacheKey = ''; scopeExtraCacheMap = new Map();
     diyRevision++;
+    taxonomyCompileCache.clear();
     syncUniqueNamesAndWorkCatalog();
+    CastingMatch.rebuild();
     if (!mainBigramReleased) { bigramMap.clear(); shortList = []; ensureMainBigramIndex(); }
     const patched = typeof postWorkerDiyPatch === 'function' ? postWorkerDiyPatch({ baseCount: baseRecordCount, upserts, tailCustom }) : false;
     return { mode: patched ? 'worker-patch' : 'main-only', upserts: upserts.length, tailCustom: tailCustom.length };
   }
 
   async function hydrateTraitsFromChunksIfNeeded() {
-    if (traitsHydrated || !isHotSplitMode || baseRecordCount === 0) return;
-    if (traitsHydratePromise && traitsHydrateVer === indexVersion) { await traitsHydratePromise; return; }
-    const myVer = indexVersion;
-    const run = (async () => {
-      let hadError = false;
-      try {
-        const needChunks = new Map();
-        for (let i = 0; i < baseRecordCount; i++) {
-          if (!recordTraits[i]) {
-            const ref = resolveCharChunkRef(i);
-            let ent = needChunks.get(ref.key);
-            if (!ent) { ent = { base: ref.base, list: [] }; needChunks.set(ref.key, ent); }
-            ent.list.push(i);
-          }
-        }
-        if (needChunks.size === 0) { if (myVer === indexVersion && !isDestroyed) traitsHydrated = true; return; }
-        const db = await openDB();
-        if (!db.objectStoreNames.contains(DB_CHUNK_STORE)) { db.close(); return; }
-        await new Promise((resolve) => {
-          const tx = db.transaction(DB_CHUNK_STORE, 'readonly');
-          const store = tx.objectStore(DB_CHUNK_STORE);
-          let done = 0;
-          const totalReqs = needChunks.size;
-          const step = () => { if (++done >= totalReqs) { db.close(); resolve(); } };
-          for (const [ckey, ent] of needChunks.entries()) {
-            const req = store.get(ckey);
-            req.onsuccess = () => {
-              try {
-                if (myVer === indexVersion && !isDestroyed) {
-                  const arr = req.result ? (typeof req.result === 'string' ? JSON.parse(req.result) : req.result) : null;
-                  if (!Array.isArray(arr)) hadError = true;
-                  else {
-                    for (let k = 0; k < ent.list.length; k++) {
-                      const idx = ent.list[k], txt = arr[idx - ent.base];
-                      if (!recordTraits[idx] && typeof txt === 'string') {
-                        const mask = extractCharTraits(txt);
-                        recordTraits[idx] = mask;
-                        if (Array.isArray(records[idx]) && !(records[idx][9] > 0)) records[idx][9] = mask;
-                      }
-                    }
-                  }
-                }
-              } catch { hadError = true; }
-              step();
-            };
-            req.onerror = () => { hadError = true; step(); };
-          }
-        });
-        if (myVer === indexVersion && !isDestroyed && !hadError) traitsHydrated = true;
-      } catch { hadError = true; } finally {
-        if (traitsHydratePromise === run) { traitsHydratePromise = null; traitsHydrateVer = -1; }
-      }
-    })();
-    traitsHydratePromise = run; traitsHydrateVer = myVer;
-    await run;
-    if (!traitsHydrated && !isDestroyed && myVer !== indexVersion && isHotSplitMode && baseRecordCount > 0) {
-      await hydrateTraitsFromChunksIfNeeded();
-    }
+    if (traitsHydrated || !isHotSplitMode || !baseRecordCount) return;
+    const version = indexVersion;
+    await CastingMatch.hydrate().catch(() => {});
+    if (!isDestroyed && version !== indexVersion) await hydrateTraitsFromChunksIfNeeded();
   }

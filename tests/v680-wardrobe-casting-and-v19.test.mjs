@@ -1,44 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import { setupTestDom } from './helpers/atlas-dom.mjs';
-
-const require = createRequire(import.meta.url);
-const DB = 'ST_Fanwork_Wardrobe_DB';
-const CONFIG = 'st_fanwork_greenlight_cfg_v1';
+import { fixture, fresh, body, pack, memoryDb, saveXml, hit, DB, CONFIG } from './helpers/v690-wardrobe.mjs';
 const BASE_RULE = '【当前全局服装演出：👗 原装剧情服】未在 `<历史前文>` 单独下发【👗衣柜已锁定 / 单人暴改·泳装指令】的角色均按正文与原装设定正常着装；若 `<历史前文>` 下发了某角色的单人衣柜锁定（含无DNA存档的首套原装锁定 `base`）或单人暴改/泳装指令，则对该角色按单人指令执行。';
-
-function fresh() {
-  delete globalThis.__FANWORK_ATLAS_LOCK__;
-  delete require.cache[require.resolve('../src/fanwork-atlas.js')];
-  return require('../src/fanwork-atlas.js');
-}
-
-function fixture(t, options = {}) {
-  const env = setupTestDom();
-  if (options.idb) globalThis.indexedDB = options.idb;
-  env.localMap.set(CONFIG, JSON.stringify({ showToast: false, ...options.config }));
-  const writes = [];
-  const ctx = {
-    chatId: 'A', characterId: 1, characters: [null, { avatar: 'actor.png' }],
-    chat: [{ mes: '开场白' }, { mes: '日常剧情。' }], extensionSettings: {},
-    saveSettingsDebounced() {}, eventSource: { emit() {} },
-  };
-  globalThis.SillyTavern = { getContext: () => ctx };
-  globalThis.createOrReplaceWorldbook = async (name, entries) => { writes.push(entries); };
-  globalThis.getWorldbook = async () => writes.at(-1);
-  const atlas = fresh();
-  const W = atlas.WardrobeCasting;
-  const key = atlas.Chatu8SnsStore.getCurrentChatKey(ctx);
-  t.after(() => {
-    atlas.cleanupUI();
-    delete globalThis.SillyTavern;
-    delete globalThis.createOrReplaceWorldbook;
-    delete globalThis.getWorldbook;
-  });
-  return { atlas, W, key, ctx, writes, env };
-}
 
 function makePreset(core, gen = 19) {
   const mix = core.defaultMixPref(gen);
@@ -77,73 +41,6 @@ function connect(ctx, preset) {
   };
 }
 
-function body(i, gender = '女', hair = 'purple') {
-  return '角色的tag是actor_' + i + '，作品名是work_' + Math.floor(i / 3) + '。\n' +
-    '角色的外貌tag是' + hair + '_hair, blunt_bangs, blue_eyes, cat_ears, halo, horns, tail, wings, glasses, maid_headdress。\n' +
-    '角色的身材tag是petite, mole_under_eye, fang, leotard, red_eyes_cardigan, black_hair_kimono。\n' +
-    '原作的服装tag是kimono, cardigan, swimsuit, armor, helmet, striped_unknown_coat。\n角色性别：' + gender + '。';
-}
-
-function pack(n = 48, cold = false) {
-  return {
-    volumes: ['测试作品'], version: 'wardrobe-test', outfits: [],
-    records: Array.from({ length: n }, (_, i) => {
-      const name = i === 0 ? '小希' : '角色' + i;
-      return [name, [name], [], cold ? '' : body(i), 0, 0, 'actor_' + i, 'work_' + Math.floor(i / 3), 'cid_' + i];
-    }),
-  };
-}
-
-const saveXml = text => '<wardrobe_save>\n' + text + '\n</wardrobe_save>';
-const hit = (idx = 0, name = '小希') => ({ idx, name, cid: 'cid_' + idx, wtag: 'work_' + Math.floor(idx / 3), matchedKeys: [name] });
-
-// 在真的 fetchCharContentsByIndices 路径记录分片内被读取的行。模拟 IDB 的请求、事务完成时机与结构化克隆。
-function memoryDb(cold = []) {
-  const tables = new Map(), reads = [];
-  const contents = new Proxy(cold, { get(target, key) {
-    if (/^\d+$/.test(String(key))) reads.push(Number(key));
-    return target[key];
-  } });
-  return {
-    tables, reads,
-    open(name) {
-      const req = {};
-      queueMicrotask(() => {
-        const upgrading = !tables.has(name);
-        if (upgrading) tables.set(name, new Map());
-        const stores = tables.get(name);
-        req.result = {
-          objectStoreNames: { contains: key => stores.has(key) },
-          createObjectStore(key) { stores.set(key, new Map()); },
-          close() {},
-          transaction() {
-            const tx = { objectStore(key) {
-              const map = stores.get(key);
-              return {
-                get(k) {
-                  const r = {};
-                  queueMicrotask(() => {
-                    r.result = key === 'content_chunks' && k === 'chunk_0' ? contents : structuredClone(map.get(k));
-                    r.onsuccess?.({ target: r });
-                  });
-                  return r;
-                },
-                put(v, k) { map.set(k ?? v.chatKey, structuredClone(v)); },
-                delete(k) { map.delete(k); },
-              };
-            } };
-            queueMicrotask(() => queueMicrotask(() => tx.oncomplete?.()));
-            return tx;
-          },
-        };
-        if (upgrading) req.onupgradeneeded?.({ target: req });
-        req.onsuccess?.({ target: req });
-      });
-      return req;
-    },
-  };
-}
-
 test('双核 19 配置中心、三档 × 三种性别原位往返，17/18 拒绝新指令且原门控不动', t => {
   const { atlas, ctx } = fixture(t);
   const core = atlas.DirectorDualCore, bridge = atlas.DirectorBridge;
@@ -160,8 +57,8 @@ test('双核 19 配置中心、三档 × 三种性别原位往返，17/18 拒绝
   assert.equal(v.repairs, 0);
   assert.deepEqual(v.custom, []);
   assert.ok(core.capabilities(v.gen).wardrobe);
-  assert.deepEqual(core.WARDROBE_MODE_TIERS.map(t => t.key), ['原装', '色气暴改', '泳装']);
-  for (const mode of ['原装', '色气暴改', '泳装']) {
+  assert.deepEqual(core.WARDROBE_MODE_TIERS.map(t => t.key), ['原装', '色气暴改', '直球走光', '泳装']);
+  for (const mode of ['原装', '色气暴改', '直球走光', '泳装']) {
     for (const gender of ['仅女角', '仅男角', '男女全员']) {
       assert.ok(bridge.commit(bridge.capture(), { kind: 'wardrobeMode', value: mode }).ok);
       assert.ok(bridge.applyMutation(bridge.capture(), { kind: 'wardrobeGender', value: gender }).ok);
@@ -172,9 +69,16 @@ test('双核 19 配置中心、三档 × 三种性别原位往返，17/18 拒绝
       const rule = inspected.slots.get('服装演出全局专规').value;
       if (mode === '原装') assert.equal(rule, BASE_RULE);
       else {
-        for (const word of [gender, '🛡️锁原装', '</images>', '#43', '头颈耳腕', '反向添衣']) assert.ok(rule.includes(word));
-        if (mode === '色气暴改') assert.match(rule, /少的更少[\s\S]*男女分流[\s\S]*<uc>[\s\S]*@save\|角色名\|erotic\|/);
-        else assert.match(rule, /_\(swimsuit\)[\s\S]*@save\|角色名\|swimsuit\|/);
+        for (const word of [gender, '</images>', '#43', '头颈耳腕', '反向添衣']) assert.ok(rule.includes(word));
+        if (mode === '色气暴改' || mode === '直球走光') {
+          assert.ok(rule.includes('🛡️锁原装'));
+          assert.match(rule, /少的更少[\s\S]*男女分流[\s\S]*<uc>[\s\S]*@save\|角色名\|erotic\|/);
+        } else {
+          assert.ok(rule.includes('全局泳装对同人本尊与原创全员生效'));
+          assert.doesNotMatch(rule,/适用范围为仅[男女]角/);
+          assert.match(rule,/单人衣柜指令优先.*按剧情正常穿.*豁免/);
+          assert.match(rule, /_\(swimsuit\)[\s\S]*@save\|角色名\|swimsuit\|/);
+        }
       }
     }
   }
@@ -228,33 +132,36 @@ test('热冷分片仅异步读取入选的 10 条正文，trait 回退、全零�
   assert.ok(picks.some(p => p.idx < 30) && picks.some(p => p.idx >= 30));
   for (const p of picks) {
     assert.ok(p.idx < 60);
-    assert.match(p.line, /^#C\d\d \| 0\.8::actor_\d+, work_\d+::, alternate costume, .* \| uc:.* \| 女, purple hair, blunt bangs, blue eyes/);
+    assert.match(p.line, /^#C\d\d \| 0\.8::actor_\d+, work_\d+::, alternate costume, .* \| uc:.* \| 女 · 紫发 · 蓝瞳 · 齐刘海/);
     assert.doesNotMatch(p.line, /kimono|leotard|cardigan|swimsuit|armor|unknown coat|striped/i);
-    assert.ok(p.stripPos.includes('human ears') && p.stripPos.includes('no headwear'));
-    assert.ok(p.stripPos.includes('no wings') && p.stripPos.includes('no halo') && p.stripPos.includes('no eyewear'));
-    assert.ok(p.stripUc.includes('maid') && p.stripUc.includes('tail') && p.stripUc.includes('horns'));
+    assert.ok(p.stripPos.includes('cat ears') && p.stripPos.includes('glasses'));
+    assert.doesNotMatch(p.plan.positive,/human ears|no headwear|no wings|no halo|no eyewear/);
+    assert.ok(!p.stripUc.includes('tail') && !p.stripUc.includes('horns'));
     assert.doesNotMatch(p.description, /ears|horns|halo|wings|tail|maid/);
   }
   assert.deepEqual(await W.sampleCastingCandidates(opts), picks);
   assert.notDeepEqual((await W.sampleCastingCandidates({ ...opts, rerollNonce: 1 })).map(p => p.cid), picks.map(p => p.cid));
   const keep = await W.sampleCastingCandidates({ ...opts, limit: 2, keepSkinTraits: true });
   assert.equal(keep.length, 8);
-  assert.deepEqual(keep[0].stripPos, ['alternate costume']);
+  assert.ok(keep[0].stripPos.includes('alternate costume'));
   assert.deepEqual(keep[0].stripUc, []);
-  assert.match(keep[0].description, /cat ears.*horns.*tail.*wings/);
+  assert.match(keep[0].description, /戴眼镜.*兽耳/);
   atlas.setRecordPosts(Array.from({ length: 90 }, (_, i) => i < 7 ? 300 : 0));
   assert.equal((await W.sampleCastingCandidates({ ...opts, limit: 25 })).length, 12);
   atlas.setRecordPosts(Array.from({ length: 90 }, (_, i) => i < 9 ? 300 : 0));
-  assert.ok((await W.sampleCastingCandidates(opts)).every(p => p.idx < 9));
+  assert.ok((await W.sampleCastingCandidates(opts)).slice(0,9).every(p => p.idx < 9));
+  W.updateConfig({ wardrobeAutoAudition:true });
   const chat = W.createChatStore(key);
   chat.activeCandidateMap.C01 = picks[0].cid;
+  chat.activeCandidateRules.冷分片 = 'C01';
   await W.saveChatStore(chat);
   await W.parseAndApplyWardrobeSave(saveXml('@cast|冷分片|' + picks[0].ctag + ', ' + picks[0].wtag), key);
   assert.equal((await W.loadChatStore(key)).roles.冷分片.castingPrimaryCid, picks[0].cid);
 });
 
-test('三重防撞、二号皮套、跨存档近期演员退让；即时替补严格同发色同性别并保留三套定妆', async t => {
+test('三重防撞、旧副脸不再占位、跨存档近期演员退让；即时替补严格同发色同性别并保留三套定妆', async t => {
   const { atlas, W, key } = fixture(t);
+  W.updateConfig({ wardrobeAutoAudition:true });
   const data = pack(60);
   data.records[10][3] = body(10, '男');
   data.records[11][3] = body(11, '女', 'white');
@@ -268,17 +175,17 @@ test('三重防撞、二号皮套、跨存档近期演员退让；即时替补�
   await W.saveChatStore(s);
   const hits = [hit(12, '本尊甲'), hit(15, '路人')];
   const sets = W.buildCastingExclusionSets(s, hits);
-  assert.deepEqual(sets.usedCids, new Set(['cid_0', 'cid_3', 'cid_8', 'cid_9', 'cid_12', 'cid_15']));
+  assert.deepEqual(sets.usedCids, new Set(['cid_0', 'cid_3', 'cid_9', 'cid_12', 'cid_15']));
   assert.deepEqual(sets.activeCanonWorkTags, new Set(['work_0', 'work_4']));
   assert.ok((await W.sampleCastingCandidates({ chatKey: key, greenlightHits: hits }))
     .every(p => !sets.usedCids.has(p.cid) && !sets.activeCanonWorkTags.has(p.wtag)));
-  assert.deepEqual(await W.evictCollidingOcSkinsWhenCanonArrives(key, 'cid_3'), ['小雪', '小雨']);
+  assert.deepEqual(await W.evictCollidingOcSkinsWhenCanonArrives(key, 'cid_3'), ['小雪']);
   const { roles } = await W.loadChatStore(key);
   const replacement = roles.小雪.castingPrimaryCid;
   assert.ok(replacement && !sets.usedCids.has(replacement));
   assert.equal(roles.小雪.castStatus, 'bound');
-  assert.equal(roles.小雪.castingSecondaryCid, 'cid_8');
-  assert.equal(roles.小雨.castingSecondaryCid, '');
+  assert.equal(roles.小雪.castingSecondaryCid, undefined);
+  assert.equal(roles.小雨.castingSecondaryCid, undefined);
   assert.equal(roles.小雨.castingPrimaryCid, 'cid_9');
   for (const role of [roles.小雪, roles.小雨]) {
     for (const [k, v] of Object.entries(prompts)) assert.equal(role[k], v);
@@ -292,7 +199,7 @@ test('三重防撞、二号皮套、跨存档近期演员退让；即时替补�
   assert.equal(total, 58);
   assert.equal(items.find(i => i.cid === replacement).alreadyBoundBy, '小雪');
   assert.equal(items.find(i => i.cid === 'cid_0').canonInUse, true);
-  assert.equal(items.find(i => i.cid === 'cid_8').alreadyBoundBy, '小雪');
+  assert.equal(items.find(i => i.cid === 'cid_8').alreadyBoundBy, replacement === 'cid_8' ? '小雪' : '');
   const page = await W.queryCastingCatalog({ chatKey: key, workTag: 'work_1', query: 'ACTOR', page: 2, pageSize: 2 });
   assert.equal(page.total, 3);
   assert.equal(page.items[0].cid, 'cid_5');
@@ -328,88 +235,75 @@ test('角色身份标签含官皮变体时仅退出自动试镜；热度达标�
   assert.equal(atlas.scanTextForMatches('小希登场。')[0].cid, 'cid_0');
 });
 
-test('无 DNA 只认结构化对话头、在场窗口两楼；无新人零样本，手动启用和永久毕业均生效', async t => {
+test('无 DNA 两楼独立出场，缺条件不抽，手动不用借脸不被迟到回包覆盖', async t => {
   const { W, atlas, key } = fixture(t);
   atlas.buildIndex(pack());
   assert.equal(W.readChatu8DnaRecords({}), null);
   const daily = '天空下着小雨，小镇的居民安静地走回家。小希说「明天见」。\n【系统提示】：新任务\n【状态栏】：正常\n【天气】：小雨';
   const blank = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: daily });
-  assert.equal(blank.entryText, '');
+  assert.deepEqual(blank.presentNames, ['小希']);
   assert.deepEqual(blank.pendingNames, []);
-  assert.equal(blank.sig, '');
+  assert.doesNotMatch(blank.entryText,/试镜池/);
   const known = W.createChatStore(key);
   known.roles.小希 = W.createRole({ castStatus: 'canon', boundCanonCid: 'cid_0' });
   known.roles.隐士 = W.createRole({ castStatus: 'native_bo', basePrompt: 'old coat' });
   await W.saveChatStore(known);
   const floors = [{ id: 1, text: '隐士在此。{不在场}「好」' }, { id: 2, text: '{春华}(轻声)「早」{小希}「好」' },
     { id: 3, text: '【秋实】：好。{明月}「你好」' }];
-  const payload = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: daily, recentFloors: floors });
-  assert.deepEqual(payload.pendingNames, ['春华', '秋实', '明月']);
-  assert.ok(!payload.presentNames.includes('隐士'));
-  assert.doesNotMatch(payload.entryText, /隐士|old coat|不在场/);
-  assert.match(payload.entryText, /🌟真同人本尊.*1\.0::actor_0, work_0::.*🛡️锁原装/);
-  assert.match(payload.entryText, /📌待锁首套原装.*@need_wardrobe_save=base/);
-  assert.equal(payload.entryText.match(/^#C\d\d /gm).length, 10);
-  const active = (await W.loadChatStore(key)).activeCandidateMap;
-  assert.equal(Object.keys(active).length, 10);
-  assert.ok(Object.values(active).every(id => !['cid_0', 'cid_1', 'cid_2'].includes(id)));
-  const result = await W.parseAndApplyWardrobeSave(saveXml('@cast|春华|C01\n@cast|秋实|none\n@cast|明月|C02'), key);
-  assert.equal(result.events.length, 3);
-  const accepted = await W.loadChatStore(key);
-  assert.equal(accepted.roles.春华.castingPrimaryCid, active.C01);
-  assert.equal(accepted.roles.秋实.castStatus, 'native_bo');
-  assert.equal(accepted.roles.明月.castStatus, 'bound');
-  const after = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, recentFloors: floors });
-  assert.doesNotMatch(after.entryText, /试镜池|#C\d\d /);
-  assert.match(after.entryText, /🎭皮套已锁定.*alternate costume.*no halo/);
-  assert.deepEqual((await W.loadChatStore(key)).activeCandidateMap, {});
-  const manual = await W.loadChatStore(key);
-  manual.manualAuditionArmed = true;
-  await W.saveChatStore(manual);
-  assert.match((await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: daily })).entryText, /试镜池/);
-  await W.parseAndApplyWardrobeSave(saveXml('@cast|李华|none'), key);
-  assert.equal((await W.loadChatStore(key)).manualAuditionArmed, false);
-  assert.doesNotMatch((await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '{李华}「早」' })).entryText, /试镜池/);
+  W.updateConfig({ wardrobeAutoAudition:true });
+  const payload = await W.buildWardrobeRelayPayloadAsync({ chatKey:key,scanText:daily,recentFloors:floors });
+  assert.deepEqual(payload.presentNames,['春华','小希','秋实','明月']);
+  assert.deepEqual(payload.pendingNames,[]);
+  assert.doesNotMatch(payload.entryText,/隐士|old coat|不在场|试镜池|#C\d\d /);
+  assert.match(payload.entryText,/🌟真同人本尊.*1\.0::actor_0, work_0::.*🛡️锁原装/);
+  assert.match(payload.entryText,/📌待锁首套原装.*@need_wardrobe_save=base/);
+  assert.deepEqual((await W.loadChatStore(key)).activeCandidateMap,{});
+  floors[2].text = '{秋实}（紫发少女）「好」';
+  await W.buildWardrobeRelayPayloadAsync({ recentFloors:floors });
+  const snap = W.captureCandidateSnapshot(key);
+  assert.equal(Object.keys(snap.candidates).length,10);
+  assert.ok(Object.values(snap.candidates).every(id => !['cid_0','cid_1','cid_2'].includes(id)));
+  await W.bindRoleSkin('秋实',{ primaryCid:'' });
+  assert.equal((await W.parseAndApplyWardrobeSave(saveXml('@cast|秋实|C01'),key,null,null,snap)).applied,false);
+  assert.doesNotMatch((await W.buildWardrobeRelayPayloadAsync({ recentFloors:floors })).entryText,/试镜池/);
+  assert.equal((await W.loadChatStore(key)).roles.秋实.castReason,'manual_native');
 });
 
-test('多块回传、裸标签反查、换装清脏、同名静音、确认本尊后立即征用并保留衣服', async t => {
+test('多块回传、裸标签限当轮反查、换装清脏、同名静音、确认本尊后立即征用并保留衣服', async t => {
   const { atlas, W, key } = fixture(t);
   atlas.buildIndex(pack());
-  const p = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '【小希】：你好', greenlightHits: [hit()] });
-  assert.match(p.entryText, /🔍同名同人待验身.*女, purple hair.*@canon\|小希\|cid_0/);
+  W.updateConfig({ wardrobeAutoAudition:true });
+  const payload = await W.buildWardrobeRelayPayloadAsync({ chatKey:key,scanText:'【小希】：你好',greenlightHits:[hit()] });
+  assert.match(payload.entryText,/🔍同名同人待验身.*@canon\|小希\|cid_0/);
+  const cast = await W.buildWardrobeRelayPayloadAsync({ scanText:'{小希}(紫发少女)「早」' });
+  assert.match(cast.entryText,/#C02/);
   const active = (await W.loadChatStore(key)).activeCandidateMap;
-  const first = await W.parseAndApplyWardrobeSave('</images>\n<WARDROBE_SAVE>@cast|小希|C01\n@save|小希|base|green coat | belt</WARDROBE_SAVE>' +
-    saveXml('@save|小希|erotic|gold trim\n@save|小希|swimsuit|blue suit\n@cast|老船长|none\n@cast|无效|C99\n@save|无效|bad|wrong'), key);
-  assert.equal(first.applied, true);
-  assert.equal(first.events.length, 5);
-  const s = await W.loadChatStore(key);
-  assert.equal(s.roles.小希.castingPrimaryCid, active.C01);
-  assert.equal(s.mutedGreenlightNames.小希, true);
-  assert.equal(s.roles.小希.basePrompt, 'green coat | belt');
-  assert.equal(s.roles.小希.eroticPrompt, 'gold trim');
-  assert.equal(s.roles.小希.swimsuitPrompt, 'blue suit');
-  assert.equal(s.roles.老船长.castStatus, 'native_bo');
-  assert.equal(s.roles.无效, undefined);
-  const bad = await W.parseAndApplyWardrobeSave(saveXml('@cast|阿甲|C01\n@cast|__proto__|none\n@save|constructor|base|x\n@save|小希|base|green coat | belt'), key);
-  assert.deepEqual(bad, { applied: false, events: [] });
-  assert.equal({}.castStatus, undefined);
-  s.roles.小希.eroticDirty = s.roles.小希.swimsuitDirty = true;
-  await W.saveChatStore(s);
-  const ev = await W.parseAndApplyWardrobeSave(saveXml('@canon|本尊|' + active.C01 +
-    '\n@save|小希|swimsuit|red suit\n@save|小希|erotic|new trim'), key);
-  assert.deepEqual(ev.events[0].evicted, ['小希']);
+  const first = await W.parseAndApplyWardrobeSave('</images>\n<WARDROBE_SAVE>@cast|小希|C02\n@save|小希|base|green coat | belt</WARDROBE_SAVE>' +
+    saveXml('@save|小希|erotic|gold trim\n@save|小希|swimsuit|blue suit\n@cast|无效|C99\n@save|无效|bad|wrong'),key);
+  assert.equal(first.events.length,4);
+  const store = await W.loadChatStore(key);
+  assert.equal(store.roles.小希.castingPrimaryCid,active.C02);
+  assert.equal(store.mutedGreenlightNames.小希,undefined);
+  assert.equal(store.roles.小希.basePrompt,'green coat | belt');
+  assert.equal(store.roles.小希.eroticPrompt,'gold trim');
+  assert.equal(store.roles.小希.swimsuitPrompt,'blue suit');
+  assert.equal(store.roles.无效,undefined);
+  const bad = await W.parseAndApplyWardrobeSave(saveXml('@cast|阿甲|C01\n@cast|__proto__|none\n@save|constructor|base|x\n@save|小希|base|green coat | belt'),key);
+  assert.deepEqual(bad,{ applied:false,events:[] });
+  assert.equal({}.castStatus,undefined);
+  store.roles.小希.eroticDirty = store.roles.小希.swimsuitDirty = true;
+  await W.saveChatStore(store);
+  await W.filterGreenlightHits(key,[hit(atlas.getIdToIdx().get(active.C02),'本尊')]);
+  const result = await W.parseAndApplyWardrobeSave(saveXml('@canon|本尊|'+active.C02+'\n@save|小希|swimsuit|red suit\n@save|小希|erotic|new trim'),key);
+  assert.deepEqual(result.events[0].evicted,['小希']);
   const updated = (await W.loadChatStore(key)).roles;
-  assert.equal(updated.本尊.castStatus, 'canon');
-  assert.notEqual(updated.小希.castingPrimaryCid, active.C01);
-  assert.equal(updated.小希.basePrompt, 'green coat | belt');
-  assert.equal(updated.小希.eroticDirty, false);
-  assert.equal(updated.小希.swimsuitDirty, false);
-  await W.parseAndApplyWardrobeSave(saveXml('@canon|小希|cid_0'), key);
-  assert.equal((await W.loadChatStore(key)).mutedGreenlightNames.小希, undefined);
-  await W.parseAndApplyWardrobeSave(saveXml('@cast|新角色|actor 7, work 2'), 'B');
-  assert.equal((await W.loadChatStore('B')).roles.新角色.castingPrimaryCid, 'cid_7');
+  assert.equal(updated.本尊.castStatus,'canon');
+  assert.notEqual(updated.小希.castingPrimaryCid,active.C02);
+  assert.equal(updated.小希.basePrompt,'green coat | belt');
+  assert.equal(updated.小希.eroticDirty,false);
+  assert.equal(updated.小希.swimsuitDirty,false);
+  assert.equal((await W.parseAndApplyWardrobeSave(saveXml('@cast|新角色|actor 7, work 2'),'B')).applied,false);
 });
-
 test('关闭 SNS 的实际事件总线照收纯衣柜消息，拒绝测试模式、失败回复和跨聊天迟到回复', async t => {
   const { atlas, W, ctx, key } = fixture(t, { config: { enableSnsReplies: false } });
   atlas.buildIndex(pack());
@@ -434,34 +328,36 @@ test('关闭 SNS 的实际事件总线照收纯衣柜消息，拒绝测试模式
   assert.equal(atlas.Chatu8SnsRuntime.getStats().pendingBatches, 0);
 });
 
-test('请求中的 C01 固定使用发出时的候选，忽略思考段示例，绿灯空降立即替换已选演员', async t => {
+test('请求中的 C02 固定使用发出时的候选，忽略思考段示例，绿灯空降立即替换已选演员', async t => {
   const { atlas, W, ctx, key } = fixture(t, { config: { enableSnsReplies: false } });
   atlas.buildIndex(pack());
   atlas.installChatu8PreGenGate();
-  await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '{小千}「你好」' });
+  W.updateConfig({ wardrobeAutoAudition:true });
+  await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '{小千}（紫发少女）「你好」' });
   const original = (await W.loadChatStore(key)).activeCandidateMap;
   ctx.eventSource.emit('ch-llm-image-gen-request', { id: 'in-flight' });
   const latest = await W.loadChatStore(key);
-  latest.activeCandidateMap.C01 = original.C02;
+  assert.equal(latest.roles.小千.castingPrimaryCid, original.C01);
+  latest.activeCandidateMap.C02 = original.C03;
   await W.saveChatStore(latest);
   ctx.eventSource.emit('ch-llm-image-gen-response', {
     id: 'in-flight', success: true, data: { choices: [{ message: {
       reasoning_content: saveXml('@cast|错误|none'),
-      content: '<think>' + saveXml('@cast|示例|none') + '</think></images>' + saveXml('@cast|小千|C01\n@save|小千|base|navy jacket'),
+      content: '<think>' + saveXml('@cast|示例|none') + '</think></images>' + saveXml('@cast|小千|C02\n@save|小千|base|navy jacket'),
     } }] },
   });
   const s = await W.loadChatStore(key);
   assert.deepEqual(Object.keys(s.roles), ['小千']);
-  assert.equal(s.roles.小千.castingPrimaryCid, original.C01);
-  const idx = atlas.getIdToIdx().get(original.C01);
+  assert.equal(s.roles.小千.castingPrimaryCid, original.C02);
+  const idx = atlas.getIdToIdx().get(original.C02);
   const payload = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '小千在场。', greenlightHits: [hit(idx, '本尊甲')] });
   const replacement = (await W.loadChatStore(key)).roles.小千;
-  assert.notEqual(replacement.castingPrimaryCid, original.C01);
+  assert.notEqual(replacement.castingPrimaryCid, original.C02);
   assert.equal(replacement.castStatus, 'bound');
   assert.equal(replacement.basePrompt, 'navy jacket');
   assert.match(payload.entryText, /🎭皮套已锁定.*navy jacket/);
   assert.ok(!payload.entryText.includes('actor_' + idx + ', '));
-  assert.doesNotMatch(payload.entryText, /试镜池/);
+  assert.doesNotMatch((await W.buildWardrobeRelayPayloadAsync({ scanText:'小千在场。' })).entryText,/试镜池/);
 });
 
 test('同步控制器按聊天静音，固定和手标同人优先，绿灯索引和全局屏蔽无变化', async t => {
@@ -518,13 +414,14 @@ test('DNA 按全局、卡和聊天只读合并，性别/发色硬冲突首轮静
   await atlas.runSync(true);
   assert.equal(atlas.getLastMatched().length, 0);
   assert.equal(atlas.getLastMutedGreenlightHits().length, 1);
-  assert.equal((await W.loadChatStore(key)).mutedGreenlightNames.小希, true);
+  assert.ok((await W.loadChatStore(key)).blockedMatches[JSON.stringify(['小希','work_0','cid_0'])]);
+  W.updateConfig({ wardrobeAutoAudition:true });
   ctx.chatId = 'B';
   const p = await W.buildWardrobeRelayPayloadAsync({ scanText: '小希来到庭院。', greenlightHits: [hit()] });
   assert.deepEqual(p.mutedNames, ['小希']);
   assert.deepEqual(p.pendingNames, ['小希']);
-  assert.doesNotMatch(p.entryText, /同名同人待验身|待锁首套原装/);
-  assert.match(p.entryText, /试镜池/);
+  assert.doesNotMatch(p.entryText, /同名同人待验身|试镜池/);
+  assert.match(p.entryText, /待锁首套原装/);
   for (const rec of [{ 性别: '未知' }, { gender: 'female', hairColor: 'purple hair, white hair' }]) {
     assert.equal((await W.filterGreenlightHits('C', [hit()], { 小希: rec })).hits.length, 1);
   }
@@ -620,7 +517,6 @@ test('独立 IDB 按访问顺序保留 60 个存档，跨加载恢复 36 名近�
   atlas.buildIndex(pack(45));
   for (let i = 0; i < 60; i++) {
     const s = W.createChatStore('chat' + i);
-    s.manualAuditionArmed = true;
     s.roles.小希 = W.createRole({ basePrompt: 'look ' + i });
     await W.saveChatStore(s);
   }
@@ -631,7 +527,7 @@ test('独立 IDB 按访问顺序保留 60 个存档，跨加载恢复 36 名近�
   assert.ok(rows.has('chat0') && !rows.has('chat1'));
   assert.ok(![...env.localMap.keys()].some(k => k.includes(DB)));
   for (let i = 0; i < 38; i++) {
-    await W.parseAndApplyWardrobeSave(saveXml('@cast|角色甲|actor_' + i + ',work_' + Math.floor(i / 3)), 'chat' + (i + 2));
+    await W.bindRoleSkin('角色甲',{ primaryCid:'cid_'+i },'chat'+(i+2));
   }
   const lru = await W.getRecentCastLru();
   assert.equal(lru.length, 36);
@@ -650,13 +546,14 @@ test('独立 IDB 按访问顺序保留 60 个存档，跨加载恢复 36 名近�
   assert.equal(picks.filter(p => !lru.includes(p.cid)).length, 6);
 });
 
-test('无 IDB 回退存档可跨实例恢复，禁用自动试镜后只响应手动待选，禁用首套锁定不发 base', async t => {
+test('无 IDB 回退存档可跨实例恢复，禁用自动配脸后仍能手选，禁用首套锁定不发 base', async t => {
   const { atlas, W, key, env } = fixture(t, {
     config: { wardrobeAutoAudition: false, wardrobeLockBaseWhenNoDna: false, wardrobeMinPosts: 666 },
   });
   atlas.buildIndex(pack());
   const daily = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '{小葵}「你好」' });
   assert.deepEqual(W.getConfig(), {
+    wardrobeRange:'balanced',wardrobeCompact:false,wardrobeAutoAuditionPending:false,
     wardrobeAutoAudition: false, wardrobeLockBaseWhenNoDna: false, wardrobeProtectCanonOutfit: true, wardrobeStrictHairEye: true, wardrobeMinPosts: 50,
   });
   assert.throws(() => W.updateConfig({ wardrobeMinPosts: 25 }), /无效/);
@@ -667,17 +564,18 @@ test('无 IDB 回退存档可跨实例恢复，禁用自动试镜后只响应手
   s.roles.小葵 = W.createRole({ genderHint: 'f', hairHint: 'purple' });
   await W.saveChatStore(s);
   const manual = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, greenlightHits: [hit(0, '小葵')] });
-  assert.match(manual.entryText, /纯骨相试镜池/);
+  assert.doesNotMatch(manual.entryText, /纯骨相试镜池/);
+  await W.bindRoleSkin('小葵',{ primaryCid:'cid_1' });
   assert.doesNotMatch(manual.entryText, /need_wardrobe_save=base/);
   assert.ok(env.localMap.has(DB + ':chats:' + key));
   const reloaded = fresh();
   t.after(() => reloaded.cleanupUI());
   const recovered = await reloaded.WardrobeCasting.loadChatStore(key);
-  assert.equal(Object.keys(recovered.activeCandidateMap).length, 10);
+  assert.deepEqual(recovered.activeCandidateMap,{});
   assert.equal(recovered.roles.小葵.genderHint, 'f');
   assert.equal(env.localMap.get(CONFIG).includes('activeCandidateMap'), false);
   await reloaded.WardrobeCasting.parseAndApplyWardrobeSave(saveXml('@cast|小葵|C01'), key);
-  assert.equal((await reloaded.WardrobeCasting.loadChatStore(key)).mutedGreenlightNames.小葵, true);
+  assert.equal((await reloaded.WardrobeCasting.loadChatStore(key)).roles.小葵.castingPrimaryCid,'cid_1');
 });
 
 test('通用/第三方改名预设按特征自动识别服装演出并支持撤销，pri双核全体验20 零修复契约通过', t => {
@@ -901,6 +799,7 @@ test('v6.8.2 中英文 11 色瞳色解析、DNA/正文提取与智能推荐发�
   assert.equal(smart[0].cid, 'cid_eye_0', '性别+发色+红瞳全中候选必须排在智能推荐首位');
 
   // 2) 无 DNA 时直接从正文「{紫月}(银紫长发、红瞳)「你好」」提取中文瞳色并精准置顶
+  W.updateConfig({ wardrobeAutoAudition:true });
   const payload = await W.buildWardrobeRelayPayloadAsync({
     chatKey: key, scanText: '{紫月}(紫发红瞳的少女)「你好」', dnaRecords: null,
   });
@@ -943,6 +842,7 @@ test('多人试镜按角色分配编号，拒绝串号和跨组裸标签，保�
   for (let i = 0; i < 40; i++) data.records[i][3] = body(i, i % 2 ? '男' : '女', i % 2 ? 'blue' : 'purple');
   atlas.buildIndex(data);
   atlas.installChatu8PreGenGate();
+  W.updateConfig({ wardrobeAutoAudition:true });
   const scanText = '{林夏}(紫发少女)「早」{何秋}(蓝发男子)「早」';
   const payload = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText });
   assert.deepEqual(payload.pendingNames, ['林夏', '何秋']);
@@ -957,10 +857,10 @@ test('多人试镜按角色分配编号，拒绝串号和跨组裸标签，保�
   ctx.eventSource.emit('ch-llm-image-gen-request', { id: 'grouped' });
   await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '{新人}「晚安」' });
   ctx.eventSource.emit('ch-llm-image-gen-response', { id: 'grouped', success: true,
-    data: { reply: saveXml('@cast|林夏|' + f[0] + '\n@cast|何秋|' + m[0]) } });
+    data: { reply: saveXml('@cast|林夏|' + f[1] + '\n@cast|何秋|' + m[1]) } });
   const result = await W.loadChatStore();
-  assert.equal(result.roles.林夏.castingPrimaryCid, map[f[0]]);
-  assert.equal(result.roles.何秋.castingPrimaryCid, map[m[0]]);
+  assert.equal(result.roles.林夏.castingPrimaryCid, map[f[1]]);
+  assert.equal(result.roles.何秋.castingPrimaryCid, map[m[1]]);
 });
 
 test('档案库分组与形态顺序、别称及同人标签，空聊天方法回退到卡／群的存档名', async t => {
@@ -988,11 +888,12 @@ test('档案库分组与形态顺序、别称及同人标签，空聊天方法�
   assert.deepEqual(library.localNames, ['远山', '阿明', '白雪·清晨', '白雪', '白雪·封存', '白雪·夜晚', '林夏']);
   assert.equal(library.records.远山.性别, '女');
   const detect = text => W.detectPresentAndNewRoles(W.createChatStore('k'), text, [], [], library.records);
-  assert.deepEqual(detect('【白雪】：早').pendingNames, ['白雪·清晨']);
-  assert.deepEqual(detect('白雪·夜晚走来').pendingNames, ['白雪·夜晚']);
-  assert.deepEqual(detect('【小林】：好。').pendingNames, ['林夏']);
+  assert.deepEqual(detect('【白雪】：早').presentNames, ['白雪·清晨']);
+  assert.deepEqual(detect('白雪·夜晚走来').presentNames, ['白雪·夜晚']);
+  assert.deepEqual(detect('【小林】：好。').presentNames, ['林夏']);
+  assert.deepEqual(detect('【明明】：好。').presentNames, ['阿明']);
   assert.deepEqual(detect('【明明】：好。').pendingNames, []);
-  assert.deepEqual(detect('白雪·封存').pendingNames, []);
+  assert.deepEqual(detect('白雪·封存').presentNames, []);
   assert.equal(atlas.Chatu8SnsStore.getCurrentChatKey(ctx), 'c:1|剧情');
   const group = { ...ctx, groupId: 9, groups: [{ id: 9, name: '剧团', chat_id: '群存档' }] };
   assert.deepEqual(Object.keys(W.readChatu8DnaRecords(group)), ['远山', '安娜', '群角色']);
@@ -1014,6 +915,9 @@ test('剧组刷新重读存储、档案与正文，显示分区和解析结果�
   const crew = env.doc.getElementById('fg_wardrobe_crew_dlg');
   const click = (dlg, btn) => dlg.dispatchEvent({ type: 'click', target: btn, stopPropagation() {} });
   const names = () => crew.querySelectorAll('[data-wd-act]').filter(b => b.dataset.wdAct === 'open-picker').map(b => b.dataset.wdRole);
+  assert.deepEqual(names(), []);
+  click(crew,crew.querySelectorAll('[data-wd-act]').find(btn => btn.dataset.wdAct === 'history'));
+  await new Promise(resolve => setTimeout(resolve,10));
   assert.deepEqual(names(), ['共享', '安宁', '赵云']);
   const stored = JSON.parse(env.localMap.get(DB + ':chats:' + key));
   stored.roles.手加 = W.createRole({ genderHint: '女', hairHint: 'purple' });
@@ -1026,8 +930,8 @@ test('剧组刷新重读存储、档案与正文，显示分区和解析结果�
   click(crew, env.doc.getElementById('fg_wd_refresh'));
   for (let i = 0; i < 50 && !crew.innerHTML.includes('已刷新'); i++) await new Promise(r => setTimeout(r, 10));
   assert.match(crew.innerHTML, /已刷新.*DNA 档案 4 人/);
-  assert.match(crew.innerHTML, /女 · 白\/银\/灰发/);
-  assert.deepEqual(names(), ['共享', '安宁', '方晴', '赵云', '临时', '手加']);
+  assert.match(crew.innerHTML, /女 · 银发/);
+  assert.deepEqual(names(), ['临时','共享', '安宁', '方晴', '赵云', '手加']);
   assert.ok(writes.at(-1).some(e => e.content.includes('临时')));
   await atlas.WardrobeUI.openPickerDrawer('赵云');
   const picker = env.doc.getElementById('fg_wardrobe_picker_dlg');
@@ -1038,7 +942,7 @@ test('剧组刷新重读存储、档案与正文，显示分区和解析结果�
   for (let i = 0; i < 50 && (!ids().length || ids()[0] === old[0]); i++) await new Promise(r => setTimeout(r, 10));
   assert.equal(ids().length, 8);
   assert.ok(ids().every(id => !old.includes(id)));
-  assert.deepEqual(names().slice(0, 4), ['共享', '安宁', '方晴', '赵云']);
+  assert.deepEqual(names().slice(0, 5), ['临时','共享', '安宁', '方晴', '赵云']);
 });
 
 test('新版 DNA 发送选择只替换图鉴项，保留常驻、触发、跟随整书与自定义字段', t => {
@@ -1072,6 +976,7 @@ test('旧档错配保留衣柜并暂停锁定，自动绑定随档案重选，�
   assert.match(old.entryText, /保留原貌/);
   assert.equal((await W.loadChatStore(key)).roles.林夏.basePrompt, 'blue coat');
   store.roles.林夏.skinSource = 'auto';
+  W.updateConfig({wardrobeAutoAudition:true});
   await W.saveChatStore(store);
   const updated = await sync();
   assert.deepEqual(updated.pendingNames, ['林夏']);
@@ -1143,8 +1048,9 @@ test('v6.8.4 严格发瞳一致：同角色档案库发色与瞳色完全相同�
 
   // 5) 手动关闭严格开关后允许放宽到同发色异瞳
   W.updateConfig({ wardrobeStrictHairEye: false });
-  const loosePicks = await W.sampleCastingCandidates({ chatKey: key, seedKey: '白鹭', ...hints });
-  assert.ok(loosePicks.some(p => p.cid === 'cid_blue_eye' || p.cid === 'cid_two_hair'));
+  const loosePicks = await W.recommendFaces({ chatKey:'未占用', seedKey:'白鹭', ...hints });
+  assert.ok(loosePicks.near.some(item => item.cid === 'cid_blue_eye' && item.requiresConfirmation));
+  assert.ok(!loosePicks.near.some(item => item.cid === 'cid_two_hair'));
 
   // 6) 头发长度尽量匹配：同为银发红瞳，长发档案优先把长发候选排最前，同时短发候选仍作为保底留存不空池
   W.updateConfig({ wardrobeStrictHairEye: true });
@@ -1163,7 +1069,7 @@ test('v6.8.4 严格发瞳一致：同角色档案库发色与瞳色完全相同�
   assert.equal(W.resolveRoleHairLength(null, shortDna), 'short');
   const longOrder = await W.sampleCastingCandidates({ chatKey: key, seedKey: '长发测', ...W.getRoleTraitHints(null, longDna), hairLength: W.resolveRoleHairLength(null, longDna) });
   assert.deepEqual(longOrder.slice(0, 2).map(p => p.cid).sort(), ['cid_long_1', 'cid_long_2']);
-  assert.equal(longOrder.length, 4, '头发长度是尽量匹配：长发排最前，其余同发瞳短发保底不丢');
+  assert.equal(longOrder.length, 2, '严格推荐不混入不同发长，需要在近似区确认');
   const shortOrder = await W.sampleCastingCandidates({ chatKey: key, seedKey: '短发测', ...W.getRoleTraitHints(null, shortDna), hairLength: W.resolveRoleHairLength(null, shortDna) });
   assert.deepEqual(shortOrder.slice(0, 2).map(p => p.cid).sort(), ['cid_short_1', 'cid_short_2']);
 });

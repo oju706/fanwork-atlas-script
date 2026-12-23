@@ -221,37 +221,39 @@
       entry.list.push(idx);
     }
     if (missingByChunk.size === 0) return result;
-    try {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(DB_CHUNK_STORE)) { db.close(); return result; }
-      await new Promise((resolve) => {
-        const tx = db.transaction(DB_CHUNK_STORE, 'readonly');
-        const store = tx.objectStore(DB_CHUNK_STORE);
-        let left = missingByChunk.size;
-        const doneOne = () => { if (--left <= 0) { db.close(); resolve(); } };
-        for (const [ckey, entry] of missingByChunk.entries()) {
-          const { base, list } = entry;
-          const req = store.get(ckey);
-          req.onsuccess = () => {
-            try {
-              const raw = req.result;
-              const arr = typeof raw === 'string' ? JSON.parse(raw) : (Array.isArray(raw) ? raw : []);
-              for (let k = 0; k < list.length; k++) {
-                const idx = list[k];
-                const txt = String(arr[idx - base] || '');
-                cachePutContent(idx, txt);
-                result.set(idx, txt);
-              }
-            } catch {}
-            doneOne();
-          };
-          req.onerror = () => doneOne();
-        }
-      });
-    } catch {}
+    const version = indexVersion, revision = diyRevision;
+    await Promise.all([...missingByChunk].map(async ([key, { base, list }]) => {
+      const chunk = await readCharChunk(key);
+      if (!chunk || version !== indexVersion || revision !== diyRevision || isDestroyed) return;
+      for (const idx of list) {
+        const text = String(chunk[idx - base] || '');
+        if (text) cachePutContent(idx, text);
+        result.set(idx, text);
+      }
+    }));
     return result;
   }
 
+  const pendingCharChunks = new Map();
+  function readCharChunk(key) {
+    const token = `${indexVersion}:${dbWriteEpoch}:${key}`;
+    if (!pendingCharChunks.has(token)) {
+      const request = openDB().then(async db => {
+        try {
+          if (!db.objectStoreNames.contains(DB_CHUNK_STORE)) return null;
+          const raw = await new Promise((resolve, reject) => {
+            const query = db.transaction(DB_CHUNK_STORE, 'readonly').objectStore(DB_CHUNK_STORE).get(key);
+            query.onsuccess = () => resolve(query.result);
+            query.onerror = () => reject(query.error);
+          });
+          const chunk = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          return Array.isArray(chunk) ? chunk : null;
+        } finally { db.close(); }
+      }).catch(() => null).finally(() => pendingCharChunks.delete(token));
+      pendingCharChunks.set(token, request);
+    }
+    return pendingCharChunks.get(token);
+  }
   function preserveFullCharRecord(r, txt) {
     const content = String(txt ?? (r && r[3]) ?? '');
     const ctag = (r && typeof r[6] === 'string' && r[6]) ? r[6] : extractCtag(content);
@@ -561,7 +563,8 @@
         const ctag = (typeof r[6] === 'string' && r[6]) ? r[6] : extractCtag(content);
         const wtag = (typeof r[7] === 'string' && r[7]) ? r[7] : extractWorkTag(content, (vols && vols[r[5] || 0]) || '');
         const traits = (typeof r[9] === 'number' && r[9] > 0) ? r[9] : extractCharTraits(content);
-        hotShard[i] = [r[0], r[1], r[2], '', r[4] || 0, r[5] || 0, ctag, wtag, r[8] || '', traits];
+        hotShard[i] = [r[0], r[1], r[2], '', r[4] || 0, r[5] || 0, ctag, wtag, r[8] || '', traits, CastingMatch.encode(content)];
+        if ((i & 63) === 63) await yieldIdbPrepSliceIfNeeded(prepClock, 6);
       }
       chunks.push([`chunk_${gen}_${Math.floor(base / CHUNK_SIZE)}`, slice]);
       if (n >= 4000) {
@@ -766,6 +769,7 @@
     const n = rawRecs.length;
     const hotRecords = new Array(n);
     const chunks = [];
+    const castClock = { t:performance.now() };
     for (let base = 0; base < n; base += CHUNK_SIZE) {
       const end = Math.min(n, base + CHUNK_SIZE);
       const slice = new Array(end - base);
@@ -776,7 +780,8 @@
         const ctag = (typeof r[6] === 'string' && r[6]) ? r[6] : extractCtag(content);
         const wtag = (typeof r[7] === 'string' && r[7]) ? r[7] : extractWorkTag(content, vols[r[5] || 0] || '');
         const traits = (typeof r[9] === 'number' && r[9] > 0) ? r[9] : extractCharTraits(content);
-        hotRecords[i] = [r[0], r[1], r[2], '', r[4] || 0, r[5] || 0, ctag, wtag, r[8] || '', traits];
+        hotRecords[i] = [r[0], r[1], r[2], '', r[4] || 0, r[5] || 0, ctag, wtag, r[8] || '', traits, CastingMatch.encode(content)];
+        if ((i & 63) === 63) await yieldIdbPrepSliceIfNeeded(castClock, 6);
       }
       chunks.push([`chunk_${Math.floor(base / CHUNK_SIZE)}`, slice]);
     }
@@ -965,7 +970,7 @@
                       const traits = (typeof records[i][9] === 'number' && records[i][9] > 0)
                         ? records[i][9]
                         : (recordTraits[i] || extractCharTraits(records[i][3]));
-                      records[i] = [records[i][0], records[i][1], records[i][2], '', records[i][4] || 0, records[i][5] || 0, ctag, wtag, records[i][8] || '', traits];
+                      records[i] = [records[i][0], records[i][1], records[i][2], '', records[i][4] || 0, records[i][5] || 0, ctag, wtag, records[i][8] || '', traits, CastingMatch.encode(records[i][3])];
                     }
                   }
                   isHotSplitMode = true;
