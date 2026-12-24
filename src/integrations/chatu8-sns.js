@@ -928,7 +928,7 @@
       if (!reqId) return;
       pruneStaleBatches();
       const chatKey = Chatu8SnsStore.getCurrentChatKey();
-      const snapshot = WardrobeCasting.captureCandidateSnapshot?.(chatKey) || null;
+      const snapshot = WardrobeCasting.captureCandidateSnapshot?.(chatKey, payload) || null;
       reqMetaMap.set(String(reqId), {
         chatKey,
         chatEpoch: chatSessionEpoch,
@@ -970,7 +970,7 @@
           consumedWardrobeReqs.delete(first);
         }
         wardrobeSave = WardrobeCasting.parseAndApplyWardrobeSave(
-          answer, chatKey, reqMeta?.candidates, reqMeta?.candidateRules, reqMeta?.snapshot
+          answer, chatKey, reqMeta?.candidates, reqMeta?.candidateRules, reqMeta?.snapshot, payload
         ).catch(() => null);
       }
       // 优先使用不含 reasoning_content 的可见/ToolCall 解包正文提取推文与手札，防思考段示例串台或 JSON 转义换行丢评论

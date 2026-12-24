@@ -234,7 +234,8 @@
         if (adapter === 'dual-core') {
           if (!D.supportsMode(payload.mode,v.gen)) fail('当前版本没有主画面模式');
           for (const k of Object.keys(payload)) {
-            if (v[k === 'eggAutoRotate' ? 'eggMode' : k] == null || (k === 'polaroidStyle' && v.polaroidCustom)) {
+            if (v[k === 'eggAutoRotate' ? 'eggMode' : k] == null || (k === 'polaroidStyle' && v.polaroidCustom) ||
+                (k === 'wardrobeMode' && payload[k] === '内衣走光' && v.gen < 22)) {
               skipped.push(F.label(k)+(v.polaroidCustom && k === 'polaroidStyle'?'为作者自定义':'不支持'));
               delete payload[k];
             }

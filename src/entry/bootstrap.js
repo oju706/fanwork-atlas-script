@@ -66,6 +66,7 @@
     if (typeof scheduleBootReleaseCheck === 'function') scheduleBootReleaseCheck();
     if (eggCfg.enabled) startEggImageObserver();
     try { if (typeof startChatu8BilingualObserver === 'function') startChatu8BilingualObserver(); } catch {}
+    try { if (typeof WardrobeDnaBridge !== 'undefined') WardrobeDnaBridge.getDnaApi(); } catch {}
     try { if (typeof Chatu8SnsRuntime !== 'undefined' && cfg.enableSnsReplies !== false) Chatu8SnsRuntime.start(); } catch {}
     try {
       const __idbT0 = performance.now();
@@ -95,7 +96,7 @@
       stAdapter,
       DirectorDualCore, DirectorControls, DirectorFeatures, DirectorProfiles, DirectorBridge, DirectorHelp, renderDirectorTab, directorEggLinkHtml,
       Chatu8SnsProtocol, Chatu8SnsStore, Chatu8SnsRuntime, Chatu8FolioRuntime, Chatu8BoundVault,
-      CastingMatch, WardrobeCasting, WardrobeUI, resolveEffectiveFontScale,
+      CastingMatch, WardrobeThemes, WardrobeSnapshots, WardrobeDnaBridge, WardrobeCasting, WardrobeUI, resolveEffectiveFontScale,
       getLastMutedGreenlightHits: () => lastMutedGreenlightHits,
       getLastDiag: () => lastDiag,
       setRecordPosts: posts => { recordPosts = Uint32Array.from(posts); },

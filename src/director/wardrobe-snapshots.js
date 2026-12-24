@@ -1,0 +1,219 @@
+  // ==================== 7 部位素体、多衣架 3 段存储与 40 楼三态快照引擎 (director/wardrobe-snapshots.js) ====================
+  const WardrobeSnapshots = (() => {
+    const HANGER_LIMIT = 28, FLOOR_SNAPSHOT_LIMIT = 40;
+    const PROTECTED_HANGERS = new Set(['base', 'lingerie_peek', 'erotic']);
+    const LOOK_NOISE_RE = /\b(?:oval face|small nose|full lips|silky hair)\b/gi;
+    const CAMERA_NOISE_RE = /\b(?:close[- ]up|extreme close[- ]up|medium shot|cowboy shot|full shot|wide shot|long shot|establishing shot|from above|from below|from behind|from side|high angle|low angle|slight high angle|slight low angle|dutch angle|pov|first-person view|depth of field|bokeh|portrait|upper body|lower body|full body|head out of frame|cropped)\b/gi;
+
+    function fnv1aHex8(text) {
+      let h = 0x811c9dc5;
+      const s = String(text || '');
+      for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+      return (h >>> 0).toString(16).padStart(8, '0');
+    }
+
+    function cleanLookAtom(raw) {
+      const c = String(raw || '').replace(/[{}｛｝\r\n]+/g, ' ').replace(LOOK_NOISE_RE, ' ')
+        .replace(/\s*,\s*(?:,|\s)*/g, ', ').replace(/^[\s,;；]+|[\s,;；]+$/g, '').replace(/\s+/g, ' ').trim();
+      return /^(?:none|null|无|-)$/i.test(c) ? '' : c;
+    }
+
+    function parseSevenPartLook(raw, floorId = 0, source = 'auto_grounded') {
+      if (!raw) return null;
+      if (typeof raw === 'object' && !Array.isArray(raw)) {
+        const legacyBody = raw.body && !raw.upperBody ? cleanLookAtom(raw.body) : '';
+        const lp = {
+          hairColor: cleanLookAtom(raw.hairColor), hairStyle: cleanLookAtom(raw.hairStyle),
+          eyes: cleanLookAtom(raw.eyes), faceBone: cleanLookAtom(raw.faceBone), faceMarks: cleanLookAtom(raw.faceMarks),
+          upperBody: cleanLookAtom(raw.upperBody || legacyBody),
+          lowerBody: raw.body && !raw.upperBody ? '' : cleanLookAtom(raw.lowerBody),
+          source: String(raw.source || source || 'auto_grounded'),
+          updatedFloorId: Number.isInteger(raw.updatedFloorId) ? raw.updatedFloorId : (Number.isInteger(floorId) ? floorId : 0),
+        };
+        return (lp.hairColor || lp.upperBody || lp.hairStyle || lp.eyes) ? lp : null;
+      }
+      const segs = String(raw).split(/[;；]/);
+      if (segs.length < 6) return null;
+      const [hairColor, hairStyle, eyes, faceBone, faceMarks, upperBody] = segs.slice(0, 6).map(cleanLookAtom);
+      const lowerBody = segs.length >= 7 ? cleanLookAtom(segs.slice(6).join(', ')) : '';
+      if (!hairColor || !upperBody) return null;
+      return { hairColor, hairStyle, eyes, faceBone, faceMarks, upperBody, lowerBody, source, updatedFloorId: Number.isInteger(floorId) && floorId >= 0 ? floorId : 0 };
+    }
+
+    function parseThreePartOutfit(raw, meta = {}) {
+      if (!raw) return null;
+      if (typeof raw === 'object' && !Array.isArray(raw)) {
+        const cl = v => String(v || '').replace(/[\r\n]+/g, ' ').trim();
+        const upper = cl(raw.upper), lower = cl(raw.lower), details = cl(raw.details);
+        if (!upper && !lower && !details && !raw.dirty) return null;
+        return {
+          upper, lower, details,
+          ...(raw.dnaHash || meta.dnaHash ? { dnaHash: String(raw.dnaHash || meta.dnaHash) } : {}),
+          dirty: Boolean(raw.dirty ?? meta.dirty),
+          usedAt: Number(raw.usedAt || meta.usedAt || Date.now()),
+        };
+      }
+      const s = String(raw).replace(/[\r\n]+/g, ' ').trim();
+      if (!s) return null;
+      const segs = s.split(/\s*[;；]\s*/);
+      return {
+        upper: (segs[0] || '').trim(),
+        lower: (segs[1] || '').trim(),
+        details: segs.length > 2 ? segs.slice(2).join(', ').trim() : '',
+        ...(meta.dnaHash ? { dnaHash: String(meta.dnaHash) } : {}),
+        dirty: Boolean(meta.dirty),
+        usedAt: Number(meta.usedAt || Date.now()),
+      };
+    }
+
+    function formatThreePartOutfit(hanger) {
+      if (!hanger || typeof hanger !== 'object') return '';
+      const { upper = '', lower = '', details = '' } = hanger;
+      if (!lower && !details) return String(upper || '').trim();
+      return [upper, lower, details].map(x => String(x || '').trim()).join('; ').replace(/(?:;\s*)+$/, '').trim();
+    }
+
+    function computeLocalBaseHash(base) {
+      return base && (base.upper || base.lower || base.details)
+        ? fnv1aHex8(JSON.stringify([base.upper || '', base.lower || '', base.details || ''])) : '';
+    }
+
+    function pruneRoleHangers(hangers = {}, activeKey = '') {
+      const out = {};
+      for (const [rk, val] of Object.entries(hangers || {})) {
+        const k = WardrobeThemes.normalizeHangerKey(rk);
+        const p = k && val && parseThreePartOutfit(val);
+        if (p) out[k] = p;
+      }
+      const keys = Object.keys(out);
+      if (keys.length <= HANGER_LIMIT) return out;
+      const act = WardrobeThemes.normalizeHangerKey(activeKey);
+      const evict = keys.filter(k => !PROTECTED_HANGERS.has(k) && k !== act).sort((a, b) => (out[a].usedAt || 0) - (out[b].usedAt || 0));
+      while (Object.keys(out).length > HANGER_LIMIT && evict.length) delete out[evict.shift()];
+      return out;
+    }
+
+    function syncLegacyPromptsFromHangers(role) {
+      if (!role || typeof role !== 'object') return role;
+      const h = role.hangers || {};
+      if (h.base) { role.basePrompt = formatThreePartOutfit(h.base); role.baseDirty = Boolean(h.base.dirty); }
+      if (h.erotic) {
+        role.eroticPrompt = formatThreePartOutfit(h.erotic);
+        role.eroticDirty = Boolean(h.erotic.dirty);
+        if (h.erotic.dnaHash) role.eroticBaseHash = h.erotic.dnaHash;
+      }
+      if (h['theme:swimsuit']) {
+        role.swimsuitPrompt = formatThreePartOutfit(h['theme:swimsuit']);
+        role.swimsuitDirty = Boolean(h['theme:swimsuit'].dirty);
+      }
+      return role;
+    }
+
+    function migrateLegacyRole(role = {}) {
+      const hangers = {};
+      for (const [k, v] of Object.entries(role.hangers || {})) {
+        const nk = WardrobeThemes.normalizeHangerKey(k);
+        const p = nk && parseThreePartOutfit(v);
+        if (p) hangers[nk] = p;
+      }
+      // 当调用方传入覆盖式的 basePrompt / eroticPrompt / swimsuitPrompt 时优先同步进对应衣架
+      for (const [hk, pf, df, hf] of [['base', 'basePrompt', 'baseDirty', ''], ['erotic', 'eroticPrompt', 'eroticDirty', 'eroticBaseHash'], ['theme:swimsuit', 'swimsuitPrompt', 'swimsuitDirty', '']]) {
+        const pv = role[pf];
+        if (pv && (!hangers[hk] || (!role._v692Migrated && formatThreePartOutfit(hangers[hk]) !== pv))) {
+          const p = parseThreePartOutfit(pv, { dirty: role[df], dnaHash: hf ? role[hf] : undefined });
+          if (p) hangers[hk] = p;
+        }
+      }
+      role.hangers = pruneRoleHangers(hangers, role.outfitOverride);
+      role.lookParts = role.lookParts ? parseSevenPartLook(role.lookParts, role.lookParts.updatedFloorId || 0, role.lookParts.source || 'auto_grounded') : null;
+      role.keepOcEyes = role.keepOcEyes === true;
+      role.keepOcHairStyle = role.keepOcHairStyle === true;
+      role.keepOcHairColor = role.keepOcHairColor === true;
+      role.storyDnaHash = String(role.storyDnaHash || role.eroticBaseHash || computeLocalBaseHash(role.hangers.base) || '');
+      role.lastPropPrompt = typeof role.lastPropPrompt === 'string' ? role.lastPropPrompt : '';
+      role.lastPropFloorId = Number.isInteger(role.lastPropFloorId) ? role.lastPropFloorId : -1;
+      role._v692Migrated = true;
+      return syncLegacyPromptsFromHangers(role);
+    }
+
+    function trimEnglishWords(text, maxWords) {
+      const c = String(text || '').replace(/[\r\n|<>]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!c) return '';
+      const w = c.split(/\s+/);
+      return (w.length <= maxWords ? c : w.slice(0, maxWords).join(' ')).replace(/[,;；]+$/, '').trim();
+    }
+
+    function cleanPropPrompt(raw) {
+      const s = String(raw || '').trim();
+      return (!s || /^(?:none|null|无|-)$/i.test(s)) ? 'none' : (trimEnglishWords(s, 15) || 'none');
+    }
+
+    function cleanScenePrompt(raw) {
+      const s = String(raw || '').replace(CAMERA_NOISE_RE, ' ').replace(/\s*,\s*(?:,|\s)*/g, ', ').replace(/^[\s,;；]+|[\s,;；]+$/g, '').replace(/\s+/g, ' ').trim();
+      return (!s || /^(?:none|null|无|-)$/i.test(s)) ? '' : trimEnglishWords(s, 20);
+    }
+
+    function normalizeFloorSnapshots(raw = {}) {
+      const out = {};
+      if (!raw || typeof raw !== 'object') return out;
+      for (const [fid, snap] of Object.entries(raw).filter(([k, v]) => /^\d+$/.test(k) && v && typeof v === 'object').sort((a, b) => Number(a[0]) - Number(b[0])).slice(-FLOOR_SNAPSHOT_LIMIT)) {
+        const roles = {};
+        for (const [rName, rSnap] of Object.entries(snap.roles || {})) {
+          if (!rSnap || typeof rSnap !== 'object') continue;
+          const outfit = parseThreePartOutfit(rSnap.outfit);
+          roles[rName] = {
+            hangerKey: WardrobeThemes.normalizeHangerKey(rSnap.hangerKey || 'base') || 'base',
+            ...(outfit ? { outfit: { upper: outfit.upper, lower: outfit.lower, details: outfit.details } } : {}),
+            propPrompt: typeof rSnap.propPrompt === 'string' ? rSnap.propPrompt : 'none',
+          };
+        }
+        out[fid] = { ts: Number(snap.ts || Date.now()), scene: String(snap.scene || ''), activeDnaForms: { ...(snap.activeDnaForms || {}) }, roles };
+      }
+      return out;
+    }
+
+    function findNearestSnapshotAtOrBefore(snaps, targetFloorId) {
+      if (!snaps || !Number.isInteger(targetFloorId) || targetFloorId < 0) return null;
+      if (snaps[String(targetFloorId)]) return { floorId: targetFloorId, exact: true, snapshot: snaps[String(targetFloorId)] };
+      let best = -1;
+      for (const k of Object.keys(snaps)) { const n = Number(k); if (Number.isInteger(n) && n <= targetFloorId && n > best) best = n; }
+      return best >= 0 ? { floorId: best, exact: false, snapshot: snaps[String(best)] } : null;
+    }
+
+    function buildStandaloneLookPrompt(role, hasLockedSkin = false) {
+      const lp = role?.lookParts;
+      if (!lp) return '';
+      const cl = s => String(s || '').replace(/[{};；\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!hasLockedSkin) return [lp.hairColor, lp.hairStyle, lp.eyes, lp.faceBone, lp.faceMarks, lp.upperBody, lp.lowerBody].map(cl).filter(Boolean).join(', ');
+      const kept = [];
+      if (role.keepOcHairColor && lp.hairColor) kept.push(`1.2::${cl(lp.hairColor)}::`);
+      if (role.keepOcHairStyle && lp.hairStyle) kept.push(cl(lp.hairStyle));
+      if (role.keepOcEyes && lp.eyes) kept.push(`1.2::${cl(lp.eyes)}::`);
+      for (const p of [lp.faceMarks, lp.upperBody, lp.lowerBody]) if (p) kept.push(cl(p));
+      return kept.filter(Boolean).join(', ');
+    }
+
+    function resolveCarryOverProp(role, targetFloorId, latestSceneFloorId) {
+      if (!role?.lastPropPrompt || role.lastPropPrompt === 'none') return '';
+      if (!Number.isInteger(targetFloorId) || targetFloorId < 0) return role.lastPropPrompt;
+      const pf = role.lastPropFloorId;
+      if (!Number.isInteger(pf) || pf < 0) return '';
+      if (pf === targetFloorId || (pf < targetFloorId && (targetFloorId - pf <= 2 || pf === latestSceneFloorId))) return role.lastPropPrompt;
+      return '';
+    }
+
+    function detectLatestAiFloorId(ctx = stAdapter.getContext()) {
+      const chat = ctx?.chat;
+      if (!Array.isArray(chat) || !chat.length) return 0;
+      for (let i = chat.length - 1; i >= 0; i--) if (chat[i] && !chat[i].is_system && !chat[i].is_user) return i;
+      return chat.length - 1;
+    }
+
+    return {
+      HANGER_LIMIT, FLOOR_SNAPSHOT_LIMIT, PROTECTED_HANGERS, CAMERA_NOISE_RE,
+      fnv1aHex8, cleanLookAtom, parseSevenPartLook, parseThreePartOutfit, formatThreePartOutfit,
+      computeLocalBaseHash, pruneRoleHangers, syncLegacyPromptsFromHangers, migrateLegacyRole,
+      cleanPropPrompt, cleanScenePrompt, normalizeFloorSnapshots, findNearestSnapshotAtOrBefore,
+      buildStandaloneLookPrompt, resolveCarryOverProp, detectLatestAiFloorId,
+    };
+  })();

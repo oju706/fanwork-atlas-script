@@ -103,7 +103,7 @@
       </section>`;
     }
     const tierButtons = (kind,items) => `<div class="fg-dir-pol-tiers">${items.map(t =>
-      button(kind,t.key,t.key === '浓Emo贴纸'?'浓贴纸':t.label)).join('')}</div>`;
+      button(kind,t.key,t.key === '浓Emo贴纸'?'浓贴纸':t.label,t.minGen ? 'data-dir-cap="wardrobePeek"' : '')).join('')}</div>`;
     const details = {
       mix:mixDrawer('s')+mixDrawer('m'),
       polaroidStyle:`<div class="fg-dir-demo">排版示意 <b>白边照片<br>手写字 ♡</b><b>纯净白框<br>无字</b></div>

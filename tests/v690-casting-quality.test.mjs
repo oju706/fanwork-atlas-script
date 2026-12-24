@@ -165,7 +165,7 @@ test('差分保护猫耳眼镜，压冲突发型和发长；换衣身份、预�
   const skin = (await W.readSkins([0])).get(0);
   const hints = { ...target,hairLength:'short',hairStyle:engine.STYLE.double|engine.STYLE.bun,ears:true,glasses:true,headwear:false };
   const plan = W.buildFacePlan({ identityMode:'cos_oc' },hints,skin);
-  assert.match(plan.positive,/^1\.0::model_0, work_0::, alternate costume/);
+  assert.match(plan.positive,/^model_0, work_0, alternate costume/);
   assert.match(plan.positive,/cat ears.*glasses.*double bun.*short hair/);
   assert.doesNotMatch(plan.positive,/human ears|no eyewear/);
   assert.match(plan.negative,/hat.*twintails.*long hair/);
@@ -173,7 +173,7 @@ test('差分保护猫耳眼镜，压冲突发型和发长；换衣身份、预�
   const unknown = W.buildFacePlan({},target,skin);
   assert.doesNotMatch(unknown.negative,/cat ears|glasses/);
   const canon = W.buildFacePlan({identityMode:'fanwork'},hints,skin);
-  assert.equal(canon.positive,'1.0::model_0, work_0::');
+  assert.equal(canon.positive,'model_0, work_0');
   assert.equal(canon.negative,'');
   await W.bindRoleSkin('苏离',{ primaryCid:record[8],identityMode:'cos_oc' });
   const relay = await W.buildWardrobeRelayPayloadAsync({ scanText:'苏离走来',globalWardrobeMode:'直球走光',globalWardrobeGender:'男女全员' });
@@ -212,7 +212,7 @@ test('全局泳装忽略性别和原作保护，个人正常穿最高；两档�
   store.roles.同伴 = W.createRole({ genderHint:'男',identityMode:'oc',eroticPrompt:'custom' });
   const sync = globalWardrobeMode => W.buildWardrobeRelayPayloadAsync({ scanText:'本尊和同伴走来。',globalWardrobeMode,globalWardrobeGender:'仅女角' });
   await W.saveChatStore(store);
-  assert.equal((await sync('泳装')).entryText.match(/@need_wardrobe_save=swimsuit/g).length,2);
+  assert.equal((await sync('泳装')).entryText.match(/@need_wardrobe_save=(?:theme:)?swimsuit/g).length,2);
   store.roles.本尊.outfitOverride = 'original'; store.roles.同伴.outfitOverride = 'direct_peek';
   await W.saveChatStore(store);
   const exception = (await sync('泳装')).entryText;

@@ -363,3 +363,17 @@
   #__MODAL_ID__ .fg-wd-cat-bar input {flex-basis:100%!important}
   #__MODAL_ID__ .fg-wd-body button {min-height:38px;padding-inline:6px}
 }
+/* v6.9.2 多衣架两排选择栏、5 组 20 款皮肤抽屉与留身换头 3 开关 */
+#__MODAL_ID__ .fg-wd-global-hanger-card {display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:12px;background:var(--fg-card);border:1px solid var(--fg-border)}
+#__MODAL_ID__ .fg-wd-hanger-bar {display:flex;flex-direction:column;gap:6px}
+#__MODAL_ID__ .fg-wd-hanger-row2 {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#__MODAL_ID__ .fg-wd-collected-dot {font-style:normal;font-size:11px;font-weight:700;color:var(--fg-green-tx);padding:1px 5px;border-radius:99px;background:var(--fg-green-bg);border:1px solid var(--fg-green-bd)}
+#__MODAL_ID__ .fg-wd-theme-drawer {display:flex;flex-direction:column;gap:8px;padding:9px;border-radius:11px;background:var(--fg-card-soft);border:1px solid var(--fg-border)}
+#__MODAL_ID__ .fg-wd-theme-grp {display:flex;flex-direction:column;gap:4px}
+#__MODAL_ID__ .fg-wd-theme-grp>b {font-size:12px;color:var(--fg-pin-tx)}
+#__MODAL_ID__ .fg-wd-theme-chips {display:flex;flex-wrap:wrap;gap:5px}
+#__MODAL_ID__ .fg-wd-theme-chips button {min-height:30px;padding:4px 9px;border-radius:99px;font-size:12px}
+#__MODAL_ID__ .fg-wd-theme-custom {display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-top:4px;border-top:1px dashed var(--fg-border)}
+#__MODAL_ID__ .fg-wd-theme-custom input {flex:1 1 180px;min-height:34px;padding:5px 9px}
+#__MODAL_ID__ .fg-wd-oc-keep-box {display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border)}
+#__MODAL_ID__ .fg-wd-oc-keep-item {display:inline-flex;align-items:center;gap:4px;font-size:12px}

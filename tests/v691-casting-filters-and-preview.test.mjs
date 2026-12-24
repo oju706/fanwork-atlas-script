@@ -208,7 +208,7 @@ test('v6.9.1 选角筛选池（23分类 / 热度范围 / 多作品池）+ 单项
   const cancelRole = W.createRole({ ...baseRole, cancelledUc: ['cat ears'], faceWeight: 1.5 });
   assert.equal(cancelRole.faceWeight, 1.0); // 超出 1.0 自动钳制到 1.0
   const plan1 = CM.buildFacePlan(cancelRole, hints, keqingSkin);
-  assert.match(plan1.positive, /^1\.0::keqing_\(genshin_impact\), genshin_impact::/);
+  assert.match(plan1.positive, /^keqing_\(genshin_impact\), genshin_impact, alternate costume/);
   assert.equal(plan1.removed.includes('cat ears'), false);
   assert.deepEqual(plan1.cancelledRemoved, ['cat ears']);
   assert.equal(plan1.positive.includes('human ears'), false);
@@ -217,7 +217,7 @@ test('v6.9.1 选角筛选池（23分类 / 热度范围 / 多作品池）+ 单项
 
   // 原作本尊不受自定义 faceWeight 影响，恒定 1.0
   const canonPlan = CM.buildFacePlan(W.createRole({ identityMode: 'fanwork', castStatus: 'canon', faceWeight: 0.8 }), hints, keqingSkin);
-  assert.match(canonPlan.positive, /^1\.0::keqing_\(genshin_impact\), genshin_impact::/);
+  assert.equal(canonPlan.positive, 'keqing_(genshin_impact), genshin_impact');
 
   // 5. 全程对 st-chatu8-dna 保持 100% 只读零篡改
   assert.equal(JSON.stringify(dnaPayload), dnaBefore);

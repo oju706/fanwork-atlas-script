@@ -57,7 +57,7 @@ test('双核 19 配置中心、三档 × 三种性别原位往返，17/18 拒绝
   assert.equal(v.repairs, 0);
   assert.deepEqual(v.custom, []);
   assert.ok(core.capabilities(v.gen).wardrobe);
-  assert.deepEqual(core.WARDROBE_MODE_TIERS.map(t => t.key), ['原装', '色气暴改', '直球走光', '泳装']);
+  assert.deepEqual(core.WARDROBE_MODE_TIERS.map(t => t.key), ['原装', '内衣走光', '色气暴改', '直球走光', '泳装']);
   for (const mode of ['原装', '色气暴改', '直球走光', '泳装']) {
     for (const gender of ['仅女角', '仅男角', '男女全员']) {
       assert.ok(bridge.commit(bridge.capture(), { kind: 'wardrobeMode', value: mode }).ok);
@@ -132,7 +132,7 @@ test('热冷分片仅异步读取入选的 10 条正文，trait 回退、全零�
   assert.ok(picks.some(p => p.idx < 30) && picks.some(p => p.idx >= 30));
   for (const p of picks) {
     assert.ok(p.idx < 60);
-    assert.match(p.line, /^#C\d\d \| 0\.8::actor_\d+, work_\d+::, alternate costume, .* \| uc:.* \| 女 · 紫发 · 蓝瞳 · 齐刘海/);
+    assert.match(p.line, /^#C\d\d \| actor_\d+, work_\d+, alternate costume, .* \| uc:.* \| 女 · 紫发 · 蓝瞳 · 齐刘海/);
     assert.doesNotMatch(p.line, /kimono|leotard|cardigan|swimsuit|armor|unknown coat|striped/i);
     assert.ok(p.stripPos.includes('cat ears') && p.stripPos.includes('glasses'));
     assert.doesNotMatch(p.plan.positive,/human ears|no headwear|no wings|no halo|no eyewear/);
@@ -255,7 +255,7 @@ test('无 DNA 两楼独立出场，缺条件不抽，手动不用借脸不被迟
   assert.deepEqual(payload.presentNames,['春华','小希','秋实','明月']);
   assert.deepEqual(payload.pendingNames,[]);
   assert.doesNotMatch(payload.entryText,/隐士|old coat|不在场|试镜池|#C\d\d /);
-  assert.match(payload.entryText,/🌟真同人本尊.*1\.0::actor_0, work_0::.*🛡️锁原装/);
+  assert.match(payload.entryText,/🌟真同人本尊.*actor_0, work_0.*🛡️锁原装/);
   assert.match(payload.entryText,/📌待锁首套原装.*@need_wardrobe_save=base/);
   assert.deepEqual((await W.loadChatStore(key)).activeCandidateMap,{});
   floors[2].text = '{秋实}（紫发少女）「好」';
@@ -503,7 +503,7 @@ test('世界书按衣柜签名刷新和撤销，双核 19 切泳装只改造型�
   assert.ok(bridge.commit(bridge.capture(), { kind: 'wardrobeMode', value: '泳装' }).ok);
   await atlas.runSync(false);
   assert.equal(writes.length, 3);
-  assert.match(writes[2].at(-1).content, /👙待定妆泳装.*@need_wardrobe_save=swimsuit/);
+  assert.match(writes[2].at(-1).content, /👙待定妆泳装.*@need_wardrobe_save=(?:theme:)?swimsuit/);
   ctx.chat.push({ mes: '院子里空无一人。' });
   await atlas.runSync(false);
   assert.equal(writes.at(-1).length, 1);
@@ -803,7 +803,7 @@ test('v6.8.2 中英文 11 色瞳色解析、DNA/正文提取与智能推荐发�
   const payload = await W.buildWardrobeRelayPayloadAsync({
     chatKey: key, scanText: '{紫月}(紫发红瞳的少女)「你好」', dnaRecords: null,
   });
-  assert.match(payload.entryText, /#C01 \| 0\.8::eye_actor_0, eye_work_0::/);
+  assert.match(payload.entryText, /#C01 \| eye_actor_0, eye_work_0, alternate costume/);
 });
 
 test('已知性别和发色不接受冲突、未知、男女混合或过期索引，热度和近期去重不得越过硬条件', async t => {

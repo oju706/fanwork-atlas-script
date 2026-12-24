@@ -174,7 +174,7 @@
       if (flushed && !flushed.ok) return flushed;
       const check = DirectorProfiles.compatibility(profile, view);
       if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-          (options.auto && (check.skipped.length || view.repairs || view.gen > 21 || profile.id === 'builtin_spicy'))) {
+          (options.auto && (check.skipped.length || view.repairs || view.gen > 22 || profile.id === 'builtin_spicy'))) {
         return { ...check, ok: false, view, message: check.message || '需要手动确认' };
       }
       const result = commit(view, { kind:'batch', payload:check.payload, label:profile.name, auto:options.auto,

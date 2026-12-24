@@ -10,6 +10,7 @@
     const WARDROBE_FIELDS = ['服装演出模式', '服装演出适用性别', '服装演出全局专规'];
     const WARDROBE_MODE_TIERS = [
       { key: '原装', label: '👗 按剧情正常穿' },
+      { key: '内衣走光', label: '🎀 内衣走光', minGen: 22 },
       { key: '色气暴改', label: '🔥 真空擦边走光' },
       { key: '直球走光', label: '💋 真空直球走光' },
       { key: '泳装', label: '👙 全员泳装' },
@@ -115,6 +116,7 @@
         eggInteract: gen >= 17,
         v17: gen >= 17,
         wardrobe: gen >= 19,
+        wardrobePeek: gen >= 22,
       };
     }
 
@@ -140,6 +142,13 @@
           '【3. 70%+ 走光窥视构图与微物理催化】拒绝正面立正站桩并严守 #13 禁崩脸极端顶底拍，7成以上镜头自动切为「俯身撑桌 + `slight high angle` 窥敞领无内衣深沟」「登阶/回眸/交叠腿/抬臂拉伸下摆 + `slight low angle` 拍微扬短摆无安全裤腿根与裸侧胯」「微风吹贴掀角 `wind lift` 或单手虚按裙摆 + 局部侧胯裙沿特写」。',
           tierRule,
           '首次定妆或换整套新衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 @save|角色名|erotic|完整英文服装定妆串（档1与档2共用 erotic 槽）。',
+        ].join('\n');
+      } else if (modeKey === '内衣走光') {
+        rule = [
+          '【当前全局服装演出：🎀 内衣走光（lingerie_peek · 双层剪裁暴改露边）】' + eroticScope,
+          '【1. 外衣「少的更少」同步剪裁暴改 + 内层角色色心机内衣双层露边】100% 保留原衣主副色、标志材质与头颈耳腕招牌配饰：严实高领/长袍/长上衣同步剪裁改造成超短露腰 `cropped`、深 V 大敞领或滑肩款；严实长裤/长裙改造成低腰超短款或及胯超高开叉；从敞领、露腰沿、低腰高叉处大面积露出同色系超细系带镂空蕾丝内搭、高拉腰侧系带与吊带腿环形成双层层次露边。',
+          '【2. 禁反向添衣与男女精准分流】原衣本就是泳装、睡裙、浴巾或已裸时严禁反向添外衣，直接就地做镂空细带化心机改造；男角改造成短款敞怀西装或半解扣紧身衬衫，露出皮革战术胸背带（harness）与低腰人鱼线，绝不套用女装蕾丝裙袜；未改造同框角色的 `<uc>` 排斥高露肤内衣词防串衣。',
+          '【3. 三段式衣架回传】首次定妆或剧情换新日常衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 `@save|角色名|lingerie_peek|上半身; 下半身与鞋袜; 衣服小细节`（把露出的蕾丝内衣边、系带腿环与头颈腕招牌配饰写进第三段 details）。',
         ].join('\n');
       } else if (modeKey === '泳装') {
         rule = [
@@ -765,7 +774,7 @@
       const wardrobeMode = value('服装演出模式');
       const wardrobeGender = value('服装演出适用性别');
       if (cap.wardrobe ? (!WARDROBE_FIELDS.every(k => slots.has(k)) ||
-          !WARDROBE_MODE_TIERS.some(t => t.key === wardrobeMode) || !WARDROBE_GENDER_TIERS.some(t => t.key === wardrobeGender))
+          !WARDROBE_MODE_TIERS.some(t => t.key === wardrobeMode && (!t.minGen || gen >= t.minGen)) || !WARDROBE_GENDER_TIERS.some(t => t.key === wardrobeGender))
           : WARDROBE_FIELDS.some(k => slots.has(k))) return { error: invalid };
 
       let polaroidStyle = null;
@@ -901,7 +910,7 @@
           if (typeof v !== 'boolean') bad();
         } else if (['count','climax','eggCount'].includes(k)) {
           if (!Number.isInteger(v) || v < (k === 'climax' ? 0 : 1) || v > (k === 'count' ? 30 : k === 'climax' ? 15 : 5)) bad();
-        } else if (!Object.hasOwn(options,k) || !options[k].includes(v)) bad();
+        } else if (!Object.hasOwn(options,k) || !options[k].includes(v) || (k === 'wardrobeMode' && v === '内衣走光' && gen < 22)) bad();
         out[k] = v;
       }
       return out;

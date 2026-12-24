@@ -393,10 +393,11 @@
       const canon = role.identityMode === 'fanwork' || role.castStatus === 'canon';
       const diff = differences(target, source), kept = [], removed = [], reasons = [];
       const pair = [source.ctag,source.wtag].filter(Boolean).join(', ');
-      const defaultWeight = canon || role.identityMode === 'cos_oc' ? 1.0 : 0.8;
+      const defaultWeight = 1.0;
       const numWeight = canon ? 1.0 : clampWeight(options.faceWeight ?? role.faceWeight, defaultWeight);
+      const isFullWeight = Math.abs(numWeight - 1) < 1e-6;
       const weight = Number.isInteger(numWeight) ? numWeight.toFixed(1) : String(numWeight);
-      const positive = source.ctag ? [weight + '::' + pair + '::'] : [];
+      const positive = source.ctag ? [isFullWeight ? pair : weight + '::' + pair + '::'] : [];
       const tags = Array.isArray(source.tags) ? source.tags : split(source.tags || source.appearance);
       const cancelledSet = new Set((options.cancelledUc ?? role.cancelledUc ?? []).map(t => plain(t)).filter(Boolean));
       const linkedPosByRemoved = new Map();
@@ -512,7 +513,7 @@
       const line = '#' + code + ' | ' + plan.positive + ' | uc:' + (plan.negative || '-') + ' | ' + description;
       return { ...meta, tags:meta.tags.slice(), features:meta.features.slice(), name:cleanDisplayCharName(records[meta.idx][0]),
         posts:postsAt(meta.idx), code, line, description, plan, tier, requiresConfirmation:tier === 'C',
-        stripPos:plan.positive.split('::, ')[1]?.split(', ') || [], stripUc:plan.removed };
+        stripPos:(plan.positive.includes('::, ') ? plan.positive.split('::, ')[1]?.split(', ') : plan.positive.split(', ').slice([meta.ctag, meta.wtag].filter(Boolean).length)) || [], stripUc:plan.removed };
     }
     async function recommend(options, { usedCids = new Set(), activeCanonWorkTags = new Set(), recent = [], seed = 0 } = {}) {
       const target = { ...options, primaryHairBit:options.primaryHairBit ?? primary(options.hairMask) };

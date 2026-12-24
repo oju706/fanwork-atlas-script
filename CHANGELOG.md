@@ -1,3 +1,14 @@
+# v6.10.0 7 部位素体、23 种多衣架换装（20 款男女双配方二游皮肤）、40 楼重 Roll 快照与档案库 `v4.2.10` 正门直连
+
+- **拆出 3 个独立子模块，严守核心瘦身红线**（`src/director/wardrobe-themes.js` / `wardrobe-snapshots.js` / `wardrobe-dna-bridge.js` / `src/assembler.js` / `scripts/build.mjs`）：
+  - **20 款男女双配方二游专属皮肤 + 盲盒与自定义主题**（`wardrobe-themes.js`）：2 大类 6 分组共 23 种内置衣架（`base` / `lingerie_peek` / `erotic` + 20 款 `theme:*` 全部内置独立女款 `female` 与男款 `male` 配方，按角色性别位单选投喂，物理零女裙/丝袜词混入男角），支持多角色不重样 `🎲 随机抽皮肤` 与 `theme:custom:<2~10字>` 自定义主题；
+  - **7 部位素体 + 三段衣架盒 + 40 楼三态快照**（`wardrobe-snapshots.js`）：支持 7 部位 `lookParts`（身段拆上下半身）与 `upper; lower; details` 三段式衣架永久收藏（单角色上限 28 套、旧档无感迁移、换日常新衣自动标脏重做旧 `lingerie_peek / erotic`）；40 楼 `floorSnapshots` 覆盖最新楼推进、同楼重 Roll 锁色、次楼未用 `@prop` 自动清空、跨旧楼只读回放旧衣架/旧场景与历史形态且绝不污染最新档案；
+  - **对接 `st-chatu8-dna v4.2.10` 官方正门接口 + 无 DNA 100% 功能对等**（`wardrobe-dna-bridge.js` / `wardrobe-casting.js` / `entry/bootstrap.js`）：通过 `Chatu8DNA.registerBeforeSend('fanwork-atlas', ...)` 直出外貌/3 开关/三段衣架/道具/场景，零世界书重复接力（仅套皮含负向词时附极简 `uc:...`）；防瞎编原设摘录硬闸门杜绝过场路人瞎编入库；有据新角色回传 `@look` + `@save(base)` 后一步自动建档（含 `物种 / 性别年龄 / 别称`），关闭总开关「新角色自动建档与记原装」后 100% 纯只读零写入；改造与 20 款二游皮肤仅存于图鉴本地绝不覆盖 DNA 日常底档；形态外貌大变（如觉醒白发长角）自动脱皮并在切回日常形态后无感恢复；无 DNA 插件时通过世界书接力条 100% 功能对等。
+- **`pri双核全体验22` 第 5 档「🎀 内衣走光」与清爽两排衣架 UI**（`src/director/dual-core.js` / `bridge.js` / `features.js` / `panel.js` / `profiles.js` / `casting-match.js` / `wardrobe-ui.js` / `director.css`）：
+  - 导演台在 `gen >= 22` 新增第 5 档服装演出 `🎀 内衣走光`（外衣同步剪裁暴改 + 内层角色色心机内衣双层露边，向下兼容 `gen 14 ~ 21`）；
+  - 套皮默认权重升级为满权重 `1.0` 纯净裸标签直出（去冗余 `1.0:: ::` 外壳，真同人本尊同步裸标签），同时保留 `0.8 / 0.85 / 0.9 / 1.0(默认)` 四档可调；
+  - 全局与单人卡片共用两排式衣架选择栏（快捷 4 档 + 5 组 20 款折叠皮肤抽屉 + 已挂入衣架绿点秒切 + 随机抽皮肤 + 重做当前衣架），手机端直显 `👁️ 眼睛 / 💇‍♀️ 发型 / 🎨 发色` 3 个「跟同人 / 留原创」开关，顶部提供 `📥 将本地已有角色补导入 DNA 档案库` 兜底按钮；通过全量 240 项单测与五档宽度真 Chrome 零溢出验收。
+
 # v6.9.2 选角提速防卡顿、全界面防模糊高清化、手札/推文防掉格式与「原画+推文」混排解封
 
 - **选角卡顿与主线程假死全量修复（`§1 ~ §7`）**（`src/director/wardrobe-ui.js` / `wardrobe-casting.js` / `casting-match.js` / `storage/idb.js` / `integrations/sync-controller.js` / `director/profiles.js` / `ui/modal-mount.js`）：

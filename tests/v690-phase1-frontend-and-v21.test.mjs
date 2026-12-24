@@ -180,9 +180,9 @@ test('v6.9 Phase1: pri双核21四档服装演出、档1/档2共用erotic槽、�
     chatKey: key, scanText: '芙宁娜和林秋站在门边。', greenlightHits: canonHit,
     globalWardrobeMode: '泳装', globalWardrobeGender: '仅女角',
   });
-  assert.match(pSwim.entryText, /芙宁娜：[^\n]*👙待定妆泳装[^\n]*@need_wardrobe_save=swimsuit/);
+  assert.match(pSwim.entryText, /芙宁娜：[^\n]*👙待定妆泳装[^\n]*@need_wardrobe_save=(?:theme:)?swimsuit/);
   assert.doesNotMatch(pSwim.entryText, /芙宁娜：[^\n]*🛡️锁原装/);
-  assert.match(pSwim.entryText, /林秋：[^\n]*👙待定妆泳装[^\n]*@need_wardrobe_save=swimsuit/);
+  assert.match(pSwim.entryText, /林秋：[^\n]*👙待定妆泳装[^\n]*@need_wardrobe_save=(?:theme:)?swimsuit/);
 
   // 单人独立设置：给芙宁娜单独设为 original（按剧情正常穿），则芙宁娜在全局泳装下豁免，林秋仍穿泳装
   const s2 = await W.loadChatStore(key);
@@ -193,7 +193,7 @@ test('v6.9 Phase1: pri双核21四档服装演出、档1/档2共用erotic槽、�
     globalWardrobeMode: '泳装', globalWardrobeGender: '仅女角',
   });
   assert.match(pSwimSingleOverride.entryText, /芙宁娜：[^\n]*🛡️锁原装/);
-  assert.doesNotMatch(pSwimSingleOverride.entryText, /芙宁娜：[^\n]*@need_wardrobe_save=swimsuit/);
+  assert.doesNotMatch(pSwimSingleOverride.entryText, /芙宁娜：[^\n]*@need_wardrobe_save=(?:theme:)?swimsuit/);
   assert.match(pSwimSingleOverride.entryText, /林秋：[^\n]*👙待定妆泳装/);
 });
 

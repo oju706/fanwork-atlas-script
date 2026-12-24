@@ -73,7 +73,7 @@ for (const [target, source] of [['jsr', content], ['native', nativeContent]]) {
     throw new Error(`${target} 构建目标或版本不一致`);
   }
   const styles = target === 'native' ? nativeCss : source;
-  if (!styles.includes('.fg-director') || !['DirectorDualCore', 'DirectorBridge', 'DirectorHelp', 'mountDirector'].every(name => source.includes(name))) {
+  if (!styles.includes('.fg-director') || !['DirectorDualCore', 'DirectorBridge', 'DirectorHelp', 'mountDirector', 'WardrobeThemes', 'WardrobeSnapshots', 'WardrobeDnaBridge'].every(name => source.includes(name))) {
     throw new Error(`${target} 导演台模块或样式装配不完整`);
   }
   for (const guard of REDLINE_GUARDS) {
