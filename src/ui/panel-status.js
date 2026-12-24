@@ -1,3 +1,21 @@
+  function resolveEffectiveFontScale(rawScale = cfg.fontScale, win = topWin) {
+    if (rawScale && rawScale !== 'auto') {
+      const n = Number(rawScale);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    const w = Number(win?.innerWidth || 0), dpr = Number(win?.devicePixelRatio || 1);
+    return (w > 0 && w <= 480) ? 1.06 : (w >= 1440 && dpr < 1.5) ? 1.08 : 1;
+  }
+
+  function applyModalFontScale(modal) {
+    if (!modal) return;
+    const s = resolveEffectiveFontScale(cfg.fontScale), n = Number(topWin?.innerWidth || 1280) <= 899;
+    modal.style.setProperty('--fg-fs', String(s));
+    for (const [k, b] of [['--fg-base',n?13:14],['--fg-fs-title',n?16:18],['--fg-fs-kpi',n?17:20],['--fg-title-size',n?14:15],['--fg-fs-card',n?13.5:14],['--fg-small',12.5],['--fg-fs-meta',12],['--fg-fs-pill',12]]) {
+      modal.style.setProperty(k, `${Math.max(12, Math.round(b * s))}px`);
+    }
+  }
+
   // 快捷卡与完整设置共用同一份展示值，连点时也只替换数字和摘要。
   function directorStatusText(view) {
     return { next:'下次生图：'+DirectorFeatures.summary(view),
@@ -137,8 +155,7 @@
     setVal('#fg_skin_sel', getSkinObj(cfg.skin).id);
     setVal('#fg_theme_sel', cfg.theme);
     setVal('#fg_font_scale', cfg.fontScale || 'auto');
-    const effScale = (cfg.fontScale === 'auto' || !cfg.fontScale) ? 1 : Number(cfg.fontScale);
-    modal.style.setProperty('--fg-fs', String(effScale));
+    applyModalFontScale(modal);
     const kTot = modal.querySelector('#fg_kpi_total');
     if (kTot) kTot.textContent = records.length.toLocaleString();
     const kAct = modal.querySelector('#fg_kpi_active');

@@ -48,13 +48,13 @@ test('v660_dual_core_15_real_preset: 双核 15 原包 0 自定义误报 + 14 模
     }
   }
 
-  // 验证推文双拼自动踢掉 folio（tweet ⊗ folio 物理互斥）
+  // 验证「原画+推文」自动踢掉 folio（tweet ⊗ folio 物理互斥）并保留普通原画
   const backPlan = DirectorDualCore.plan(DirectorDualCore.inspect(entries), { kind: 'mode', value: '单格_轮换' });
   for (const c of backPlan.changes) c.item[c.key] = c.value;
   const tdPlan = DirectorDualCore.plan(DirectorDualCore.inspect(entries), { kind: 'mix', scope: 's', value: 'tweet_dual' });
   assert.equal(tdPlan.mix.sCarriers.includes('tweet'), true);
   assert.equal(tdPlan.mix.sCarriers.includes('folio'), false);
-  assert.equal(tdPlan.mix.sBase, false);
+  assert.equal(tdPlan.mix.sBase, true);
 });
 
 test('v660_universal_egg_count: 通用/第三方预设与双核预设均可识别彩蛋数量并自动驱动多条彩蛋世界书注入', async () => {

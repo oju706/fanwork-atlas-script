@@ -934,8 +934,11 @@
         color: var(--bi-text);
         border: 1px solid var(--bi-border);
         box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
-        font-family: var(--st-chatu8-font-family, system-ui, -apple-system, sans-serif);
+        font-family: var(--st-chatu8-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif);
         font-size: 12.5px;
+        text-shadow: none;
+        letter-spacing: normal;
+        word-spacing: normal;
         box-sizing: border-box;
         overflow: hidden;
       }
@@ -2288,7 +2291,11 @@
                     const vals = allowKeys.map(k => (typeof parsed[k] === 'string' && parsed[k].trim() ? parsed[k] : '')).filter(Boolean);
                     if (vals.length) return vals.join('\n\n');
                   }
-                } catch {}
+                } catch {
+                  return typeof Chatu8SnsProtocol !== 'undefined' && Chatu8SnsProtocol.extractFallbackToolArgString
+                    ? Chatu8SnsProtocol.extractFallbackToolArgString(trimmed)
+                    : rawArgs;
+                }
               }
               return rawArgs;
             })

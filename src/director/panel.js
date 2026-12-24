@@ -87,9 +87,9 @@
         <div class="fg-dir-preview" data-dir-text="${scope}Preview"></div>
         ${button('mode-mix',scope,'切到'+(single?'单格':'多格')+'自选轮换')}
         <div class="fg-dir-tools">
-          ${mixButton('all','全选可一起用的种类')}${mixButton('plain','只要普通画面')}${mixButton('carriers','只要特殊画面')}${single ? button('mix','tweet_dual','推文双拼','data-dir-scope="s" data-dir-cap="tweet"') : ''}${mixButton('reset','恢复默认 4:3')}
+          ${mixButton('all','全选可一起用的种类')}${mixButton('plain','只要普通画面')}${mixButton('carriers','只要特殊画面')}${single ? button('mix','tweet_dual','原画+推文','data-dir-scope="s" data-dir-cap="tweet"') : ''}${mixButton('reset','恢复默认 4:3')}
         </div>
-        ${single?'<p data-dir-cap="tweet">全选不含推文。推文双拼只留推文和一个非手札搭档。</p>':''}
+        ${single?'<p data-dir-cap="tweet">全选不含推文。动态推文可与普通插画及其他特殊画面自由混排，仅与手札二选一互斥。</p>':''}
         <div class="fg-dir-pool" data-dir-show="${scope}Pool">
           ${mixButton('base',single?'普通插画':'普通漫画')}
           ${catalog.map(c => button('mix', c.id, c.short, `data-dir-scope="${scope}"`+
@@ -745,14 +745,6 @@
     function mixAction(scope,value) {
       if (value === 'reset' && view.custom.includes(scope) &&
           !topWin.confirm('恢复默认将替换本组的自定义配额和名单，是否继续？')) return;
-      if (scope === 's' && (value.startsWith('tweet') || view.mix.sCarriers.includes('tweet'))) {
-        const next = { ...view.mix };
-        try { DirectorDualCore.changeMix(next,scope,value,view.gen); }
-        catch (e) { flash(e.message,true); return; }
-        const names = m => [m.sBase && '普通插画',...SINGLE_MIX_CATALOG.filter(c=>m.sCarriers.includes(c.id)).map(c=>c.short)].filter(Boolean);
-        const old = names(view.mix), now = names(next), lost = old.filter(k=>!now.includes(k));
-        if (lost.length && !topWin.confirm('退出'+lost.join('、')+'，改为'+now.join('、')+'。确认更改轮换？')) return;
-      }
       apply({kind:'mix',scope,value});
     }
     const profileError = msg => {

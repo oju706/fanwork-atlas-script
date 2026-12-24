@@ -32,12 +32,20 @@
 :host {
   display: block;
   width: 100%;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
   line-height: 1.5;
   color: #f4f6fb;
   text-align: left;
+  text-shadow: none;
+  letter-spacing: normal;
+  word-spacing: normal;
   user-select: none;
-  -webkit-font-smoothing: antialiased;
+}
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
+  :host {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
 }
 *, *::before, *::after { box-sizing: border-box; }
 .zhj-folio-wrap {
@@ -81,6 +89,10 @@
 .zhj-folio-stage.is-flipping {
   perspective: 1400px;
 }
+.zhj-folio-stage.is-flipping .zhj-folio-sheet {
+  backface-visibility: hidden;
+  will-change: transform;
+}
 .zhj-folio-stage[data-page="3"] {
   aspect-ratio: auto !important;
 }
@@ -90,7 +102,6 @@
   width: 100%;
   height: 100%;
   transform-origin: 0% 50%;
-  backface-visibility: hidden;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -681,11 +692,11 @@
 .is-landscape.is-deco .cov-hint { font-size: 10px; }
 .is-landscape.is-deco .deco-stamp { padding-top: 5px; font-size: 10.5px; }
 .is-landscape .zhj-sheet-essay { padding: 10px 0 9px; overscroll-behavior: contain; }
-.is-landscape .essay-leaf { padding: 8px 14px 8px 22px; font-size: 13px; line-height: 1.72; }
+.is-landscape .essay-leaf { padding: 8px 14px 8px 22px; font-size: 14px; line-height: 1.72; }
 .is-landscape .essay-foot { padding: 7px 14px 0 22px; }
 .is-landscape .zhj-sheet-essay.is-letter { padding: 16px 18px 14px 30px; }
 .is-landscape .letter-title { font-size: 15.5px; margin: 8px 0 7px; }
-.is-landscape .letter-body { font-size: 13px; line-height: 1.78; }
+.is-landscape .letter-body { font-size: 14px; line-height: 1.72; }
 
 /* 第3页 上下双页折痕手记 */
 .zhj-sheet-essay {
@@ -716,12 +727,12 @@
 .essay-leaf {
   flex: 1 0 auto;
   padding: 10px 14px 10px 22px;
-  background: repeating-linear-gradient(transparent 0 calc(1.82em - 1px), rgba(128, 128, 128, 0.1) 0 1.82em) 0 10px;
-  font-size: 13.5px;
-  line-height: 1.82;
+  background: repeating-linear-gradient(transparent 0 calc(1.72em - 1px), rgba(128, 128, 128, 0.1) 0 1.72em) 0 10px;
+  font-size: 14px;
+  line-height: 1.72;
 }
 .is-deco .essay-leaf {
-  background: repeating-linear-gradient(transparent 0 calc(1.82em - 1px), rgba(255, 255, 255, 0.07) 0 1.82em) 0 10px;
+  background: repeating-linear-gradient(transparent 0 calc(1.72em - 1px), rgba(255, 255, 255, 0.07) 0 1.72em) 0 10px;
 }
 .essay-upper { box-shadow: inset 0 -10px 10px -8px rgba(0, 0, 0, 0.18); }
 .essay-lower { border-top: 1px solid rgba(128, 128, 128, 0.26); box-shadow: inset 0 8px 8px -8px rgba(255, 255, 255, 0.55); }
@@ -738,7 +749,7 @@
 .zhj-folio-hl {
   padding: 0 3px;
   border-radius: 3px;
-  font-weight: 650;
+  font-weight: 600;
   background: linear-gradient(transparent 54%, rgba(242, 198, 92, 0.45) 54% 94%, transparent 94%);
 }
 .is-deco .zhj-folio-hl {
@@ -830,7 +841,7 @@
 }
 .skin-talisman .zhj-sheet-essay.is-letter {
   background-image: repeating-linear-gradient(90deg, transparent 0 27px, rgba(184, 59, 50, 0.16) 27px 28px);
-  font-family: "KaiTi", "STKaiti", "Songti SC", "STSong", serif;
+  font-family: "Songti SC", "STSong", "Noto Serif SC", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
 }
 .letter-top { display: flex; flex-direction: column; min-width: 0; }
 .letter-head {
@@ -854,8 +865,8 @@
 }
 .skin-wax .letter-title, .skin-velvet .letter-title { font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif; }
 .letter-body {
-  font-size: 13.5px;
-  line-height: 1.82;
+  font-size: 14px;
+  line-height: 1.72;
   background-image: repeating-linear-gradient(0deg, transparent 0 27px, rgba(128, 114, 96, 0.14) 27px 28px);
 }
 .is-deco .letter-body {
@@ -865,7 +876,7 @@
 .letter-body p {
   margin: 0 0 10px;
   text-indent: 2em;
-  line-height: 1.82;
+  line-height: 1.72;
   line-break: strict;
   overflow-wrap: break-word;
   text-align: justify;
@@ -898,7 +909,7 @@
 .letter-sign {
   white-space: nowrap;
   font-size: 11.5px;
-  font-weight: 650;
+  font-weight: 600;
   opacity: 0.9;
 }
 .letter-stamp { transform: rotate(-5deg); }
@@ -967,6 +978,9 @@
   justify-content: center;
   padding: 12px;
   box-sizing: border-box;
+  text-shadow: none;
+  letter-spacing: normal;
+  word-spacing: normal;
 }
 #fg_bound_album_mask * { box-sizing: border-box; }
 .fg-album-dialog {
@@ -979,7 +993,10 @@
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 16px;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  text-shadow: none;
+  letter-spacing: normal;
+  word-spacing: normal;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
 }
 .fg-album-hd {
   display: flex;

@@ -124,6 +124,7 @@
     bd.style.setProperty('top', `${offsetTop}px`, 'important');
     bd.style.setProperty('height', `${vh}px`, 'important');
     md.style.setProperty('--fg-vh', `${vh}px`);
+    if (typeof applyModalFontScale === 'function') applyModalFontScale(md);
     md.style.maxHeight = vw <= 899 ? '' : `${Math.max(280, vh - 44)}px`;
     const fullH = topWin.innerHeight || vh;
     const actEl = topDoc.activeElement;
@@ -144,6 +145,8 @@
     if (!bd) return;
     if (bd.classList.contains('open')) closeModal();
     else {
+      if (typeof CastingMatch !== 'undefined' && CastingMatch.pauseHydration) CastingMatch.pauseHydration(1200);
+      if (typeof DirectorProfiles !== 'undefined' && DirectorProfiles.flushPresetDirty) DirectorProfiles.flushPresetDirty();
       syncViewportBox();
       updatePanelUI(true);
       const modal = topDoc.getElementById(MODAL_ID);

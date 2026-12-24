@@ -193,13 +193,13 @@
       if (!mixObj || !Array.isArray(mixObj.sCarriers)) return mixObj;
       const allowed = new Set(getSingleCatalog(gen).map(c => c.id));
       mixObj.sCarriers = [...new Set(mixObj.sCarriers.filter(id => allowed.has(id)))];
-      if (mixObj.sCarriers.includes('tweet')) {
-        // 推文与秘藏手札(<folio_note>)严格物理互斥，绝不同时开启两种前端标签协议。
-        if (gen < 14 || mixObj.sBase || mixObj.sCarriers.length !== 2 || mixObj.sCarriers.includes('folio')) {
-          mixObj.sCarriers = mixObj.sCarriers.filter(id => id !== 'tweet');
-          if (!mixObj.sBase && mixObj.sCarriers.length === 0) mixObj.sBase = true;
-        }
+      if (gen < 14) {
+        mixObj.sCarriers = mixObj.sCarriers.filter(id => id !== 'tweet');
+      } else if (mixObj.sCarriers.includes('tweet') && mixObj.sCarriers.includes('folio')) {
+        // 推文与秘藏手札(<folio_note>)严格单前端协议互斥：保留 tweet，剥离 folio
+        mixObj.sCarriers = mixObj.sCarriers.filter(id => id !== 'folio');
       }
+      if (!mixObj.sBase && mixObj.sCarriers.length === 0) mixObj.sBase = true;
       return mixObj;
     }
 
@@ -210,7 +210,7 @@
       if (ids.length !== mixObj.sCarriers.length || ids.some(id => !allowed.has(id))) return false;
       if (!mixObj.sBase && ids.length === 0) return false;
       if (!ids.includes('tweet')) return true;
-      return gen >= 14 && !mixObj.sBase && ids.length === 2 && !ids.includes('folio');
+      return gen >= 14 && !ids.includes('folio');
     }
 
     function defaultMixPref(gen = 14) {
@@ -361,17 +361,17 @@
       let sProto = `<!-- 本轮正片无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt} -->`;
       if (isBubOn && Array.isArray(mix?.sCarriers)) {
         if (mix.sCarriers.includes('tweet')) {
-          sProto = `<!-- ⚠️当前为推文纯双载体混拼（已封杀手札防串台）：仅当本张图抽中⑦动态推文帖时，char_1 设为左上独立Q版头像槽、char_2+ 设为主照片正比角色槽，并在 </prompts> 后、</image> 前输出 <sns_replies>（@poster|... + 2~4行 @reply|...）；另一搭档载体严禁拆头像槽或输出 <sns_replies>${eggExempt}！ -->`;
+          sProto = `[单格轮换·推文混排前端与拆槽隔离必检：1. 仅当本张 <image> 抽中【⑦动态推文社交帖卡片】时，主串禁写 solo（单人改写 1girl, solo focus, chibi inset）并在末尾零引号写唯一 Text: 6~16字推文配文，char_1 钉在左上专画独立Q版圆头像(禁塞全身调用串，UC斩躯干)、char_2+ 画主照片正比角色(UC加 1.4::chibi, chibi inset::)，且必须在 </prompts> 后、</image> 前闭合输出 <sns_replies>（每条 @ 独占单行禁换行、禁加序号）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|角色围观吐槽或嘴硬互动单行评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或起哄单行评论|♡ 19\n</sns_replies>\n2. 同轮其余【无框原画】及①~⑥非推文载体图严禁拆左上Q版头像槽（char_1 直接放正比主角色，单人原画照常写 solo），并在 </prompts> 后直接闭合 </image> 严禁输出 <sns_replies>${eggExempt}]`;
         } else if (mix.sCarriers.includes('folio')) {
           sProto = isV17
-            ? `<!-- 【轮换前端附加协议（单协议隔离 · 当前版式：${tpl.layout}）】：仅当本轮文字开启且本张图选用【⑧秘藏手札/信笺贴画页】时，在 </prompts> 后、</image> 前追加以下 <folio_note>：\n${tpl.xmlBlock}\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！ -->`
-            : `<!-- 【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！ -->`;
+            ? `【轮换前端附加协议（单协议隔离 · 当前版式：${tpl.layout}）】：仅当本轮文字开启且本张图选用【⑧秘藏手札/信笺贴画页】时，在 </prompts> 后、</image> 前追加以下 <folio_note>：\n${tpl.xmlBlock}\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！`
+            : `【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！`;
         }
       }
       const mProto = (isBubOn && Array.isArray(mix?.mCarriers) && mix.mCarriers.includes('m_folio'))
         ? (isV17
-          ? `<!-- 【多格轮换前端附加协议（当前版式：${tpl.layout}）】：仅当本页选用【④整页多格秘藏手札/笔记拼贴页】时，在 </prompts> 后、</image> 前追加 <folio_note>（${tpl.mShortHint}）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！ -->`
-          : `<!-- 【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！ -->`)
+          ? `【多格轮换前端附加协议（当前版式：${tpl.layout}）】：仅当本页选用【④整页多格秘藏手札/笔记拼贴页】时，在 </prompts> 后、</image> 前追加 <folio_note>（${tpl.mShortHint}）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！`
+          : `【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！`)
         : `<!-- 本轮正片无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt} -->`;
       const mFolioTextRule = isBubOn
         ? (isV17
@@ -810,13 +810,12 @@
       const ids = mix[list].slice();
 
       if (scope === 's' && value === 'tweet_dual') {
-        if (!cap.tweet) throw new Error('当前预设不含推文双拼能力，请导入并选中「pri双核全体验14」或「15」。');
-        const partner = ids.find(id => id !== 'tweet' && id !== 'folio' && classicSingle.includes(id)) || 'polaroid';
-        mix.sBase = false;
-        mix.sCarriers = [partner, 'tweet'];
+        if (!cap.tweet) throw new Error('当前预设不含动态推文帖能力，请导入并选中「pri双核全体验14」及以上版本。');
+        mix.sBase = true;
+        mix.sCarriers = ['tweet'];
+        mix.sRatio = mix.sRatio || '4:3';
       } else if (value === 'base') {
         mix[base] = !mix[base];
-        if (scope === 's' && mix.sBase) enforceTweetDualMixRule(mix, gen);
       } else if (value === 'all' || value === 'reset') {
         mix[base] = true;
         mix[list] = scope === 's' ? nonTweetSingle.slice() : pool.slice();
@@ -827,50 +826,36 @@
       } else if (value === 'carriers') {
         mix[base] = false;
         if (scope === 's') {
-          const clean = ids.filter(id => id !== 'tweet' && nonTweetSingle.includes(id));
+          let clean = ids.filter(id => pool.includes(id));
+          if (clean.includes('tweet') && clean.includes('folio')) clean = clean.filter(id => id !== 'folio');
           mix.sCarriers = clean.length ? clean : ['polaroid', 'magazine', 'postcard'];
         } else if (!ids.length) {
           mix[list] = ['m_polaroid', 'm_postcard'];
         }
       } else if (scope === 's' && value === 'tweet') {
-        if (!cap.tweet) throw new Error('当前预设不含动态推文帖载体，请导入并选中「pri双核全体验14」或「15」。');
-        if (ids.includes('tweet')) {
-          mix.sCarriers = ids.filter(id => id !== 'tweet');
-        } else {
-          const partner = ids.find(id => id !== 'tweet' && id !== 'folio' && classicSingle.includes(id)) || 'polaroid';
-          mix.sBase = false;
-          mix.sCarriers = [partner, 'tweet'];
-        }
+        if (!cap.tweet) throw new Error('当前预设不含动态推文帖载体，请导入并选中「pri双核全体验14」及以上版本。');
+        mix.sCarriers = ids.includes('tweet')
+          ? ids.filter(id => id !== 'tweet')
+          : [...ids.filter(id => id !== 'folio'), 'tweet'];
       } else if (scope === 's' && value === 'folio') {
-        if (!cap.folio) throw new Error('当前预设不含秘藏手札载体，请导入并选中「pri双核全体验15」。');
-        if (ids.includes('tweet')) {
-          // 推文与手札严格单协议互斥：切手札时自动退出推文双拼
-          const rest = ids.filter(id => id !== 'tweet');
-          mix.sCarriers = [...new Set([...rest, 'folio'])];
-        } else {
-          mix.sCarriers = ids.includes('folio') ? ids.filter(id => id !== 'folio') : [...ids, 'folio'];
-        }
+        if (!cap.folio) throw new Error('当前预设不含秘藏手札载体，请导入并选中「pri双核全体验15」及以上版本。');
+        mix.sCarriers = ids.includes('folio')
+          ? ids.filter(id => id !== 'folio')
+          : [...ids.filter(id => id !== 'tweet'), 'folio'];
       } else if (pool.includes(value)) {
-        if (scope === 's' && ids.includes('tweet')) {
-          if (ids.includes(value)) {
-            throw new Error('推文双拼必须保留 1 个搭档载体；若要单看推文请切换「单格·动态推文帖」。');
-          }
-          mix.sBase = false;
-          mix.sCarriers = [value, 'tweet'];
-        } else {
-          mix[list] = ids.includes(value) ? ids.filter(id => id !== value) : [...ids, value];
-        }
+        mix[list] = ids.includes(value) ? ids.filter(id => id !== value) : [...ids, value];
       } else if (RATIO_TIERS.some(t => t.key === value)) {
         mix[ratio] = value;
       } else {
         throw new Error('无法识别该轮换选项。');
       }
 
+      if (!mix[base] && !mix[list].length) {
+        throw new Error('至少需保留 1 种画面类型开启，请先选择底图或载体。');
+      }
       if (scope === 's') {
         enforceTweetDualMixRule(mix, gen);
         if (!isValidTweetMix(mix, gen)) throw new Error('至少需保留 1 种画面类型开启，请先选择底图或载体。');
-      } else if (!mix[base] && !mix[list].length) {
-        throw new Error('至少需保留 1 种画面类型开启，请先选择底图或载体。');
       }
     }
 
@@ -887,7 +872,7 @@
       return MODE_MAP.has(key) && (key !== '单格_杂志' || cap.magazine) &&
         (key !== '单格_推文' || cap.tweet) && (!key.endsWith('_手札') || cap.folio);
     }
-    function normalizePayload(p, gen = 21) {
+    function normalizePayload(p, gen = 22) {
       const bad = () => { throw new Error('方案选项或组合无效。'); };
       if (!p || typeof p !== 'object' || Array.isArray(p)) bad();
       const out = {};

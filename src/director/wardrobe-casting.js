@@ -460,41 +460,46 @@
       const { exact, near } = await recommendFaces({ ...options, limit });
       return exact.concat(near).slice(0,limit);
     }
-    function listWorkCategories() {
-      const buckets = new Map();
+    let wCacheKey = '', cachedWorkCats = null, cachedSortedWorks = null, cachedWorkIdxByTag = null, cachedWorkDict = null, cachedRecWorkIdx = null;
+    function ensureWorkCaches() {
+      const k = `${indexVersion}:${workCatalog.length}:${records.length}`;
+      if (wCacheKey === k && cachedWorkCats) return;
+      wCacheKey = k;
+      const buckets = new Map(), sorted = [], wtagToIdx = new Map(), dict = [];
+      const addW = (wtag, cn = '', orig = '', sub = '', s = '') => {
+        let id = wtagToIdx.get(wtag);
+        if (id === undefined) { id = dict.length; wtagToIdx.set(wtag, id); dict.push({ wtag, search: [s, cn, orig, wtag, sub].filter(Boolean).join('\0').toLowerCase() }); }
+        return id;
+      };
+      const addCat = (sub, cat, cnt) => { if (!sub) return; const e = buckets.get(sub) || { name: sub, cat: cat || 'other', workCount: 0, charCount: 0 }; e.workCount++; e.charCount += cnt || 0; buckets.set(sub, e); };
       for (const w of workCatalog) {
-        const name = w?.sub || '';
-        if (!name) continue;
-        const entry = buckets.get(name) || { name, cat: w.cat || 'other', workCount: 0, charCount: 0 };
-        entry.workCount++;
-        entry.charCount += w.count || 0;
-        buckets.set(name, entry);
+        if (!w) continue;
+        if (w.wtag) { const cn = w.cnLabel || w.origLabel || w.wtag; const id = addW(w.wtag, cn, w.origLabel, w.sub, w.searchStr); sorted.push({ wtag: w.wtag, cnLabel: cn, sub: w.sub || '', count: w.count || 0, _search: dict[id].search }); }
+        addCat(w.sub, w.cat, w.count);
       }
-      if (!buckets.size && packWorkMeta) {
-        for (const wm of Object.values(packWorkMeta)) {
-          const name = Array.isArray(wm) ? wm[1] : '';
-          if (!name) continue;
-          const entry = buckets.get(name) || { name, cat: (Array.isArray(wm) ? wm[0] : '') || 'other', workCount: 0, charCount: 0 };
-          entry.workCount++;
-          buckets.set(name, entry);
-        }
+      const needFbCats = !buckets.size;
+      if (packWorkMeta) for (const [wt, wm] of Object.entries(packWorkMeta)) if (Array.isArray(wm)) { addW(wt, wm[3], '', wm[1]); if (needFbCats) addCat(wm[1], wm[0], 0); }
+      const rwi = new Int32Array(records.length);
+      for (let i = 0; i < records.length; i++) {
+        const wt = workAt(i);
+        if (!wt) { rwi[i] = -1; continue; }
+        let id = wtagToIdx.get(wt);
+        if (id === undefined) { const w = workByTag.get(wt); id = addW(wt, w?.cnLabel, w?.origLabel, w?.sub, w?.searchStr); }
+        rwi[i] = id;
       }
-      return [...buckets.values()].sort((a, b) => (b.charCount - a.charCount) || (b.workCount - a.workCount) || a.name.localeCompare(b.name, 'zh'));
+      sorted.sort((a, b) => (b.count - a.count) || a.cnLabel.localeCompare(b.cnLabel, 'zh'));
+      cachedSortedWorks = sorted;
+      cachedWorkCats = [...buckets.values()].sort((a, b) => (b.charCount - a.charCount) || (b.workCount - a.workCount) || a.name.localeCompare(b.name, 'zh'));
+      cachedWorkIdxByTag = wtagToIdx; cachedWorkDict = dict; cachedRecWorkIdx = rwi;
     }
+    const listWorkCategories = () => (ensureWorkCaches(), cachedWorkCats);
     function searchWorksForCasting(q = '', limit = 24) {
-      const kw = String(q || '').trim().toLowerCase();
+      ensureWorkCaches();
+      const kw = String(q || '').trim().toLowerCase(), maxN = clampInt(limit, 1, 100, 24);
+      if (!kw) return cachedSortedWorks.slice(0, maxN);
       const out = [];
-      for (const w of workCatalog) {
-        if (!w?.wtag) continue;
-        if (kw && !String(w.searchStr || '').includes(kw) &&
-            !String(w.cnLabel || '').toLowerCase().includes(kw) &&
-            !String(w.origLabel || '').toLowerCase().includes(kw) &&
-            !w.wtag.toLowerCase().includes(kw) &&
-            !String(w.sub || '').toLowerCase().includes(kw)) continue;
-        out.push({ wtag: w.wtag, cnLabel: w.cnLabel || w.origLabel || w.wtag, sub: w.sub || '', count: w.count || 0 });
-      }
-      out.sort((a, b) => (b.count - a.count) || a.cnLabel.localeCompare(b.cnLabel, 'zh'));
-      return out.slice(0, clampInt(limit, 1, 100, 24));
+      for (const w of cachedSortedWorks) { if (w._search.includes(kw)) { out.push(w); if (out.length >= maxN) break; } }
+      return out;
     }
     function updateCastingFilter(patch = {}, chatKey = currentKey()) {
       return serial(async () => {
@@ -504,47 +509,66 @@
         return createChatStore(chatKey, store);
       });
     }
-    function queryCastingCatalog({ chatKey = currentKey(), query = '', gender, hairMask, eyeMask,
-      minPosts, maxPosts, workTag, includeCats, excludeCats, includeWorks, excludeWorks, useStoreFilter = false, page = 1, pageSize = 30 } = {}) {
-      return serial(async () => {
-        const store = await load(chatKey);
-        const f = useStoreFilter ? (store.castingFilter || {}) : {};
-        const effMin = minPosts !== undefined ? Number(minPosts) || 0 : (f.minPosts || 0);
-        const effMax = maxPosts !== undefined ? Number(maxPosts) || 0 : (f.maxPosts || 0);
-        const effIncC = includeCats ?? f.includeCats;
-        const effExcC = excludeCats ?? f.excludeCats;
-        const effIncW = includeWorks ?? f.includeWorks;
-        const effExcW = excludeWorks ?? f.excludeWorks;
-        const workFilter = (effIncC?.length || effExcC?.length || effIncW?.length || effExcW?.length)
-          ? { includeCats: effIncC, excludeCats: effExcC, includeWorks: effIncW, excludeWorks: effExcW } : null;
-        const bound = new Map(), canon = new Set(cfg.pinnedIds);
-        for (const [name, role] of Object.entries(store.roles)) {
-          if (role.castStatus === 'canon') canon.add(role.boundCanonCid);
-          if (role.castingPrimaryCid) bound.set(role.castingPrimaryCid, name);
+    async function readStoreReadOnly(chatKey) {
+      const hit = cache.get(chatKey);
+      if (hit) return createChatStore(chatKey, hit);
+      await ensureReady();
+      return createChatStore(chatKey, cache.get(chatKey) || await readRow('chats', chatKey) || {});
+    }
+    async function queryCastingCatalog({ chatKey = currentKey(), query = '', gender, hairMask, eyeMask,
+      minPosts, maxPosts, workTag, includeCats, excludeCats, includeWorks, excludeWorks, useStoreFilter = false, page = 1, pageSize = 30, signal, cancelled } = {}) {
+      const aborted = () => Boolean(isDestroyed || signal?.aborted || cancelled?.());
+      if (aborted()) return { total: 0, items: [], cancelled: true };
+      const store = await readStoreReadOnly(chatKey);
+      if (aborted()) return { total: 0, items: [], cancelled: true };
+      ensureWorkCaches();
+      const f = useStoreFilter ? (store.castingFilter || {}) : {};
+      const effMin = minPosts !== undefined ? Number(minPosts) || 0 : (f.minPosts || 0);
+      const effMax = maxPosts !== undefined ? Number(maxPosts) || 0 : (f.maxPosts || 0);
+      const wf = { includeCats: includeCats ?? f.includeCats, excludeCats: excludeCats ?? f.excludeCats, includeWorks: includeWorks ?? f.includeWorks, excludeWorks: excludeWorks ?? f.excludeWorks };
+      const hasWf = Boolean(wf.includeCats?.length || wf.excludeCats?.length || wf.includeWorks?.length || wf.excludeWorks?.length);
+      const bound = new Map(), canon = new Set(cfg.pinnedIds);
+      for (const [name, role] of Object.entries(store.roles)) {
+        if (role.castStatus === 'canon') canon.add(role.boundCanonCid);
+        if (role.castingPrimaryCid) bound.set(role.castingPrimaryCid, name);
+      }
+      for (const hit of recentHits(chatKey)) if (!isMuted(store, hit)) canon.add(hit.cid);
+      const hints = { genderMask: genderMaskOf(gender), hairMask, strict: false };
+      const q = String(query).trim().toLowerCase();
+      const size = clampInt(pageSize, 1, 200, 30), offset = (clampInt(page, 1, Number.MAX_SAFE_INTEGER, 1) - 1) * size;
+      const matchedW = q ? new Set() : null, allowedW = hasWf ? new Set() : null;
+      const targetWid = workTag ? (cachedWorkIdxByTag.has(workTag) ? cachedWorkIdxByTag.get(workTag) : -2) : -1;
+      if (matchedW || allowedW) {
+        for (let wid = 0; wid < cachedWorkDict.length; wid++) {
+          const e = cachedWorkDict[wid];
+          if (matchedW && e.search.includes(q)) matchedW.add(wid);
+          if (allowedW && CastingMatch.matchesWorkFilter(e.wtag, wf)) allowedW.add(wid);
         }
-        for (const hit of recentHits(chatKey)) if (!isMuted(store, hit)) canon.add(hit.cid);
-        const hints = { genderMask: genderMaskOf(gender), hairMask, strict: false };
-        const q = String(query).trim().toLowerCase();
-        const size = clampInt(pageSize, 1, 200, 30), offset = (clampInt(page, 1, Number.MAX_SAFE_INTEGER, 1) - 1) * size;
-        const items = [];
-        let total = 0;
-        for (let i = 0; i < records.length; i++) {
-          const rec = records[i], wtag = workAt(i), trait = traitAt(i), posts = postsAt(i);
-          if ((workTag && workTag !== wtag) || posts < effMin || (effMax > 0 && posts > effMax) ||
-              (workFilter && !CastingMatch.matchesWorkFilter(wtag, workFilter)) ||
-              !matchesTraits(trait, hints) || (eyeMask && !(trait & eyeMask & EYE_MASK))) continue;
-          const cid = recordIds[i];
-          const wCn = workByTag.get(wtag)?.cnLabel || '';
-          if (q && !String(rec[0]).toLowerCase().includes(q) && !cid.toLowerCase().includes(q) &&
-              !String(rec[6] || '').toLowerCase().includes(q) && !wtag.toLowerCase().includes(q) &&
-              !wCn.toLowerCase().includes(q) &&
-              !rec[1]?.some(k => String(k).toLowerCase().includes(q))) continue;
-          if (total++ < offset || items.length >= size) continue;
-          items.push({ idx: i, cid, name: rec[0], ...identityTags(i, rec[3]), trait, posts,
-            canonInUse: canon.has(cid), alreadyBoundBy: bound.get(cid) || '' });
+      }
+      const items = [];
+      let total = 0, sliceStart = performance.now();
+      for (let i = 0; i < records.length; i++) {
+        if ((i & 4095) === 4095) {
+          if (aborted()) return { total: 0, items: [], cancelled: true };
+          if (performance.now() - sliceStart > 8) {
+            await new Promise(r => setTimeout(r, 0));
+            if (aborted()) return { total: 0, items: [], cancelled: true };
+            sliceStart = performance.now();
+          }
         }
-        return { total, items };
-      });
+        const wid = cachedRecWorkIdx[i];
+        if ((targetWid !== -1 && wid !== targetWid) || (allowedW && !allowedW.has(wid))) continue;
+        const posts = postsAt(i);
+        if (posts < effMin || (effMax > 0 && posts > effMax)) continue;
+        const trait = traitAt(i);
+        if (!matchesTraits(trait, hints) || (eyeMask && !(trait & eyeMask & EYE_MASK))) continue;
+        const rec = records[i], cid = recordIds[i];
+        if (q && !(matchedW && matchedW.has(wid)) && !String(rec[0]).toLowerCase().includes(q) && !cid.toLowerCase().includes(q) &&
+            !String(rec[6] || '').toLowerCase().includes(q) && !rec[1]?.some(k => String(k).toLowerCase().includes(q))) continue;
+        if (total++ < offset || items.length >= size) continue;
+        items.push({ idx: i, cid, name: rec[0], ...identityTags(i, rec[3]), trait, posts, canonInUse: canon.has(cid), alreadyBoundBy: bound.get(cid) || '' });
+      }
+      return aborted() ? { total: 0, items: [], cancelled: true } : { total, items };
     }
 
 

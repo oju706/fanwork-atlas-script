@@ -411,7 +411,13 @@
         lastSyncSig = '';
         lastMutedGreenlightHits = [];
         WardrobeCasting.onChatChanged().catch(() => {});
-        try { if (typeof WardrobeUI !== 'undefined') { WardrobeUI.closeCrewDrawer(); WardrobeUI.syncStatusEntry(); } } catch {}
+        try {
+          if (typeof WardrobeUI !== 'undefined') {
+            WardrobeUI.closeCrewDrawer();
+            const bd = topDoc.getElementById(BACKDROP_ID);
+            if (bd && bd.classList.contains('open')) WardrobeUI.syncStatusEntry();
+          }
+        } catch {}
         activeBatchMode = false;
         blockedBatchMode = false;
         activeSelIds.clear();

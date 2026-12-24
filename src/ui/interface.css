@@ -35,7 +35,7 @@
   display:inline-flex; align-items:center; justify-content:center; gap:6px;
   min-height:var(--fg-action); border:1px solid var(--fg-border); border-radius:10px;
   color:var(--fg-text); background:var(--fg-card); padding:5px 11px;
-  font-weight:650; font-size:var(--fg-small); line-height:1.3; white-space:nowrap;
+  font-weight:600; font-size:var(--fg-small); line-height:1.3; white-space:nowrap;
 }
 #__MODAL_ID__ .fg-cmd-jump {margin-left:auto; color:var(--fg-muted)}
 #__MODAL_ID__ .fg-ui-button[hidden], #__MODAL_ID__ .fg-cast-foot[hidden] {display:none}
@@ -52,7 +52,7 @@
 #__MODAL_ID__ .fg-title {font-size:calc(19px * var(--fg-fs,1));letter-spacing:.03em}
 #__MODAL_ID__ .fg-hd-actions {gap:8px}
 #__MODAL_ID__ .fg-tabs {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr); align-items:center; padding:5px; gap:4px; border-radius:12px; border:0}
-#__MODAL_ID__ .fg-tabs .fg-tab {gap:6px;min-height:36px; border-radius:9px; border:0!important; padding:6px clamp(8px,1.15vw,18px); font-size:var(--fg-small); font-weight:650; color:var(--fg-muted)}
+#__MODAL_ID__ .fg-tabs .fg-tab {gap:6px;min-height:36px; border-radius:9px; border:0!important; padding:6px clamp(8px,1.15vw,18px); font-size:var(--fg-small); font-weight:600; color:var(--fg-muted)}
 #__MODAL_ID__ .fg-tabs .fg-tab svg {width:17px; height:17px}
 #__MODAL_ID__ .fg-tabs .fg-tab.active {color:var(--fg-pin-tx)!important; background:var(--fg-card)!important;box-shadow:0 2px 5px #31163812}
 #__MODAL_ID__:not(.fg-mode-moyutai) .fg-hd {padding:15px 20px 11px!important;gap:12px!important}
@@ -105,7 +105,7 @@
 #__MODAL_ID__ .fg-cast-identity small {color:var(--fg-muted);font-size:var(--fg-small)}
 #__MODAL_ID__ .fg-cast-origin {
   display:inline-flex; align-items:center; gap:5px; flex:none; border-radius:8px; padding:4px 7px;
-  background:var(--fg-hit-bg); color:var(--fg-hit); font-size:12px; font-weight:650; line-height:1.3;
+  background:var(--fg-hit-bg); color:var(--fg-hit); font-size:12px; font-weight:600; line-height:1.3;
 }
 #__MODAL_ID__ .fg-cast-origin .fg-ui-ico {height:13px;width:13px}
 #__MODAL_ID__ .pin .fg-cast-origin {color:var(--fg-pin-tx); background:var(--fg-pin-bg)}
@@ -126,7 +126,7 @@
 #__MODAL_ID__ .fg-diag-label {padding-top:10px;border-top:1px solid var(--fg-border)}
 #__MODAL_ID__ :is(#fg_diag_wb,#fg_diag_chatu8) .fg-ui-ico {color:var(--fg-muted); margin-top:2px}
 #__MODAL_ID__ #fg_diag_preview {border:0; padding:11px 13px; background:var(--fg-card-soft); line-height:1.8; max-height:220px}
-#__MODAL_ID__ .fg-status-workbench summary {color:var(--fg-text);font-weight:650}
+#__MODAL_ID__ .fg-status-workbench summary {color:var(--fg-text);font-weight:600}
 #__MODAL_ID__ .fg-status-workbench summary::marker {color:var(--fg-pin-tx)}
 #__MODAL_ID__ #fg_blocked_chips .fg-chip {text-decoration:none; white-space:normal;overflow-wrap:anywhere}
 #__MODAL_ID__ #fg_blocked_chips .fg-muted {font-size:var(--fg-small)}
@@ -139,7 +139,8 @@
 #__MODAL_ID__ .fg-nai .fg-nai-gen-btn {background:var(--fg-cta); color:var(--fg-cta-text)}
 #__MODAL_ID__.fg-mode-moyutai .fg-tabs {margin-bottom:6px}
 @media (hover:hover) {
-  #__MODAL_ID__ :is(.fg-ui-button,.fg-tab,.fg-kpi,.fg-cast-row):hover {border-color:var(--fg-pin-bd);filter:brightness(.975)}
+  #__MODAL_ID__ :is(.fg-ui-button:not(.fg-main-cta),.fg-tab,.fg-kpi,.fg-cast-row):hover {border-color:var(--fg-pin-bd);background-color:var(--fg-card-soft)}
+  #__MODAL_ID__ .fg-ui-button.fg-main-cta:hover {border-color:var(--fg-pin-bd);background-color:color-mix(in srgb,var(--fg-cta) 92%,var(--fg-text))}
   #__MODAL_ID__ .fg-cast-remove:hover, #__MODAL_ID__ #fg_clear_pins:hover {background:var(--fg-pin-bg);color:var(--fg-pin-tx)}
 }
 @media (min-width:900px) and (max-width:1100px) {
@@ -170,7 +171,7 @@
     display:inline-flex;flex-direction:column; align-items:center; justify-content:center;
     background:none; border:none!important;min-height:52px; gap:3px; padding:3px 0;
     color:var(--fg-muted); font-size:clamp(12px,var(--fg-small),14px);line-height:1.3;
-    font-weight:650;min-width:0;border-radius:12px;
+    font-weight:600;min-width:0;border-radius:12px;
   }
   #__MODAL_ID__ .fg-tabs .fg-tab svg {height:20px; width:20px}
   #__MODAL_ID__ .fg-hd .fg-tabs .fg-tab.active {

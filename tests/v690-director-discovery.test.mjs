@@ -181,26 +181,29 @@ test('方案弹层可保存、改名、导出、导入和取消，Esc 每次只�
   assert.equal(saves(),0);
 });
 
-test('推文双拼先列出将退出的画面，取消无写入，确认后与手札互斥',async t=>{
-  const {click,B,saves,preset} = await mounted(t);
-  const before = structuredClone(preset);
+test('原画+推文自由混排零弹窗秒切，且仅与手札互斥',async t=>{
+  const {click,B,saves} = await mounted(t);
   click('feature','mix');
-  let warning = '';
-  globalThis.confirm = msg => { warning = msg; return false; };
+  let confirmed = false;
+  globalThis.confirm = () => { confirmed = true; return false; };
+  // 点亮 tweet：零 confirm 弹窗，保留普通插画与原有经典载体，仅踢掉互斥的 folio
+  click('mix','tweet');
+  assert.equal(confirmed,false);
+  let m = B.capture().mix;
+  assert.equal(m.sBase,true);
+  assert.ok(m.sCarriers.includes('tweet') && m.sCarriers.includes('polaroid') && !m.sCarriers.includes('folio'));
+  // 点快捷「原画+推文」：一键 sBase=true + ['tweet']
   click('mix','tweet_dual');
-  assert.match(warning,/普通插画.*手札/);
-  assert.deepEqual(preset,before);
-  assert.equal(saves(),0);
-  globalThis.confirm = ()=>true;
-  click('mix','tweet_dual');
-  const m = B.capture().mix;
-  assert.equal(m.sBase,false);
-  assert.equal(m.sCarriers.length,2);
-  assert.ok(m.sCarriers.includes('tweet') && !m.sCarriers.includes('folio'));
+  m = B.capture().mix;
+  assert.equal(m.sBase,true);
+  assert.deepEqual(m.sCarriers,['tweet']);
+  // 追加拍立得后再点手札：保留普通插画与拍立得，仅将 tweet 互斥替换为 folio
+  click('mix','polaroid');
   click('mix','folio');
   const next = B.capture().mix;
-  assert.ok(next.sCarriers.includes('folio') && !next.sCarriers.includes('tweet'));
-  assert.equal(saves(),2);
+  assert.equal(next.sBase,true);
+  assert.ok(next.sCarriers.includes('folio') && next.sCarriers.includes('polaroid') && !next.sCarriers.includes('tweet'));
+  assert.equal(saves(),4);
 });
 
 test('预设追加、图鉴素材、互动与文字互相独立，方案保存可选偏好',async t=>{

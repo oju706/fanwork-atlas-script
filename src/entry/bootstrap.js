@@ -22,6 +22,7 @@
     try { if (typeof Chatu8BoundVault !== 'undefined') Chatu8BoundVault.closeDb(); } catch {}
     try { if (typeof cleanupMoyutai === 'function') cleanupMoyutai(); } catch {}
     try { if (typeof closeEggDB === 'function') closeEggDB(); } catch {}
+    try { if (typeof closeSharedDB === 'function') closeSharedDB(); } catch {}
     if (legacyMigrateTimer) { clearTimeout(legacyMigrateTimer); legacyMigrateTimer = null; }
     terminateScanWorker();
     if (perfStats.fpsRafId) { cancelAnimationFrame(perfStats.fpsRafId); perfStats.fpsRafId = 0; perfStats.fpsActive = false; }
@@ -94,7 +95,7 @@
       stAdapter,
       DirectorDualCore, DirectorControls, DirectorFeatures, DirectorProfiles, DirectorBridge, DirectorHelp, renderDirectorTab, directorEggLinkHtml,
       Chatu8SnsProtocol, Chatu8SnsStore, Chatu8SnsRuntime, Chatu8FolioRuntime, Chatu8BoundVault,
-      CastingMatch, WardrobeCasting, WardrobeUI,
+      CastingMatch, WardrobeCasting, WardrobeUI, resolveEffectiveFontScale,
       getLastMutedGreenlightHits: () => lastMutedGreenlightHits,
       getLastDiag: () => lastDiag,
       setRecordPosts: posts => { recordPosts = Uint32Array.from(posts); },

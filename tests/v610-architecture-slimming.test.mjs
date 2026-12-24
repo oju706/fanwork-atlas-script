@@ -278,7 +278,7 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   const savedBytes = V600_BASELINE_BYTES - (distBytes - dnaBytes - directorBytes - wardrobeBytes - snsBytes - folioBytes - updatesBytes);
   context.diagnostic(Object.entries({ savedBytes,wardrobeBytes,dnaBytes,directorBytes }).map(([name,bytes]) => `${name}=${(bytes/1024).toFixed(2)} KiB`).join(' · '));
   assert.ok(wardrobeBytes <= 145 * 1024, '独立选角与衣柜引擎+双Tab抽屉UI预算 145 KB，实际 ' + wardrobeBytes);
-  assert.ok(directorBytes <= 240 * 1024, '导演台（含双核 19–21、功能清单、常用方案、帮助、通用适配、Schema v1 和样式）预算 240 KB，实际 ' + directorBytes);
+  assert.ok(directorBytes <= 260 * 1024, '导演台（含双核 19–22、功能清单、常用方案、帮助、通用适配、Schema v1 和样式）预算 260 KB，实际 ' + directorBytes);
   assert.ok(snsBytes <= 82 * 1024, 'SNS+手札协议与存储模块（含整页信笺、番外特典与四级回溯防掉卡）预算 82 KB，实际 ' + snsBytes);
   assert.ok(folioBytes <= 72 * 1024, '三页手札 7 皮肤自动吸色融合/整页信笺/历史切图同步 + 极简图文绑定相册预算 72 KB，实际 ' + folioBytes);
   assert.ok(updatesBytes <= 16 * 1024, '更新检查与主动提醒模块预算 16 KB，实际 ' + updatesBytes);

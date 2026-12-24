@@ -149,29 +149,36 @@ test('v650_director14_polaroid_switch_and_tweet_dual_mix_lock: 拍立得三档�
   assert.equal(res.state.bubble, '开');
   assert.equal(entries.find(e => e.id === 'zhjgate__smode_bub_单格_推文_开__14').enabled, true);
 
-  // 2. 切回单格_轮换，测试推文双拼锁
+  // 2. 切回单格_轮换，测试「原画+推文」自由混排（v6.9.2 §25 解封）
   res = commit({ kind: 'mode', value: '单格_轮换' });
   assert.equal(res.state.mix.sBase, true);
   assert.equal(res.state.mix.sCarriers.includes('tweet'), false);
 
-  // 点击 tweet_dual -> 关闭原画，只留 1 个搭档 + tweet
+  // 点击 tweet_dual -> 一键设为「普通插画 + 动态推文帖」混排
   res = commit({ kind: 'mix', scope: 's', value: 'tweet_dual' });
-  assert.equal(res.state.mix.sBase, false);
-  assert.deepEqual(res.state.mix.sCarriers.sort(), ['polaroid', 'tweet']);
+  assert.equal(res.state.mix.sBase, true);
+  assert.deepEqual(res.state.mix.sCarriers, ['tweet']);
   assert.deepEqual(res.state.custom, []);
 
-  // 双拼态点击另一个载体 -> 替换搭档而不是 3 载体
+  // 混排态点击经典载体 -> 自由追加而不是替换
   res = commit({ kind: 'mix', scope: 's', value: 'magazine' });
+  assert.equal(res.state.mix.sBase, true);
+  assert.deepEqual(res.state.mix.sCarriers.slice().sort(), ['magazine', 'tweet']);
+
+  // 混排态独立取消某个经典载体 -> 正常移除，保留原画+推文
+  res = commit({ kind: 'mix', scope: 's', value: 'magazine' });
+  assert.equal(res.state.mix.sBase, true);
+  assert.deepEqual(res.state.mix.sCarriers, ['tweet']);
+
+  // 混排态关闭原画再重新打开原画 -> 始终保留 tweet
+  res = commit({ kind: 'mix', scope: 's', value: 'base' });
   assert.equal(res.state.mix.sBase, false);
-  assert.deepEqual(res.state.mix.sCarriers.sort(), ['magazine', 'tweet']);
-
-  // 双拼态试图取消唯一搭档 -> 必须拒绝
-  assert.throws(() => dc.plan(res, { kind: 'mix', scope: 's', value: 'magazine' }), /必须保留 1 个搭档/);
-
-  // 双拼态重新打开原画 -> 自动剥离 tweet
+  assert.deepEqual(res.state.mix.sCarriers, ['tweet']);
+  // 唯一剩余项不允许被清空
+  assert.throws(() => dc.plan(res, { kind: 'mix', scope: 's', value: 'tweet' }), /至少需保留 1 种画面类型/);
   res = commit({ kind: 'mix', scope: 's', value: 'base' });
   assert.equal(res.state.mix.sBase, true);
-  assert.equal(res.state.mix.sCarriers.includes('tweet'), false);
+  assert.deepEqual(res.state.mix.sCarriers, ['tweet']);
 
   // 修改数量后重新读取，依然识别标准配方
   res = commit({ kind: 'count', value: 10 });

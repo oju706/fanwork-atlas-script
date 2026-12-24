@@ -2,7 +2,7 @@
     const D = DirectorDualCore, C = DirectorControls, B = DirectorBridge, F = DirectorFeatures;
     const prefix = '同人图鉴生图方案v1::', limit = 32768;
     const storageWarning = '本机设置未保存，当前只在本次打开期间有效，请复制分享码备份。';
-    const defaults = { schemaVersion:1, adapter:'dual-core', sourceGen:21 };
+    const defaults = { schemaVersion:1, adapter:'dual-core', sourceGen:22 };
     const builtin = (id,name,payload) => ({ ...defaults,id:'builtin_'+id,name,
       payload:{ engine:payload.mode.slice(0,2), egg:'关', wardrobeMode:'原装', bubble:'开', ...payload } });
     const builtins = [
@@ -54,7 +54,7 @@
       const { adapter,sourceGen } = input;
       let payload = clone(input.payload);
       if (adapter === 'dual-core') {
-        if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 21 || !payload.mode) fail();
+        if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 22 || !payload.mode) fail();
         for (const [old,k] of Object.entries({climaxCount:'climax', polaroidTier:'polaroidStyle', mixPref:'mix'})) {
           if (!Object.hasOwn(payload,old)) continue;
           if (Object.hasOwn(payload,k)) fail();
@@ -93,7 +93,7 @@
     if (!get(cfg.directorDefaultProfileId)) cfg.directorDefaultProfileId = '';
     if (prefs.quickModes.length !== 2 || new Set(prefs.quickModes).size !== 2 || !prefs.quickModes.every(F.mode))
       prefs.quickModes = [...DEFAULT_CFG.directorUiPrefs.quickModes];
-    let saved = true, selection = null, lastCard = '', timer, revision = 0, notice = '', bound = false;
+    let saved = true, selection = null, lastCard = '', timer, idleTimer = null, revision = 0, notice = '', bound = false, presetStateDirty = false;
     let eggSaved = true;
     function persist(materialsChanged = false) {
       if (materialsChanged) {
@@ -311,26 +311,91 @@
       if (result.ok) bound = true;
       return notice = result.ok ? '按本卡绑定使用'+profile.name : '自动应用已暂停，'+result.message+'。可在换方案中手动应用。';
     }
+    function cancelIdleSync() {
+      if (idleTimer == null) return;
+      try {
+        if (typeof topWin.cancelIdleCallback === 'function') topWin.cancelIdleCallback(idleTimer);
+        else clearTimeout(idleTimer);
+      } catch {}
+      idleTimer = null;
+    }
+    function snapshotPresetRawEntries() {
+      try {
+        const ctx = stAdapter.getContext();
+        const settings = ctx?.extensionSettings?.['st-chatu8'];
+        const presetName = settings?.llm_request_type_configs?.image_gen?.context_profile;
+        const entries = presetName && settings?.test_context_profiles?.[presetName]?.entries;
+        if (!Array.isArray(entries)) return null;
+        return { presetName, entries, snap: entries.map(e => [e, e?.enabled, e?.content]) };
+      } catch { return null; }
+    }
+    function rawEntriesChanged(before) {
+      if (!before) return false;
+      try {
+        const ctx = stAdapter.getContext();
+        const settings = ctx?.extensionSettings?.['st-chatu8'];
+        const presetName = settings?.llm_request_type_configs?.image_gen?.context_profile;
+        const entries = presetName && settings?.test_context_profiles?.[presetName]?.entries;
+        if (presetName !== before.presetName || entries !== before.entries || entries.length !== before.snap.length) return true;
+        for (let i = 0; i < entries.length; i++) {
+          const [ref, en, content] = before.snap[i];
+          if (entries[i] !== ref || entries[i]?.enabled !== en || entries[i]?.content !== content) return true;
+        }
+        return false;
+      } catch { return true; }
+    }
+    function flushPresetDirty({ forceRender = false } = {}) {
+      if (!presetStateDirty) return false;
+      presetStateDirty = false;
+      cancelIdleSync();
+      const key = cardKey();
+      if (bound || Object.keys(cfg.directorCardProfileMap).length) switchCard(key);
+      else { lastCard = key; }
+      const bd = topDoc.getElementById(BACKDROP_ID);
+      if (forceRender || (bd && bd.classList.contains('open'))) renderDirectorTab();
+      return true;
+    }
     function onChatChanged(boot = false) {
       clearTimeout(timer);
+      cancelIdleSync();
       const job = ++revision;
+      presetStateDirty = true;
       if (boot && !Object.keys(cfg.directorCardProfileMap).length) return;
       if (!boot) closeDirectorHelp();
-      const initialKey = cardKey();
-      const initialView = initialKey && cfg.directorCardProfileMap[initialKey] ? B.capture() : null;
       const pending = flushDirectorPending();
+      const hasCardBindings = bound || Object.keys(cfg.directorCardProfileMap).length > 0;
+      const initialKey = cardKey();
       const epoch = chatSessionEpoch;
+      if (!hasCardBindings) {
+        lastCard = initialKey;
+        notice = pending && !pending.ok ? '切卡前的数量未写入。' : '';
+        const bd = topDoc.getElementById(BACKDROP_ID);
+        const modalOpen = Boolean(bd && bd.classList.contains('open'));
+        const runLazy = () => {
+          idleTimer = null;
+          if (isDestroyed || epoch !== chatSessionEpoch || job !== revision || !presetStateDirty) return;
+          presetStateDirty = false;
+          if (topDoc.getElementById(BACKDROP_ID)?.classList.contains('open')) renderDirectorTab();
+        };
+        if (modalOpen) {
+          timer = setTimeout(runLazy, 180);
+        } else if (typeof topWin.requestIdleCallback === 'function') {
+          idleTimer = topWin.requestIdleCallback(runLazy, { timeout: 2500 });
+        }
+        return;
+      }
+      const rawBefore = initialKey && cfg.directorCardProfileMap[initialKey] ? snapshotPresetRawEntries() : null;
       timer = setTimeout(() => {
         if (isDestroyed || epoch !== chatSessionEpoch || job !== revision) return;
+        presetStateDirty = false;
         const key = cardKey();
-        if (initialView?.writable && initialKey === key && key !== lastCard && !B.isCurrent(initialView)) {
+        if (rawBefore && initialKey === key && key !== lastCard && rawEntriesChanged(rawBefore)) {
           lastCard = key;
           notice = '加载期间设置已变化，自动应用已暂停。请在换方案中手动应用。';
-        } else if (bound || Object.keys(cfg.directorCardProfileMap).length) switchCard(key);
-        else { lastCard = key; notice = ''; }
+        } else switchCard(key);
         if (pending && !pending.ok) notice = '切卡前的数量未写入。'+notice;
-        renderDirectorTab();
-      },180);
+        if (topDoc.getElementById(BACKDROP_ID)?.classList.contains('open')) renderDirectorTab();
+      }, 180);
     }
     function upgrade(v) {
       const p = get(cfg.directorDefaultProfileId);
@@ -346,7 +411,7 @@
     return { builtins, list, get, optionsOf, saveCurrent, update, rename, copy, remove, recommend, affected,
       validate, decode, exportCode, importCode, compatibility, current, diff, select, snapshot, persist, prefs,
       localLabels, localValues, validateLocal, localSummary,
-      storageWarning, get saved(){return saved;}, get notice(){return notice;}, cardKey, bind, switchCard, manual,
-      onChatChanged, upgrade, dismiss, cleanup(){ clearTimeout(timer); bindingReset(); } };
+      storageWarning, get saved(){return saved;}, get notice(){return notice;}, get presetStateDirty(){return presetStateDirty;}, cardKey, bind, switchCard, manual,
+      onChatChanged, flushPresetDirty, upgrade, dismiss, cleanup(){ clearTimeout(timer); cancelIdleSync(); bindingReset(); } };
     function bindingReset() { revision++; bound = false; B.leaveBinding(null,false); }
   })();

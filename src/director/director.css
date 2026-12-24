@@ -10,7 +10,7 @@
 #__MODAL_ID__ .fg-dir-feedback[hidden] {display:none!important}
 #__MODAL_ID__ .fg-director :is(h2,h3,p,ul) {padding:0;margin:0;color:inherit;line-height:1.5}
 #__MODAL_ID__ .fg-director h2 {font-size:var(--fg-fs-title);font-weight:700}
-#__MODAL_ID__ .fg-director h3 {font-size:var(--fg-title-size);font-weight:650}
+#__MODAL_ID__ .fg-director h3 {font-size:var(--fg-title-size);font-weight:600}
 #__MODAL_ID__ .fg-director :is(button,input) {
   box-sizing:border-box; min-width:0; min-height:36px; display:inline-flex;
   align-items:center; justify-content:center; gap:5px; margin:0; padding:6px 10px;
@@ -34,7 +34,7 @@
 #__MODAL_ID__ .fg-director button:disabled {cursor:default;opacity:.55}
 #__MODAL_ID__ .fg-director button[aria-pressed="true"],
 #__MODAL_ID__ .fg-director button[aria-current="true"] {
-  color:var(--fg-pin-tx); border-color:var(--fg-pin-bd); background:var(--fg-pin-bg); font-weight:650;
+  color:var(--fg-pin-tx); border-color:var(--fg-pin-bd); background:var(--fg-pin-bg); font-weight:600;
 }
 #__MODAL_ID__ .fg-director [data-dir-action="engine"][aria-pressed="true"] {
   color:var(--fg-brand-tx); border-color:var(--fg-brand); background:var(--fg-brand);
@@ -69,7 +69,7 @@
 #__MODAL_ID__ .fg-dir-feedback, #__MODAL_ID__ .fg-dir-preview {
   font-size:var(--fg-small); border-width:1px; border-style:solid; border-radius:9px; padding:8px 12px;
 }
-#__MODAL_ID__ .fg-dir-feedback {position:sticky;top:0;z-index:2;font-weight:650}
+#__MODAL_ID__ .fg-dir-feedback {position:sticky;top:0;z-index:2;font-weight:600}
 #__MODAL_ID__ .fg-dir-message {display:grid;margin-top:-8px;color:var(--fg-muted);font-size:var(--fg-small)}
 #__MODAL_ID__ .fg-dir-message:has(.fg-dir-feedback:not([hidden])) {position:sticky;top:0;z-index:2;pointer-events:none;background:var(--fg-bg)}
 #__MODAL_ID__ .fg-dir-message > div {grid-area:1/1;padding:4px 8px;border:1px solid transparent}
@@ -99,7 +99,7 @@
 }
 #__MODAL_ID__ .fg-dir-custom-acts {justify-content:flex-end;flex-wrap:wrap}
 #__MODAL_ID__ .fg-director button.fg-dir-primary {
-  background:var(--fg-brand);border-color:var(--fg-brand);color:var(--fg-brand-tx);font-weight:650;
+  background:var(--fg-brand);border-color:var(--fg-brand);color:var(--fg-brand-tx);font-weight:700;
 }
 #__MODAL_ID__ .fg-dir-exclusive {display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:6px;margin-top:6px}
 #__MODAL_ID__ .fg-dir-feat-blk {display:flex;flex-direction:column;gap:4px}
@@ -118,7 +118,7 @@
 #__MODAL_ID__ .fg-dir-pair {display:flex;min-width:0;gap:2px;align-items:stretch}
 #__MODAL_ID__ .fg-dir-pair button:first-child {flex:1;padding-inline:5px}
 #__MODAL_ID__ .fg-dir-modes .fg-dir-pair button:first-child {min-width:44px}
-#__MODAL_ID__ .fg-director .fg-dir-q {flex:none;padding:0;width:30px;min-height:30px;color:var(--fg-muted);background:var(--fg-card-soft);border:0;border-radius:9px;font-weight:650}
+#__MODAL_ID__ .fg-director .fg-dir-q {flex:none;padding:0;width:30px;min-height:30px;color:var(--fg-muted);background:var(--fg-card-soft);border:0;border-radius:9px;font-weight:600}
 #__MODAL_ID__ .fg-dir-mix {display:grid;gap:9px;padding:12px;background:var(--fg-card-soft);border-radius:12px;font-size:var(--fg-small)}
 #__MODAL_ID__ .fg-dir-tools, #__MODAL_ID__ .fg-dir-pool {display:flex;gap:6px;flex-wrap:wrap}
 #__MODAL_ID__ .fg-dir-tools button {padding:4px 7px;min-height:32px}
@@ -248,10 +248,10 @@
 #__MODAL_ID__ #fg_director_help .fg-dir-dialog {max-height:min(100%,var(--fg-vh,100dvh));overflow-y:auto}
 
 /* v6.8 剧组选角与衣柜 & 双 Tab 试镜/本尊选型抽屉 */
-#__MODAL_ID__ .fg-wd-entry-hot {border-color:var(--fg-pin-bd)!important;color:var(--fg-pin-tx)!important;background:var(--fg-pin-bg)!important;font-weight:650}
+#__MODAL_ID__ .fg-wd-entry-hot {border-color:var(--fg-pin-bd)!important;color:var(--fg-pin-tx)!important;background:var(--fg-pin-bg)!important;font-weight:600}
 #__MODAL_ID__ .fg-wd-story-bar {display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:2px 0 8px}
 #__MODAL_ID__ .fg-wd-story-pill {max-width:100%;white-space:normal;text-align:left;line-height:1.35}
-#__MODAL_ID__ .fg-wd-story-pill.is-orig {border-color:var(--fg-pin-bd)!important;color:var(--fg-pin-tx)!important;background:var(--fg-pin-bg)!important;font-weight:650}
+#__MODAL_ID__ .fg-wd-story-pill.is-orig {border-color:var(--fg-pin-bd)!important;color:var(--fg-pin-tx)!important;background:var(--fg-pin-bg)!important;font-weight:600}
 #__MODAL_ID__ .fg-wd-story-note, #__MODAL_ID__ .fg-wd-story-banner {font-size:12px;line-height:1.5;color:var(--fg-pin-tx)}
 #__MODAL_ID__ .fg-wd-story-banner {padding:7px 10px;border-radius:10px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd)}
 #__MODAL_ID__ .fg-wd-dlg {
@@ -289,7 +289,7 @@
 }
 #__MODAL_ID__ .fg-wd-add-box {display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:12px;background:var(--fg-card);border:1px solid var(--fg-pin-bd)}
 #__MODAL_ID__ .fg-wd-muted-bar {display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:11px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd)}
-#__MODAL_ID__ .fg-wd-muted-hd {font-size:var(--fg-small);font-weight:650;color:var(--fg-pin-tx)}
+#__MODAL_ID__ .fg-wd-muted-hd {font-size:var(--fg-small);font-weight:600;color:var(--fg-pin-tx)}
 #__MODAL_ID__ .fg-wd-muted-chips {display:flex;flex-wrap:wrap;gap:6px}
 #__MODAL_ID__ .fg-wd-role-list {display:flex;flex-direction:column;gap:10px}
 #__MODAL_ID__ .fg-wd-role-card {display:flex;flex-direction:column;gap:8px;padding:11px 12px;border-radius:13px;background:var(--fg-card);border:1px solid var(--fg-border)}
@@ -306,7 +306,7 @@
 #__MODAL_ID__ .fg-wd-slots {display:flex;flex-direction:column;gap:7px;padding-top:8px;border-top:1px dashed var(--fg-border)}
 #__MODAL_ID__ .fg-wd-slot-note, #__MODAL_ID__ .fg-wd-muted {font-size:12px;color:var(--fg-muted)}
 #__MODAL_ID__ .fg-wd-slot {display:flex;flex-direction:column;gap:5px;padding:8px 9px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border)}
-#__MODAL_ID__ .fg-wd-slot-lbl {font-size:12.5px;font-weight:650}
+#__MODAL_ID__ .fg-wd-slot-lbl {font-size:12.5px;font-weight:600}
 #__MODAL_ID__ .fg-wd-dirty {font-style:normal;padding:1px 6px;border-radius:99px;background:var(--fg-pin-bg);color:var(--fg-pin-tx);font-size:11px;margin-left:4px}
 #__MODAL_ID__ .fg-wd-slot-acts button {min-height:28px;padding:3px 8px;font-size:12px}
 #__MODAL_ID__ .fg-wd-slot-val {font-size:12.5px;line-height:1.5;word-break:break-word}
@@ -315,7 +315,7 @@
   background:var(--fg-input,var(--fg-card));color:var(--fg-text);font:inherit;font-size:14px;resize:vertical;
 }
 #__MODAL_ID__ .fg-wd-chip-soft {display:inline-flex;align-items:center;padding:2px 8px;border-radius:99px;font-size:11.5px;background:var(--fg-card-soft);color:var(--fg-muted)}
-#__MODAL_ID__ .fg-wd-warn-badge {display:inline-flex;align-items:center;padding:2px 7px;border-radius:99px;font-size:11px;font-weight:650;background:var(--fg-pin-bg);color:var(--fg-pin-tx);border:1px solid var(--fg-pin-bd)}
+#__MODAL_ID__ .fg-wd-warn-badge {display:inline-flex;align-items:center;padding:2px 7px;border-radius:99px;font-size:11px;font-weight:600;background:var(--fg-pin-bg);color:var(--fg-pin-tx);border:1px solid var(--fg-pin-bd)}
 #__MODAL_ID__ .fg-wd-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px 12px;background:var(--fg-card);border-bottom:1px solid var(--fg-border)}
 #__MODAL_ID__ .fg-wd-cat-bar {display:flex;flex-direction:column;gap:7px;padding:9px;border-radius:11px;background:var(--fg-card);border:1px solid var(--fg-border)}
 #__MODAL_ID__ .fg-wd-cat-filters {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
@@ -352,6 +352,9 @@
 #__MODAL_ID__ .fg-wd-cand-acts button {flex:1 1 118px;min-height:36px;padding:4px 8px;font-size:12px}
 #__MODAL_ID__ .fg-wd-empty {grid-column:1/-1;padding:24px 12px;text-align:center;color:var(--fg-muted);font-size:var(--fg-small);background:var(--fg-card);border:1px dashed var(--fg-border);border-radius:12px}
 #__MODAL_ID__ .fg-wd-pager {padding-top:6px}
+#__MODAL_ID__ .fg-picker-results {position:relative;display:flex;flex-direction:column;gap:8px;min-height:48px}
+#__MODAL_ID__ .fg-picker-results.is-loading {opacity:.72}
+#__MODAL_ID__ .fg-picker-loading {padding:6px 10px;border-radius:9px;background:color-mix(in srgb,var(--fg-card) 88%,transparent);border:1px solid var(--fg-border);color:var(--fg-muted);font-size:var(--fg-small)}
 @media(max-width:680px) {
   #__MODAL_ID__ .fg-wd-cand-grid {grid-template-columns:minmax(0,1fr)}
   #__MODAL_ID__ .fg-wd-cat-filters {grid-template-columns:repeat(2,minmax(0,1fr))}

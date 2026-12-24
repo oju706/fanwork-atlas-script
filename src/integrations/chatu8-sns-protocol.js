@@ -13,237 +13,186 @@
     };
     const FOLIO_NSFW_RE = /(?:^|[\s,;>])(?:nsfw|explicit|rating:\s*explicit)(?:[\s,;<]|$)/i;
     const LOOSE_FW_MAP = { '；': ';', '：': ':', '，': ',', '（': '(', '）': ')', '！': '!', '？': '?', '《': '<', '》': '>' };
+    const HAS_INTERACTIVE_CARD_RE = /<(?:sns_replies|folio_note)\b[^>]*>|^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:cover|upper|lower|p[1-4]|sign|seal|poster|reply)\s*[|｜:：]/im;
+    const XML_TAG_LINE_RE = /^<\/?(?:image|prompts|scene_composition|character_\d+|prompt|centers|uc|size|regex|title_styled|sns_replies|folio_note|wardrobe_save|Tag_think|think|thinking|reasoning|director_thinking)\b[^>]*>$/i;
 
+    const cleanDirectiveLine = r => String(r || '').trim().replace(/^(?:[-*•·]|\d+[.)、])\s*/, '').trim().replace(/^`+|`+$/g, '').trim();
+    const unescapeBodyNewlines = r => { const s = String(r || ''); return s && /\\n\s*(?:[-*•·]|\d+[.)、])?\s*`?@/i.test(s) ? s.replace(/\\r\\n|\\n/g, '\n') : s; };
     function fnv1aHex(str) {
-      const s = String(str || '');
-      let h1 = 0x811c9dc5;
-      let h2 = 0x811c9dc5 ^ 0x9e3779b9;
+      const s = String(str || ''); let h1 = 0x811c9dc5, h2 = h1 ^ 0x9e3779b9;
       for (let i = 0; i < s.length; i++) {
         const c = s.charCodeAt(i);
-        h1 ^= c;
-        h1 = Math.imul(h1, 0x01000193) >>> 0;
-        h2 ^= (c + i) & 0xffff;
-        h2 = Math.imul(h2, 0x01000193) >>> 0;
+        h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ ((c + i) & 0xffff), 0x01000193) >>> 0;
       }
       return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
     }
-
-    function trimCap(str, maxLen) {
-      const s = String(str ?? '').trim();
-      return s.length > maxLen ? s.slice(0, maxLen) : s;
-    }
-
-    function normalizeHandle(h) {
-      const s = trimCap(h, MAX_FIELD_LEN);
-      if (!s || s === '无' || s === '-' || s === 'none') return '';
-      return s.startsWith('@') ? s : '@' + s;
-    }
-
-    function extractLikeInt(s) {
-      const m = String(s || '').match(/(\d+)/);
-      return m ? Math.min(9999999, parseInt(m[1], 10)) : 16;
-    }
-
-    function stripCommentsAndThinking(raw) {
-      return String(raw || '')
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .replace(/<(director_thinking|thinking|think|reasoning|thought)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
-    }
-
-    // 100% 对齐 chatu8.js L10269 normalizePromptTag() 规则
+    const trimCap = (str, max) => { const s = String(str ?? '').trim(); return s.length > max ? s.slice(0, max) : s; };
+    const normalizeHandle = h => { const s = trimCap(h, MAX_FIELD_LEN); return !s || s === '无' || s === '-' || s === 'none' ? '' : (s.startsWith('@') ? s : '@' + s); };
+    const extractLikeInt = s => { const m = String(s || '').match(/(\d+)/); return m ? Math.min(9999999, parseInt(m[1], 10)) : 16; };
+    const stripCommentsAndThinking = raw => String(raw || '').replace(/<!--[\s\S]*?-->/g, '').replace(/<(director_thinking|thinking|think|reasoning|thought|Tag_think)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
     function normalizeChatu8PromptTag(tag) {
-      let s = String(tag || '');
-      const hashM = s.match(/###([\s\S]*?)###/);
-      if (hashM) s = hashM[1];
-      return s
-        .trim()
-        .replace(/[\r\n]+/g, '')
-        .replace(/《/g, '<')
-        .replace(/》/g, '>')
-        .replace(/，/g, ',')
-        .replace(/；/g, ';')
-        .replace(/：/g, ':');
+      let s = String(tag || ''); const hm = s.match(/###([\s\S]*?)###/); if (hm) s = hm[1];
+      return s.trim().replace(/[\r\n]+/g, '').replace(/[《》，；：]/g, c => LOOSE_FW_MAP[c] || c);
     }
-
-    function compactPromptForDigest(normTag) {
-      return String(normTag || '')
-        .toLowerCase()
-        .replace(/\s+/g, '')
-        .replace(/,+$/g, '')
-        .replace(/;+$/g, '');
-    }
-
-    // 宽松归一化：容忍 |centers: 缺失/差异、全角标点、重复逗号与空白差异
-    function loosePromptForDigest(normTag) {
-      return String(normTag || '')
-        .replace(/\|centers:[^;]*/gi, '')
-        .replace(/[；：，（）！？《》]/g, ch => LOOSE_FW_MAP[ch] || ch)
-        .toLowerCase()
-        .replace(/\s+/g, '')
-        .replace(/,{2,}/g, ',')
-        .replace(/,;/g, ';')
-        .replace(/,+$/g, '')
-        .replace(/;+$/g, '');
-    }
-
-    function extractSceneCoreDigest(normTag) {
-      const s = String(normTag || '');
-      const m = s.match(/scene\s*composition\s*:([^;]+)/i);
-      if (!m) return '';
-      const core = m[1]
-        .replace(/,?\s*\d{3,4}\s*[xX×]\s*\d{3,4}(?:\s*[（(][^）)]*[）)])?\s*$/i, '')
-        .replace(/[；：，（）！？《》]/g, ch => LOOSE_FW_MAP[ch] || ch)
-        .toLowerCase()
-        .replace(/\s+/g, '')
-        .replace(/,{2,}/g, ',')
-        .replace(/^,+|,+$/g, '');
+    const compactPromptForDigest = t => String(t || '').toLowerCase().replace(/\s+/g, '').replace(/[,;]+$/g, '');
+    const loosePromptForDigest = t => String(t || '').replace(/\|centers:[^;]*/gi, '')
+      .replace(/[；：，（）！？《》]/g, c => LOOSE_FW_MAP[c] || c)
+      .replace(/,?\s*(\d{3,4})\s*[xX×]\s*(\d{3,4})(?:\s*\([^)]*\))?(?=\s*(?:;|$))/g, ',$1x$2')
+      .toLowerCase().replace(/\s+/g, '').replace(/,{2,}/g, ',').replace(/,;/g, ';').replace(/[,;]+$/g, '');
+    function extractSceneCoreDigest(t) {
+      const m = String(t || '').match(/scene\s*composition\s*:([^;]+)/i); if (!m) return '';
+      const core = m[1].replace(/,?\s*\d{3,4}\s*[xX×]\s*\d{3,4}(?:\s*[（(][^）)]*[）)])?\s*$/i, '')
+        .replace(/[；：，（）！？《》]/g, c => LOOSE_FW_MAP[c] || c).toLowerCase().replace(/\s+/g, '').replace(/,{2,}/g, ',').replace(/^,+|,+$/g, '');
       return core.length >= 12 ? fnv1aHex(core) : '';
     }
-
-    function parseOrientFromSize(sizeStr) {
-      const m = String(sizeStr || '').match(/(\d+)\s*[xX×]\s*(\d+)/);
-      if (!m) return 'portrait';
-      return parseInt(m[1], 10) > parseInt(m[2], 10) ? 'landscape' : 'portrait';
-    }
-
-    function extractLastSizeSegment(sizeRaw) {
-      const s = String(sizeRaw || '').trim().replace(/，/g, ',');
-      if (!s) return '';
+    const parseOrientFromSize = s => { const m = String(s || '').match(/(\d+)\s*[xX×]\s*(\d+)/); return m && +m[1] > +m[2] ? 'landscape' : 'portrait'; };
+    const splitSizeParts = r => String(r || '').trim().replace(/，/g, ',').split(',').map(x => x.trim()).filter(Boolean);
+    const extractLastSizeSegment = r => {
+      const s = String(r || '').trim().replace(/，/g, ''); if (!s) return '';
       const all = [...s.matchAll(/(\d{3,4})\s*[xX×]\s*(\d{3,4})/g)];
-      if (all.length) {
-        const last = all[all.length - 1];
-        return `${last[1]}x${last[2]}`;
-      }
-      const parts = s.split(',').map(x => x.trim()).filter(Boolean);
-      return parts.length ? parts[parts.length - 1] : '';
-    }
-
-    // 100% 对齐 chatu8.js L18380-L18439 convertNewXmlFormatToOld()
-    function projectChatu8ImageBlock(imageInnerXml) {
-      const xml = String(imageInnerXml || '');
-      const sizeRaw = (xml.match(/<size>([\s\S]*?)<\/size>/i)?.[1] || '').trim();
-      const sizeLast = extractLastSizeSegment(sizeRaw);
-      const orient = parseOrientFromSize(sizeLast || sizeRaw);
-      const promptsRaw = (xml.match(/<prompts>([\s\S]*?)<\/prompts>/i)?.[1] || '').trim();
-      if (!promptsRaw) {
-        return { canonicalTag: '', tagDigest: '', normDigest: '', looseDigest: '', sceneDigest: '', size: sizeLast || sizeRaw, orient };
-      }
-
+      return all.length ? `${all.at(-1)[1]}x${all.at(-1)[2]}` : (splitSizeParts(r).at(-1) || '');
+    };
+    function buildCanonicalTagFromPrompts(promptsRaw, sizeSeg) {
       const sceneM = promptsRaw.match(/<scene_composition>([\s\S]*?)<\/scene_composition>/i);
-      const charRe = /<character_(\d+)>([\s\S]*?)<\/character_\1>/gi;
-      const charMatches = [...promptsRaw.matchAll(charRe)];
-      const segments = [];
-
-      if (sceneM || charMatches.length > 0) {
-        let scene = sceneM ? sceneM[1].trim() : '';
-        if (sizeLast) {
-          if (scene && !scene.endsWith(',')) scene += ',';
-          scene += sizeLast;
+      const cms = [...promptsRaw.matchAll(/<character_(\d+)>([\s\S]*?)<\/character_\1>/gi)], segs = [];
+      const addSize = v => sizeSeg ? `${v}${v && !v.endsWith(',') ? ',' : ''}${sizeSeg}` : v;
+      if (sceneM || cms.length) {
+        const sc = addSize(sceneM ? sceneM[1].trim() : '');
+        if (sc) segs.push(`Scene Composition:${sc};`);
+        for (const [, i, b] of cms) {
+          const g = k => (b.match(new RegExp(`<${k}>([\\s\\S]*?)<\\/${k}>`, 'i'))?.[1] || '').trim();
+          const p = g('prompt'), c = g('centers'), u = g('uc');
+          if (p || c) segs.push(`Character ${i} Prompt:${p}|centers:${c};`);
+          if (u) segs.push(`Character ${i} UC:${u};`);
         }
-        if (scene) segments.push(`Scene Composition:${scene};`);
-        for (const cm of charMatches) {
-          const idx = cm[1];
-          const body = cm[2];
-          const p = (body.match(/<prompt>([\s\S]*?)<\/prompt>/i)?.[1] || '').trim();
-          const c = (body.match(/<centers>([\s\S]*?)<\/centers>/i)?.[1] || '').trim();
-          const uc = (body.match(/<uc>([\s\S]*?)<\/uc>/i)?.[1] || '').trim();
-          if (p || c) {
-            segments.push(`Character ${idx} Prompt:${p}|centers:${c};`);
-          }
-          if (uc) {
-            segments.push(`Character ${idx} UC:${uc};`);
-          }
-        }
-      } else {
-        let plain = promptsRaw;
-        if (sizeLast) {
-          if (plain && !plain.endsWith(',')) plain += ',';
-          plain += sizeLast;
-        }
-        if (plain) segments.push(plain);
-      }
-
-      const canonicalTag = normalizeChatu8PromptTag(segments.join('\n'));
-      return {
-        canonicalTag,
-        tagDigest: canonicalTag ? fnv1aHex(canonicalTag) : '',
-        normDigest: canonicalTag ? fnv1aHex(compactPromptForDigest(canonicalTag)) : '',
-        looseDigest: canonicalTag ? fnv1aHex(loosePromptForDigest(canonicalTag)) : '',
-        sceneDigest: canonicalTag ? extractSceneCoreDigest(canonicalTag) : '',
-        size: sizeLast || sizeRaw,
-        orient,
-      };
+      } else { const pl = addSize(promptsRaw); if (pl) segs.push(pl); }
+      return normalizeChatu8PromptTag(segs.join('\n'));
+    }
+    function projectChatu8ImageBlock(xml) {
+      const x = String(xml || ''), sizeRaw = (x.match(/<size>([\s\S]*?)<\/size>/i)?.[1] || '').trim();
+      const sizeLast = extractLastSizeSegment(sizeRaw), rawLast = splitSizeParts(sizeRaw).at(-1) || '';
+      const orient = parseOrientFromSize(sizeLast || rawLast || sizeRaw);
+      const pRaw = (x.match(/<prompts>([\s\S]*?)(?:<\/prompts>|<(?:folio_note|sns_replies)\b|$)/i)?.[1] || '').trim();
+      if (!pRaw) return { canonicalTag:'', tagDigest:'', normDigest:'', rawTagDigest:'', rawNormDigest:'', looseDigest:'', sceneDigest:'', size: sizeLast || sizeRaw, orient };
+      const ct = buildCanonicalTagFromPrompts(pRaw, sizeLast);
+      const rt = rawLast && rawLast !== sizeLast ? buildCanonicalTagFromPrompts(pRaw, rawLast) : ct;
+      return { canonicalTag: ct, tagDigest: ct ? fnv1aHex(ct) : '', normDigest: ct ? fnv1aHex(compactPromptForDigest(ct)) : '',
+        rawTagDigest: rt ? fnv1aHex(rt) : '', rawNormDigest: rt ? fnv1aHex(compactPromptForDigest(rt)) : '',
+        looseDigest: ct ? fnv1aHex(loosePromptForDigest(ct)) : '', sceneDigest: ct ? extractSceneCoreDigest(ct) : '', size: sizeLast || sizeRaw, orient };
+    }
+    const TOOL_K = '(?:buffer_content|content|reply|text|output|result|xml|payload|message)';
+    const TOOL_RE_1 = new RegExp(`"${TOOL_K}"\\s*:\\s*"([\\s\\S]*?)"\\s*(?=,\\s*"[\\w-]+"\\s*:|\\}\\s*$)`);
+    const TOOL_RE_2 = new RegExp(`"${TOOL_K}"\\s*:\\s*"([\\s\\S]*)"\\s*\\}?\\s*$`);
+    const unescJson = s => String(s || '').replace(/\\r\\n|\\n|\\r/g, '\n').replace(/\\t/g, '\t').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+    function extractFallbackToolArgString(raw) {
+      const s = String(raw || ''), m = s.match(TOOL_RE_1) || s.match(TOOL_RE_2) || s.match(/:\s*"([\s\S]{16,})"/);
+      return m?.[1] ? unescJson(m[1]) : (/\\r\\n|\\n|\\t|\\"/.test(s) ? unescJson(s) : s);
+    }
+    function extractScopedCardBody(raw, tagName, bareRe, afterPrompts) {
+      const clean = stripCommentsAndThinking(raw), tagRe = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)(?:<\\/${tagName}>|$)`, 'i'), scopes = [];
+      if (afterPrompts) {
+        const pe = clean.search(/<\/prompts>/i);
+        if (pe !== -1) scopes.push(clean.slice(pe + 10));
+        let tail = -1;
+        for (const tm of clean.matchAll(/<\/(?:character_\d+|scene_composition)>/gi)) tail = tm.index + tm[0].length;
+        scopes.push(tail >= 0 ? clean.slice(tail) : clean);
+      } else scopes.push(clean);
+      for (const sc of scopes) { const m = sc.match(tagRe); if (m) return { matchedTag: m[0], bodyRaw: m[1] }; }
+      for (const sc of scopes) if (bareRe.test(sc)) { const i = sc.search(bareRe); return { matchedTag: '', bodyRaw: i >= 0 ? sc.slice(i) : sc }; }
+      return { matchedTag: '', bodyRaw: '' };
     }
 
     function parseSnsRepliesFromXml(rawInput, { requireAfterPrompts = false } = {}) {
       if (typeof rawInput !== 'string' || !rawInput) return null;
-      let scope = rawInput;
-      if (requireAfterPrompts) {
-        const promptsEnd = rawInput.search(/<\/prompts>/i);
-        if (promptsEnd === -1) return null;
-        scope = rawInput.slice(promptsEnd + 10);
-      }
-      const blockMatch = scope.match(/<sns_replies>([\s\S]*?)<\/sns_replies>/i);
-      if (!blockMatch && requireAfterPrompts) return null;
-      const bodyRaw = blockMatch ? blockMatch[1] : (/@(?:poster|reply)\s*[|｜]/i.test(scope) ? scope : '');
-      const body = !bodyRaw.includes('\n') && /\\n\s*@/i.test(bodyRaw) ? bodyRaw.replace(/\\n/g, '\n') : bodyRaw;
+      const bareRe = /^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:poster|reply)\s*[|｜:：]/im;
+      const { bodyRaw } = extractScopedCardBody(rawInput, 'sns_replies', bareRe, requireAfterPrompts);
+      const body = unescapeBodyNewlines(bodyRaw);
       if (!body.trim()) return null;
 
       const lines = body
         .replace(/<!--[\s\S]*?-->/g, '')
-        .split(/\r?\n/)
-        .map(l => l.trim())
-        .filter(Boolean);
+        .split(/\r?\n/);
 
       let poster = null;
       const replies = [];
       let approxBytes = 0;
+      let activeReply = null;
+      let pendingReply = null;
 
-      for (const line of lines) {
-        const parts = line.split(/[|｜]/).map(s => s.trim());
-        const kind = (parts[0] || '').toLowerCase();
-        if (kind === '@poster' && parts.length >= 3) {
-          const name = trimCap(parts[1], MAX_FIELD_LEN) || '匿名用户';
-          const handle = normalizeHandle(parts[2]);
-          if (name === '发帖角色显示名' && handle === '@趣味账号ID') continue;
-          poster = {
-            name,
-            handle,
-            verified: /^v$/i.test(parts[3] || '') || parts[3] === '认证',
-            time: trimCap(parts[4], 40) || '刚刚',
-            stats: trimCap(parts.slice(5).join(' · '), MAX_FIELD_LEN) || '🔁 12 · ♡ 64',
-          };
-          approxBytes += 120;
-        } else if (kind === '@reply' && parts.length >= 4) {
-          if (replies.length >= MAX_REPLIES) break;
-          const hasFullCols = parts.length >= 7;
-          const hasLikesCol = parts.length >= 8;
-          const isLegacyFiveCol = parts.length === 5 &&
-            /^(?:[♡♥❤❤️👍]|赞|likes?)?\s*\d[\d.,]*[万kKmM]?$/i.test(parts[4]) &&
-            parts[3] && !/^(?:-|v|认证)$/i.test(parts[3]);
-          const rawText = hasFullCols
-            ? parts.slice(6, hasLikesCol ? parts.length - 1 : parts.length).join(' | ')
-            : isLegacyFiveCol
-              ? parts[3]
-              : (parts[parts.length - 1] || '');
-          const text = trimCap(rawText, MAX_TEXT_LEN);
-          if (!text || (!hasFullCols && !isLegacyFiveCol && /^(?:[♡♥❤❤️👍]|赞|likes?)?\s*\d[\d.,]*[万kKmM]?$/i.test(text))) continue;
-          const name = trimCap(parts[1], MAX_FIELD_LEN) || '吃瓜路人';
-          const handle = normalizeHandle(parts[2]);
-          if (name === '评论角色名1' && handle === '@评论者ID_1') continue;
-          const rawLikes = hasLikesCol ? parts[parts.length - 1] : (isLegacyFiveCol ? parts[4] : '♡ 18');
-          const item = {
-            name,
-            handle,
-            verified: !isLegacyFiveCol && (/^v$/i.test(parts[3] || '') || parts[3] === '认证'),
-            time: !isLegacyFiveCol ? (trimCap(parts[4], 40) || '1分钟前') : '刚刚',
-            replyTo: hasFullCols ? normalizeHandle(parts[5]) : (poster?.handle || ''),
-            text,
-            likesNum: extractLikeInt(rawLikes),
-          };
-          approxBytes += 80 + text.length * 3;
-          if (approxBytes > MAX_CARD_BYTES) break;
-          replies.push(item);
+      for (const rawLine of lines) {
+        const line = cleanDirectiveLine(rawLine);
+        if (!line) continue;
+        if (XML_TAG_LINE_RE.test(line)) { activeReply = null; pendingReply = null; continue; }
+        const dm = line.match(/^(@(?:poster|reply))\s*([|｜:：])([\s\S]*)$/i);
+        if (dm) {
+          activeReply = null;
+          pendingReply = null;
+          const kind = dm[1].toLowerCase();
+          const rest = dm[3];
+          const parts = [kind, ...rest.split(/[|｜]/).map(s => s.trim())];
+          if (kind === '@poster' && parts.length >= 3) {
+            const name = trimCap(parts[1], MAX_FIELD_LEN) || '匿名用户';
+            const handle = normalizeHandle(parts[2]);
+            if (name === '发帖角色显示名' && handle === '@趣味账号ID') continue;
+            poster = {
+              name,
+              handle,
+              verified: /^v$/i.test(parts[3] || '') || parts[3] === '认证',
+              time: trimCap(parts[4], 40) || '刚刚',
+              stats: trimCap(parts.slice(5).join(' · '), MAX_FIELD_LEN) || '🔁 12 · ♡ 64',
+            };
+            approxBytes += 120;
+          } else if (kind === '@reply' && parts.length >= 4) {
+            if (replies.length >= MAX_REPLIES) break;
+            const hasFullCols = parts.length >= 7;
+            const hasLikesCol = parts.length >= 8;
+            const isLegacyFiveCol = parts.length === 5 &&
+              /^(?:[♡♥❤❤️👍]|赞|likes?)?\s*\d[\d.,]*[万kKmM]?$/i.test(parts[4]) &&
+              parts[3] && !/^(?:-|v|认证)$/i.test(parts[3]);
+            const rawText = hasFullCols
+              ? parts.slice(6, hasLikesCol ? parts.length - 1 : parts.length).join(' | ')
+              : isLegacyFiveCol
+                ? parts[3]
+                : (parts[parts.length - 1] || '');
+            const text = trimCap(rawText, MAX_TEXT_LEN);
+            const name = trimCap(parts[1], MAX_FIELD_LEN) || '吃瓜路人';
+            const handle = normalizeHandle(parts[2]);
+            if (name === '评论角色名1' && handle === '@评论者ID_1') continue;
+            const rawLikes = hasLikesCol ? parts[parts.length - 1] : (isLegacyFiveCol ? parts[4] : '♡ 18');
+            const item = {
+              name,
+              handle,
+              verified: !isLegacyFiveCol && (/^v$/i.test(parts[3] || '') || parts[3] === '认证'),
+              time: !isLegacyFiveCol ? (trimCap(parts[4], 40) || '1分钟前') : '刚刚',
+              replyTo: hasFullCols ? normalizeHandle(parts[5]) : (poster?.handle || ''),
+              text,
+              likesNum: extractLikeInt(rawLikes),
+            };
+            if (!text) {
+              pendingReply = item;
+              continue;
+            }
+            if (!hasFullCols && !isLegacyFiveCol && /^(?:[♡♥❤❤️👍]|赞|likes?)?\s*\d[\d.,]*[万kKmM]?$/i.test(text)) continue;
+            approxBytes += 80 + text.length * 3;
+            if (approxBytes > MAX_CARD_BYTES) break;
+            replies.push(item);
+            activeReply = item;
+          }
+        } else if (!line.startsWith('@')) {
+          if (pendingReply) {
+            pendingReply.text = trimCap(line, MAX_TEXT_LEN);
+            approxBytes += 80 + pendingReply.text.length * 3;
+            if (approxBytes <= MAX_CARD_BYTES && replies.length < MAX_REPLIES) {
+              replies.push(pendingReply);
+              activeReply = pendingReply;
+            }
+            pendingReply = null;
+          } else if (activeReply) {
+            const nextTxt = trimCap(activeReply.text + '\n' + line, MAX_TEXT_LEN);
+            approxBytes += Math.max(0, nextTxt.length - activeReply.text.length) * 3;
+            if (approxBytes <= MAX_CARD_BYTES) activeReply.text = nextTxt;
+          }
         }
       }
 
@@ -262,20 +211,13 @@
 
     function parseFolioNoteFromXml(rawInput, { requireAfterPrompts = false, rawPromptsXml = '', autoVelvet = true } = {}) {
       if (typeof rawInput !== 'string' || !rawInput) return null;
-      let scope = rawInput;
-      if (requireAfterPrompts) {
-        const promptsEnd = rawInput.search(/<\/prompts>/i);
-        if (promptsEnd === -1) return null;
-        scope = rawInput.slice(promptsEnd + 10);
-      }
-      const m = scope.match(/<folio_note>([\s\S]*?)<\/folio_note>/i);
-      if (!m && requireAfterPrompts) return null;
-      const bodyRaw = m ? m[1] : (/@(?:cover|upper|lower|p[1-4]|sign|seal)\s*[|｜]/i.test(scope) ? scope : '');
-      const body = !bodyRaw.includes('\n') && /\\n\s*@/i.test(bodyRaw) ? bodyRaw.replace(/\\n/g, '\n') : bodyRaw;
+      const bareRe = /^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:cover|upper|lower|p[1-4]|sign|seal)\s*[|｜:：]/im;
+      const { matchedTag, bodyRaw } = extractScopedCardBody(rawInput, 'folio_note', bareRe, requireAfterPrompts);
+      const body = unescapeBodyNewlines(bodyRaw);
       if (!body.trim()) return null;
 
       const data = {
-        rawBlock: m ? m[0] : `<folio_note>\n${body.trim()}\n</folio_note>`,
+        rawBlock: matchedTag || `<folio_note>\n${body.trim()}\n</folio_note>`,
         layout: 'split',
         skin: resolveFolioSkin('note', rawPromptsXml, autoVelvet),
         code: 'FOLIO // 01',
@@ -292,48 +234,41 @@
         stamp: '私藏',
       };
 
-      const lines = body
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .split(/\r?\n/)
-        .map(s => s.trim())
-        .filter(Boolean);
-      const cleanDash = (v, max = MAX_FIELD_LEN) => {
-        const s = trimCap(v, max);
-        return s === '-' ? '' : s;
+      const cleanDash = (v, max = MAX_FIELD_LEN) => { const s = trimCap(v, max); return s === '-' ? '' : s; };
+      const pushPara = (arr, txt, max) => {
+        if (txt && txt !== '-' && arr.length < 6) { arr.push(txt); return { arr, index: arr.length - 1, max }; }
+        return !txt && arr.length < 6 ? { arr, index: -1, max } : null;
       };
-      for (const line of lines) {
-        const parts = line.split(/[|｜]/);
-        const kind = (parts[0] || '').trim().toLowerCase();
-        if (kind === '@cover') {
-          data.skin = resolveFolioSkin(parts[1] || 'note', rawPromptsXml, autoVelvet);
-          data.code = cleanDash(parts[2] || '', 40);
-          data.time = cleanDash(parts[3] || '', 60);
-          const t = cleanDash(parts[4] || '', 120);
-          if (t) data.title = t;
-          data.author = cleanDash(parts.slice(5).join(' | '), 100);
-        } else if (/^@p[1-4]$/.test(kind)) {
-          const text = trimCap(parts.slice(1).join('|').trim(), 900);
-          if (text && text !== '-' && data.letterParas.length < 6) {
-            data.layout = 'letter';
-            data.letterParas.push(text);
+      let activePara = null;
+      for (const rawLine of body.replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)) {
+        const line = cleanDirectiveLine(rawLine);
+        if (!line) continue;
+        if (XML_TAG_LINE_RE.test(line)) { activePara = null; continue; }
+        const dm = line.match(/^(@(?:cover|upper|lower|p[1-4]|sign|seal))\s*([|｜:：])([\s\S]*)$/i);
+        if (dm) {
+          activePara = null;
+          const kind = dm[1].toLowerCase(), parts = (/[：:]/.test(dm[2]) && /^@p[1-4]$/.test(kind)) ? [kind, dm[3]] : [kind, ...dm[3].split(/[|｜]/)];
+          if (kind === '@cover') {
+            data.skin = resolveFolioSkin(parts[1] || 'note', rawPromptsXml, autoVelvet);
+            data.code = cleanDash(parts[2] || '', 40); data.time = cleanDash(parts[3] || '', 60);
+            const t = cleanDash(parts[4] || '', 120); if (t) data.title = t;
+            data.author = cleanDash(parts.slice(5).join(' | '), 100);
+          } else if (/^@p[1-4]$/.test(kind)) {
+            const p = pushPara(data.letterParas, trimCap(parts.slice(1).join('|').trim(), 900), 900);
+            if (p) { data.layout = 'letter'; activePara = p; }
+          } else if (kind === '@sign') {
+            data.ps = cleanDash(parts[1] || '', 160); data.signName = cleanDash(parts[2] || '', 100); data.stamp = cleanDash(parts[3] || '', 40);
+          } else if (kind === '@upper' || kind === '@lower') {
+            const up = kind === '@upper', sub = cleanDash(parts[1] || '', 80);
+            if (sub) data[up ? 'upperSub' : 'lowerSub'] = sub;
+            activePara = pushPara(data[up ? 'upperParas' : 'lowerParas'], trimCap(parts.slice(2).join(' | '), 600), 600);
+          } else if (kind === '@seal') {
+            data.ps = cleanDash(parts[1] || '', 160); data.stamp = cleanDash(parts[2] || '', 40);
           }
-        } else if (kind === '@sign') {
-          data.ps = cleanDash(parts[1] || '', 160);
-          data.signName = cleanDash(parts[2] || '', 100);
-          data.stamp = cleanDash(parts[3] || '', 40);
-        } else if (kind === '@upper') {
-          const sub = cleanDash(parts[1] || '', 80);
-          if (sub) data.upperSub = sub;
-          const text = trimCap(parts.slice(2).join(' | '), 600);
-          if (text && text !== '-' && data.upperParas.length < 6) data.upperParas.push(text);
-        } else if (kind === '@lower') {
-          const sub = cleanDash(parts[1] || '', 80);
-          if (sub) data.lowerSub = sub;
-          const text = trimCap(parts.slice(2).join(' | '), 600);
-          if (text && text !== '-' && data.lowerParas.length < 6) data.lowerParas.push(text);
-        } else if (kind === '@seal') {
-          data.ps = cleanDash(parts[1] || '', 160);
-          data.stamp = cleanDash(parts[2] || '', 40);
+        } else if (!line.startsWith('@') && activePara) {
+          if (activePara.index < 0) {
+            if (line !== '-' && activePara.arr.length < 6) { activePara.arr.push(trimCap(line, activePara.max)); activePara.index = activePara.arr.length - 1; }
+          } else activePara.arr[activePara.index] = trimCap(activePara.arr[activePara.index] + '\n' + line, activePara.max);
         }
       }
       const hasSplit = data.upperParas.length > 0 || data.lowerParas.length > 0;
@@ -404,13 +339,13 @@
     }
 
     function extractChatu8ImageBlocks(rawLlmText) {
-      if (typeof rawLlmText !== 'string' || !/<(?:sns_replies|folio_note)>/i.test(rawLlmText)) return [];
+      if (typeof rawLlmText !== 'string' || !HAS_INTERACTIVE_CARD_RE.test(rawLlmText)) return [];
       const cleaned = stripCommentsAndThinking(rawLlmText);
       const targetText = cleaned;
       const autoVelvet = typeof cfg === 'undefined' ? true : (cfg.folioAutoVelvet !== false);
       const blocks = [];
-      // 兼容模型偶尔把 <sns_replies> 或 <folio_note> 紧跟写在 </image> 之后的情况
-      const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>(?:\s*(<(?:sns_replies|folio_note)>[\s\S]*?<\/(?:sns_replies|folio_note)>))?/gi;
+      // 兼容模型偶尔把 <sns_replies> 或 <folio_note>（含属性或未闭合）紧跟写在 </image> 之后的情况
+      const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>(?:\s*(<(?:sns_replies|folio_note)\b[^>]*>[\s\S]*?(?:<\/(?:sns_replies|folio_note)>|(?=<image\b)|$)))?/gi;
       let m;
       let sourceIndex = 0;
       while ((m = imgRe.exec(targetText)) !== null) {
@@ -434,6 +369,8 @@
           canonicalTag: proj.canonicalTag,
           tagDigest: proj.tagDigest,
           normDigest: proj.normDigest,
+          rawTagDigest: proj.rawTagDigest,
+          rawNormDigest: proj.rawNormDigest,
           looseDigest: proj.looseDigest,
           sceneDigest: proj.sceneDigest,
           folio,
@@ -475,6 +412,8 @@
 
     return {
       FOLIO_SKINS,
+      HAS_INTERACTIVE_CARD_RE,
+      extractFallbackToolArgString,
       fnv1aHex,
       normalizeChatu8PromptTag,
       compactPromptForDigest,

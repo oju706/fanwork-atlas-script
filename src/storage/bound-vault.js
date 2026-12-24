@@ -69,7 +69,7 @@
       if (!url || !/^blob:/i.test(url)) return url;
       try {
         if (!img || !img.naturalWidth || !img.naturalHeight || !topDoc?.createElement) return url;
-        const maxSide = 1280;
+        const maxSide = 1600;
         const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
         const w = Math.max(1, Math.round(img.naturalWidth * scale));
         const h = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -78,9 +78,9 @@
         const g = cv.getContext?.('2d');
         if (!g) return url;
         g.drawImage(img, 0, 0, w, h);
-        const webp = cv.toDataURL('image/webp', 0.86);
+        const webp = cv.toDataURL('image/webp', 0.92);
         if (webp && webp.startsWith('data:image/')) return webp;
-        const jpg = cv.toDataURL('image/jpeg', 0.88);
+        const jpg = cv.toDataURL('image/jpeg', 0.92);
         return (jpg && jpg.startsWith('data:image/')) ? jpg : url;
       } catch {
         return url;

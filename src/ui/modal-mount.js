@@ -1717,18 +1717,20 @@
       finally { updatePanelUI(); }
     });
 
+    const pauseH = () => { if (typeof CastingMatch !== 'undefined') CastingMatch.pauseHydration(1200); };
+    modal.querySelector('.fg-body')?.addEventListener('scroll', pauseH, { passive: true });
     // 作品搜索、排序、分页与角色搜索（统一 180ms 防抖 + 中文输入法 IME 防误触）
     const bindDebouncedInput = (el, fn, getT, setT) => {
       if (!el) return;
       let composing = false;
       el.addEventListener('compositionstart', () => { composing = true; });
       el.addEventListener('compositionend', () => {
-        composing = false;
+        composing = false; pauseH();
         if (getT()) clearTimeout(getT());
         setT(setTimeout(fn, 80));
       });
       el.addEventListener('input', () => {
-        if (composing) return;
+        if (composing) return; pauseH();
         if (getT()) clearTimeout(getT());
         setT(setTimeout(fn, 180));
       });

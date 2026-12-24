@@ -1,3 +1,17 @@
+# v6.9.2 选角提速防卡顿、全界面防模糊高清化、手札/推文防掉格式与「原画+推文」混排解封
+
+- **选角卡顿与主线程假死全量修复（`§1 ~ §7`）**（`src/director/wardrobe-ui.js` / `wardrobe-casting.js` / `casting-match.js` / `storage/idb.js` / `integrations/sync-controller.js` / `director/profiles.js` / `ui/modal-mount.js`）：
+  - 点选候选角色 `<5ms` 同步关闭抽屉并仅局部替换单张角色卡 DOM，IDB 与世界书同步异步化；拆出单卡轻量刷新 `refreshSingleRoleCard` 并为 `sketch()` 建立 2000 条 LRU 缓存；
+  - 按 `indexVersion` 全局缓存 23 个作品分类与 19,982 部作品中文排序，高级筛选区折叠懒渲染，搜索仅局部替换结果区彻底解决打字焦点闪断；
+  - 将只读搜索 `queryCastingCatalog` 移出 `serial()` 写队列，支持 4096 行 / 8ms 时间片让出、中途取消信号（`<15ms` 中止）与作品 `Set` `O(1)` 预匹配；`idb.js` 单例池化数据库连接，`CastingMatch.pauseHydration(1200)` 在打开面板/滚动/输入时退避让路；`CHAT_CHANGED` 改为懒标脏扫描预设。
+- **手札 / 推文 / 相册 / 全局面板字体模糊发灰根治（`§8 ~ §13`）**（`src/integrations/chatu8-folio.css` / `chatu8-sns.css` / `chatu8-bilingual.js` / `ui/interface.css` / `ui/styles.css` / `ui/appearance.css` / `ui/panel-status.js` / `director/director.css` / `storage/bound-vault.js`）：
+  - 阻断宿主 `text-shadow` / 字距穿透 Shadow DOM 与弹窗容器（保留封面内部发光）；移除静止态 `.zhj-folio-sheet` 常驻 `backface-visibility: hidden` 改为仅翻页期间挂载 `.is-flipping`；
+  - 仅在 `>=2dppx` 高分屏启用 `-webkit-font-smoothing: antialiased`，手札正文底线提至 `14px / 1.72` 并去 `SimSun` 回退、`Microsoft YaHei UI` 优先；移除悬停 `filter: brightness(.975)`；`snapshotBlobImg` 落盘升至 `1600px / 0.92` WebP；实装 `resolveEffectiveFontScale('auto')` 整数像素变量并消除 `--fg-base` 二次缩放，全局清除非标准 `font-weight: 650`。
+- **手札/推文掉格式根治与「普通插画 + 动态推文」自由混排解封（`§22 ~ §25`）**（`src/integrations/chatu8-sns-protocol.js` / `chatu8-sns.js` / `storage/sns-store.js` / `director/dual-core.js` / `director/panel.js` / `director/profiles.js` / `director/help-data.js`）：
+  - 放宽入口检测并支持 `</prompts>` 前及未闭合标签回退，行解析升级状态机多行续接（剥除列表符与反引号），去除轮换协议外层 `<!-- -->` 注释，加固残缺 ToolCall JSON 的 `buffer_content` 反转义；
+  - 对齐智绘姬原样 `<size>` 与标准化 `WxH` 双哈希并归一化 `loosePromptForDigest`，落地「精确哈希 → `sceneDigest` → 同楼 `sourceIndex` + `<regex>` 锚点」三层递进匹配并持久化锚点与序位，开词汇替换与刷新重载均稳稳挂卡；
+  - 解封「普通无框插画 + 🐦动态推文帖 + ①~⑥ 经典载体」同轮自由混排（仅保留 `推文 ⊗ 手札` 互斥），按钮改「原画+推文」并去除切换确认弹窗，放通 `pri双核全体验22`（`sourceGen = 22`）方案校验与保存。
+
 # v6.9.1 选角多维筛选池、角色视觉预览、单项撤回与彩蛋收藏/纯原创扫描体验升级
 
 - **选角与挑脸 7 项体验升级（零预设改动，对 `st-chatu8-dna` 100% 只读零篡改）**（`src/director/casting-match.js` / `wardrobe-casting.js` / `wardrobe-ui.js` / `director.css` / `core/config.js`）：

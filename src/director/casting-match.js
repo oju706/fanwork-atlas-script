@@ -63,8 +63,9 @@
       if (tags.some(tag => /(?:streaked|multicolored|two[- ]tone|gradient|split[- ]color) hair|streaks?|highlights?|tips|inner hair/.test(tag))) flags |= FLAGS.review;
       return (CASTING_SCHEMA_VERSION << 24) | (flags << 16) | hairBits(look);
     }
-    const groups = new Map(), personas = new Map(), skinMetaCache = new Map();
-    let extra = [], generation = 0, pending = 0, timer, hydration, ready = false;
+    const groups = new Map(), personas = new Map(), skinMetaCache = new Map(), sketchCache = new Map();
+    const SKETCH_CACHE_MAX = 2000;
+    let extra = [], generation = 0, pending = 0, timer, hydration, ready = false, hydrationPausedUntil = 0;
     const person = cid => personas.get(cid) || cid;
     function costumeVariant(name, tag) {
       const qualifier = /[（(]([^）)]+)[）)]/.exec(name);
@@ -110,7 +111,7 @@
       clearTimeout(timer);
       generation++;
       ready = false;
-      groups.clear(); personas.clear(); skinMetaCache.clear();
+      groups.clear(); personas.clear(); skinMetaCache.clear(); sketchCache.clear();
       pending = records.length;
       castingHair = new Uint16Array(pending);
       castingFlags = new Uint8Array(pending);
@@ -173,18 +174,24 @@
       }
     }
     async function checkpoint(key, value) {
-      const db = await openDB();
-      try {
-        return await new Promise((resolve, reject) => {
-          const tx = db.transaction(DB_STORE, value ? 'readwrite' : 'readonly');
-          const store = tx.objectStore(DB_STORE);
-          const request = value ? store.put(value, key) : store.get(key);
-          tx.oncomplete = () => resolve(request?.result);
-          tx.onerror = tx.onabort = () => reject(tx.error);
-        });
-      } finally { db.close(); }
+      return withDB((db) => new Promise((resolve, reject) => {
+        const tx = db.transaction(DB_STORE, value ? 'readwrite' : 'readonly');
+        const store = tx.objectStore(DB_STORE);
+        const request = value ? store.put(value, key) : store.get(key);
+        tx.oncomplete = () => resolve(request?.result);
+        tx.onerror = tx.onabort = () => reject(tx.error);
+      }));
     }
-    const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+    const pause = (ms = 0) => new Promise(r => setTimeout(r, ms));
+    const pauseHydration = (ms = 1200) => { hydrationPausedUntil = Math.max(hydrationPausedUntil, Date.now() + Math.max(0, Number(ms) || 0)); };
+    async function waitIfHydrationPaused(current) {
+      while (current()) {
+        const waitMs = hydrationPausedUntil - Date.now();
+        if (waitMs <= 0) return true;
+        await pause(Math.min(waitMs, 300));
+      }
+      return false;
+    }
     function hydrate() {
       if (hydration?.token === generation && hydration.version === indexVersion) return hydration.run;
       const task = { token:generation, version:indexVersion, epoch:dbWriteEpoch };
@@ -197,6 +204,7 @@
       let clock = performance.now();
       let complete = true;
       for (let start = 0; start < baseRecordCount && current();) {
+        if (!(await waitIfHydrationPaused(current))) return;
         const { key, base } = resolveCharChunkRef(start);
         let end = Math.min(base + CHUNK_SIZE, baseRecordCount);
         if (isShardedStoreMode) while (end > start + 1 && resolveCharChunkRef(end - 1).key !== key) end--;
@@ -206,6 +214,7 @@
         const stamp = JSON.stringify([CASTING_SCHEMA_VERSION,packMeta.version,key,recordIds.slice(base,end)]);
         const saved = await checkpoint(id).catch(() => null);
         if (!current()) return;
+        if (!(await waitIfHydrationPaused(current))) return;
         const valid = saved?.stamp === stamp && saved.traits instanceof Uint32Array && saved.traits.length === end - base &&
           saved.bits instanceof Uint32Array && saved.bits.length === end - base &&
           saved.bits.every(bits => bits >>> 24 === CASTING_SCHEMA_VERSION && (bits >>> 16 & FLAGS.parsed));
@@ -226,9 +235,9 @@
             applyBits(idx, bits[offset]);
             fillTrait(idx, traits[offset]);
           }
-          if ((offset & 31) === 31 && performance.now() - clock >= 6) {
+          if ((offset & 31) === 31 && (performance.now() - clock >= 6 || hydrationPausedUntil > Date.now())) {
             await pause();
-            if (!current()) return;
+            if (!(await waitIfHydrationPaused(current))) return;
             clock = performance.now();
           }
         }
@@ -301,17 +310,7 @@
       }
       return out;
     }
-    const SKETCH_FALLBACK_ZH = {
-      tsurime: '吊眼', tareme: '垂眼', jitome: '半睁眼', 'sharp eyes': '锐利眼型', 'narrow eyes': '细长眼',
-      'wide eyes': '圆大眼', 'blunt bangs': '齐刘海', 'parted bangs': '中分/偏分刘海', 'swept bangs': '斜刘海',
-      'sidelocks': '鬓发', 'ahoge': '呆毛', 'mole under eye': '泪痣', 'mole under mouth': '唇边痣',
-      freckles: '雀斑', fang: '小虎牙', fangs: '小虎牙', 'slit pupils': '竖瞳', 'heart-shaped pupils': '爱心瞳',
-      'cat ears': '猫耳', 'fox ears': '狐耳', 'rabbit ears': '兔耳', 'bunny ears': '兔耳', 'wolf ears': '狼耳',
-      'dog ears': '犬耳', 'animal ears': '兽耳', glasses: '眼镜', eyewear: '眼镜', monocle: '单片眼镜',
-      halo: '光环', wings: '翅膀', horns: '角', tail: '尾巴', 'maid headdress': '女仆头饰',
-      'school uniform': '校服', 'sailor collar': '水手服', kimono: '和服', dress: '连衣裙',
-      'maid': '女仆装', armor: '盔甲', 'military uniform': '军装', hoodie: '卫衣', blazer: '西装外套',
-    };
+    const SKETCH_FALLBACK_ZH = Object.fromEntries('tsurime:吊眼|tareme:垂眼|jitome:半睁眼|sharp eyes:锐利眼型|narrow eyes:细长眼|wide eyes:圆大眼|blunt bangs:齐刘海|parted bangs:中分/偏分刘海|swept bangs:斜刘海|sidelocks:鬓发|ahoge:呆毛|mole under eye:泪痣|mole under mouth:唇边痣|freckles:雀斑|fang:小虎牙|fangs:小虎牙|slit pupils:竖瞳|heart-shaped pupils:爱心瞳|cat ears:猫耳|fox ears:狐耳|rabbit ears:兔耳|bunny ears:兔耳|wolf ears:狼耳|dog ears:犬耳|animal ears:兽耳|glasses:眼镜|eyewear:眼镜|monocle:单片眼镜|halo:光环|wings:翅膀|horns:角|tail:尾巴|maid headdress:女仆头饰|school uniform:校服|sailor collar:水手服|kimono:和服|dress:连衣裙|maid:女仆装|armor:盔甲|military uniform:军装|hoodie:卫衣|blazer:西装外套'.split('|').map(s => s.split(':')));
     function translateAtom(tag) {
       const clean = plain(tag);
       if (!clean) return '';
@@ -324,6 +323,13 @@
     }
     function sketch(meta) {
       if (!meta) return '';
+      const cidKey = meta.cid && !meta.unverified ? (meta.features ? 'f:' + meta.cid : 'h:' + meta.cid) : '';
+      if (cidKey && sketchCache.has(cidKey)) {
+        const hit = sketchCache.get(cidKey);
+        sketchCache.delete(cidKey);
+        sketchCache.set(cidKey, hit);
+        return hit;
+      }
       const base = label(meta);
       const extras = [];
       for (const t of (meta.features || [])) {
@@ -334,7 +340,12 @@
         const zh = translateAtom(t);
         if (zh && !base.includes(zh) && !extras.includes(zh)) extras.push('原衣:' + zh);
       }
-      return extras.length ? `${base}${base ? ' · ' : ''}${extras.slice(0, 6).join(' · ')}` : base;
+      const out = extras.length ? `${base}${base ? ' · ' : ''}${extras.slice(0, 6).join(' · ')}` : base;
+      if (cidKey) {
+        if (sketchCache.size >= SKETCH_CACHE_MAX) sketchCache.delete(sketchCache.keys().next().value);
+        sketchCache.set(cidKey, out);
+      }
+      return out;
     }
     function matchesWorkFilter(wtag, filter) {
       if (!filter) return true;
@@ -609,7 +620,7 @@
       return result;
     }
     return { CASTING_SCHEMA_VERSION, STYLE, FLAGS, lengths, styles, hairNames, eyeNames, encode, hairBits, toneOf, primary, label, sketch, matchesWorkFilter, clampWeight,
-      rebuild, rebuildAsync, hydrate, person, indices, traitAt, workAt, postsAt, identityTags, readSkins, grade, canMatch, candidate,
+      rebuild, rebuildAsync, hydrate, pauseHydration, person, indices, traitAt, workAt, postsAt, identityTags, readSkins, grade, canMatch, candidate,
       buildFacePlan, recommend, assign, get castingHair() { return castingHair; }, get castingFlags() { return castingFlags; },
       get progress() { return { pending, total:records.length, ready }; } };
   })();

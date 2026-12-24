@@ -1,25 +1,23 @@
   // ==================== IndexedDB 冷热分片存储与回滚事务 (storage/idb.js) ====================
   async function savePostsStatsToDB(payloadObj) {
     try {
-      const db = await openDB();
-      await new Promise((resolve, reject) => {
+      await withDB((db) => new Promise((resolve, reject) => {
         const tx = db.transaction([DB_STORE], 'readwrite');
         tx.objectStore(DB_STORE).put(payloadObj, DB_POSTS_KEY);
-        tx.oncomplete = () => { try { db.close(); } catch {} resolve(); };
-        tx.onerror = () => { try { db.close(); } catch {} reject(tx.error); };
-      });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      }));
     } catch {}
   }
 
   async function loadPostsStatsFromDB() {
     try {
-      const db = await openDB();
-      const res = await new Promise((resolve) => {
+      const res = await withDB((db) => new Promise((resolve) => {
         const tx = db.transaction([DB_STORE], 'readonly');
         const req = tx.objectStore(DB_STORE).get(DB_POSTS_KEY);
-        req.onsuccess = () => { try { db.close(); } catch {} resolve(req.result || null); };
-        req.onerror = () => { try { db.close(); } catch {} resolve(null); };
-      });
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      }));
       if (res && Array.isArray(res.posts)) {
         recordPosts = Uint32Array.from(res.posts);
         postsStatsMeta = {
@@ -32,15 +30,40 @@
     } catch {}
   }
 
-  // -------------------- IndexedDB 存储 --------------------
+  // -------------------- IndexedDB 存储（单例连接池 + 异常自动重连） --------------------
+  let sharedDb = null;
+  let sharedDbPromise = null;
+  let sharedDbIdbRef = null;
+
   function getIDB() {
     return topWin.indexedDB || window.indexedDB;
   }
 
-  function openDB() {
-    return new Promise((resolve, reject) => {
-      const idb = getIDB();
-      if (!idb) return reject(new Error('当前环境不支持 IndexedDB'));
+  function closeSharedDB() {
+    const conn = sharedDb;
+    sharedDb = null;
+    sharedDbPromise = null;
+    sharedDbIdbRef = null;
+    if (conn) {
+      try { conn.close(); } catch {}
+    }
+  }
+
+  function isDbInvalidStateError(err) {
+    if (!err) return false;
+    return err.name === 'InvalidStateError' || /InvalidStateError|closing|closed/i.test(String(err.message || err));
+  }
+
+  function openDB(forceReconnect = false) {
+    const idb = getIDB();
+    if (!idb) return Promise.reject(new Error('当前环境不支持 IndexedDB'));
+    if (forceReconnect || (sharedDbIdbRef && sharedDbIdbRef !== idb)) {
+      closeSharedDB();
+    }
+    if (sharedDb) return Promise.resolve(sharedDb);
+    if (sharedDbPromise) return sharedDbPromise;
+    sharedDbIdbRef = idb;
+    sharedDbPromise = new Promise((resolve, reject) => {
       const req = idb.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = (e) => {
         const db = e.target.result;
@@ -51,9 +74,43 @@
           db.createObjectStore(DB_CHUNK_STORE);
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error('打开 IndexedDB 失败'));
+      req.onsuccess = () => {
+        const conn = req.result;
+        if (isDestroyed) {
+          sharedDbPromise = null;
+          try { conn.close(); } catch {}
+          return reject(new Error('实例已销毁'));
+        }
+        sharedDb = conn;
+        sharedDbPromise = null;
+        conn.onclose = () => {
+          if (sharedDb === conn) sharedDb = null;
+        };
+        conn.onversionchange = () => {
+          if (sharedDb === conn) sharedDb = null;
+          try { conn.close(); } catch {}
+        };
+        resolve(conn);
+      };
+      req.onerror = () => {
+        sharedDbPromise = null;
+        reject(req.error || new Error('打开 IndexedDB 失败'));
+      };
     });
+    return sharedDbPromise;
+  }
+
+  async function withDB(fn) {
+    let db = await openDB();
+    try {
+      return await fn(db);
+    } catch (err) {
+      if (isDbInvalidStateError(err)) {
+        db = await openDB(true);
+        return await fn(db);
+      }
+      throw err;
+    }
   }
 
   function cachePutContent(idx, text) {
@@ -120,50 +177,48 @@
     const missingOutfitIds = new Set();
     if (!meta || !meta.sharded) return { allIntact: false, missingCharIds, missingOutfitIds };
     try {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(DB_STORE) || !db.objectStoreNames.contains(DB_CHUNK_STORE)) {
-        try { db.close(); } catch {}
-        for (const s of (meta.charShards || [])) missingCharIds.add(s.id);
-        for (const s of (meta.outfitShards || [])) missingOutfitIds.add(s.id);
-        return { allIntact: false, missingCharIds, missingOutfitIds };
-      }
-      return await new Promise((resolve) => {
-        const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readonly');
-        const pStore = tx.objectStore(DB_STORE);
-        const cStore = tx.objectStore(DB_CHUNK_STORE);
-        let pSet = null;
-        let cSet = null;
-        const finish = () => {
-          if (!pSet || !cSet) return;
-          try { db.close(); } catch {}
-          for (const s of (meta.charShards || [])) {
-            const gen = s.gen || shardGenFromSha(s.sha256);
-            const hotKey = gen ? `hot_shard_${s.id}_${gen}` : `hot_shard_${s.id}`;
-            if (!pSet.has(hotKey)) { missingCharIds.add(s.id); continue; }
-            const cnt = Math.ceil((s.count || 0) / CHUNK_SIZE);
-            for (let k = 0; k < cnt; k++) {
-              if (!cSet.has(`chunk_${gen}_${k}`)) { missingCharIds.add(s.id); break; }
-            }
-          }
-          for (const s of (meta.outfitShards || [])) {
-            const gen = s.gen || shardGenFromSha(s.sha256);
-            const hotKey = gen ? `hot_outfit_shard_${s.id}_${gen}` : `hot_outfit_shard_${s.id}`;
-            if (!pSet.has(hotKey)) { missingOutfitIds.add(s.id); continue; }
-            const cnt = Math.ceil((s.count || 0) / CHUNK_SIZE);
-            for (let k = 0; k < cnt; k++) {
-              if (!cSet.has(`outfit_chunk_${gen}_${k}`)) { missingOutfitIds.add(s.id); break; }
-            }
-          }
-          resolve({ allIntact: missingCharIds.size === 0 && missingOutfitIds.size === 0, missingCharIds, missingOutfitIds });
-        };
-        listStoreKeys(pStore, (keys) => { pSet = new Set(keys.map(String)); finish(); });
-        listStoreKeys(cStore, (keys) => { cSet = new Set(keys.map(String)); finish(); });
-        tx.onerror = () => {
-          try { db.close(); } catch {}
+      return await withDB((db) => {
+        if (!db.objectStoreNames.contains(DB_STORE) || !db.objectStoreNames.contains(DB_CHUNK_STORE)) {
           for (const s of (meta.charShards || [])) missingCharIds.add(s.id);
           for (const s of (meta.outfitShards || [])) missingOutfitIds.add(s.id);
-          resolve({ allIntact: false, missingCharIds, missingOutfitIds });
-        };
+          return { allIntact: false, missingCharIds, missingOutfitIds };
+        }
+        return new Promise((resolve) => {
+          const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readonly');
+          const pStore = tx.objectStore(DB_STORE);
+          const cStore = tx.objectStore(DB_CHUNK_STORE);
+          let pSet = null;
+          let cSet = null;
+          const finish = () => {
+            if (!pSet || !cSet) return;
+            for (const s of (meta.charShards || [])) {
+              const gen = s.gen || shardGenFromSha(s.sha256);
+              const hotKey = gen ? `hot_shard_${s.id}_${gen}` : `hot_shard_${s.id}`;
+              if (!pSet.has(hotKey)) { missingCharIds.add(s.id); continue; }
+              const cnt = Math.ceil((s.count || 0) / CHUNK_SIZE);
+              for (let k = 0; k < cnt; k++) {
+                if (!cSet.has(`chunk_${gen}_${k}`)) { missingCharIds.add(s.id); break; }
+              }
+            }
+            for (const s of (meta.outfitShards || [])) {
+              const gen = s.gen || shardGenFromSha(s.sha256);
+              const hotKey = gen ? `hot_outfit_shard_${s.id}_${gen}` : `hot_outfit_shard_${s.id}`;
+              if (!pSet.has(hotKey)) { missingOutfitIds.add(s.id); continue; }
+              const cnt = Math.ceil((s.count || 0) / CHUNK_SIZE);
+              for (let k = 0; k < cnt; k++) {
+                if (!cSet.has(`outfit_chunk_${gen}_${k}`)) { missingOutfitIds.add(s.id); break; }
+              }
+            }
+            resolve({ allIntact: missingCharIds.size === 0 && missingOutfitIds.size === 0, missingCharIds, missingOutfitIds });
+          };
+          listStoreKeys(pStore, (keys) => { pSet = new Set(keys.map(String)); finish(); });
+          listStoreKeys(cStore, (keys) => { cSet = new Set(keys.map(String)); finish(); });
+          tx.onerror = () => {
+            for (const s of (meta.charShards || [])) missingCharIds.add(s.id);
+            for (const s of (meta.outfitShards || [])) missingOutfitIds.add(s.id);
+            resolve({ allIntact: false, missingCharIds, missingOutfitIds });
+          };
+        });
       });
     } catch {
       for (const s of (meta.charShards || [])) missingCharIds.add(s.id);
@@ -238,17 +293,15 @@
   function readCharChunk(key) {
     const token = `${indexVersion}:${dbWriteEpoch}:${key}`;
     if (!pendingCharChunks.has(token)) {
-      const request = openDB().then(async db => {
-        try {
-          if (!db.objectStoreNames.contains(DB_CHUNK_STORE)) return null;
-          const raw = await new Promise((resolve, reject) => {
-            const query = db.transaction(DB_CHUNK_STORE, 'readonly').objectStore(DB_CHUNK_STORE).get(key);
-            query.onsuccess = () => resolve(query.result);
-            query.onerror = () => reject(query.error);
-          });
-          const chunk = typeof raw === 'string' ? JSON.parse(raw) : raw;
-          return Array.isArray(chunk) ? chunk : null;
-        } finally { db.close(); }
+      const request = withDB(async (db) => {
+        if (!db.objectStoreNames.contains(DB_CHUNK_STORE)) return null;
+        const raw = await new Promise((resolve, reject) => {
+          const query = db.transaction(DB_CHUNK_STORE, 'readonly').objectStore(DB_CHUNK_STORE).get(key);
+          query.onsuccess = () => resolve(query.result);
+          query.onerror = () => reject(query.error);
+        });
+        const chunk = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        return Array.isArray(chunk) ? chunk : null;
       }).catch(() => null).finally(() => pendingCharChunks.delete(token));
       pendingCharChunks.set(token, request);
     }
@@ -301,23 +354,22 @@
       }
     }
     if (needChunks.size > 0) {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(DB_CHUNK_STORE)) {
-        db.close();
-        if (strict && isHotSplitMode) throw new Error('本地正文分片表缺失，已中止以防写入空正文');
-      } else {
-        await new Promise((resolve, reject) => {
+      await withDB((db) => {
+        if (!db.objectStoreNames.contains(DB_CHUNK_STORE)) {
+          if (strict && isHotSplitMode) throw new Error('本地正文分片表缺失，已中止以防写入空正文');
+          return;
+        }
+        return new Promise((resolve, reject) => {
           let failed = false;
           const fail = (err) => {
             if (failed) return;
             failed = true;
-            try { db.close(); } catch {}
             reject(err instanceof Error ? err : new Error(String(err || '读取正文分片失败')));
           };
           const tx = db.transaction(DB_CHUNK_STORE, 'readonly');
           const store = tx.objectStore(DB_CHUNK_STORE);
           let left = needChunks.size;
-          const doneOne = () => { if (!failed && --left <= 0) { db.close(); resolve(); } };
+          const doneOne = () => { if (!failed && --left <= 0) resolve(); };
           tx.onerror = () => { if (strict) fail(tx.error || new Error('正文分片事务失败')); else doneOne(); };
           for (const [ckey, entry] of needChunks.entries()) {
             const { base, end } = entry;
@@ -357,7 +409,7 @@
             };
           }
         });
-      }
+      });
     }
     for (let i = 0; i < n; i++) {
       if (!out[i]) {
@@ -400,35 +452,36 @@
     }
     if (needByChunk.size === 0) return result;
     try {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(DB_CHUNK_STORE)) { db.close(); return result; }
-      await new Promise((resolve) => {
-        const tx = db.transaction(DB_CHUNK_STORE, 'readonly');
-        const store = tx.objectStore(DB_CHUNK_STORE);
-        let left = needByChunk.size;
-        const doneOne = () => { if (--left <= 0) { db.close(); resolve(); } };
-        for (const [ckey, entry] of needByChunk.entries()) {
-          const { base, idxList } = entry;
-          const req = store.get(ckey);
-          req.onsuccess = () => {
-            try {
-              const raw = req.result;
-              const arr = typeof raw === 'string' ? JSON.parse(raw) : (Array.isArray(raw) ? raw : null);
-              if (arr) {
-                for (let j = 0; j < idxList.length; j++) {
-                  const idx = idxList[j];
-                  const txt = arr[idx - base];
-                  if (typeof txt === 'string' && txt) {
-                    cachePutOutfitContent(idx, txt);
-                    result.set(idx, txt);
+      await withDB((db) => {
+        if (!db.objectStoreNames.contains(DB_CHUNK_STORE)) return;
+        return new Promise((resolve) => {
+          const tx = db.transaction(DB_CHUNK_STORE, 'readonly');
+          const store = tx.objectStore(DB_CHUNK_STORE);
+          let left = needByChunk.size;
+          const doneOne = () => { if (--left <= 0) resolve(); };
+          for (const [ckey, entry] of needByChunk.entries()) {
+            const { base, idxList } = entry;
+            const req = store.get(ckey);
+            req.onsuccess = () => {
+              try {
+                const raw = req.result;
+                const arr = typeof raw === 'string' ? JSON.parse(raw) : (Array.isArray(raw) ? raw : null);
+                if (arr) {
+                  for (let j = 0; j < idxList.length; j++) {
+                    const idx = idxList[j];
+                    const txt = arr[idx - base];
+                    if (typeof txt === 'string' && txt) {
+                      cachePutOutfitContent(idx, txt);
+                      result.set(idx, txt);
+                    }
                   }
                 }
-              }
-            } catch {}
-            doneOne();
-          };
-          req.onerror = doneOne;
-        }
+              } catch {}
+              doneOne();
+            };
+            req.onerror = doneOne;
+          }
+        });
       });
     } catch {}
     return result;
@@ -457,18 +510,18 @@
       }
     }
     if (needChunks.size > 0) {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(DB_CHUNK_STORE)) {
-        db.close();
-        if (strict && isOutfitHotSplitMode) throw new Error('本地服装分片表缺失');
-      } else {
-        await new Promise((resolve, reject) => {
+      await withDB((db) => {
+        if (!db.objectStoreNames.contains(DB_CHUNK_STORE)) {
+          if (strict && isOutfitHotSplitMode) throw new Error('本地服装分片表缺失');
+          return;
+        }
+        return new Promise((resolve, reject) => {
           let failed = false;
-          const fail = (err) => { if (failed) return; failed = true; try { db.close(); } catch {} reject(err); };
+          const fail = (err) => { if (failed) return; failed = true; reject(err); };
           const tx = db.transaction(DB_CHUNK_STORE, 'readonly');
           const store = tx.objectStore(DB_CHUNK_STORE);
           let left = needChunks.size;
-          const doneOne = () => { if (!failed && --left <= 0) { db.close(); resolve(); } };
+          const doneOne = () => { if (!failed && --left <= 0) resolve(); };
           tx.onerror = () => { if (strict) fail(tx.error || new Error('服装分片事务失败')); else doneOne(); };
           for (const [ckey, entry] of needChunks.entries()) {
             const { base, end } = entry;
@@ -500,7 +553,7 @@
             req.onerror = () => { if (strict) fail(req.error || new Error(`读取服装分片 ${ckey} 失败`)); else doneOne(); };
           }
         });
-      }
+      });
     }
     for (let i = 0; i < n; i++) {
       if (!out[i]) {
@@ -513,14 +566,12 @@
 
   async function readShardedMetaFromDB(key = DB_META_KEY, strict = false) {
     try {
-      const db = await openDB();
-      return await new Promise((resolve, reject) => {
+      return await withDB((db) => new Promise((resolve, reject) => {
         let settled = false;
-        const finishOk = (val) => { if (!settled) { settled = true; try { db.close(); } catch {} resolve(val); } };
+        const finishOk = (val) => { if (!settled) { settled = true; resolve(val); } };
         const finishErr = (err) => {
           if (settled) return;
           settled = true;
-          try { db.close(); } catch {}
           if (strict) reject(err instanceof Error ? err : new Error(String(err || `读取分片元数据 ${key} 失败`)));
           else resolve(null);
         };
@@ -540,11 +591,37 @@
         };
         req.onerror = () => finishErr(req.error || new Error(`读取分片元数据 ${key} 失败`));
         tx.onerror = () => finishErr(tx.error || new Error(`分片元数据事务 ${key} 失败`));
-      });
+      }));
     } catch (e) {
       if (strict) throw e;
       return null;
     }
+  }
+
+  function toHotCharRec(r, vols) {
+    const content = String((r && r[3]) || '');
+    const ctag = (typeof r[6] === 'string' && r[6]) ? r[6] : extractCtag(content);
+    const wtag = (typeof r[7] === 'string' && r[7]) ? r[7] : extractWorkTag(content, (vols && vols[r[5] || 0]) || '');
+    const traits = (typeof r[9] === 'number' && r[9] > 0) ? r[9] : extractCharTraits(content);
+    return { content, hot: [r[0], r[1], r[2], '', r[4] || 0, r[5] || 0, ctag, wtag, r[8] || '', traits, CastingMatch.encode(content)] };
+  }
+
+  function splitOutfitsHot(rawOutfits, chunkPrefix) {
+    const m = Array.isArray(rawOutfits) ? rawOutfits.length : 0;
+    const hotOutfits = new Array(m), chunks = [];
+    for (let base = 0; base < m; base += CHUNK_SIZE) {
+      const end = Math.min(m, base + CHUNK_SIZE), oSlice = new Array(end - base);
+      for (let i = base; i < end; i++) {
+        const o = rawOutfits[i], oc = String((o && o[3]) || '');
+        oSlice[i - base] = oc;
+        const om = oc.match(/服装的tag是([^，,\n。]+)/), od = oc.match(/服装细节tag是([^。\n]+)/);
+        const otag = (o && typeof o[8] === 'string' && o[8]) ? o[8] : (om && om[1] ? om[1].trim().toLowerCase() : '');
+        const odet = (o && typeof o[9] === 'string' && o[9]) ? o[9] : (od && od[1] ? od[1].trim().toLowerCase() : '');
+        hotOutfits[i] = Array.isArray(o && o[10]) ? [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet, o[10]] : [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet];
+      }
+      chunks.push([`${chunkPrefix}${Math.floor(base / CHUNK_SIZE)}`, oSlice]);
+    }
+    return { hotOutfits, chunks };
   }
 
   async function saveCharShardToDB(shardId, gen, rawRecs, vols) {
@@ -557,13 +634,9 @@
       const end = Math.min(n, base + CHUNK_SIZE);
       const slice = new Array(end - base);
       for (let i = base; i < end; i++) {
-        const r = rawRecs[i];
-        const content = String((r && r[3]) || '');
-        slice[i - base] = content;
-        const ctag = (typeof r[6] === 'string' && r[6]) ? r[6] : extractCtag(content);
-        const wtag = (typeof r[7] === 'string' && r[7]) ? r[7] : extractWorkTag(content, (vols && vols[r[5] || 0]) || '');
-        const traits = (typeof r[9] === 'number' && r[9] > 0) ? r[9] : extractCharTraits(content);
-        hotShard[i] = [r[0], r[1], r[2], '', r[4] || 0, r[5] || 0, ctag, wtag, r[8] || '', traits, CastingMatch.encode(content)];
+        const h = toHotCharRec(rawRecs[i], vols);
+        slice[i - base] = h.content;
+        hotShard[i] = h.hot;
         if ((i & 63) === 63) await yieldIdbPrepSliceIfNeeded(prepClock, 6);
       }
       chunks.push([`chunk_${gen}_${Math.floor(base / CHUNK_SIZE)}`, slice]);
@@ -573,68 +646,44 @@
       }
     }
     const hotKey = `hot_shard_${shardId}_${gen}`;
-    const hotPayload = hotShard;
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
+    return withDB((db) => new Promise((resolve, reject) => {
       const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readwrite');
       const pStore = tx.objectStore(DB_STORE);
       const cStore = tx.objectStore(DB_CHUNK_STORE);
-      pStore.put(hotPayload, hotKey);
+      pStore.put(hotShard, hotKey);
       for (let c = 0; c < chunks.length; c++) cStore.put(chunks[c][1], chunks[c][0]);
-      tx.oncomplete = () => { db.close(); resolve({ hotKey, chunkKeys: chunks.map((c) => c[0]) }); };
-      tx.onerror = () => { db.close(); reject(tx.error || new Error(`写入角色分片 ${shardId} 失败`)); };
-    });
+      tx.oncomplete = () => resolve({ hotKey, chunkKeys: chunks.map((c) => c[0]) });
+      tx.onerror = () => reject(tx.error || new Error(`写入角色分片 ${shardId} 失败`));
+    }));
   }
 
   async function saveOutfitShardToDB(shardId, gen, rawOutfits) {
     if (isDestroyed) throw new Error('实例已销毁，已中止服装分片写入');
-    const m = Array.isArray(rawOutfits) ? rawOutfits.length : 0;
-    const hotOutfits = new Array(m);
-    const chunks = [];
-    for (let base = 0; base < m; base += CHUNK_SIZE) {
-      const end = Math.min(m, base + CHUNK_SIZE);
-      const oSlice = new Array(end - base);
-      for (let i = base; i < end; i++) {
-        const o = rawOutfits[i];
-        const oc = String((o && o[3]) || '');
-        oSlice[i - base] = oc;
-        const om = oc.match(/服装的tag是([^，,\n。]+)/);
-        const od = oc.match(/服装细节tag是([^。\n]+)/);
-        const otag = (o && typeof o[8] === 'string' && o[8]) ? o[8] : (om && om[1] ? om[1].trim().toLowerCase() : '');
-        const odet = (o && typeof o[9] === 'string' && o[9]) ? o[9] : (od && od[1] ? od[1].trim().toLowerCase() : '');
-        hotOutfits[i] = Array.isArray(o && o[10])
-          ? [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet, o[10]]
-          : [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet];
-      }
-      chunks.push([`outfit_chunk_${gen}_${Math.floor(base / CHUNK_SIZE)}`, oSlice]);
-    }
+    const { hotOutfits, chunks } = splitOutfitsHot(rawOutfits, `outfit_chunk_${gen}_`);
     const hotKey = `hot_outfit_shard_${shardId}_${gen}`;
-    const hotPayload = hotOutfits;
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
+    return withDB((db) => new Promise((resolve, reject) => {
       const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readwrite');
       const pStore = tx.objectStore(DB_STORE);
       const cStore = tx.objectStore(DB_CHUNK_STORE);
-      pStore.put(hotPayload, hotKey);
+      pStore.put(hotOutfits, hotKey);
       for (let c = 0; c < chunks.length; c++) cStore.put(chunks[c][1], chunks[c][0]);
-      tx.oncomplete = () => { db.close(); resolve({ hotKey, chunkKeys: chunks.map((c) => c[0]) }); };
-      tx.onerror = () => { db.close(); reject(tx.error || new Error(`写入服装分片 ${shardId} 失败`)); };
-    });
+      tx.oncomplete = () => resolve({ hotKey, chunkKeys: chunks.map((c) => c[0]) });
+      tx.onerror = () => reject(tx.error || new Error(`写入服装分片 ${shardId} 失败`));
+    }));
   }
 
   async function cleanupStagedKeys(stagedPackKeys, stagedChunkKeys) {
     if ((!stagedPackKeys || stagedPackKeys.length === 0) && (!stagedChunkKeys || stagedChunkKeys.length === 0)) return;
     try {
-      const db = await openDB();
-      await new Promise((resolve) => {
+      await withDB((db) => new Promise((resolve) => {
         const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readwrite');
         const pStore = tx.objectStore(DB_STORE);
         const cStore = tx.objectStore(DB_CHUNK_STORE);
         for (const k of (stagedPackKeys || [])) { try { pStore.delete(k); } catch {} }
         for (const k of (stagedChunkKeys || [])) { try { cStore.delete(k); } catch {} }
-        tx.oncomplete = () => { db.close(); resolve(); };
-        tx.onerror = () => { db.close(); resolve(); };
-      });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      }));
     } catch {}
   }
 
@@ -658,63 +707,62 @@
       : ((keepPrevAsBackup && prevMeta && prevMeta.sharded) ? collectLiveShardKeys(prevMeta) : { pKeys: new Set(), cKeys: new Set() });
     const keepP = new Set([...liveNew.pKeys, ...liveBak.pKeys]);
     const keepC = new Set([...liveNew.cKeys, ...liveBak.cKeys]);
-    const db = await openDB();
-    if (isDestroyed || myWriteEpoch !== dbWriteEpoch) {
-      try { db.close(); } catch {}
-      throw new Error('数据库提交已过期或实例已销毁');
-    }
     const metaPayload = JSON.stringify(metaObj);
     const bakMetaPayload = (keepPrevAsBackup && prevMeta && prevMeta.sharded) ? JSON.stringify(prevMeta) : null;
     const legacyBakPayload = (!bakMetaPayload && legacyBackupSnap && Array.isArray(legacyBackupSnap.records) && legacyBackupSnap.records.length > 0)
       ? clonePackForNativeStore(legacyBackupSnap)
       : null;
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readwrite');
-      const pStore = tx.objectStore(DB_STORE);
-      const cStore = tx.objectStore(DB_CHUNK_STORE);
-      pStore.put(metaPayload, DB_META_KEY);
-      if (!preserveExistingBackup) {
-        if (bakMetaPayload) {
-          pStore.put(bakMetaPayload, DB_BACKUP_META_KEY);
-          try { pStore.delete(DB_BACKUP_KEY); } catch {}
-        } else if (legacyBakPayload) {
-          pStore.put(legacyBakPayload, DB_BACKUP_KEY);
-          try { pStore.delete(DB_BACKUP_META_KEY); } catch {}
-        } else {
-          try { pStore.delete(DB_BACKUP_META_KEY); } catch {}
+    return withDB((db) => {
+      if (isDestroyed || myWriteEpoch !== dbWriteEpoch) {
+        throw new Error('数据库提交已过期或实例已销毁');
+      }
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readwrite');
+        const pStore = tx.objectStore(DB_STORE);
+        const cStore = tx.objectStore(DB_CHUNK_STORE);
+        pStore.put(metaPayload, DB_META_KEY);
+        if (!preserveExistingBackup) {
+          if (bakMetaPayload) {
+            pStore.put(bakMetaPayload, DB_BACKUP_META_KEY);
+            try { pStore.delete(DB_BACKUP_KEY); } catch {}
+          } else if (legacyBakPayload) {
+            pStore.put(legacyBakPayload, DB_BACKUP_KEY);
+            try { pStore.delete(DB_BACKUP_META_KEY); } catch {}
+          } else {
+            try { pStore.delete(DB_BACKUP_META_KEY); } catch {}
+          }
         }
-      }
-      try { pStore.delete(DB_HOT_KEY); } catch {}
-      try { pStore.delete(DB_KEY); } catch {}
-      if (!skipShardGC) {
-        listStoreKeys(pStore, (allPKeys) => {
-          for (const k of allPKeys) {
-            const ks = String(k);
-            if ((ks.startsWith('hot_shard_') || ks.startsWith('hot_outfit_shard_')) && !keepP.has(ks)) {
-              try { pStore.delete(k); } catch {}
+        try { pStore.delete(DB_HOT_KEY); } catch {}
+        try { pStore.delete(DB_KEY); } catch {}
+        if (!skipShardGC) {
+          listStoreKeys(pStore, (allPKeys) => {
+            for (const k of allPKeys) {
+              const ks = String(k);
+              if ((ks.startsWith('hot_shard_') || ks.startsWith('hot_outfit_shard_')) && !keepP.has(ks)) {
+                try { pStore.delete(k); } catch {}
+              }
             }
-          }
-        });
-        listStoreKeys(cStore, (allCKeys) => {
-          for (const k of allCKeys) {
-            const ks = String(k);
-            if ((ks.startsWith('chunk_') || ks.startsWith('outfit_chunk_')) && !keepC.has(ks)) {
-              try { cStore.delete(k); } catch {}
+          });
+          listStoreKeys(cStore, (allCKeys) => {
+            for (const k of allCKeys) {
+              const ks = String(k);
+              if ((ks.startsWith('chunk_') || ks.startsWith('outfit_chunk_')) && !keepC.has(ks)) {
+                try { cStore.delete(k); } catch {}
+              }
             }
-          }
-        });
-      }
-      tx.oncomplete = () => {
-        db.close();
-        contentCache.clear(); outfitContentCache.clear();
-        isHotSplitMode = true;
-        isOutfitHotSplitMode = true;
-        isShardedStoreMode = true;
-        shardedMetaRef = metaObj;
-        if (bakMetaPayload || legacyBakPayload) hasBackup = true;
-        resolve();
-      };
-      tx.onerror = () => { db.close(); reject(tx.error || new Error('提交分片元数据失败')); };
+          });
+        }
+        tx.oncomplete = () => {
+          contentCache.clear(); outfitContentCache.clear();
+          isHotSplitMode = true;
+          isOutfitHotSplitMode = true;
+          isShardedStoreMode = true;
+          shardedMetaRef = metaObj;
+          if (bakMetaPayload || legacyBakPayload) hasBackup = true;
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error || new Error('提交分片元数据失败'));
+      });
     });
   }
 
@@ -737,7 +785,6 @@
     if (legacyMigrateTimer) { clearTimeout(legacyMigrateTimer); legacyMigrateTimer = null; }
     const db = await openDB();
     if (isDestroyed || myWriteEpoch !== dbWriteEpoch) {
-      try { db.close(); } catch {}
       throw new Error('数据库写入已过期或实例已销毁，已中止覆盖');
     }
     const obj = typeof pack === 'string' ? JSON.parse(pack) : pack;
@@ -748,8 +795,8 @@
 
     if (!hasChunksStore || !hasContentInRecs) {
       const payload = clonePackForNativeStore(obj);
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction(DB_STORE, 'readwrite');
+      return withDB((conn) => new Promise((resolve, reject) => {
+        const tx = conn.transaction(DB_STORE, 'readwrite');
         const pStore = tx.objectStore(DB_STORE);
         pStore.put(payload, obj && obj.hotSplit ? DB_HOT_KEY : DB_KEY);
         try { pStore.delete(DB_META_KEY); } catch {}
@@ -760,9 +807,9 @@
             if (ks.startsWith('hot_shard_') || ks.startsWith('hot_outfit_shard_')) { try { pStore.delete(k); } catch {} }
           }
         });
-        tx.oncomplete = () => { db.close(); outfitContentCache.clear(); isOutfitHotSplitMode = Boolean(obj && obj.outfitHotSplit); isShardedStoreMode = false; shardedMetaRef = null; resolve(); };
-        tx.onerror = () => { db.close(); reject(tx.error || new Error('写入 IndexedDB 失败')); };
-      });
+        tx.oncomplete = () => { outfitContentCache.clear(); isOutfitHotSplitMode = Boolean(obj && obj.outfitHotSplit); isShardedStoreMode = false; shardedMetaRef = null; resolve(); };
+        tx.onerror = () => reject(tx.error || new Error('写入 IndexedDB 失败'));
+      }));
     }
 
     // 冷热分离写入：10万条5行正文按500人/块沉底存 content_chunks；内存与 hot_pack 只留轻量索引
@@ -774,47 +821,28 @@
       const end = Math.min(n, base + CHUNK_SIZE);
       const slice = new Array(end - base);
       for (let i = base; i < end; i++) {
-        const r = rawRecs[i];
-        const content = String(r[3] || '');
-        slice[i - base] = content;
-        const ctag = (typeof r[6] === 'string' && r[6]) ? r[6] : extractCtag(content);
-        const wtag = (typeof r[7] === 'string' && r[7]) ? r[7] : extractWorkTag(content, vols[r[5] || 0] || '');
-        const traits = (typeof r[9] === 'number' && r[9] > 0) ? r[9] : extractCharTraits(content);
-        hotRecords[i] = [r[0], r[1], r[2], '', r[4] || 0, r[5] || 0, ctag, wtag, r[8] || '', traits, CastingMatch.encode(content)];
+        const h = toHotCharRec(rawRecs[i], vols);
+        slice[i - base] = h.content;
+        hotRecords[i] = h.hot;
         if ((i & 63) === 63) await yieldIdbPrepSliceIfNeeded(castClock, 6);
       }
       chunks.push([`chunk_${Math.floor(base / CHUNK_SIZE)}`, slice]);
     }
-    // v2.8.1 服装区同步冷热分离：15,464+ 套服装正文按 500 套/块沉底存 outfit_chunk_*，热库仅留索引与 o[8]/o[9]/o[10]
     const rawOutfits = Array.isArray(obj && obj.outfits) ? obj.outfits : [];
     const hasOutfitContent = rawOutfits.some((o) => Array.isArray(o) && typeof o[3] === 'string' && o[3].length > 0);
     let hotOutfits = rawOutfits;
     let outfitSplit = Boolean(obj && obj.outfitHotSplit);
     if (hasOutfitContent && rawOutfits.length > 0) {
-      const m = rawOutfits.length;
-      hotOutfits = new Array(m);
-      for (let base = 0; base < m; base += CHUNK_SIZE) {
-        const end = Math.min(m, base + CHUNK_SIZE);
-        const oSlice = new Array(end - base);
-        for (let i = base; i < end; i++) {
-          const o = rawOutfits[i];
-          const oc = String((o && o[3]) || '');
-          oSlice[i - base] = oc;
-          const om = oc.match(/服装的tag是([^，,\n。]+)/);
-          const od = oc.match(/服装细节tag是([^。\n]+)/);
-          const otag = (o && typeof o[8] === 'string' && o[8]) ? o[8] : (om && om[1] ? om[1].trim().toLowerCase() : '');
-          const odet = (o && typeof o[9] === 'string' && o[9]) ? o[9] : (od && od[1] ? od[1].trim().toLowerCase() : '');
-          hotOutfits[i] = Array.isArray(o && o[10]) ? [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet, o[10]] : [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet];
-        }
-        chunks.push([`outfit_chunk_${Math.floor(base / CHUNK_SIZE)}`, oSlice]);
-      }
+      const sp = splitOutfitsHot(rawOutfits, 'outfit_chunk_');
+      hotOutfits = sp.hotOutfits;
+      chunks.push(...sp.chunks);
       outfitSplit = true;
     }
     const hotPack = { ...obj, records: hotRecords, outfits: hotOutfits, hotSplit: true, outfitHotSplit: outfitSplit };
     const hotPayload = hotPack;
 
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readwrite');
+    return withDB((conn) => new Promise((resolve, reject) => {
+      const tx = conn.transaction([DB_STORE, DB_CHUNK_STORE], 'readwrite');
       const pStore = tx.objectStore(DB_STORE);
       const cStore = tx.objectStore(DB_CHUNK_STORE);
       cStore.clear();
@@ -832,7 +860,6 @@
         }
       });
       tx.oncomplete = () => {
-        db.close();
         contentCache.clear(); outfitContentCache.clear();
         isHotSplitMode = true;
         isOutfitHotSplitMode = outfitSplit;
@@ -848,45 +875,26 @@
         }
         resolve();
       };
-      tx.onerror = () => { db.close(); reject(tx.error || new Error('写入冷热分片 IndexedDB 失败')); };
-    });
+      tx.onerror = () => reject(tx.error || new Error('写入冷热分片 IndexedDB 失败'));
+    }));
   }
 
   async function migrateHotPackOutfitsInPlace(parsedHot, migEpoch) {
     if (isDestroyed || migEpoch !== dbWriteEpoch) return;
     const rawOutfits = Array.isArray(parsedHot.outfits) ? parsedHot.outfits : [];
-    const m = rawOutfits.length;
-    if (m === 0) return;
-    const hotOutfits = new Array(m);
-    const oChunks = [];
-    for (let base = 0; base < m; base += CHUNK_SIZE) {
-      const end = Math.min(m, base + CHUNK_SIZE);
-      const oSlice = new Array(end - base);
-      for (let i = base; i < end; i++) {
-        const o = rawOutfits[i];
-        const oc = String((o && o[3]) || '');
-        oSlice[i - base] = oc;
-        const om = oc.match(/服装的tag是([^，,\n。]+)/);
-        const od = oc.match(/服装细节tag是([^。\n]+)/);
-        const otag = (o && typeof o[8] === 'string' && o[8]) ? o[8] : (om && om[1] ? om[1].trim().toLowerCase() : '');
-        const odet = (o && typeof o[9] === 'string' && o[9]) ? o[9] : (od && od[1] ? od[1].trim().toLowerCase() : '');
-        hotOutfits[i] = Array.isArray(o && o[10]) ? [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet, o[10]] : [o[0], o[1], o[2], '', o[4] || 0, o[5] || '', o[6] || '', o[7] || '', otag, odet];
-      }
-      oChunks.push([`outfit_chunk_${Math.floor(base / CHUNK_SIZE)}`, oSlice]);
-    }
+    if (!rawOutfits.length) return;
+    const { hotOutfits, chunks: oChunks } = splitOutfitsHot(rawOutfits, 'outfit_chunk_');
     const updatedHot = { ...parsedHot, outfits: hotOutfits, outfitHotSplit: true };
-    const hotPayload = updatedHot;
     if (isDestroyed || migEpoch !== dbWriteEpoch) return;
-    const db = await openDB();
-    await new Promise((resolve, reject) => {
+    await withDB((db) => new Promise((resolve, reject) => {
       const tx = db.transaction([DB_STORE, DB_CHUNK_STORE], 'readwrite');
       const pStore = tx.objectStore(DB_STORE);
       const cStore = tx.objectStore(DB_CHUNK_STORE);
       for (let c = 0; c < oChunks.length; c++) cStore.put(oChunks[c][1], oChunks[c][0]);
-      pStore.put(hotPayload, DB_HOT_KEY);
-      tx.oncomplete = () => { db.close(); resolve(); };
-      tx.onerror = () => { db.close(); reject(tx.error || new Error('后台迁移服装分片失败')); };
-    });
+      pStore.put(updatedHot, DB_HOT_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('后台迁移服装分片失败'));
+    }));
     if (!isDestroyed && migEpoch === dbWriteEpoch && lastLoadedPackRef === parsedHot) {
       parsedHot.outfits = hotOutfits;
       parsedHot.outfitHotSplit = true;
@@ -897,8 +905,7 @@
   }
 
   async function loadPackFromDB() {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
+    return withDB((db) => new Promise((resolve, reject) => {
       const tx = db.transaction(DB_STORE, 'readonly');
       const store = tx.objectStore(DB_STORE);
       const __ioT0 = performance.now();
@@ -909,7 +916,6 @@
         if (hotReq.result) {
           const __ioT1 = performance.now();
           perfStats.idbReadMs = Number((__ioT1 - __ioT0).toFixed(1));
-          db.close();
           isHotSplitMode = true;
           const rawHot = hotReq.result;
           try {
@@ -938,7 +944,6 @@
         }
         const legacyReq = store.get(DB_KEY);
         legacyReq.onsuccess = () => {
-          db.close();
           const raw = legacyReq.result;
           if (!raw) return resolve(null);
           let parsed = raw;
@@ -980,9 +985,9 @@
           } catch {}
           resolve(parsed);
         };
-        legacyReq.onerror = () => { db.close(); reject(legacyReq.error || new Error('读取 IndexedDB 失败')); };
+        legacyReq.onerror = () => reject(legacyReq.error || new Error('读取 IndexedDB 失败'));
       };
-      hotReq.onerror = () => { db.close(); reject(hotReq.error || new Error('读取热索引失败')); };
+      hotReq.onerror = () => reject(hotReq.error || new Error('读取热索引失败'));
       };
       metaReq.onerror = () => readLegacyHotOrMain();
       metaReq.onsuccess = () => {
@@ -995,7 +1000,6 @@
         const oShards = Array.isArray(meta.outfitShards) ? meta.outfitShards : [];
         const totalReqs = cShards.length + oShards.length;
         if (totalReqs === 0) {
-          db.close();
           isHotSplitMode = true; isOutfitHotSplitMode = true; isShardedStoreMode = true; shardedMetaRef = meta;
           return resolve({ ...meta, records: [], outfits: [] });
         }
@@ -1010,7 +1014,6 @@
           const __ioT1 = performance.now();
           perfStats.idbReadMs = Number(Math.max(0, __ioT1 - __ioT0 - parseMsAcc).toFixed(1));
           perfStats.idbParseMs = Number(parseMsAcc.toFixed(1));
-          db.close();
           const allRecs = [];
           for (let i = 0; i < cResults.length; i++) {
             const arr = cResults[i];
@@ -1037,15 +1040,15 @@
               legacyMigrateTimer = null;
               if (isDestroyed || snapEpoch !== dbWriteEpoch || upIdx >= legacyShardUpgrades.length) return;
               const job = legacyShardUpgrades[upIdx++];
-              openDB().then((mdb) => {
-                if (isDestroyed || snapEpoch !== dbWriteEpoch) { try { mdb.close(); } catch {} return; }
+              withDB((mdb) => {
+                if (isDestroyed || snapEpoch !== dbWriteEpoch) return;
                 return new Promise((res) => {
                   try {
                     const tx = mdb.transaction(DB_STORE, 'readwrite');
                     tx.objectStore(DB_STORE).put(job.val, job.key);
-                    tx.oncomplete = () => { try { mdb.close(); } catch {} res(); };
-                    tx.onerror = () => { try { mdb.close(); } catch {} res(); };
-                  } catch { try { mdb.close(); } catch {} res(); }
+                    tx.oncomplete = () => res();
+                    tx.onerror = () => res();
+                  } catch { res(); }
                 });
               }).catch(() => {}).finally(() => {
                 if (!isDestroyed && snapEpoch === dbWriteEpoch && upIdx < legacyShardUpgrades.length) {
@@ -1070,7 +1073,7 @@
             parseMsAcc += (performance.now() - __p0);
             finishCheck();
           };
-          req.onerror = () => { if (!failed) { failed = true; db.close(); reject(req.error || new Error('读取角色热分片失败')); } };
+          req.onerror = () => { if (!failed) { failed = true; reject(req.error || new Error('读取角色热分片失败')); } };
         }
         for (let i = 0; i < oShards.length; i++) {
           const oGen = oShards[i].gen || shardGenFromSha(oShards[i].sha256);
@@ -1085,67 +1088,62 @@
             parseMsAcc += (performance.now() - __p0);
             finishCheck();
           };
-          req.onerror = () => { if (!failed) { failed = true; db.close(); reject(req.error || new Error('读取服装热分片失败')); } };
+          req.onerror = () => { if (!failed) { failed = true; reject(req.error || new Error('读取服装热分片失败')); } };
         }
       };
-    });
+    }));
   }
 
   async function saveBackupToDB(pack) {
     const obj = typeof pack === 'string' ? JSON.parse(pack) : pack;
     if (!obj || !Array.isArray(obj.records) || obj.records.length === 0) return;
     const payload = clonePackForNativeStore(obj);
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
+    return withDB((db) => new Promise((resolve, reject) => {
       const tx = db.transaction(DB_STORE, 'readwrite');
       tx.objectStore(DB_STORE).put(payload, DB_BACKUP_KEY);
-      tx.oncomplete = () => { db.close(); hasBackup = true; resolve(); };
-      tx.onerror = () => { db.close(); reject(tx.error || new Error('写入快照失败')); };
-    });
+      tx.oncomplete = () => { hasBackup = true; resolve(); };
+      tx.onerror = () => reject(tx.error || new Error('写入快照失败'));
+    }));
   }
 
   async function clearLegacyBackupInDB() {
     try {
-      const db = await openDB();
-      await new Promise((resolve) => {
+      await withDB((db) => new Promise((resolve) => {
         const tx = db.transaction(DB_STORE, 'readwrite');
         try { tx.objectStore(DB_STORE).delete(DB_BACKUP_KEY); } catch {}
-        tx.oncomplete = () => { db.close(); hasBackup = false; resolve(); };
-        tx.onerror = () => { db.close(); resolve(); };
-      });
+        tx.oncomplete = () => { hasBackup = false; resolve(); };
+        tx.onerror = () => resolve();
+      }));
     } catch { hasBackup = false; }
   }
 
   async function loadBackupFromDB() {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
+    return withDB((db) => new Promise((resolve, reject) => {
       const tx = db.transaction(DB_STORE, 'readonly');
       const req = tx.objectStore(DB_STORE).get(DB_BACKUP_KEY);
-      req.onsuccess = () => { db.close(); const r = req.result; if (!r) return resolve(null); if (typeof r === 'string') { try { return resolve(JSON.parse(r)); } catch { return resolve(null); } } resolve(r && typeof r === 'object' ? { ...r } : r); };
-      req.onerror = () => { db.close(); reject(req.error || new Error('读取快照失败')); };
-    });
+      req.onsuccess = () => { const r = req.result; if (!r) return resolve(null); if (typeof r === 'string') { try { return resolve(JSON.parse(r)); } catch { return resolve(null); } } resolve(r && typeof r === 'object' ? { ...r } : r); };
+      req.onerror = () => reject(req.error || new Error('读取快照失败'));
+    }));
   }
 
   async function hasBackupInDB() {
     try {
-      const db = await openDB();
-      return await new Promise((resolve) => {
+      return await withDB((db) => new Promise((resolve) => {
         try {
           const tx = db.transaction(DB_STORE, 'readonly');
           const store = tx.objectStore(DB_STORE);
           const req1 = typeof store.count === 'function' ? store.count(DB_BACKUP_META_KEY) : store.get(DB_BACKUP_META_KEY);
           req1.onsuccess = () => {
-            if (req1.result) { db.close(); return resolve(true); }
+            if (req1.result) return resolve(true);
             const req2 = typeof store.count === 'function' ? store.count(DB_BACKUP_KEY) : store.get(DB_BACKUP_KEY);
-            req2.onsuccess = () => { db.close(); resolve(Boolean(req2.result)); };
-            req2.onerror = () => { db.close(); resolve(false); };
+            req2.onsuccess = () => resolve(Boolean(req2.result));
+            req2.onerror = () => resolve(false);
           };
-          req1.onerror = () => { db.close(); resolve(false); };
+          req1.onerror = () => resolve(false);
         } catch {
-          try { db.close(); } catch {}
           resolve(false);
         }
-      });
+      }));
     } catch {
       return false;
     }
@@ -1154,8 +1152,7 @@
   async function clearPackFromDB() {
     dbWriteEpoch++;
     if (legacyMigrateTimer) { clearTimeout(legacyMigrateTimer); legacyMigrateTimer = null; }
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
+    return withDB((db) => new Promise((resolve, reject) => {
       const hasChunks = db.objectStoreNames.contains(DB_CHUNK_STORE);
       const tx = db.transaction(hasChunks ? [DB_STORE, DB_CHUNK_STORE] : DB_STORE, 'readwrite');
       const store = tx.objectStore(DB_STORE);
@@ -1171,9 +1168,9 @@
         }
       });
       if (hasChunks) tx.objectStore(DB_CHUNK_STORE).clear();
-      tx.oncomplete = () => { db.close(); contentCache.clear(); outfitContentCache.clear(); isHotSplitMode = false; isOutfitHotSplitMode = false; isShardedStoreMode = false; shardedMetaRef = null; hasBackup = false; resolve(); };
-      tx.onerror = () => { db.close(); reject(tx.error || new Error('清空 IndexedDB 失败')); };
-    });
+      tx.oncomplete = () => { contentCache.clear(); outfitContentCache.clear(); isHotSplitMode = false; isOutfitHotSplitMode = false; isShardedStoreMode = false; shardedMetaRef = null; hasBackup = false; resolve(); };
+      tx.onerror = () => reject(tx.error || new Error('清空 IndexedDB 失败'));
+    }));
   }
 
 
