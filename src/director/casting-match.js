@@ -439,27 +439,16 @@
         feature('glasses', glasses, 'no eyewear', 'glasses');
         feature('headwear', headwear, 'no headwear', 'headwear');
         for (const field of ['halo','wings','horns','tail']) feature(field, new RegExp('^' + field.replace(/s$/, '') + 's?$'), '', field);
-        const applyOcHairStyle = role.keepOcHairStyle === true || role.identityMode === 'cos_oc';
-        const wanted = applyOcHairStyle ? (target.hairStyle | (target.hairStyle & (STYLE.single|STYLE.double) ? STYLE.bun : 0)) : 0;
-        if (wanted) {
-          const families = [STYLE.bun|STYLE.pony|STYLE.twin, STYLE.double|STYLE.single, STYLE.straight|STYLE.curl|STYLE.wave, STYLE.bob|STYLE.hime];
-          for (const [key,,tag,pattern] of styles) {
-            const bit = STYLE[key];
-            if (wanted & bit) {
-              if (key !== 'bun' || !(wanted & (STYLE.double|STYLE.single))) kept.push(tag);
-            } else if (families.some(family => (family & bit) && (family & wanted))) {
-              for (const conflict of tags.filter(value => pattern.test(value))) {
-                removed.push(conflict);
-                if (bit === STYLE.twin) removed.push('twintails');
-              }
+        const applyOcHairStyle = role.keepOcHairStyle !== false;
+        if (!options.forDnaFanwork && applyOcHairStyle) {
+          const wanted = target.hairStyle | (target.hairStyle & (STYLE.single|STYLE.double) ? STYLE.bun : 0);
+          if (wanted) {
+            for (const [key,,tag] of styles) {
+              if ((wanted & STYLE[key]) && (key !== 'bun' || !(wanted & (STYLE.double|STYLE.single)))) kept.push(tag);
             }
           }
-        }
-        if (applyOcHairStyle && target.hairLength && target.hairLength !== source.hairLength) {
-          kept.push(target.hairLength + ' hair');
-          for (const tag of tags) {
-            const length = tag.match(/^(?:(?:very|absurdly) )?(long|short|medium) hair$/)?.[1];
-            if (length && length !== target.hairLength) removed.push(tag, length + ' hair');
+          if (target.hairLength && target.hairLength !== source.hairLength) {
+            kept.push(target.hairLength + ' hair');
           }
         }
         if (!options.forDnaFanwork) {

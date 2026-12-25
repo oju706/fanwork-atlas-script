@@ -127,7 +127,7 @@
       role.hangers = pruneRoleHangers(hangers, role.outfitOverride);
       role.lookParts = role.lookParts ? parseSevenPartLook(role.lookParts, role.lookParts.updatedFloorId || 0, role.lookParts.source || 'auto_grounded') : null;
       role.keepOcEyes = role.keepOcEyes === true;
-      role.keepOcHairStyle = role.keepOcHairStyle === true;
+      role.keepOcHairStyle = role.keepOcHairStyle !== false;
       role.keepOcHairColor = role.keepOcHairColor === true;
       role.storyDnaHash = String(role.storyDnaHash || role.eroticBaseHash || computeLocalBaseHash(role.hangers.base) || '');
       role.lastPropPrompt = typeof role.lastPropPrompt === 'string' ? role.lastPropPrompt : '';
@@ -188,7 +188,7 @@
       if (!hasLockedSkin) return [lp.hairColor, lp.hairStyle, lp.eyes, lp.faceBone, lp.faceMarks, lp.upperBody, lp.lowerBody].map(cl).filter(Boolean).join(', ');
       const kept = [];
       if (role.keepOcHairColor && lp.hairColor) kept.push(w12(lp.hairColor));
-      if (role.keepOcHairStyle && lp.hairStyle) kept.push(cl(lp.hairStyle));
+      if (role.keepOcHairStyle !== false && lp.hairStyle) kept.push(cl(lp.hairStyle));
       if (role.keepOcEyes && lp.eyes) kept.push(w12(lp.eyes));
       for (const p of [lp.faceMarks, lp.upperBody, lp.lowerBody]) if (p) kept.push(cl(p));
       return kept.filter(Boolean).join(', ');

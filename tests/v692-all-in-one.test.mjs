@@ -873,7 +873,7 @@ test('10. 无 DNA 纯独立模式全量对等：window.Chatu8DNA 为空时 7 部
 test('11. 红队复审回归：真实 LLM payload 正常穿误标主题强纠回 base、无 DNA 关闭总开关禁写 base、DNA 套皮保留极简 uc 排异提示', async t => {
   const { atlas, W, ctx, key } = fixture(t);
   const p = pack(6);
-  p.records[1][3] = '角色的tag是actor_1，作品名是work_0。\n角色的外貌tag是purple_hair, long_hair, twintails, hat, blue_eyes。\n原作的服装tag是kimono。\n角色性别：女。';
+  p.records[1][3] = '角色的tag是actor_1，作品名是work_0。\n角色的外貌tag是purple_hair, long_hair, twintails, glasses, hat, blue_eyes。\n原作的服装tag是kimono。\n角色性别：女。';
   atlas.buildIndex(p);
 
   // 11A. 正常穿模式下收到带 { id, data } 的真实 LLM 响应误标 theme:swimsuit -> 拒绝跨类覆写污染 base 与 theme:swimsuit（#6）
@@ -896,7 +896,7 @@ test('11. 红队复审回归：真实 LLM payload 正常穿误标主题强纠回
   installMockChatu8DnaV4210(t, ctx, {
     林月: {
       '姓名': '林月', '本名': '林月', '性别/年龄': '女/青年', '物种': '人类', '同人标签': '无',
-      '头部DNA': '发色{purple hair}; 主发型{short hair, ponytail}; 瞳色{blue eyes}; 戴眼镜{无}',
+      '头部DNA': '发色{purple hair}; 主发型{short hair, ponytail}; 瞳色{blue eyes}; 不戴眼镜',
       '上半身DNA': '1girl, slender',
       '下半身DNA': 'long legs',
       '上半身服装': 'white blouse',
@@ -905,5 +905,5 @@ test('11. 红队复审回归：真实 LLM payload 正常穿误标主题强纠回
   });
   await W.bindRoleSkin('林月', { primaryCid: p.records[1][8], identityMode: 'oc', keepOcHairStyle: true }, key);
   const relayUc = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '{林月}「今天穿日常服」', globalWardrobeMode: '原装' });
-  assert.match(relayUc.entryText, /林月：[^\n]*uc:[^\n]*(?:hat|twintails|long hair)/, 'DNA 套皮角色穿日常 base 时应保留极简 uc 排异提示');
+  assert.match(relayUc.entryText, /林月：[^\n]*uc:[^\n]*glasses/, 'DNA 套皮角色穿日常 base 时应保留极简 uc 排异提示');
 });

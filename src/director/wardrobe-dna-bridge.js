@@ -416,7 +416,7 @@
       const rows = [
         { label: '🎭 身份/同人标签', before: origFan, after: finalFan, state: finalFan !== origFan ? 'replaced' : 'same' },
         headRow('👁️ 眼睛', origEyes, role.keepOcEyes, true, '眼睛', sEyeZh),
-        headRow('💇‍♀️ 发型', origHairStyle, role.keepOcHairStyle, false, '发型', sStyleZh),
+        headRow('💇‍♀️ 发型', origHairStyle, role.keepOcHairStyle !== false, false, '发型', sStyleZh),
         headRow('🎨 发色', origHairColor, role.keepOcHairColor, true, '发色', sHairZh),
         ...(hasBorrow ? [{ label: '🙂 脸型/五官', before: origFace || '未填', after: `使用「${who}」原本的脸型（原档案暂不发送）`, state: 'replaced' }] : []),
         ...(origMarks ? [{ label: '✨ 面部印记', before: origMarks, after: origMarks, state: 'same' }] : []),

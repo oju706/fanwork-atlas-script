@@ -171,7 +171,8 @@ test('差分保护猫耳眼镜，压冲突发型和发长；换衣身份、预�
   assert.match(plan.positive,/^model_0, work_0, alternate costume/);
   assert.match(plan.positive,/cat ears.*glasses.*double bun.*short hair/);
   assert.doesNotMatch(plan.positive,/human ears|no eyewear/);
-  assert.match(plan.negative,/hat.*twintails.*long hair/);
+  assert.match(plan.negative,/hat/);
+  assert.doesNotMatch(plan.negative,/twintails|long hair/);
   assert.doesNotMatch(plan.negative,/cat ears|glasses/);
   const unknown = W.buildFacePlan({},target,skin);
   assert.doesNotMatch(unknown.negative,/cat ears|glasses/);

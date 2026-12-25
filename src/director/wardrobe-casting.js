@@ -71,14 +71,14 @@
       return WardrobeSnapshots.migrateLegacyRole({
         identityMode: 'auto', castStatus: 'pending', boundCanonCid: '', castingPrimaryCid: '',
         castingBoundForm: patch.castingBoundForm, castingBoundHeadHash: String(patch.castingBoundHeadHash || ''),
-        keepOcEyes: patch.keepOcEyes === true, keepOcHairStyle: patch.keepOcHairStyle === true, keepOcHairColor: patch.keepOcHairColor === true,
+        keepOcEyes: patch.keepOcEyes === true, keepOcHairStyle: patch.keepOcHairStyle !== false, keepOcHairColor: patch.keepOcHairColor === true,
         rerollNonce: 0, keepSkinTraits: false, outfitOverride: 'follow',
         overrideViaGlobalRandom: patch.overrideViaGlobalRandom === true,
         inferredGenderBit: patch.inferredGenderBit === 1 || patch.inferredGenderBit === 2 ? patch.inferredGenderBit : 0,
         ...(snap ? { skinMetaSnap: snap } : {}),
         basePrompt: '', eroticPrompt: '', eroticBaseHash: '', eroticDirty: false, swimsuitPrompt: '', swimsuitDirty: false,
         aliasText: String(patch.aliasText || ''),
-        lastSeenFloor: 0, genderHint: '', hairHint: '', eyeHint: '', rev: 0, ...fields, lockedSlots,
+        lastSeenFloor: 0, lastGenAt: Number(patch.lastGenAt) || 0, genderHint: '', hairHint: '', eyeHint: '', rev: 0, ...fields, lockedSlots,
         faceWeight: CastingMatch.clampWeight(patch.faceWeight, 0),
         cancelledUc: strList(patch.cancelledUc),
         traitHints: { ...patch.traitHints }, slotRev: { ...patch.slotRev },
@@ -101,6 +101,7 @@
         blockedMatches: { ...raw.blockedMatches }, restoredMatches: { ...raw.restoredMatches },
         activeCandidateMap: { ...raw.activeCandidateMap }, activeCandidateRules: { ...raw.activeCandidateRules },
         activeRequestedNames: strList(raw.activeRequestedNames),
+        lastGenNames: strList(raw.lastGenNames),
         updateLog: Array.isArray(raw.updateLog) ? raw.updateLog.slice(0, 40) : [],
         lastSeenDnaTs: raw.lastSeenDnaTs && typeof raw.lastSeenDnaTs === 'object' ? { ...raw.lastSeenDnaTs } : {},
         ledgerReadTs: Number(raw.ledgerReadTs) || 0,
@@ -319,10 +320,16 @@
       }
       const meta = {};
       for (const [k, v] of Object.entries(candidateMetaCache.get(chatKey) || {})) meta[k] = { ...v };
+      const reqNames = (store.activeRequestedNames || []).slice();
+      if (reqNames.length) {
+        const now = Date.now();
+        store.lastGenNames = reqNames;
+        for (const rn of reqNames) if (store.roles?.[rn]) store.roles[rn].lastGenAt = now;
+      }
       return {
         chatKey, indexVersion, diyRevision, chatSessionEpoch, targetFloorId: validFl,
         candidates: { ...store.activeCandidateMap }, rules: { ...store.activeCandidateRules },
-        requestedNames: (store.activeRequestedNames || []).slice(),
+        requestedNames: reqNames,
         meta, roleRevisions,
       };
     }
@@ -973,7 +980,7 @@
           isCanon, canonFanworkPrompt: isCanon && (role.boundCanonCid || role.canonTag) ? (role.canonTag || resolveSyncSkinPositive(role, true, dnaRec, name)) : '',
           hasLockedSkin, skinFanworkPrompt: hasLockedSkin ? resolveSyncSkinPositive(role, false, dnaRec, name) : '',
           castingBoundForm: role.castingBoundForm, castingBoundHeadHash: role.castingBoundHeadHash,
-          keepOcEyes: Boolean(role.keepOcEyes), keepOcHairStyle: Boolean(role.keepOcHairStyle), keepOcHairColor: Boolean(role.keepOcHairColor),
+          keepOcEyes: Boolean(role.keepOcEyes), keepOcHairStyle: role.keepOcHairStyle !== false, keepOcHairColor: Boolean(role.keepOcHairColor),
           fallbackEyes, fallbackHairColor, fallbackHairStyle,
           lockedHanger: lockedHanger && (lockedHanger.upper || lockedHanger.lower || lockedHanger.details)
             ? { upper: lockedHanger.upper || '', lower: lockedHanger.lower || '', details: lockedHanger.details || '' } : null,
@@ -1057,7 +1064,7 @@
       const hs = h.hairStyle || fromHead(['主发型', '当前发型', '发型']) || lp.hairStyle || CastingMatch.maskToStyleTag(hints?.hairLength || role?.hairLengthHint, hints?.hairStyle || (role?.hairStyleHint !== 'ignore' ? Number(role?.hairStyleHint) : 0));
       const ey = h.eyes || fromHead(['瞳色', '眼睛']) || lp.eyes || CastingMatch.maskToEyeTag(hints?.eyeMask || eyeMaskOf(role?.eyeHint));
       if (role?.keepOcHairColor && hc) kept.push(wrap(hc));
-      if (role?.keepOcHairStyle && hs) kept.push(WardrobeDnaBridge.cleanSlotVal(hs));
+      if (role?.keepOcHairStyle !== false && hs) kept.push(WardrobeDnaBridge.cleanSlotVal(hs));
       if (role?.keepOcEyes && ey) kept.push(wrap(ey));
       return kept.filter(Boolean).join(', ');
     }
@@ -1348,7 +1355,7 @@
         }
 
         const { rawMode: effGlobalMode, gender: effGlobalGender } = resolveEffectiveGlobalMode(store);
-        const events = [], needDnaUpsert = new Set(), baseOnlyRoles = new Set(), aliasSyncRoles = new Set();
+        const events = [], needDnaUpsert = new Set(), baseOnlyRoles = new Set(), aliasSyncRoles = new Set(), genTouchedRoles = new Set();
         const snapEntry = store.floorSnapshots[String(targetFloorId)] || { ts: Date.now(), scene: store.latestScenePrompt || '', activeDnaForms: {}, roles: {} };
         let snapTouched = false;
 
@@ -1372,6 +1379,7 @@
 
           const { name, extraAlias } = resolveName(rawName);
           if (!safeKey(name)) continue;
+          genTouchedRoles.add(name);
 
           if (isHistoricalReroll) {
             if (kind === 'save') {
@@ -1607,6 +1615,14 @@
           store.floorSnapshots = WardrobeSnapshots.normalizeFloorSnapshots(store.floorSnapshots);
         }
 
+        if (!isHistoricalReroll && genTouchedRoles.size) {
+          const now = Date.now();
+          store.lastGenNames = unique([...genTouchedRoles, ...(requestedNames || [])]).slice(0, 32);
+          for (const rn of genTouchedRoles) if (store.roles?.[rn]) {
+            store.roles[rn].lastGenAt = now;
+            if (targetFloorId > 0) store.roles[rn].lastSeenFloor = Math.max(store.roles[rn].lastSeenFloor || 0, targetFloorId);
+          }
+        }
         if (stale()) return { applied: false, events: [] };
         if (events.length || snapTouched) {
           await save(store);
@@ -1838,8 +1854,16 @@
         const key = currentKey(), store = cache.get(key), roles = store?.roles || {};
         const names = lastPresent?.chatKey === key ? lastPresent.names : null;
         const presentSet = new Set(names || []);
+        const lastGenSet = new Set(store?.lastGenNames || []);
         const totalOverrides = Object.values(roles).filter(r => r && r.outfitOverride && r.outfitOverride !== 'follow').length;
-        const quickNames = unique([...(names || []), ...Object.keys(roles).filter(n => roles[n]?.castingPrimaryCid || roles[n]?.boundCanonCid || (roles[n]?.outfitOverride && roles[n].outfitOverride !== 'follow'))]);
+        const quickNames = unique([...(names || []), ...(store?.lastGenNames || []), ...Object.keys(roles).filter(n => roles[n]?.lastGenAt > 0 || roles[n]?.lastSeenFloor > 0 || roles[n]?.castingPrimaryCid || roles[n]?.boundCanonCid || (roles[n]?.outfitOverride && roles[n].outfitOverride !== 'follow'))]);
+        quickNames.sort((a, b) => {
+          const ra = roles[a] || {}, rb = roles[b] || {};
+          return (Number(presentSet.has(b)) - Number(presentSet.has(a))) ||
+            (Number(lastGenSet.has(b)) - Number(lastGenSet.has(a))) ||
+            ((rb.lastGenAt || 0) - (ra.lastGenAt || 0)) ||
+            ((rb.lastSeenFloor || 0) - (ra.lastSeenFloor || 0));
+        });
         const quickRoles = quickNames.map(n => {
           const r = roles[n] || {};
           const cid = actorCid(r);

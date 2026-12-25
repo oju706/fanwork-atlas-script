@@ -331,7 +331,7 @@
 
     function renderKeepOcSwitches(name, role) {
       const sw = (f, lbl, keep) => `<div class="fg-wd-oc-keep-item"><span>${lbl}：</span><div class="fg-wd-seg">${button('keep-oc', '跟同人', name, `${f}:0`, !keep)}${button('keep-oc', '留原创', name, `${f}:1`, Boolean(keep))}</div></div>`;
-      return `<div class="fg-wd-oc-keep-box">${sw('keepOcEyes', '👁️ 眼睛', role.keepOcEyes)}${sw('keepOcHairStyle', '💇‍♀️ 发型', role.keepOcHairStyle)}${sw('keepOcHairColor', '🎨 发色', role.keepOcHairColor)}
+      return `<div class="fg-wd-oc-keep-box">${sw('keepOcEyes', '👁️ 眼睛', role.keepOcEyes)}${sw('keepOcHairStyle', '💇‍♀️ 发型', role.keepOcHairStyle !== false)}${sw('keepOcHairColor', '🎨 发色', role.keepOcHairColor)}
         <div class="fg-wd-muted">固定底线：原创角色上下半身身段、虎牙/泪痣等面部印记与当前衣架配饰 100% 保留。</div></div>`;
     }
 
@@ -416,6 +416,7 @@
         ? `<img src="${esc(thumbEntry.preview)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
         : esc([...name][0] || '?');
       const here = scene?.presentNames?.includes(name);
+      const inLastGen = Boolean(crewStore?.lastGenNames?.includes(name));
       const baseName = wardrobe.dnaForm(name).base || name;
       const aliasStr = WardrobeDnaBridge.mergeAliasText(baseName, role.aliasText, library.records[name]?.['别称']);
       const triggers = [baseName, ...(aliasStr ? aliasStr.split('、') : [])].filter(Boolean);
@@ -437,7 +438,7 @@
           <div class="fg-wd-card-who">
             <div class="fg-wd-avatar-mini">${avHtml}</div>
             <div class="fg-wd-card-who-text">
-              <div class="fg-wd-role-title"><strong>${esc(name)}${status ? ' · ' + status : ''}</strong>${here ? '<span class="fg-wd-here-dot">在场</span>' : ''}${logBadge}</div>
+              <div class="fg-wd-role-title"><strong>${esc(name)}${status ? ' · ' + status : ''}</strong>${here ? '<span class="fg-wd-here-dot">在场</span>' : ''}${inLastGen ? '<span class="fg-wd-here-dot">上轮生图</span>' : ''}${logBadge}</div>
               <div class="fg-wd-traits">${esc(CastingMatch.label(hints) || '暂无外貌描述')}${missing.length ? ' · 待补' + missing.join('、') : ''} ${action('traits', '✏️改特征')}</div>
             </div>
           </div>
@@ -600,8 +601,17 @@
       const hits = wardrobe.getCurrentHits(), floors = scene?.floors || [];
       scene = { ...wardrobe.detectPresentAndNewRoles(crewStore, crewText, floors, hits, library.records), hits, floors };
       scene.occupied = new Set(hits.map(h => CastingMatch.person(h.cid)));
-      const present = scene.presentNames, current = new Set(present), local = new Set(library.localNames);
-      const history = [['全局角色', library.globalNames], ['本卡档案', library.localNames], ['仅本聊天', Object.keys(crewStore.roles).filter(n => !library.records[n]).sort((a, b) => a.localeCompare(b, 'zh'))]];
+      const lastGenSet = new Set(crewStore?.lastGenNames || []);
+      const sortByRecent = list => list.slice().sort((a, b) => {
+        const ra = crewStore.roles[a] || {}, rb = crewStore.roles[b] || {};
+        const da = library.records[a] || {}, db = library.records[b] || {};
+        return (Number(lastGenSet.has(b)) - Number(lastGenSet.has(a))) ||
+          ((rb.lastGenAt || 0) - (ra.lastGenAt || 0)) ||
+          (Math.max(rb.lastSeenFloor || 0, Number(db._floor) || 0) - Math.max(ra.lastSeenFloor || 0, Number(da._floor) || 0)) ||
+          ((Number(db._updated) || 0) - (Number(da._updated) || 0));
+      });
+      const present = sortByRecent(scene.presentNames), current = new Set(present), local = new Set(library.localNames);
+      const history = [['全局角色', sortByRecent(library.globalNames)], ['本卡档案', sortByRecent(library.localNames)], ['仅本聊天', sortByRecent(Object.keys(crewStore.roles).filter(n => !library.records[n]).sort((a, b) => a.localeCompare(b, 'zh')))]];
       const matches = n => !query || [n, recLabelByCid(wardrobe.actorCid(roleOf(n))), library.records[n]?.['别称']].join(' ').toLowerCase().includes(query.trim().toLowerCase());
       const visible = present.filter(matches), archive = [...new Set(history.flatMap(r => r[1]))].filter(n => !current.has(n));
       const expanded = historyOpen || !!query, names = visible.concat(expanded ? archive.filter(matches) : []);

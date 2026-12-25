@@ -1,3 +1,12 @@
+# v6.11.8 借脸「💇‍♀️ 发型」默认留原创（不排头发词）+ 上次生图与已触发角色自动置顶排序
+
+- **借脸发型策略优化（不再用力过猛）**（`src/director/casting-match.js` / `wardrobe-casting.js` / `wardrobe-snapshots.js` / `wardrobe-dna-bridge.js` / `wardrobe-ui.js`）：
+  - **彻底取消发型/发长进排除词（`uc`）**：不再把 `long hair` / `twintails` 等头发词塞进 `uc` 避免把发丝画僵，`uc` 仅保留兽耳、眼镜、帽子等配件项；
+  - **「💇‍♀️ 发型」默认改为「留原创」**：借脸默认保住原角色招牌发型（如丸子头、短发、齐刘海及剧情 DIY 换发型），脸型/五官仍跟同人；想完全使用同人原发型时点一下「跟同人」即可。
+- **上次生图 & 触发过的角色自动置顶排序**（`src/director/wardrobe-casting.js` / `wardrobe-ui.js`）：
+  - 记录最近一轮生图触发的角色 `lastGenNames` 与时间戳 `lastGenAt`；
+  - 在「预设页本场快挑」「衣柜当前出场角色」「衣柜未出场与历史档案（60+人）」三大列表中，自动把**上次生图刚触发过的角色排最前**（带 `上轮生图` 小标），其余按最近触发楼层/时间倒序排在未触发角色前面。
+
 # v6.11.7 「🔗 全员恢复跟随全局」按钮常驻可见（按状态灰/亮切换）
 
 - **全员恢复跟随全局入口固定常驻**（`src/director/panel.js` / `wardrobe-ui.js` / `director.css`）：

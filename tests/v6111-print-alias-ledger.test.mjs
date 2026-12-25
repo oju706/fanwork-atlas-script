@@ -277,16 +277,16 @@ test('v6115-7. 发型跟同人不强塞原发型/不排long hair + 档案库最�
   const srcSkin = { cid: 'cid_yoshino', ctag: 'himekawa_yoshino', wtag: 'date_a_live', primaryHairBit: 1 << 6, eyeMask: 1 << 14, hairLength: 'long', tags: ['blue hair', 'blue eyes', 'long hair'] };
   const targetHints = { genderMask: 1, primaryHairBit: 1 << 6, eyeMask: 1 << 19, hairLength: 'short', hairStyle: CM.STYLE.double | CM.STYLE.bangs };
 
-  // 1) 发型：跟同人（keepOcHairStyle=false）→ 不强塞 short hair / double bun，且不排 long hair
+  // 1) 发型：显式选跟同人（keepOcHairStyle=false）→ 不强塞 short hair / double bun，且不排 long hair
   const pFollow = CM.buildFacePlan({ identityMode: 'oc', keepOcHairStyle: false, keepOcEyes: false }, targetHints, srcSkin);
   assert.doesNotMatch(pFollow.positive, /short hair|double bun|blunt bangs/);
   assert.doesNotMatch(pFollow.negative, /long hair/);
 
-  // 2) 发型：留原创（keepOcHairStyle=true）→ 保留原发型并排除冲突的 long hair
-  const pKeep = CM.buildFacePlan({ identityMode: 'oc', keepOcHairStyle: true, keepOcEyes: true }, targetHints, srcSkin);
+  // 2) 发型：默认留原创（keepOcHairStyle 默认 true）→ 保留原发型且永不排 long hair
+  const pKeep = CM.buildFacePlan({ identityMode: 'oc', keepOcEyes: true }, targetHints, srcSkin);
   assert.match(pKeep.positive, /short hair/);
   assert.match(pKeep.positive, /1\.2::gold eyes::/);
-  assert.match(pKeep.negative, /long hair/);
+  assert.doesNotMatch(pKeep.negative, /long hair/);
 
   // 3) buildEffectiveSendPreview 展示原档案（替换前）与最终发给 AI（替换后），零「已清空」黑话
   const prev = B.buildEffectiveSendPreview({
@@ -310,4 +310,20 @@ test('v6115-7. 发型跟同人不强塞原发型/不排long hair + 档案库最�
   assert.doesNotMatch(prev.copyText, /已清空|剥离/);
   assert.match(clothRow.before, /white shirt/);
   assert.match(clothRow.after, /open shirt/);
+});
+
+test('v6118-8. 上次生图与历史触发过的角色自动置顶排序（快挑与衣柜同步）', async t => {
+  const { atlas } = await mounted(t, 24);
+  const W = atlas.WardrobeCasting;
+  const key = atlas.Chatu8SnsStore.getCurrentChatKey();
+  const st = await W.loadChatStore(key);
+  st.roles['甲路人'] = W.createRole({ lastSeenFloor: 0, lastGenAt: 0 });
+  st.roles['乙旧角'] = W.createRole({ lastSeenFloor: 3, lastGenAt: 100 });
+  st.roles['丙刚画'] = W.createRole({ lastSeenFloor: 9, lastGenAt: 9000 });
+  st.lastGenNames = ['丙刚画'];
+  await W.saveChatStore(st);
+  const sum = W.chatSummary();
+  const order = sum.quickRoles.map(r => r.name);
+  assert.equal(order[0], '丙刚画', '上次生图触发过的角色应排第一位');
+  assert.ok(order.indexOf('乙旧角') > 0, '历史上触发过的角色应排在其次');
 });
