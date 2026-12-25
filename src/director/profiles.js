@@ -2,7 +2,7 @@
     const D = DirectorDualCore, C = DirectorControls, B = DirectorBridge, F = DirectorFeatures;
     const prefix = '同人图鉴生图方案v1::', limit = 32768;
     const storageWarning = '本机设置未保存，当前只在本次打开期间有效，请复制分享码备份。';
-    const defaults = { schemaVersion:1, adapter:'dual-core', sourceGen:22 };
+    const defaults = { schemaVersion:1, adapter:'dual-core', sourceGen:23 };
     const builtin = (id,name,payload) => ({ ...defaults,id:'builtin_'+id,name,
       payload:{ engine:payload.mode.slice(0,2), egg:'关', wardrobeMode:'原装', bubble:'开', ...payload } });
     const builtins = [
@@ -54,7 +54,7 @@
       const { adapter,sourceGen } = input;
       let payload = clone(input.payload);
       if (adapter === 'dual-core') {
-        if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 22 || !payload.mode) fail();
+        if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 23 || !payload.mode) fail();
         for (const [old,k] of Object.entries({climaxCount:'climax', polaroidTier:'polaroidStyle', mixPref:'mix'})) {
           if (!Object.hasOwn(payload,old)) continue;
           if (Object.hasOwn(payload,k)) fail();
@@ -65,7 +65,7 @@
         payload.engine = F.mode(payload.mode).engine;
         for (const [k,min] of Object.entries({ mix:8, polaroidStyle:14, folioLayout:17, eggMode:17, eggAutoRotate:17,
           wardrobeMode:19, wardrobeGender:19 })) if (sourceGen < min && k in payload) fail();
-        if (payload.eggAutoRotate && payload.eggMode && !D.EGG_ROTATION_POOL.includes(payload.eggMode)) fail();
+        if (payload.eggAutoRotate && payload.eggMode && !D.CONCRETE_EGG_MODES.includes(payload.eggMode)) fail();
       } else {
         const a = payload.controls;
         if (sourceGen !== 0 || Object.keys(payload).length !== 1 || !Array.isArray(a) || !a.length || a.length > 12 ||

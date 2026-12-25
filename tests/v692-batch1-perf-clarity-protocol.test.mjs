@@ -146,7 +146,6 @@ test('v692_batch1_unlock_art_plus_tweet_mix (§25): 解封原画+推文+经典�
   assert.ok(pane.innerHTML.includes('原画+推文'), '导演台单格混排按钮文案应为「原画+推文」');
   click('mode', '单格_轮换');
   click('bubble');
-  click('feature', 'mix');
   const mixBtn = val => pane.querySelectorAll('[data-dir-action]').find(b => b.dataset.dirAction === 'mix' && b.dataset.dirValue === val && b.dataset.dirScope === 's');
   // 先清空为只要普通画面，再点拍立得与推文，验证原画+拍立得+推文自由混排无 confirm 弹窗
   click(mixBtn('plain'));

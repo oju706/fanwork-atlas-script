@@ -3,17 +3,17 @@
     const hairOptions = HAIR_BITS.map(([b], i) => [b, CastingMatch.hairNames[i]]);
     const eyeOptions = EYE_BITS.map(([b], i) => [b, CastingMatch.eyeNames[i]]);
     const genders = [[1, '女'], [2, '男']];
-    const quickRoleOutfits = [['follow', '🔗 跟随全局'], ['original', '👗 正常穿'], ['lingerie_peek', '🎀 内衣走光'], ['erotic', '🔥 真空擦边'], ['direct_peek', '💋 真空直球']];
+    const quickRoleOutfits = [['follow', '🔗 跟随全局'], ['original', '🛡️ 锁正常穿'], ['lingerie_peek', '🎀 内衣走光'], ['erotic', '🔥 真空擦边'], ['direct_peek', '💋 真空直球']];
     const quickGlobalOutfits = [['', '👗 正常穿'], ['lingerie_peek', '🎀 内衣走光'], ['erotic', '🔥 真空擦边'], ['direct_peek', '💋 真空直球']];
     const weights = [[0.8, '0.8'], [0.85, '0.85'], [0.9, '0.9'], [1, '1.0(默认)']];
     const postPresets = [[0, 0, '不限'], [150, 2500, '黄金 150~2500'], [20, 250, '冷门 20~250'], [250, 0, '热门 ≥250']];
-    const identities = [['fanwork', '原作本人'], ['cos_oc', '借原作长相换衣'], ['oc', '原创角色']];
+    const plainIdentities = [['native', '📝 按小说描写画'], ['borrow', '🎭 借动漫角色脸'], ['fanwork', '🌟 原作本人']];
     const chatKey = () => Chatu8SnsStore.getCurrentChatKey();
-    const crewExpanded = new Set(), themeDrawerOpen = new Set(), plans = new Map();
+    const crewExpanded = new Set(), themeDrawerOpen = new Set(), faceTuningOpen = new Set(), candWordsOpen = new Set(), plans = new Map();
     const thumbCache = new Map(), thumbPending = new Set(), thumbQueue = [];
     let thumbInflight = 0;
     let crewDlg, pickerDlg, crewStore, scene, library, pickerFocus, crewFocus, editingSlot, editName;
-    let crewText = '', crewMessage = '', query = '', historyOpen = false, mutedOpen = false, addRoleOpen = false, globalThemeOpen = false;
+    let crewText = '', crewMessage = '', query = '', historyOpen = false, mutedOpen = false, addRoleOpen = false, globalThemeOpen = false, rulesOpen = false, globalBarOpen = false;
     let pickerState = {}, crewRequest = 0, pickerRequest = 0, pickerQuerySeq = 0, viewRequest = 0, statusStoryReq = 0, statusStoryBusy = false;
     let pickerShellKey = '', pickerAbort = null;
     const select = (id, lbl, rows, cur, empty = '未指定') => `<label>${lbl} <select id="${id}" class="fg-wd-sel">${(empty ? [['', empty], ...rows] : rows).map(([v, t]) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
@@ -157,9 +157,9 @@
     }
     function closeCrewDrawer() {
       crewRequest++; closePickerDrawer(); OverlayStack.remove('wardrobe-crew');
-      editingSlot = null; addRoleOpen = false; globalThemeOpen = false; hideDlg(crewDlg);
+      editingSlot = null; addRoleOpen = false; globalThemeOpen = false; rulesOpen = false; globalBarOpen = false; hideDlg(crewDlg);
       restoreFocus(crewFocus); viewRequest++; historyOpen = mutedOpen = false;
-      editName = query = ''; crewExpanded.clear(); themeDrawerOpen.clear();
+      editName = query = ''; crewExpanded.clear(); themeDrawerOpen.clear(); faceTuningOpen.clear(); candWordsOpen.clear();
     }
     function cleanup() {
       closeCrewDrawer();
@@ -321,9 +321,12 @@
       return `<div class="fg-wd-slots">${entries.map(([hk, lbl, h]) => {
         const val = WardrobeSnapshots.formatThreePartOutfit(h), fixed = Boolean(role.lockedSlots?.[hk]), dirty = Boolean(h?.dirty);
         const editing = editingSlot?.name === name && editingSlot.slot === hk, act = (k, t) => button(k, t, name, hk);
-        return `<div class="fg-wd-slot"><b>${esc(lbl)}${val ? ' <span class="fg-wd-collected-dot">· ✓ 已挂入衣架</span>' : ''}${fixed ? ' · 已固定' : dirty ? ' · 等待重做' : ''}</b>
-          ${editing ? `<textarea class="fg-wd-textarea" id="fg_wd_slot_input" placeholder="上半身; 下半身与鞋袜; 衣服小细节（分号 ; 隔开）" aria-label="${esc(lbl)}画图词">${esc(val)}</textarea>${act('save-slot', '保存三段衣架')}${act('cancel-slot', '取消')}` :
-            `<div class="fg-wd-slot-val">${esc(val || '尚未定做此衣架，穿戴生图自动收集或手填三段。')}</div><div class="fg-wd-actions">${act('outfit', '穿这件')}${act('edit-slot', '手填三段')}${val ? act('lock', fixed ? '解除固定' : '固定不改') + act('clear-slot', '清空') : ''}${act('redraw', '🔄 重做此衣架')}</div>`}</div>`;
+        const partsHtml = val
+          ? `<div class="fg-wd-slot-parts">${h?.upper ? `<div><b>👕 上装</b><span>${esc(h.upper)}</span></div>` : ''}${h?.lower ? `<div><b>🩳 下装</b><span>${esc(h.lower)}</span></div>` : ''}${h?.details ? `<div><b>✨ 细节与内搭</b><span>${esc(h.details)}</span></div>` : ''}</div>`
+          : '<div class="fg-wd-slot-val">尚未收集此套衣服，穿戴生图自动存入或点手改填写。</div>';
+        return `<div class="fg-wd-slot"><b>${esc(lbl)}${val ? ' <span class="fg-wd-collected-dot">✓ 已存</span>' : ''}${fixed ? ' · 🔒已固定' : dirty ? ' · 待重做' : ''}</b>
+          ${editing ? `<textarea class="fg-wd-textarea" id="fg_wd_slot_input" placeholder="上半身; 下半身与鞋袜; 衣服小细节（分号 ; 隔开）" aria-label="${esc(lbl)}画图词">${esc(val)}</textarea>${act('save-slot', '保存')}${act('cancel-slot', '取消')}` :
+            `${partsHtml}<div class="fg-wd-actions fg-wd-slot-acts">${act('outfit', '穿这套')}${val ? act('lock', fixed ? '解除固定' : '🔒 固定') : ''}${act('redraw', '🔄 重做')}${act('edit-slot', '✏️ 手改')}${val ? act('clear-slot', '🗑️') : ''}</div>`}</div>`;
       }).join('')}</div>`;
     }
 
@@ -353,39 +356,63 @@
       const idx = idToIdx.get(cid), skin = skins.get(idx), plan = wardrobe.faceFor(role, hints, skin, canon, scene.uncertain.has(name) || scene.occupied.has(CastingMatch.person(cid)));
       const pws = DirectorBridge.getWardrobeSettings();
       const choice = wardrobe.outfitChoice(role, canon, library.records[name], crewStore.globalHangerMode || pws.wardrobeMode, crewStore.globalWardrobeGender || pws.wardrobeGender, hints.genderMask || skin?.trait);
-      const action = (a, t, v) => button(a, t, name, v);
-      const switcher = (a, items, cur) => `<div class="fg-wd-seg">${items.map(([k, l]) => button(a, l, name, k, cur === k)).join('')}</div>`;
-      const identity = canon ? '原作本人' : scene.uncertain.has(name) ? '同名，待确认身份' : role.identityMode === 'cos_oc' ? '借原作长相换衣' : '原创角色';
+      const action = (a, t, v, active) => button(a, t, name, v, active);
       const storedCount = Object.values(role.hangers || {}).filter(h => h && (h.upper || h.lower || h.details)).length;
-      const ref = scene.names.get(scene.card.name) === name && !role.ignoreRef && scene.card.reference;
       const status = wardrobe.dnaForm(library.records[name]?.['姓名'] || name).status;
       const formMorphed = !canon && cid && wardrobe.isRoleFormAppearanceChanged(name, role, library.records[name]);
-      const reason = role.needsReselect ? '旧记录只有第二张脸，已备份，请重新挑选。' :
-        formMorphed ? '⚡ 当前形态外貌已变，已自动暂停旧皮套（切回原形态自动恢复）' :
-        plan.suspended ? '档案已变化或资料暂不可用，先按正文画。' :
-        ({ manual_native: '你选择了不用借脸。', no_match: '暂时没有完全符合的脸，可查看近似或搜索全部。', retry: '资料还在准备，可重新读取。' })[role.castReason] || '';
+      const reason = role.needsReselect ? '旧记录已备份，请重新挑选。' :
+        formMorphed ? '⚡ 当前形态外貌已变，已自动暂停旧借脸（切回自动恢复）' :
+        plan.suspended ? '档案变化，暂按小说描写画。' : '';
       const missing = [![1, 2].includes(hints.genderMask) && '性别', !hints.primaryHairBit && '主发色'].filter(Boolean);
       const curLbl = choice.effectiveMode === 'direct_peek' ? '💋 真空直球' : choice.effectiveMode === 'erotic' ? '🔥 真空擦边' : WardrobeThemes.getHangerLabel(choice.hangerKey);
       const activeLocked = Boolean(role.lockedSlots?.[choice.hangerKey]);
-      return `<article class="fg-wd-role-card" data-wd-card="${esc(name)}"><div class="fg-wd-role-line1"><strong>${esc(name)}${status ? ' · ' + status : ''}</strong><span class="fg-wd-chip-soft">${identity}</span>${action('remove', '移出列表')}</div>
-        <div class="fg-wd-traits">${esc(CastingMatch.label(hints) || '还没有外貌描述')}${missing.length ? ' · 待补' + missing.join('、') : ''} ${action('traits', '补充或修改特征')}</div>
-        ${role.lookParts ? `<div class="fg-wd-muted">🧬 7部位素体：${esc([role.lookParts.hairColor, role.lookParts.eyes, role.lookParts.faceMarks].filter(Boolean).join(' · ') || '已建档')}</div>` : ''}
-        ${editName === name ? traitForm(name) : ''}${switcher('identity', identities, role.identityMode)}${action('identity', '恢复根据档案判断', 'auto')}
-        ${ref ? `<div>角色卡提到参考：${esc(ref)}${action('reference', '只借脸型', 'oc')}${action('reference', '用原作长相换衣', 'cos_oc')}${action('ignore-ref', '忽略')}</div>` : ''}
-        <div><b>长相 · </b>${esc(cid ? recLabelByCid(cid) + ' · ' + (skin?.wtag || '') + ' · ' + hot(idx) : '按正文描写画脸')}</div>
-        ${skin ? `<div>${esc(CastingMatch.sketch(skin))} · ${esc(plan.reasons.join('；'))}</div>` : ''}
-        ${!canon && cid ? renderKeepOcSwitches(name, role) : ''}
-        ${!canon && cid ? `<div class="fg-wd-weight-row"><span class="fg-wd-muted">借脸权重（满权重 1.0 直出裸标签）：</span><div class="fg-wd-seg">${weights.map(([w, l]) => button('weight', l, name, String(w), Math.abs((plan.weight || 1.0) - w) < 0.01)).join('')}</div></div>${(plan.weight || 1.0) >= 0.95 && plan.differences.length ? `<div class="fg-wd-muted">提示：高权重可能带出原角色的${esc(plan.differences.join('、'))}。</div>` : ''}` : ''}
-        ${reason ? `<div role="status">${esc(reason)}</div>` : ''}${role.previousFace ? '档案更新，已换为同发色候选。' + action('undo-face', '撤销') : ''}
-        ${!records.length ? '<div>载入角色库后可挑脸。</div>' : ''}
-        <div class="fg-wd-actions">${!canon ? action('match', cid ? '换一张' : '按特征配一张') : ''}${action('open-picker', canon ? '选择原作人物或形态' : '自己挑脸')}${!canon && (cid || role.castReason !== 'manual_native') ? action('native', '不用借脸') : ''}</div>
-        ${preview(plan, name, name)}
-        <b>衣架盒 · 当前生效：${esc(curLbl)}</b>
-        ${renderTwoRowHangerSelector(name, role, choice.hangerKey, role.outfitOverride || 'follow')}
-        <div class="fg-wd-muted">${canon ? '原作服装保护只挡走光改造。全局二游主题皮肤（含泳装）全员生效，单人选「正常穿」可独立豁免。' : '只借长相不穿所借角色衣服；穿过的皮肤永久保存在衣架盒，随时秒切零重抽！'}</div>
-        ${activeLocked ? `<div>已固定「${esc(curLbl)}」，剧情换衣暂不自动重做。</div>` : ''}
-        <div class="fg-wd-actions">${role.hangers?.[choice.hangerKey] ? action('lock', activeLocked ? '允许随剧情换衣' : '固定此套衣架', choice.hangerKey) : ''}${action('slots', `${crewExpanded.has(name) ? '收起' : '展开'}角色衣架盒 (已收集 ${storedCount}/28)`)}</div>
-        ${crewExpanded.has(name) ? showSlots(name, role) : ''}</article>`;
+      const plainIdState = canon ? 'fanwork' : (cid ? 'borrow' : 'native');
+      const tuneOpen = faceTuningOpen.has(name);
+      const ctagKey = String(skin?.ctag || '').trim().toLowerCase();
+      const thumbEntry = ctagKey ? thumbCache.get(ctagKey) : null;
+      const avHtml = thumbEntry?.status === 'ok' && thumbEntry.preview
+        ? `<img src="${esc(thumbEntry.preview)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+        : esc([...name][0] || '?');
+      const here = scene?.presentNames?.includes(name);
+      plans.set(name, plan);
+      return `<article class="fg-wd-role-card" data-wd-card="${esc(name)}">
+        <div class="fg-wd-card-hd">
+          <div class="fg-wd-card-who">
+            <div class="fg-wd-avatar-mini">${avHtml}</div>
+            <div class="fg-wd-card-who-text">
+              <div class="fg-wd-role-title"><strong>${esc(name)}${status ? ' · ' + status : ''}</strong>${here ? '<span class="fg-wd-here-dot">在场</span>' : ''}</div>
+              <div class="fg-wd-traits">${esc(CastingMatch.label(hints) || '暂无外貌描述')}${missing.length ? ' · 待补' + missing.join('、') : ''} ${action('traits', '✏️改特征')}</div>
+            </div>
+          </div>
+          <button type="button" class="fg-wd-del" data-wd-act="remove" data-wd-role="${esc(name)}">移出本聊天</button>
+        </div>
+        ${editName === name ? traitForm(name) : ''}
+        <div class="fg-wd-card-grid">
+          <div class="fg-wd-subbox">
+            <div class="fg-wd-subbox-hd"><span>🎭 她长什么样（长相）</span></div>
+            <div class="fg-wd-seg">${plainIdentities.map(([k, l]) => action('identity-plain', l, k, plainIdState === k)).join('')}</div>
+            <div class="fg-wd-face-row">
+              <span class="fg-wd-face-info">${esc(cid ? recLabelByCid(cid) + ' · ' + hot(idx) : '当前按小说正文描写画脸')}</span>
+              <span class="fg-wd-actions">${action('open-picker', '🔍 自己挑脸')}${!canon ? action('match', '🎲 随机换一张') : ''}</span>
+            </div>
+            ${reason ? `<div class="fg-wd-muted" role="status">${esc(reason)}</div>` : ''}
+            ${role.previousFace ? `<div class="fg-wd-muted">档案更新已自动换脸 ${action('undo-face', '撤销')}</div>` : ''}
+            <button type="button" class="fg-wd-collapse-btn" data-wd-act="toggle-face-tune" data-wd-role="${esc(name)}" aria-expanded="${tuneOpen}">⚙️ 微调五官保留 & 查看英文画图词 ${tuneOpen ? '▴' : '▾'}</button>
+            ${tuneOpen ? `${!canon && cid ? renderKeepOcSwitches(name, role) : ''}
+              ${!canon && cid ? `<div class="fg-wd-weight-row"><span class="fg-wd-muted">借脸相似度：</span><div class="fg-wd-seg">${weights.map(([w, l]) => button('weight', l, name, String(w), Math.abs((plan.weight || 1.0) - w) < 0.01)).join('')}</div></div>` : ''}
+              ${preview(plan, name, name)}` : ''}
+          </div>
+          <div class="fg-wd-subbox">
+            <div class="fg-wd-subbox-hd">
+              <span>👗 她穿什么：${esc(curLbl)}${role.outfitOverride && role.outfitOverride !== 'follow' ? '' : '（跟随全局）'}</span>
+              ${role.hangers?.[choice.hangerKey] ? action('lock', activeLocked ? '🔒 已固定' : '🔓 随剧情', choice.hangerKey, activeLocked) : ''}
+            </div>
+            ${renderTwoRowHangerSelector(name, role, choice.hangerKey, role.outfitOverride || 'follow')}
+            <button type="button" class="fg-wd-collapse-btn" data-wd-act="slots" data-wd-role="${esc(name)}" aria-expanded="${crewExpanded.has(name)}">🗄️ 已收集衣架盒 (${storedCount} 套) ${crewExpanded.has(name) ? '▴' : '▾'}</button>
+            ${crewExpanded.has(name) ? showSlots(name, role) : ''}
+          </div>
+        </div>
+      </article>`;
     }
 
     function settings() {
@@ -396,19 +423,41 @@
       const curSel = crewStore.globalHangerMode || ({ 内衣走光: 'lingerie_peek', 色气暴改: 'erotic', 直球走光: 'direct_peek', 泳装: 'theme:swimsuit' }[pws.wardrobeMode] || '');
       const curKey = WardrobeThemes.normalizeHangerKey(curSel || 'base') || 'base';
       const curGender = crewStore.globalWardrobeGender || pws.wardrobeGender || '仅女角';
-      return `<div class="fg-wd-toolbar"><input type="search" id="fg_wd_search" value="${esc(query)}" placeholder="搜索当前和历史角色" aria-label="搜索当前和历史角色">
-        ${button('add', '提前加角色')}<button type="button" id="fg_wd_refresh" data-wd-act="refresh">重新读取当前聊天</button>
-        ${unimp > 0 ? button('import-local-dna', `📥 将本地已有角色补导入 DNA 档案库 (${unimp}人)`) : ''}
-        ${select('fg_wd_story', '故事类型', [['fanwork', '含同人角色（自动认动漫名）'], ['original', '纯原创故事（防撞名串戏）']], crewStore.storyMode, '')}
-        ${toggle('wardrobeAutoAudition', '新角色自动配脸')}${toggle('wardrobeLockBaseWhenNoDna', '新角色自动建档与记原装')}${toggle('wardrobeProtectCanonOutfit', '原作角色服装保护')}${toggle('wardrobeCompact', '精简说明')}
-        ${select('fg_wd_strict', '匹配要求', [['strict', '只看完全符合'], ['near', '另看近似，手动确认']], cfg.wardrobeStrictHairEye ? 'strict' : 'near', '')}
-        ${select('fg_wd_range', '候选范围', [['balanced', '优先常见，不足再找冷门'], ['popular', '优先热门'], ['all', '全部热度']], cfg.wardrobeRange, '')}
-        <div class="fg-wd-muted">开启「新角色自动建档与记原装」时有据新角色生图后一步直写 DNA；关闭后对 DNA 保持 100% 纯只读（二游皮肤与走光衣架照常可用）。</div></div>
-        <div class="fg-wd-global-hanger-card"><div class="fg-dir-top"><b>🎭 本聊天全局衣架总控</b>
+      const curLbl = curSel === 'direct_peek' ? '💋 真空直球' : curSel === 'erotic' ? '🔥 真空擦边' : WardrobeThemes.getHangerLabel(curKey);
+      const totalOv = Object.values(crewStore?.roles || {}).filter(r => r && r.outfitOverride && r.outfitOverride !== 'follow').length;
+      return `<div class="fg-wd-topbar">
+        <input type="search" id="fg_wd_search" value="${esc(query)}" placeholder="🔍 搜索在场或历史角色名…" aria-label="搜索当前和历史角色">
+        <div class="fg-wd-actions">
+          ${button('add', '➕ 加角色')}
+          <button type="button" id="fg_wd_refresh" data-wd-act="refresh">🔄 刷新</button>
+          ${button('toggle-rules', `⚙️ 配脸规则 ${rulesOpen ? '▴' : '▾'}`, '', '', rulesOpen)}
+        </div>
+      </div>
+      ${rulesOpen ? `<div class="fg-wd-rules-box">
+        <div class="fg-wd-actions">
+          ${select('fg_wd_story', '故事类型', [['fanwork', '含动漫同人（自动认名字）'], ['original', '纯原创故事（防撞名串戏）']], crewStore.storyMode, '')}
+          ${select('fg_wd_strict', '匹配严格度', [['strict', '只看完全符合'], ['near', '含近似手动确认']], cfg.wardrobeStrictHairEye ? 'strict' : 'near', '')}
+          ${select('fg_wd_range', '热度范围', [['balanced', '优先常见'], ['popular', '优先热门'], ['all', '全部热度']], cfg.wardrobeRange, '')}
+          ${unimp > 0 ? button('import-local-dna', `📥 补导入本地角色到 DNA (${unimp}人)`) : ''}
+        </div>
+        <div class="fg-wd-toggles">
+          ${toggle('wardrobeAutoAudition', '新角色自动配脸')}
+          ${toggle('wardrobeLockBaseWhenNoDna', '新角色自动存下日常原装')}
+          ${toggle('wardrobeProtectCanonOutfit', '保护原作本人不被走光改造')}
+          ${toggle('wardrobeCompact', '精简说明')}
+        </div>
+      </div>` : ''}
+      <div class="fg-wd-global-strip">
+        <span>🌍 全员默认：<b>${esc(curLbl)}</b>${['lingerie_peek', 'erotic', 'direct_peek'].includes(curSel) ? ` · ${esc(curGender)}` : ''}</span>
+        <div class="fg-wd-actions">
+          ${button('toggle-global-bar', `换全局穿衣 ${globalBarOpen ? '▴' : '▾'}`, '', '', globalBarOpen)}
+          ${totalOv > 0 ? button('reset-all-follow', `🔗 全员恢复跟随全局 (${totalOv}人)`) : ''}
+        </div>
+      </div>
+      ${globalBarOpen ? `<div class="fg-wd-global-hanger-card"><div class="fg-dir-top"><b>🌍 全员默认穿衣与适用性别</b>
         <div class="fg-wd-seg">${[['仅女角', '只改女角'], ['仅男角', '只改男角'], ['男女全员', '男女都改']].map(([g, l]) => button('global-gender', l, '', g, curGender === g)).join('')}</div></div>
-        ${renderTwoRowHangerSelector('', null, curKey, curSel)}</div>
-        ${crewStore.storyMode === 'original' ? '<div class="fg-wd-story-banner">📝 当前为纯原创故事（仅本聊天生效）：已关闭动漫同名自动联想，防原创角色撞名串戏；手动中转、借脸、手选原作、DIY 和衣柜均照常独立生效，随时切回即可恢复。</div>' : ''}
-        ${note('自动配脸仅用于性别和主发色明确的新角色；纯原创故事仅对当前聊天生效，不查找动漫同名人物，保留手动中转、借脸、手选和 DIY。')}`;
+        ${renderTwoRowHangerSelector('', null, curKey, curSel)}</div>` : ''}
+      ${crewStore.storyMode === 'original' ? '<div class="fg-wd-story-banner">📝 当前为纯原创故事（仅本聊天）：已关闭动漫同名自动联想，手选借脸与衣柜照常生效。</div>' : ''}`;
     }
     const crewSummaryText = (p = scene?.presentNames || []) => {
       const miss = p.filter(n => !isCanon(n, roleOf(n)) && !CastingMatch.canMatch(hintsOf(n))).length;
@@ -443,10 +492,11 @@
         try {
           const res = await persistTask();
           if (!res?.ok) throw new Error('资料已更新，请重新挑选');
-          if (res.store.chatKey !== chatKey() || !isOpen(crewDlg)) return;
+          if (res.store.chatKey !== chatKey()) return;
           crewStore = res.store;
-          await (res.evicted?.length ? renderCrew() : refreshSingleRoleCard(name));
+          if (isOpen(crewDlg)) await (res.evicted?.length ? renderCrew() : refreshSingleRoleCard(name));
           syncStatusEntry();
+          try { if (typeof directorPanel !== 'undefined') directorPanel?.refresh?.(); } catch {}
         } catch (err) { error(err); if (isOpen(crewDlg)) refreshCrew().catch(() => {}); }
       });
     }
@@ -473,7 +523,7 @@
       }).join('') : '';
       const muted = [...Object.keys(crewStore.blockedMatches), ...Object.keys(crewStore.mutedGreenlightNames).filter(n => crewStore.mutedGreenlightNames[n])];
       const prog = CastingMatch.progress, dnaOn = Boolean(WardrobeDnaBridge.getDnaApi());
-      crewDlg.innerHTML = `<div class="fg-dir-dialog fg-wd-dialog-box${cfg.wardrobeCompact ? ' fg-wd-compact' : ''}"><div class="fg-dir-top fg-wd-hd"><div><h2>👗 角色长相与衣柜 · 人物记录仅对当前聊天生效</h2>
+      crewDlg.innerHTML = `<div class="fg-dir-dialog fg-wd-dialog-box${cfg.wardrobeCompact ? ' fg-wd-compact' : ''}"><div class="fg-dir-top fg-wd-hd"><div><h2>👗 角色长相与衣柜</h2>
         <b id="fg_wd_crew_summary">${crewSummaryText(present)}</b></div>${button('close', '关闭')}</div>
         <div class="fg-dir-scroll fg-wd-body"><div class="fg-wd-muted" id="fg_wd_refresh_status" role="status">${esc([crewMessage, shortChatLabel(key), (dnaOn ? 'DNA 正门直连 · DNA 档案 ' : 'DNA 档案 ') + Object.keys(library.records).length + ' 人', prog.pending ? '正在整理本地资料 ' + (prog.total - prog.pending) + '/' + prog.total : ''].filter(Boolean).join(' · '))}</div>
         ${cfg.wardrobeAutoAuditionPending ? '<div>原来开着自动配脸，是否继续？' + button('resume', '继续开启') + button('pause', '保持关闭') + '</div>' : ''}${settings()}${addRoleOpen ? traitForm() : ''}
@@ -561,6 +611,30 @@
         const res = await wardrobe.importLocalRolesToDna(chatKey());
         showToast(res?.ok ? `📥 已将 ${res.imported} 名本地角色补导入 DNA 档案库` : '当前未检测到可用的 Chatu8DNA 接口', !res?.ok);
         return renderCrew();
+      }
+      if (act === 'toggle-rules') { rulesOpen = !rulesOpen; return renderCrew(); }
+      if (act === 'toggle-global-bar') { globalBarOpen = !globalBarOpen; return renderCrew(); }
+      if (act === 'toggle-face-tune' && name) {
+        faceTuningOpen.has(name) ? faceTuningOpen.delete(name) : faceTuningOpen.add(name);
+        return refreshSingleRoleCard(name);
+      }
+      if (act === 'identity-plain' && name) {
+        const cur = roleOf(name);
+        if (value === 'fanwork') return openPickerDrawer(name, 'catalog', wardrobe.dnaForm(name).base, 'fanwork');
+        if (value === 'native') {
+          return changeStore(name, r => {
+            if (r.castingPrimaryCid) r.savedBorrowCid = r.castingPrimaryCid;
+            Object.assign(r, { identityMode: 'oc', castStatus: 'native_bo', castReason: 'manual_native', castingPrimaryCid: '', boundCanonCid: '', skinSource: 'manual' });
+          }, { singleCard: true });
+        }
+        if (value === 'borrow') {
+          const restoreCid = cur.castingPrimaryCid || cur.savedBorrowCid || cur.previousFace || '';
+          if (!restoreCid) return openPickerDrawer(name, 'smart', '', 'oc');
+          return changeStore(name, r => {
+            Object.assign(r, { identityMode: 'oc', boundCanonCid: '', castingPrimaryCid: restoreCid, castStatus: 'bound', castReason: '', skinSource: 'manual' });
+          }, { singleCard: true });
+        }
+        return;
       }
       if (act === 'toggle-theme-drawer') {
         if (!name) { globalThemeOpen = !globalThemeOpen; return renderCrew(); }
@@ -746,16 +820,32 @@
       await topWin.navigator.clipboard.writeText(text);
       showToast('已复制' + (field === 'positive' ? '正面词' : '排除词'));
     }
-    async function openPickerDrawer(roleName, tab = 'smart', search = '', mode = '') {
+    async function openPickerDrawer(roleName, tabOrOpts = 'smart', search = '', mode = '') {
       if (!wardrobe.validName(roleName)) return;
       CastingMatch.pauseHydration(1200);
-      if (!crewStore || crewStore.chatKey !== chatKey() || !isOpen(crewDlg)) await openCrewDrawer();
+      const opts = (tabOrOpts && typeof tabOrOpts === 'object') ? tabOrOpts : { tab: tabOrOpts };
+      const standalone = Boolean(opts.standalone) && !isOpen(crewDlg);
+      const tab = opts.tab || 'smart';
+      if (standalone) {
+        if (!ensureDialogs()) return;
+        const key = chatKey();
+        crewStore = await wardrobe.loadChatStore(key, { refresh: true });
+        library = wardrobe.readDnaLibrary() || { records: {}, globalNames: [], localNames: [] };
+        const payload = await getRecentChatPayload(2, 'all', cfg.skipGreeting !== false, true);
+        const floors = payload.wardrobeFloors || payload.floors;
+        crewText = wardrobe.recentText(payload.rawText, floors);
+        const hits = wardrobe.getCurrentHits();
+        scene = { ...wardrobe.detectPresentAndNewRoles(crewStore, crewText, floors, hits, library.records), hits, floors };
+        scene.occupied = new Set(hits.map(h => CastingMatch.person(h.cid)));
+      } else if (!crewStore || crewStore.chatKey !== chatKey() || !isOpen(crewDlg)) {
+        await openCrewDrawer();
+      }
       if (!crewStore || crewStore.chatKey !== chatKey()) return;
       clearTimeout(pickerState.searchTimer);
-      pickerShellKey = '';
+      pickerShellKey = ''; candWordsOpen.clear();
       const role = roleOf(roleName);
       pickerFocus = topDoc.activeElement;
-      pickerState = { roleName, tab, query: search, page: 1, mode, nonce: role.rerollNonce, keep: role.keepSkinTraits,
+      pickerState = { roleName, tab, query: opts.search ?? search, page: 1, mode: opts.mode ?? mode, standalone, nonce: role.rerollNonce, keep: role.keepSkinTraits,
         filterOpen: false, workQuery: '',
         catalog: [], exact: [], near: [], previous: new Set(role.seenFaces), key: chatKey(), rev: role.rev, version: indexVersion, epoch: chatSessionEpoch };
       showDlg(pickerDlg);
@@ -795,19 +885,22 @@
       const curRole = roleOf(name), mode = state.mode || (curRole.identityMode === 'cos_oc' ? 'cos_oc' : 'oc');
       const role = { ...curRole, identityMode: mode, castStatus: 'bound', keepSkinTraits: state.keep, cancelledUc: item.cid === curRole.castingPrimaryCid ? curRole.cancelledUc : [] };
       const plan = wardrobe.buildFacePlan(role, hints, item);
-      const btn = (a, l) => pickButton(a, l, item.cid);
-      const actions = catalog ? btn('pick-primary', '只借脸型') + btn('pick-cos', '用原作长相换衣') + btn('pick-canon', '这是原作本人')
-        : btn('pick-primary', '就用这张脸') + pickButton('reject-face', '暂不推荐', item.cid);
+      const pid = 'pick:' + item.cid;
+      plans.set(pid, plan);
+      const wordsOpen = candWordsOpen.has(item.cid);
+      const btn = (a, l, cls = '') => `<button type="button"${cls ? ` class="${cls}"` : ''} data-wp-act="${a}" data-wp-cid="${esc(item.cid)}">${esc(l)}</button>`;
+      const actions = catalog
+        ? btn('pick-primary', '✨ 就借这张脸', 'fg-dir-primary') + btn('pick-canon', '设为原作本人') + btn('toggle-cand-words', wordsOpen ? '词 ▴' : '词 ▾')
+        : btn('pick-primary', '✨ 就借这张脸', 'fg-dir-primary') + pickButton('reject-face', '暂不推荐', item.cid) + btn('toggle-cand-words', wordsOpen ? '词 ▴' : '词 ▾');
       const diff = plan.differences.join('、'), title = recLabelByCid(item.cid);
       const subCat = workByTag.get(item.wtag)?.sub || '', urls = refUrls(item.cid, item.ctag, item.wtag);
       return `<article class="fg-wd-cand"><div class="fg-wd-cand-head">${cfg.wardrobeShowThumbnails && item.ctag ? renderThumbHtml(item.ctag, title) : ''}<div class="fg-wd-cand-info"><b>${esc(title)}</b>
-        <div class="fg-wd-cand-meta">${subCat ? `<span class="fg-wd-chip-soft">${esc(subCat)}</span> ` : ''}${esc(item.wtag)} · ${hot(item.idx)}</div>
+        <div class="fg-wd-cand-meta">${subCat ? `<span class="fg-wd-chip-soft">${esc(subCat)}</span> ` : ''}${hot(item.idx)}</div>
         <div class="fg-wd-sketch">${esc(CastingMatch.sketch(item) || CastingMatch.label(item))}</div>
         <div class="fg-wd-ref-links"><a href="${esc(urls.bing)}" target="_blank" rel="noopener noreferrer">🔎 必应看图</a>${urls.danbooru ? `<a href="${esc(urls.danbooru)}" target="_blank" rel="noopener noreferrer">Danbooru</a>` : ''}</div>
         </div></div>
-        ${diff ? '<div>需要确认：' + esc(diff) + '</div>' : note(item.tier === 'B' ? '外貌符合，资料较少。' : '已识别的外貌符合。')}
-        ${item.alreadyBoundBy || item.canonInUse ? '<div>已用于 ' + esc(item.alreadyBoundBy || '原作人物') + '</div>' : ''}
-        ${preview(plan, name, 'pick:' + item.cid, true)}<div class="fg-wd-cand-acts">${actions}</div></article>`;
+        ${diff ? `<div class="fg-wd-warn-badge">⚠️ 需确认：${esc(diff)}</div>` : (item.alreadyBoundBy || item.canonInUse ? `<div class="fg-wd-warn-badge">已用于 ${esc(item.alreadyBoundBy || '原作人物')}</div>` : '')}
+        ${wordsOpen ? preview(plan, name, pid, true) : ''}<div class="fg-wd-cand-acts">${actions}</div></article>`;
     }
     function renderWorkSuggest(q = '') {
       const works = wardrobe.searchWorksForCasting(q, 8);
@@ -870,7 +963,7 @@
         : `<div class="fg-wd-cat-bar"><input id="fg_wd_cat_q" type="search" aria-label="搜索姓名、作品或画图词" value="${esc(state.query)}" placeholder="姓名、作品中文/英文、画图词">${pickButton('search', '搜索')}</div>
         <div class="fg-wd-cat-filters">${select('fg_wd_genderFilter', '性别', genders, state.gender, '全部')}${select('fg_wd_hairMask', '发色', hairOptions, state.hairMask, '全部')}${select('fg_wd_eyeMask', '瞳色', eyeOptions, state.eyeMask, '全部')}</div>`;
       const resultsHtml = state.loading ? '<div class="fg-picker-loading">正在读取角色资料…</div>' : buildPickerResultsHtml(state, hints);
-      pickerDlg.innerHTML = `<section class="fg-dir-dialog fg-wd-dialog-box"><header class="fg-dir-top fg-wd-hd"><div><h2>为 ${esc(state.roleName)} 挑脸</h2>${esc(CastingMatch.label(hints))}</div>${pickButton('close', '返回衣柜')}</header>
+      pickerDlg.innerHTML = `<section class="fg-dir-dialog fg-wd-dialog-box"><header class="fg-dir-top fg-wd-hd"><div><h2>为 ${esc(state.roleName)} 挑脸</h2>${esc(CastingMatch.label(hints))}</div>${pickButton('close', state.standalone ? '关闭' : '返回衣柜')}</header>
         <div class="fg-wd-tabs">${pickButton('tab', '按特征推荐', '', 'smart', smart)}${pickButton('tab', `搜索全部角色（${records.length} 人）`, '', 'catalog', !smart)}</div>
         <div class="fg-dir-scroll fg-wd-body"><div class="fg-wd-toggles"><label><input id="fg_wd_keep" type="checkbox" ${state.keep ? 'checked' : ''}> 保留参考角色特征</label>
         <label><input id="fg_wd_thumb_toggle" type="checkbox" ${cfg.wardrobeShowThumbnails ? 'checked' : ''}> 🖼️ 显示角色参考缩略图（Danbooru 全年龄）</label></div>
@@ -924,6 +1017,11 @@
       const catEl = pickerDlg?.querySelector('#fg_wd_f_cat');
       if (catEl?.value) state.selectedCat = catEl.value;
       if (act === 'close' || !validPicker(state)) return closePickerDrawer();
+      if (act === 'toggle-cand-words' && cid) {
+        candWordsOpen.has(cid) ? candWordsOpen.delete(cid) : candWordsOpen.add(cid);
+        renderPicker(true);
+        return;
+      }
       if (act === 'close-zoom') { pickerDlg?.querySelector('#fg_wd_thumb_zoom')?.remove(); return; }
       if (act === 'zoom-thumb') { openThumbZoom(cid, value); return; }
       if (act === 'copy') return copyWords(cid, value);

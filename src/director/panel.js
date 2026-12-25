@@ -26,9 +26,10 @@
     const quick = modal.querySelector('#fg_status_director_quick');
     const pane = modal.querySelector('#fg_pane_director');
     const quickFeedback = modal.querySelector('#fg_director_quick_feedback');
-    const { POLAROID_TIERS, FOLIO_LAYOUT_TIERS, EGG_INTERACT_TIERS,
-      WARDROBE_MODE_TIERS, WARDROBE_GENDER_TIERS,
-      SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS, capabilities, buildMixVariablesAndPreview } = DirectorDualCore;
+    const D = DirectorDualCore;
+    const { POLAROID_TIERS, FOLIO_LAYOUT_TIERS, PEEK_QUOTA_PRESETS, LINGERIE_FLAVORS,
+      EGG_CARRIER_CATALOG, EGG_ASSIGN_MODES, WARDROBE_MODE_TIERS, WARDROBE_GENDER_TIERS,
+      SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS, capabilities, buildMixVariablesAndPreview } = D;
     const { HELP_CATALOG, HELP_INDEX_MAP, buildLiveHelpHint } = DirectorHelp;
     const GENERIC_COUNT_CHIPS = ['1', '2', '3', '3-4'];
     const button = (action, value, label, attrs = '') =>
@@ -36,44 +37,45 @@
     const question = key => button('help', key, '?',
       `class="fg-dir-q" aria-haspopup="dialog" aria-label="${escapeHtml(HELP_CATALOG[HELP_INDEX_MAP.get(key)]?.short || key)}详解"`);
     const F = DirectorFeatures, P = DirectorProfiles, prefs = P.prefs;
-    const engines = ['单格','多格'];
+    const engines = ['单格', '多格'];
     const stepper = (what, label, compact = false) => {
       const count = what === 'count', eggC = what === 'eggCount';
       return `<div class="fg-dir-step">
         ${button('step', '-1', '−', `data-dir-number="${what}" aria-label="减少${label}"`)}
-        ${compact ? button('numbers','','','data-dir-text="count" aria-label="选择正片数量"') :
+        ${compact ? button('numbers', '', '', 'data-dir-text="count" aria-label="选择正片数量"') :
           `<input type="number" inputmode="numeric" step="1" data-dir-input="${what}" aria-label="${label}" min="${count || eggC ? 1 : 0}" max="${count ? 30 : (eggC ? 5 : 15)}">`}
         ${button('step', '1', '+', `data-dir-number="${what}" aria-label="增加${label}"`)}
       </div>`;
     };
-    const counts = [1,3,5,7,10,15].map(n => button('count',n,n)).join('');
+    const counts = [1, 3, 5, 7, 10, 15].map(n => button('count', n, n)).join('');
     const dot = '<i class="fg-dir-dot" aria-hidden="true"></i>';
-    const quickPick = (key,i) => button('mode',key,escapeHtml(F.mode(key).label),`data-dir-quick="${i}" aria-label="${F.mode(key).short}"`);
-    const modeGrid = (engine,home) => {
+    const quickPick = (key, i) => button('mode', key, escapeHtml(F.mode(key).label), `data-dir-quick="${i}" aria-label="${F.mode(key).short}"`);
+    const modeGrid = (engine, home) => {
       const all = F.modes(engine);
-      return `<div class="fg-dir-row"><b>${engine}（${all.length} 种）</b>${home?'':question(engine === '单格'?'engine_single':'engine_manga')}</div>
-        <p class="fg-dir-note fg-dir-smallhelp">${engine === '单格'?'每张画一个画面':'一页可以有多个画面'}</p>
-        <div class="fg-dir-modes">${all.map(m => {
-          const rotation = home && m.key.endsWith('_轮换');
-          const pick = button(rotation?'engine':'mode',rotation?engine:m.key,escapeHtml(m.label),
-            `aria-label="${engine} ${escapeHtml(m.label)}" data-dir-mode="${m.key}"`);
-          return home ? `<div class="fg-dir-side">${pick}${button('favorite',m.key,'设为常用',`aria-label="设${m.short}为常用"`)}</div>` :
-            `<div class="fg-dir-pair">${pick}${question('mode_'+m.key)}</div>`;
-        }).join('')}</div>`;
+      return `<div class="fg-dir-modes">${all.map(m => {
+        const rotation = home && m.key.endsWith('_轮换');
+        const pick = button(rotation ? 'engine' : 'mode', rotation ? engine : m.key,
+          home ? escapeHtml(m.label) : `${m.icon} ${escapeHtml(m.label)}`,
+          `aria-label="${engine} ${escapeHtml(m.label)}" data-dir-mode="${m.key}"`);
+        return home ? `<div class="fg-dir-side">${pick}${button('favorite', m.key, '设为常用', `aria-label="设${m.short}为常用"`)}</div>` :
+          `<div class="fg-dir-pair">${pick}${question('mode_' + m.key)}</div>`;
+      }).join('')}</div>`;
     };
+
+    // 状态页快捷卡保持简洁稳定
     quick.innerHTML = `<div class="fg-dir-top">
       <div class="fg-dir-row">${dot}<strong data-dir-text="preset"></strong></div>
-      ${button('collapse','',atlasIcon('arrow'),'aria-controls="fg_dir_quick_bar"')}
-      ${button('director','','完整设置 ›','class="fg-dir-text-btn"')}</div>
+      ${button('collapse', '', atlasIcon('arrow'), 'aria-controls="fg_dir_quick_bar"')}
+      ${button('director', '', '完整设置 ›', 'class="fg-dir-text-btn"')}</div>
       <p data-dir-text="next"></p>
-      <div class="fg-dir-top" data-dir-show="canUndo" hidden><span data-dir-text="undo"></span>${button('ctrl-undo','','撤销')}</div>
+      <div class="fg-dir-top" data-dir-show="canUndo" hidden><span data-dir-text="undo"></span>${button('ctrl-undo', '', '撤销')}</div>
       <div class="fg-dir-top" data-dir-show="expanded"><b data-dir-text="profileName"></b>
-        ${button('profiles','switch','换方案')}${button('wardrobe-crew','','角色长相与衣柜')}</div>
+        ${button('profiles', 'switch', '换方案')}${button('wardrobe-crew', '', '角色长相与衣柜')}</div>
       <div id="fg_dir_quick_bar" data-dir-show="dualExpanded">
-        <div class="fg-dir-top">${stepper('count','正片数量',true)}${button('bubble','','','data-dir-text="quickBubble"')}${button('egg','','','data-dir-text="quickEgg"')}</div>
+        <div class="fg-dir-top">${stepper('count', '正片数量', true)}${button('bubble', '', '', 'data-dir-text="quickBubble"')}${button('egg', '', '', 'data-dir-text="quickEgg"')}</div>
         <div class="fg-dir-counts" id="fg_dir_numbers" hidden>${counts}</div>
-        <div class="fg-dir-tools">${prefs.quickModes.map(quickPick).join('')}${button('all-modes','','全部 '+F.modeCount+' 种画面','aria-expanded="false"')}</div>
-        <div id="fg_dir_all" hidden>${engines.map(e=>modeGrid(e,true)).join('')}</div>
+        <div class="fg-dir-tools">${prefs.quickModes.map(quickPick).join('')}${button('all-modes', '', '全部 ' + F.modeCount + ' 种画面', 'aria-expanded="false"')}</div>
+        <div id="fg_dir_all" hidden>${engines.map(e => `<div class="fg-dir-row"><b>${e}（${F.modes(e).length} 种）</b></div>` + modeGrid(e, true)).join('')}</div>
         <div id="fg_dir_fav" hidden></div>
       </div>
       <div class="fg-dir-rail" id="fg_dir_gen_quick_bar" data-dir-show="genExpanded" hidden></div>`;
@@ -82,101 +84,236 @@
       const single = scope === 's';
       const catalog = single ? SINGLE_MIX_CATALOG : MANGA_MIX_CATALOG;
       const mixButton = (val, name) => button('mix', val, name, `data-dir-scope="${scope}"`);
-      return `<section class="fg-dir-mix" data-dir-show="${scope}Mix">
-        <div class="fg-dir-row"><strong>${single ? '单格' : '多格'}轮换</strong>${question('mix_pool')}</div>
+      return `<div class="fg-dir-subbox" data-dir-show="${scope}MixActive" hidden>
+        <div class="fg-dir-row"><strong>🎛️ 勾选允许出现的${single ? '特殊画面' : '特殊拼贴页'} & 配比</strong>${question('mix_pool')}</div>
         <div class="fg-dir-preview" data-dir-text="${scope}Preview"></div>
-        ${button('mode-mix',scope,'切到'+(single?'单格':'多格')+'自选轮换')}
         <div class="fg-dir-tools">
-          ${mixButton('all','全选可一起用的种类')}${mixButton('plain','只要普通画面')}${mixButton('carriers','只要特殊画面')}${single ? button('mix','tweet_dual','原画+推文','data-dir-scope="s" data-dir-cap="tweet"') : ''}${mixButton('reset','恢复默认 4:3')}
+          ${mixButton('all', '全选可混搭')}${mixButton('plain', '只要普通画面')}${mixButton('carriers', '只要特殊画面')}${single ? button('mix', 'tweet_dual', '原画+推文', 'data-dir-scope="s" data-dir-cap="tweet"') : ''}${mixButton('reset', '恢复默认 4:3')}
         </div>
-        ${single?'<p data-dir-cap="tweet">全选不含推文。动态推文可与普通插画及其他特殊画面自由混排，仅与手札二选一互斥。</p>':''}
+        ${single ? '<p class="fg-dir-note" data-dir-cap="tweet">推文可与普通插画及其他特殊画面混排，仅与手札二选一互斥。</p>' : ''}
         <div class="fg-dir-pool" data-dir-show="${scope}Pool">
-          ${mixButton('base',single?'普通插画':'普通漫画')}
-          ${catalog.map(c => button('mix', c.id, c.short, `data-dir-scope="${scope}"`+
-            (c.id === 'tweet'?' data-dir-cap="tweet"':c.id.endsWith('folio')?' data-dir-cap="folio"':''))).join('')}
+          ${mixButton('base', single ? '普通插画' : '普通漫画')}
+          ${catalog.map(c => button('mix', c.id, c.icon + ' ' + c.short, `data-dir-scope="${scope}"` +
+            (c.id === 'tweet' ? ' data-dir-cap="tweet"' : c.id.endsWith('folio') ? ' data-dir-cap="folio"' : ''))).join('')}
         </div>
         <div data-dir-show="${scope}Ratio">
           <div class="fg-dir-row"><b>普通与特殊画面比例</b>${question('mix_ratio')}</div>
-          <div class="fg-dir-tiers">${RATIO_TIERS.map((r,i)=>mixButton(r.key,['偶尔穿插 ','均衡 ','多放特殊 '][i]+r.key)).join('')}</div>
-          <p data-dir-text="${scope}RatioHint"></p>
+          <div class="fg-dir-tiers">${RATIO_TIERS.map((r, i) => mixButton(r.key, ['偶尔穿插 ', '均衡 ', '多放特殊 '][i] + r.key)).join('')}</div>
+          <p class="fg-dir-note" data-dir-text="${scope}RatioHint"></p>
         </div>
-      </section>`;
+      </div>`;
     }
-    const tierButtons = (kind,items) => `<div class="fg-dir-pol-tiers">${items.map(t =>
-      button(kind,t.key,t.key === '浓Emo贴纸'?'浓贴纸':t.label,t.minGen ? 'data-dir-cap="wardrobePeek"' : '')).join('')}</div>`;
-    const details = {
-      mix:mixDrawer('s')+mixDrawer('m'),
-      polaroidStyle:`<div class="fg-dir-demo">排版示意 <b>白边照片<br>手写字 ♡</b><b>纯净白框<br>无字</b></div>
-        <p>只影响拍立得，单格纯净无字保留全局文字偏好。</p>${question('ctrl_polaroid')}
-        <div data-dir-show="polaroidStyle">${tierButtons('polaroid',POLAROID_TIERS)}
-        ${button('save-photo','','只保存款式')}${button('combo','polaroid','改为单格拍立得并使用所选款式')}</div>`,
-      folioLayout:`<div class="fg-dir-demo">排版示意 <b>上段<br>下段</b><b>整页笔记</b></div>
-        <p>手札可把剧情做成翻页笔记。正片和轮换共用，彩蛋另选。</p>${question('ctrl_folio_layout')}
-        <div data-dir-show="folioLayout">${tierButtons('folioLayout',FOLIO_LAYOUT_TIERS)}
-          <p data-dir-text="draftLayout"></p>${button('save-layout','','只保存版式')}</div>
-        <div data-dir-show="folio">${button('combo','folio','','data-dir-text="folioAction" class="fg-dir-primary"')}
-          ${button('feature','mix','查看轮换种类与比例')}</div>`,
-      climax:`${question('ctrl_climax')}<div data-dir-show="climax"><p data-dir-text="limit"></p>
-        ${stepper('climax','整页特写')}${button('combo','manga','改为纯漫画并使用特写页数')}</div>`,
-      eggMode:`<div data-dir-show="eggCount">${stepper('eggCount','彩蛋数量')}${question('ctrl_egg_count')}</div>
-        ${question('ctrl_egg_mode')}<div data-dir-show="eggMode">${tierButtons('eggMode',EGG_INTERACT_TIERS)}</div>
-        <p data-dir-text="eggHint"></p>${button('combo','egg','开启末尾彩蛋','data-dir-show="eggOff"')}`,
-      materials:`<p data-dir-text="atlasEgg"></p>${button('materials','','','data-dir-text="materialAction"')}${button('eggs','','管理彩蛋素材 ›')}`,
-      wardrobeMode:`<p>${F.wardrobeHelp}</p>${question('ctrl_wardrobe_mode')}
-        <div data-dir-show="wardrobe">${tierButtons('wardrobeMode',WARDROBE_MODE_TIERS)}
-        <div id="fg_dir_global_hanger_row2" class="fg-wd-hanger-bar"></div>
-        <div class="fg-dir-row">三档走光改造的适用角色 ${question('ctrl_wardrobe_gender')}</div>${tierButtons('wardrobeGender',WARDROBE_GENDER_TIERS)}
-        <div class="fg-wd-hanger-row2"><label><input type="checkbox" data-dir-wd-cfg="wardrobeLockBaseWhenNoDna"> 新角色自动建档与记原装</label><label><input type="checkbox" data-dir-wd-cfg="wardrobeProtectCanonOutfit"> 原作角色服装保护</label></div></div>`,
-      crew:`<p>旧称「锁原装」涉及两件事。按剧情正常穿决定穿哪类，不随剧情换衣决定是否固定款式。</p>${button('wardrobe-crew','','管理长相与衣服 ›')}`,
-      recognition:`<p>在剧组内调整发瞳匹配与自动配脸。手选的长相按聊天保存。</p>
-        <div class="fg-wd-hanger-row2"><label><input type="checkbox" data-dir-wd-cfg="wardrobeLockBaseWhenNoDna"> 新角色自动建档与记原装</label><label><input type="checkbox" data-dir-wd-cfg="wardrobeProtectCanonOutfit"> 原作角色服装保护</label></div>
-        ${button('wardrobe-crew','','打开角色识别设置 ›')}`,
-      repair:`<p data-dir-text="repairs"></p>${button('refresh','','重新检查')}${button('repair','','修复不一致的门控','data-dir-show="repair"')}${question('overview')}${question('dock_tab')}`,
-    };
-    const featureRow = f => `<section class="fg-dir-feature">
-      ${button('feature',f.id,`<b>${escapeHtml(f.label)} <small data-dir-text="new_${f.id}"></small></b><span class="fg-dir-smallhelp">${escapeHtml(f.shortHelp)}</span>
-        <span data-dir-text="state_${f.id}"></span>`,`class="fg-dir-entry" aria-expanded="false" aria-controls="fg_detail_${f.id}"`)}
-      <div class="fg-dir-detail" id="fg_detail_${f.id}" hidden>
-        <p data-dir-text="why_${f.id}"></p><div id="fg_dir_related_${f.id}"></div>${details[f.id] || escapeHtml(f.shortHelp)}${button('close-feature',f.id,'取消')}
-      </div></section>`;
-    pane.innerHTML = `<div class="fg-dir-top"><h2>正文生图预设</h2>
-      <div class="fg-dir-row">${button('find','','查找功能')}${button('help','directory','说明')}${button('refresh','','刷新')}</div></div>
-      <div id="fg_dir_search" hidden><input id="fg_dir_query" type="search" class="fg-dir-custom-input" aria-label="查找功能" placeholder="试试日记、漫画大图、换脸">
-        ${button('clear-find','','清空并返回')}<div id="fg_dir_hits" class="fg-dir-tools"></div></div>
-      <div class="fg-dir-grid"><div class="fg-dir-side">
-        <section class="fg-dir-card">
-          <div class="fg-dir-info">${dot} <strong data-dir-text="preset"></strong> <span data-dir-text="profile"></span>
-            <p data-dir-show="temporary">正在临时使用此预设</p></div>
-          <div class="fg-dir-message" role="status"><div data-dir-text="status"></div><div class="fg-dir-feedback" id="fg_director_feedback" hidden></div></div>
-          <div id="fg_dir_upgrade" hidden></div>
-          <div class="fg-dir-top"><b>我的方案 · <span data-dir-text="profileName"></span></b>
-            ${button('profiles','switch','换方案')}${button('profiles','save','保存当前')}</div>
-          <div class="fg-dir-tools">${button('profiles','manage','管理方案')}${button('profiles','bind','绑定角色卡')}${button('profiles','share','分享与导入')}</div>
-          <div role="status" data-dir-text="notice"></div>
-          <strong class="fg-dir-quote" data-dir-text="next" role="status"></strong>
-          <div class="fg-dir-top" data-dir-show="canUndo" hidden><span data-dir-text="undo"></span>${button('ctrl-undo','','撤销')}</div>
-          ${button('wardrobe-crew','','','class="fg-dir-link" data-dir-text="people"')}
-          <div class="fg-dir-note" data-dir-show="intro">先选画面，再调张数。下面还有彩蛋、手札和角色换衣。${button('intro','','知道了')}</div>
-        </section>
-        <section class="fg-dir-card" data-dir-show="dualConnected">
-          <h3>常用操作</h3>
-          <div class="fg-dir-top"><span class="fg-dir-row"><b data-dir-text="countTitle"></b>${question('ctrl_count')}</span>${stepper('count','正片数量')}</div>
-          <div class="fg-dir-counts">${counts}</div>
-          <div class="fg-dir-top"><span class="fg-dir-row"><b>画面文字</b>${question('ctrl_bubble')}</span>${button('bubble','','','data-dir-text="bubble" aria-label="画面文字"')}</div>
-          <p data-dir-text="textHint" class="fg-dir-note"></p>
-          ${button('interaction','','','class="fg-dir-link" data-dir-text="interaction"')}
-          <div class="fg-dir-top"><span class="fg-dir-row"><b>末尾彩蛋</b>${question('ctrl_egg')}</span><span class="fg-dir-row">${button('egg','','','data-dir-text="egg" aria-label="末尾彩蛋"')}${button('feature','eggMode','数量与玩法 ›')}</span></div>
-        </section>
+    const tierButtons = (kind, items) => `<div class="fg-dir-pol-tiers">${items.map(t =>
+      button(kind, t.key, t.key === '浓Emo贴纸' ? '💖 浓贴纸' : t.label, t.minGen ? 'data-dir-cap="wardrobePeek"' : '')).join('')}</div>`;
+
+    // 全新单栏宽幅 4 工作区预设面板 (#18-A + #15 + #16 + #17)
+    pane.innerHTML = `<div class="fg-dir-flow">
+      <div class="fg-dir-top">
+        <div class="fg-dir-row">${dot}<strong data-dir-text="preset"></strong><span class="fg-dir-muted" data-dir-text="profile"></span></div>
+        <div class="fg-dir-row">${button('help', 'directory', '📖 说明')}${button('refresh', '', '🔄 刷新')}</div>
+      </div>
+      <div class="fg-dir-message" role="status">
+        <div data-dir-text="status"></div>
+        <div class="fg-dir-feedback" id="fg_director_feedback" hidden></div>
+      </div>
+      <div id="fg_dir_upgrade" hidden></div>
+
+      <!-- 第1行：可点击的下次生图实时总览芯片条 -->
+      <div class="fg-dir-chips-bar" id="fg_dir_summary_chips">
+        ${button('chip-jump', 'visual:card_visual_mode', '', 'class="fg-dir-chip" data-dir-text="chipVisual"')}
+        ${button('chip-jump', 'visual:card_visual_count', '', 'class="fg-dir-chip" data-dir-text="chipText"')}
+        ${button('chip-jump', 'wardrobe:card_wd_global', '', 'class="fg-dir-chip" data-dir-text="chipWardrobe"')}
+        ${button('chip-jump', 'wardrobe:card_wd_quickcast', '', 'class="fg-dir-chip" data-dir-text="chipRoles"')}
+        ${button('chip-jump', 'egg:card_egg_main', '', 'class="fg-dir-chip" data-dir-text="chipEgg"')}
+        ${button('ctrl-undo', '', '', 'class="fg-dir-chip is-undo" data-dir-show="canUndo" data-dir-text="undo" hidden')}
+      </div>
+      <strong class="fg-dir-sr-only" data-dir-text="next" role="status"></strong>
+
+      <!-- 第2行：大白话即时搜索框 -->
+      <div class="fg-dir-searchbar">
+        <input id="fg_dir_query" type="search" class="fg-dir-custom-input" aria-label="查找功能" placeholder="🔍 搜你想干嘛：试试 走光张数、短裙、挑脸、恢复全局、彩蛋拍立得、不换衣服…">
+        ${button('clear-find', '', '清空', 'id="fg_dir_clear_q" hidden')}
+      </div>
+      <div id="fg_dir_hits" class="fg-dir-tools"></div>
+
+      <!-- 第3行：4 大分段工作区切换栏 -->
+      <div class="fg-dir-ws-tabs" role="tablist" aria-label="导演台工作区">
+        ${F.WORKSPACES.map(w => button('ws', w.id, `${w.icon} ${w.label}`, `role="tab" data-dir-ws-tab="${w.id}" aria-selected="${w.id === 'visual'}"`)).join('')}
+      </div>
+
+      <!-- 工作区 1：🎬 画面与张数 -->
+      <div class="fg-dir-ws" id="fg_ws_visual" data-dir-ws-pane="visual">
         <div class="fg-dir-gen-grid" id="fg_dir_gen_grid" data-dir-show="genConnected" hidden></div>
-        <section class="fg-dir-card"><h3>选择画面</h3>
-          <p data-dir-show="notDual">以下为双核画面示例。当前预设按实际控件调整。</p>
-          ${engines.map(e=>modeGrid(e,false)).join('')}
+        <section class="fg-dir-card" id="fg_card_visual_mode">
+          <div class="fg-dir-top"><h3>🎬 怎么画这一轮</h3><span class="fg-dir-row">${question('engine_single')}${question('engine_manga')}</span></div>
+          <p class="fg-dir-note" data-dir-show="notDual" hidden>以下为双核画面示例，当前预设请用上方实际控件调整。</p>
+          <div class="fg-dir-engine-switch">
+            ${button('switch-engine', '单格', '🖼️ 单格插画 <small>每张一幅画（9种）</small>', 'data-dir-eng-btn="单格"')}
+            ${button('switch-engine', '多格', '📖 多格漫画 <small>一页多格分镜（5种）</small>', 'data-dir-eng-btn="多格"')}
+          </div>
+          <div class="fg-dir-preview fg-dir-top" id="fg_dir_eng_preview" data-dir-show="engPreviewDiff" hidden>
+            <span data-dir-text="engPreviewTip"></span>
+            ${button('confirm-engine', '', '确认切换', 'class="fg-dir-primary" data-dir-text="engConfirmBtn"')}
+          </div>
+          <div id="fg_dir_modes_single">${modeGrid('单格', false)}</div>
+          <div id="fg_dir_modes_manga" hidden>${modeGrid('多格', false)}</div>
           <p class="fg-dir-caption" data-dir-text="description"></p>
+          ${mixDrawer('s')}${mixDrawer('m')}
+          <div class="fg-dir-subbox" id="fg_sub_polaroid" data-dir-show="polSubVisible" hidden>
+            <div class="fg-dir-row"><strong>📸 拍立得边框与贴纸款式</strong>${question('ctrl_polaroid')}</div>
+            <p class="fg-dir-note">只影响拍立得画面；选「纯净无字」时保留全局文字开关不变。</p>
+            ${tierButtons('polaroid-now', POLAROID_TIERS)}
+          </div>
+          <div class="fg-dir-subbox" id="fg_sub_folio" data-dir-show="folioSubVisible" hidden>
+            <div class="fg-dir-row"><strong>✒️ 翻页手札内页写多长</strong>${question('ctrl_folio_layout')}</div>
+            <p class="fg-dir-note">上下双段适合表面嘴硬 vs 涂黑真心话，整页笔记适合 150~350 字私密长信。</p>
+            ${tierButtons('folio-now', FOLIO_LAYOUT_TIERS)}
+          </div>
         </section>
-      </div><section class="fg-dir-card">
-        <div class="fg-dir-top"><h3>还能怎么调</h3>${button('compact','','精简说明')}</div>
-        ${F.groups.map(group => `<h3 class="fg-dir-group">${group}</h3>${F.catalog.filter(f=>f.group===group).map(featureRow).join('')}`).join('')}
-      </section></div>`;
+
+        <section class="fg-dir-card" id="fg_card_visual_count" data-dir-show="dualConnected">
+          <h3>🔢 每轮画几张 & 画面文字</h3>
+          <div class="fg-dir-top"><span class="fg-dir-row"><b data-dir-text="countTitle"></b>${question('ctrl_count')}</span>${stepper('count', '正片数量')}</div>
+          <div class="fg-dir-counts">${counts}</div>
+          <div class="fg-dir-subbox" id="fg_sub_climax" data-dir-show="climaxVisible" hidden>
+            <div class="fg-dir-top"><span class="fg-dir-row"><b>★ 其中留几页画整页大图特写</b>${question('ctrl_climax')}</span>${stepper('climax', '整页特写')}</div>
+            <p class="fg-dir-note" data-dir-text="limit"></p>
+          </div>
+          <div class="fg-dir-divider fg-dir-top">
+            <span class="fg-dir-row"><b>💬 画面对白与文字</b>${question('ctrl_bubble')}</span>
+            ${button('bubble', '', '', 'data-dir-text="bubble" aria-label="画面文字"')}
+          </div>
+          <p data-dir-text="textHint" class="fg-dir-note"></p>
+          ${button('interaction', '', '', 'class="fg-dir-link" data-dir-text="interaction"')}
+        </section>
+      </div>
+
+      <!-- 工作区 2：👗 角色与穿衣 -->
+      <div class="fg-dir-ws" id="fg_ws_wardrobe" data-dir-ws-pane="wardrobe" hidden>
+        <section class="fg-dir-card" id="fg_card_wd_global">
+          <div class="fg-dir-top"><span class="fg-dir-row"><h3>🌍 全员默认穿什么</h3>${question('ctrl_wardrobe_mode')}</span><span class="fg-dir-muted" data-dir-text="state_wardrobeMode"></span></div>
+          <p class="fg-dir-note">${F.wardrobeHelp}</p>
+          <div data-dir-show="wardrobe">
+            ${tierButtons('wardrobeMode', WARDROBE_MODE_TIERS)}
+            <div id="fg_dir_global_hanger_row2" class="fg-wd-hanger-bar"></div>
+            <div class="fg-dir-subbox" id="fg_sub_wd_gender" data-dir-show="wdGenderVisible" hidden>
+              <div class="fg-dir-row"><strong>⚤ 这套穿衣改哪些人</strong>${question('ctrl_wardrobe_gender')}</div>
+              ${tierButtons('wardrobeGender', WARDROBE_GENDER_TIERS)}
+            </div>
+            <div class="fg-dir-subbox" id="fg_sub_peek_quota" data-dir-show="peekQuotaVisible" hidden>
+              <div class="fg-dir-row"><strong>🎯 每轮几张图拍走光角度</strong>${question('ctrl_peek_quota')}</div>
+              <div class="fg-dir-pol-tiers">${PEEK_QUOTA_PRESETS.map(p => button('v23-peek-preset', p.key, p.label)).join('')}</div>
+              <div class="fg-dir-top">
+                <span class="fg-dir-note">精确指定张数：</span>
+                <div class="fg-dir-step">
+                  ${button('v23-peek-step', '-1', '−', 'aria-label="减少走光张数"')}
+                  <span class="fg-dir-step-val" data-dir-text="peekCountVal">3 张</span>
+                  ${button('v23-peek-step', '1', '+', 'aria-label="增加走光张数"')}
+                </div>
+              </div>
+              <p class="fg-dir-note" data-dir-text="peekPreview"></p>
+            </div>
+            <div class="fg-dir-subbox" id="fg_sub_lingerie" data-dir-show="lingerieVisible" hidden>
+              <div class="fg-dir-row"><strong>👙 内衣走光尺度与自定义款式</strong>${question('ctrl_lingerie')}</div>
+              <div class="fg-dir-pol-tiers">${LINGERIE_FLAVORS.map(f => button('v23-lingerie-flavor', f.key, f.label)).join('')}</div>
+              <p class="fg-dir-note" data-dir-text="lingerieDesc"></p>
+              <div class="fg-wd-theme-custom">
+                <input type="text" maxlength="40" id="fg_dir_lingerie_custom" data-dir-lingerie-input="1" placeholder="✏️ 选填想看的内衣款式（如 黑色半透蕾丝吊带袜、蓝白纯棉胖次）" aria-label="自定义内衣款式">
+                ${button('v23-lingerie-apply', '', '应用款式')}
+              </div>
+              <p class="fg-dir-note">💡 改完风味或款式后，若角色之前已缓存旧款内衣，点上方「🔄 下轮重做新款」即可换新。</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="fg-dir-card" id="fg_card_wd_quickcast">
+          <div class="fg-dir-top"><h3>🎭 本场出场角色快挑</h3><span class="fg-dir-muted" data-dir-text="qcCount"></span></div>
+          <p class="fg-dir-note">在预设页直接给本场角色挑动漫脸，或单独设置某人免改正常穿，无需绕道进大衣柜。</p>
+          <div id="fg_dir_quickcast_body" class="fg-dir-qc-list"></div>
+          <div class="fg-dir-tools fg-dir-divider">
+            ${button('dir-qc-add', '', '➕ 手动添加未出场角色')}
+            ${button('wardrobe-crew', '', '📂 打开完整衣柜（已收集衣服 / 微调五官 / 历史角色）›', 'class="fg-dir-text-btn"')}
+          </div>
+        </section>
+
+        <section class="fg-dir-card" id="fg_card_wd_rules">
+          <h3>🛡️ 自动认人与保护规则</h3>
+          <div class="fg-dir-rule-row">
+            <div><b>本聊天故事类型</b><p class="fg-dir-note">纯原创故事会关闭同人名字自动扫描，防止重名误认成动漫角色。</p></div>
+            <div class="fg-dir-seg-sm">
+              ${button('dir-story-mode', 'fanwork', '含动漫同人')}
+              ${button('dir-story-mode', 'original', '纯原创故事')}
+            </div>
+          </div>
+          <label class="fg-dir-rule-row">
+            <div><b>新角色自动配相似动漫脸</b><p class="fg-dir-note">正文新出场角色只要写明了性别和发色，自动挑一张不撞脸的动漫长相。</p></div>
+            <input type="checkbox" data-dir-wd-cfg="wardrobeAutoAudition">
+          </label>
+          <label class="fg-dir-rule-row">
+            <div><b>新角色自动建档与记原装</b><p class="fg-dir-note">首次画完自动把干净日常衣服记入档案库，以后换装随时能穿回来。</p></div>
+            <input type="checkbox" data-dir-wd-cfg="wardrobeLockBaseWhenNoDna">
+          </label>
+          <label class="fg-dir-rule-row">
+            <div><b>原作角色服装保护</b><p class="fg-dir-note">认出是动漫原作本人时，就算全局开了走光也保留她的原版衣服（二游皮肤除外）。</p></div>
+            <input type="checkbox" data-dir-wd-cfg="wardrobeProtectCanonOutfit">
+          </label>
+        </section>
+      </div>
+
+      <!-- 工作区 3：🎁 末尾彩蛋 -->
+      <div class="fg-dir-ws" id="fg_ws_egg" data-dir-ws-pane="egg" hidden>
+        <section class="fg-dir-card" id="fg_card_egg_main">
+          <div class="fg-dir-top">
+            <span class="fg-dir-row"><h3>🎁 末尾番外彩蛋</h3>${question('ctrl_egg')}</span>
+            ${button('egg', '', '', 'data-dir-text="egg" aria-label="末尾彩蛋"')}
+          </div>
+          <div class="fg-dir-top" data-dir-show="eggCount">
+            <span class="fg-dir-row"><b>每次追加几张彩蛋 (1~5 张)</b>${question('ctrl_egg_count')}</span>
+            ${stepper('eggCount', '彩蛋数量')}
+          </div>
+          <div id="fg_dir_egg_v23_box" data-dir-show="eggMode">
+            <div class="fg-dir-divider fg-dir-row"><b>🎨 彩蛋载体分配方式（10 种视觉载体）</b>${question('ctrl_egg_mode')}</div>
+            <div class="fg-dir-pol-tiers">${EGG_ASSIGN_MODES.map(m => button('v23-egg-assign', m.key, m.label)).join('')}</div>
+            <p class="fg-dir-note" data-dir-text="eggAssignDesc"></p>
+            <div id="fg_dir_egg_carriers_body"></div>
+          </div>
+          <p class="fg-dir-note" data-dir-text="eggHint"></p>
+        </section>
+
+        <section class="fg-dir-card" id="fg_card_egg_materials">
+          <div class="fg-dir-top">
+            <div><h3>📦 图鉴彩蛋素材库</h3><p class="fg-dir-note" data-dir-text="atlasEgg"></p><p class="fg-dir-note" data-dir-text="state_materials"></p></div>
+            ${button('materials', '', '', 'data-dir-text="materialAction"')}
+          </div>
+          ${button('eggs', '', '<span>打开彩蛋素材库（给单条素材绑定专属推荐载体）</span><b>前往管理 ›</b>', 'class="fg-dir-link"')}
+        </section>
+      </div>
+
+      <!-- 工作区 4：💾 方案与工具 -->
+      <div class="fg-dir-ws" id="fg_ws_tools" data-dir-ws-pane="tools" hidden>
+        <section class="fg-dir-card" id="fg_card_tools_profiles">
+          <div class="fg-dir-top"><h3>💾 我的常用方案 · <span data-dir-text="profileName"></span></h3>
+            <div class="fg-dir-row">${button('profiles', 'switch', '换方案')}${button('profiles', 'save', '保存当前')}</div>
+          </div>
+          <div class="fg-dir-tools">
+            ${button('profiles', 'manage', '管理方案')}${button('profiles', 'bind', '绑定角色卡')}${button('profiles', 'share', '分享与导入')}
+          </div>
+          <div role="status" class="fg-dir-note" data-dir-text="notice"></div>
+        </section>
+
+        <section class="fg-dir-card" id="fg_card_tools_repair">
+          <div class="fg-dir-top"><span class="fg-dir-row"><h3>🔧 预设内部开关自检与修复</h3>${question('overview')}${question('dock_tab')}</span></div>
+          <p class="fg-dir-note" data-dir-text="repairs"></p>
+          <p class="fg-dir-note" data-dir-show="temporary" hidden>当前正在临时使用此预设。</p>
+          <div class="fg-dir-tools">
+            ${button('refresh', '', '🔄 重新检查')}
+            ${button('repair', '', '🛠️ 一键修复不一致开关', 'data-dir-show="repair" class="fg-dir-primary"')}
+            ${button('help', 'directory', '📖 查看全部功能说明')}
+          </div>
+        </section>
+      </div>
+    </div>`;
+
     const help = topDoc.createElement('dialog');
     help.id = 'fg_director_help';
     help.className = 'fg-director';
@@ -195,6 +332,45 @@
     let view = null, feedbackTimer = null, opener = null, helpKey = '';
     let customCountOpenId = '', eggSetupOpenId = '', lastPresetKey = '';
     let pendingStep = null, stepTimer = null;
+    let activeWorkspace = 'visual', viewEngine = '单格', engPreviewSticky = false, lastGeneric = '', dirThemeOpen = false, qcShowAll = false, qcFilter = '', qcHydratedKey = '';
+    function hydrateQuickCastIfNeeded() {
+      const ck = Chatu8SnsStore.getCurrentChatKey();
+      if (!ck || qcHydratedKey === ck || typeof WardrobeCasting === 'undefined') return;
+      if (WardrobeCasting.chatSummary().present != null) { qcHydratedKey = ck; return; }
+      qcHydratedKey = ck;
+      Promise.all([
+        WardrobeCasting.loadChatStore(ck),
+        typeof getRecentChatPayload === 'function' ? getRecentChatPayload(2, 'all', cfg.skipGreeting !== false, true) : Promise.resolve({ rawText: '', floors: [] }),
+      ]).then(([st, payload]) => {
+        if (isDestroyed || Chatu8SnsStore.getCurrentChatKey() !== ck) return;
+        const floors = payload?.wardrobeFloors || payload?.floors || [];
+        if (!floors.length) return;
+        const txt = WardrobeCasting.recentText(payload?.rawText || '', floors);
+        const lib = WardrobeCasting.readDnaLibrary() || { records: {} };
+        WardrobeCasting.detectPresentAndNewRoles(st, txt, floors, WardrobeCasting.getCurrentHits(), lib.records);
+        if (view) sync(view);
+      }).catch(() => {});
+    }
+
+    function switchWorkspace(wsId) {
+      if (!F.WORKSPACES.some(w => w.id === wsId)) return;
+      activeWorkspace = wsId;
+      for (const el of pane.querySelectorAll('[data-dir-ws-pane]')) el.hidden = el.dataset.dirWsPane !== wsId;
+      for (const btn of pane.querySelectorAll('[data-dir-ws-tab]')) {
+        const on = btn.dataset.dirWsTab === wsId;
+        btn.setAttribute('aria-selected', String(on));
+        btn.setAttribute('aria-pressed', String(on));
+      }
+    }
+    function flashCard(cardId) {
+      const el = pane.querySelector('#fg_' + cardId) || pane.querySelector('#' + cardId);
+      if (!el) return;
+      el.scrollIntoView?.({ block: 'nearest' });
+      el.classList.remove('fg-dir-flash-hi');
+      void el.offsetWidth;
+      el.classList.add('fg-dir-flash-hi');
+      setTimeout(() => el.classList.remove('fg-dir-flash-hi'), 1200);
+    }
 
     function hideFeedback() {
       clearTimeout(feedbackTimer);
@@ -229,35 +405,23 @@
       }
       for (const el of labels) {
         const k = el.dataset.dirText;
-        if (k === 'next') el.textContent = '下次生图：'+F.summary({ ...view, ...eff });
-        if (k === 'count') {
-          const s = String(nextCount);
-          if (el.textContent !== s) el.textContent = s;
-        } else if (k === 'limit') {
-          const s = `0–${maxC}${nextClimax > maxC ? ' · 超出上限' : ''}`;
-          if (el.textContent !== s) el.textContent = s;
-        }
+        if (k === 'next') el.textContent = '下次生图：' + F.summary({ ...view, ...eff });
+        if (k === 'count') el.textContent = String(nextCount);
+        else if (k === 'limit') el.textContent = `0–${maxC} 页，计入基准页数。`;
       }
       if (kind === 'count' && view.mix && !view.custom.length) {
         const preview = buildMixVariablesAndPreview(nextCount, view.mix, view.gen);
         for (const el of labels) {
-          const k = el.dataset.dirText;
-          if (k === 'sPreview' || k === 'mPreview') {
-            el.textContent = mixSummary(preview,k[0]);
-          }
+          if (el.dataset.dirText === 'sPreview' || el.dataset.dirText === 'mPreview') el.textContent = mixSummary(preview, el.dataset.dirText[0]);
         }
       }
       for (const b of buttons) {
         const { dirAction: act, dirValue: val, dirNumber: dn } = b.dataset;
-        if (act === 'count') {
-          const sel = String(nextCount === Number(val));
-          if (b.getAttribute('aria-pressed') !== sel) b.setAttribute('aria-pressed', sel);
-        } else if (act === 'step') {
+        if (act === 'count') b.setAttribute('aria-pressed', String(nextCount === Number(val)));
+        else if (act === 'step') {
           const isCount = dn === 'count', isEggC = dn === 'eggCount';
-          const lo = (isCount || isEggC) ? 1 : 0;
-          const hi = isCount ? 30 : (isEggC ? 5 : maxC);
-          const dis = !view.writable || (Number(val) < 0 ? eff[dn] <= lo : eff[dn] >= hi);
-          if (b.disabled !== dis) b.disabled = dis;
+          const lo = (isCount || isEggC) ? 1 : 0, hi = isCount ? 30 : (isEggC ? 5 : maxC);
+          b.disabled = !view.writable || (Number(val) < 0 ? eff[dn] <= lo : eff[dn] >= hi);
         }
       }
     }
@@ -273,8 +437,7 @@
       if (pendingStep && pendingStep.kind !== kind && flushPendingStep()?.ok === false) return;
       if (!view || !view.writable) return;
       const isCount = kind === 'count', isEggC = kind === 'eggCount';
-      const lo = (isCount || isEggC) ? 1 : 0;
-      const hi = isCount ? 30 : (isEggC ? 5 : Math.ceil(view.count / 2));
+      const lo = (isCount || isEggC) ? 1 : 0, hi = isCount ? 30 : (isEggC ? 5 : Math.ceil(view.count / 2));
       const base = pendingStep ? pendingStep.value : view[kind];
       if (!Number.isInteger(base)) return;
       const nextVal = Math.max(lo, Math.min(hi, base + delta));
@@ -300,15 +463,14 @@
       const item = HELP_CATALOG[at], size = HELP_CATALOG.length;
       const nav = (delta, title) => button('help', HELP_CATALOG[(at + delta + size) % size].key, title);
       const hint = directory ? '' : buildLiveHelpHint(helpKey, DirectorBridge.capture());
-
       const list = entries => '<ul>' + entries.map(line => `<li>${escapeHtml(line)}</li>`).join('') + '</ul>';
-      const body = directory ? '<div class="fg-dir-tools">'+F.list(view).map(f=>button('jump',f.id,escapeHtml(f.label))).join('')+'</div>'+[...new Set(HELP_CATALOG.map(h => h.cat))].map(cat =>
+      const body = directory ? '<div class="fg-dir-tools">' + F.list(view).map(f => button('jump', f.id, escapeHtml(f.label))).join('') + '</div>' + [...new Set(HELP_CATALOG.map(h => h.cat))].map(cat =>
         `<h3>${cat}</h3><div class="fg-dir-index">${HELP_CATALOG.filter(h => h.cat === cat)
           .map(h => button('help', h.key, h.icon + ' ' + h.short, h.key === helpKey ? 'aria-current="true"' : '')).join('')}</div>`).join('') :
         `${hint ? `<div class="fg-dir-preview">${escapeHtml(hint)}</div>` : ''}
          <h3>核心效果</h3><p>${escapeHtml(item.effect)}</p>
          <h3>底层机制与开关联动</h3>${list(item.mech)}
-         ${button('jump',item.key,'前往对应设置')}
+         ${button('jump', item.key, '前往对应设置')}
          <h3>导演实战建议</h3><p>${escapeHtml(item.tip)}</p>`;
       help.innerHTML = `<section class="fg-dir-dialog">
         <header class="fg-dir-top">
@@ -328,9 +490,7 @@
     }
 
     function renderGenericQuickBar(next) {
-      const controls = next.controls || [];
-      const parts = [];
-      const dis = next.writable ? '' : ' disabled';
+      const controls = next.controls || [], parts = [], dis = next.writable ? '' : ' disabled';
       for (const c of controls) {
         const cid = escapeHtml(c.id);
         if (c.kind === 'count') {
@@ -344,127 +504,53 @@
             `<button type="button" data-dir-action="ctrl-exclusive" data-dir-ctrl="${cid}" data-dir-value="${escapeHtml(o.entryId)}" aria-pressed="${c.activeEntryId === o.entryId}"${dis}>${escapeHtml(o.label)}</button>`
           ).join('')}</div>`);
         } else if (c.kind === 'toggle' || c.kind === 'entry') {
-          const shortLbl = c.isEgg ? '彩蛋' : c.label;
-          parts.push(`<button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${escapeHtml(shortLbl)}</button>`);
+          parts.push(`<button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${escapeHtml(c.isEgg ? '彩蛋' : c.label)}</button>`);
         } else if (c.kind === 'wardrobe') {
           parts.push(`<div class="fg-dir-segment">${WARDROBE_MODE_TIERS.map(t =>
             `<button type="button" data-dir-action="ctrl-wardrobe-mode" data-dir-ctrl="${cid}" data-dir-value="${t.key}" aria-pressed="${c.mode === t.key}"${dis}>${t.label}</button>`
           ).join('')}</div>`);
-        } else if (c.kind === 'egg-setup') {
-          parts.push(`<button type="button" data-dir-action="director">彩蛋·未配置</button>`);
-        }
+        } else if (c.kind === 'egg-setup') parts.push(`<button type="button" data-dir-action="director">彩蛋·未配置</button>`);
       }
       genQuickBar.innerHTML = parts.join('');
     }
-
     function renderGenericPane(next) {
-      const controls = next.controls || [];
-      const dis = next.writable ? '' : ' disabled';
-      const cards = [];
-      const featureRows = [];
-
+      const controls = next.controls || [], dis = next.writable ? '' : ' disabled', cards = [], featureRows = [];
       for (const c of controls) {
         const cid = escapeHtml(c.id);
         if (c.kind === 'count') {
           const chips = Array.isArray(c.chips) && c.chips.length ? c.chips : GENERIC_COUNT_CHIPS;
-          const isCustomOpen = customCountOpenId === c.id;
-          const isLong = c.value.length > 10;
-          const modified = Boolean(c.originalValue && c.value !== c.originalValue);
-          const customPressed = isCustomOpen || !chips.includes(c.value);
-          cards.push(`<section class="fg-dir-card">
-            <div class="fg-dir-top">
-              <h3>${escapeHtml(c.label)}</h3>
-              <span class="fg-dir-val-tag">${escapeHtml(isLong ? '自然语言策略' : '当前 ' + c.value)}</span>
-            </div>
+          const isCustomOpen = customCountOpenId === c.id, isLong = c.value.length > 10, modified = Boolean(c.originalValue && c.value !== c.originalValue);
+          cards.push(`<section class="fg-dir-card"><div class="fg-dir-top"><h3>${escapeHtml(c.label)}</h3><span class="fg-dir-val-tag">${escapeHtml(isLong ? '自然语言策略' : '当前 ' + c.value)}</span></div>
             ${isLong ? `<div class="fg-dir-caption fg-dir-quote">${escapeHtml(c.value)}</div>` : ''}
-            <div class="fg-dir-gen-chips">
-              ${chips.map(chip =>
-                `<button type="button" data-dir-action="ctrl-count" data-dir-ctrl="${cid}" data-dir-value="${chip}" aria-pressed="${c.value === chip}"${dis}>${chip}</button>`
-              ).join('')}
-              <button type="button" data-dir-action="ctrl-custom-open" data-dir-ctrl="${cid}" aria-pressed="${customPressed}"${dis}>自定义</button>
-            </div>
-            ${isCustomOpen ? `<div class="fg-dir-custom-box">
-              <input type="text" class="fg-dir-custom-input" data-dir-custom-input="${cid}" value="${escapeHtml(c.value)}" placeholder="输入数量、区间（如 3-4）或文字策略" aria-label="自定义${escapeHtml(c.label)}"${dis} />
-              <div class="fg-dir-row fg-dir-custom-acts">
-                <button type="button" data-dir-action="ctrl-custom-cancel" data-dir-ctrl="${cid}">取消</button>
-                <button type="button" data-dir-action="ctrl-custom-apply" data-dir-ctrl="${cid}" class="fg-dir-primary"${dis}>应用</button>
-              </div>
-            </div>` : ''}
-            ${modified ? `<div class="fg-dir-top fg-dir-divider">
-              <span class="fg-dir-note">原值：${escapeHtml(c.originalValue.length > 26 ? c.originalValue.slice(0, 26) + '…' : c.originalValue)}</span>
-              <button type="button" data-dir-action="ctrl-restore-original" data-dir-ctrl="${cid}"${dis}>恢复原策略</button>
-            </div>` : ''}
-            ${c.isEggCount ? `<div class="fg-dir-note">✨ 修改后将自动同步图鉴彩蛋池抽取对应条数注入世界书。</div>` : ''}
-            ${c.hasProseRuleHint ? `<div class="fg-dir-note">ⓘ 该预设另有正文数量规则，修改变量可能无法完全决定最终张数。</div>` : ''}
-          </section>`);
+            <div class="fg-dir-gen-chips">${chips.map(chip => `<button type="button" data-dir-action="ctrl-count" data-dir-ctrl="${cid}" data-dir-value="${chip}" aria-pressed="${c.value === chip}"${dis}>${chip}</button>`).join('')}
+              <button type="button" data-dir-action="ctrl-custom-open" data-dir-ctrl="${cid}" aria-pressed="${isCustomOpen || !chips.includes(c.value)}"${dis}>自定义</button></div>
+            ${isCustomOpen ? `<div class="fg-dir-custom-box"><input type="text" class="fg-dir-custom-input" data-dir-custom-input="${cid}" value="${escapeHtml(c.value)}" placeholder="输入数量或策略"${dis}/>
+              <div class="fg-dir-row fg-dir-custom-acts"><button type="button" data-dir-action="ctrl-custom-cancel" data-dir-ctrl="${cid}">取消</button><button type="button" data-dir-action="ctrl-custom-apply" data-dir-ctrl="${cid}" class="fg-dir-primary"${dis}>应用</button></div></div>` : ''}
+            ${modified ? `<div class="fg-dir-top fg-dir-divider"><span class="fg-dir-note">原值：${escapeHtml(c.originalValue.slice(0, 26))}</span><button type="button" data-dir-action="ctrl-restore-original" data-dir-ctrl="${cid}"${dis}>恢复原策略</button></div>` : ''}</section>`);
         } else if (c.kind === 'egg-setup') {
           const open = eggSetupOpenId === c.id;
-          cards.push(`<section class="fg-dir-card">
-            <div class="fg-dir-top">
-              <h3>${escapeHtml(c.label)}</h3>
-              <span class="fg-dir-val-tag">未配置</span>
-            </div>
-            <div class="fg-dir-caption">该预设引用了 ${c.refCount} 次彩蛋开关，但未定义初始值。</div>
-            ${open ? `<div class="fg-dir-setup-box">
-              <div class="fg-dir-caption">将在当前预设的配置中心补充一条彩蛋变量，原有彩蛋规则保持不变。</div>
-              <div class="fg-dir-row fg-dir-custom-acts">
-                <button type="button" data-dir-action="ctrl-egg-setup-cancel" data-dir-ctrl="${cid}">取消</button>
-                <button type="button" data-dir-action="ctrl-egg-setup" data-dir-ctrl="${cid}" data-dir-value="关"${dis}>设置为关</button>
-                <button type="button" data-dir-action="ctrl-egg-setup" data-dir-ctrl="${cid}" data-dir-value="开" class="fg-dir-primary"${dis}>设置为开</button>
-              </div>
-            </div>` : `<div class="fg-dir-row fg-dir-custom-acts">
-              <button type="button" data-dir-action="ctrl-egg-setup-open" data-dir-ctrl="${cid}"${dis}>配置彩蛋开关</button>
-            </div>`}
-            <button type="button" class="fg-dir-link" data-dir-action="eggs"><span>图鉴彩蛋注入 · ${eggCfg.enabled ? '已开启' : '未开启'}</span><b>管理彩蛋 ›</b></button>
-          </section>`);
+          cards.push(`<section class="fg-dir-card"><div class="fg-dir-top"><h3>${escapeHtml(c.label)}</h3><span class="fg-dir-val-tag">未配置</span></div>
+            ${open ? `<div class="fg-dir-row fg-dir-custom-acts"><button type="button" data-dir-action="ctrl-egg-setup-cancel" data-dir-ctrl="${cid}">取消</button><button type="button" data-dir-action="ctrl-egg-setup" data-dir-ctrl="${cid}" data-dir-value="关"${dis}>设为关</button><button type="button" data-dir-action="ctrl-egg-setup" data-dir-ctrl="${cid}" data-dir-value="开" class="fg-dir-primary"${dis}>设为开</button></div>` :
+              `<button type="button" data-dir-action="ctrl-egg-setup-open" data-dir-ctrl="${cid}"${dis}>配置彩蛋开关</button>`}</section>`);
         } else if (c.isEgg && (c.kind === 'toggle' || c.kind === 'entry')) {
-          cards.push(`<section class="fg-dir-card">
-            <div class="fg-dir-top">
-              <h3>${escapeHtml(c.label)}</h3>
-              <button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${c.enabled ? '已开启' : '已关闭'}</button>
-            </div>
-            <button type="button" class="fg-dir-link" data-dir-action="eggs"><span>图鉴彩蛋注入 · ${eggCfg.enabled ? '已开启' : '未开启'}</span><b>管理彩蛋 ›</b></button>
-          </section>`);
+          cards.push(`<section class="fg-dir-card"><div class="fg-dir-top"><h3>${escapeHtml(c.label)}</h3><button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${c.enabled ? '已开启' : '已关闭'}</button></div></section>`);
         } else if (c.kind === 'wardrobe') {
-          cards.push(`<section class="fg-dir-card">
-            <div class="fg-dir-row"><h3>👗 ${escapeHtml(c.label)}</h3>${question('ctrl_wardrobe_mode')}<span class="fg-dir-badge">通用特征识别</span></div>
-            <div class="fg-dir-pol-tiers">${WARDROBE_MODE_TIERS.map(t =>
-              `<button type="button" data-dir-action="ctrl-wardrobe-mode" data-dir-ctrl="${cid}" data-dir-value="${t.key}" aria-pressed="${c.mode === t.key}"${dis}>${t.label}</button>`
-            ).join('')}</div>
-            ${c.hasGender ? `<div class="fg-dir-row fg-dir-divider"><b>⚤ 生效性别</b>${question('ctrl_wardrobe_gender')}</div>
-            <div class="fg-dir-pol-tiers">${WARDROBE_GENDER_TIERS.map(t =>
-              `<button type="button" data-dir-action="ctrl-wardrobe-gender" data-dir-ctrl="${cid}" data-dir-value="${t.key}" aria-pressed="${c.gender === t.key}"${dis}>${t.label}</button>`
-            ).join('')}</div>` : ''}
-            <button type="button" class="fg-dir-link" data-dir-action="wardrobe-crew"><span>🎭 剧组试镜与衣柜 · 本聊天独立存档</span><b>打开剧组 ›</b></button>
-          </section>`);
+          cards.push(`<section class="fg-dir-card"><div class="fg-dir-row"><h3>👗 ${escapeHtml(c.label)}</h3></div>
+            <div class="fg-dir-pol-tiers">${WARDROBE_MODE_TIERS.map(t => `<button type="button" data-dir-action="ctrl-wardrobe-mode" data-dir-ctrl="${cid}" data-dir-value="${t.key}" aria-pressed="${c.mode === t.key}"${dis}>${t.label}</button>`).join('')}</div></section>`);
         } else if (c.kind === 'exclusive') {
-          featureRows.push(`<div class="fg-dir-feat-blk">
-            <div class="fg-dir-top">
-              <h3>${escapeHtml(c.label)}</h3>
-              ${c.activeEntryId === null ? '<span class="fg-dir-val-tag">当前未明确选择</span>' : ''}
-            </div>
-            <div class="fg-dir-exclusive">${c.options.map(o =>
-              `<button type="button" data-dir-action="ctrl-exclusive" data-dir-ctrl="${cid}" data-dir-value="${escapeHtml(o.entryId)}" aria-pressed="${c.activeEntryId === o.entryId}"${dis}>${escapeHtml(o.label)}</button>`
-            ).join('')}</div>
-          </div>`);
+          featureRows.push(`<div class="fg-dir-feat-blk"><div class="fg-dir-top"><h3>${escapeHtml(c.label)}</h3></div>
+            <div class="fg-dir-exclusive">${c.options.map(o => `<button type="button" data-dir-action="ctrl-exclusive" data-dir-ctrl="${cid}" data-dir-value="${escapeHtml(o.entryId)}" aria-pressed="${c.activeEntryId === o.entryId}"${dis}>${escapeHtml(o.label)}</button>`).join('')}</div></div>`);
         } else if (c.kind === 'toggle' || c.kind === 'entry') {
-          featureRows.push(`<div class="fg-dir-top${featureRows.length ? ' fg-dir-divider' : ''}">
-            <span class="fg-dir-feat-lbl">${escapeHtml(c.label)}</span>
-            <button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${c.enabled ? '已开启' : '已关闭'}</button>
-          </div>`);
+          featureRows.push(`<div class="fg-dir-top${featureRows.length ? ' fg-dir-divider' : ''}"><span class="fg-dir-feat-lbl">${escapeHtml(c.label)}</span><button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${c.enabled ? '已开启' : '已关闭'}</button></div>`);
         }
       }
-
-      if (featureRows.length) {
-        cards.splice(cards.length > 0 ? 1 : 0, 0, `<section class="fg-dir-card">${featureRows.join('')}</section>`);
-      }
+      if (featureRows.length) cards.splice(cards.length > 0 ? 1 : 0, 0, `<section class="fg-dir-card">${featureRows.join('')}</section>`);
       genGrid.classList.toggle('single', cards.length <= 1);
       genGrid.innerHTML = cards.join('');
     }
 
-    const byId = id => modal.querySelector('#fg_dir_'+id);
-    const featureButton = id => buttons.find(b => b.classList.contains('fg-dir-entry') && b.dataset.dirValue === id);
-    let opened = '', draftLayout = '', draftPhoto = '', lastGeneric = '', searchTop = null, lastFeature = '', dirThemeOpen = false;
+    const byId = id => modal.querySelector('#fg_dir_' + id);
+
     function renderDirGlobalRow2(v, summary) {
       const host = byId('global_hanger_row2');
       if (!host) return;
@@ -476,8 +562,8 @@
       const row2 = `<div class="fg-wd-hanger-row2">${activeChip}
         ${button('dir-wd-toggle-themes', '', `🎭 挑二游皮肤${dirThemeOpen ? ' ▴' : ' (20款) ▾'}`, `aria-pressed="${dirThemeOpen}"`)}
         ${button('dir-wd-random', '', '🎲 随机抽皮肤')}
-        ${activeKey !== 'base' ? button('dir-wd-redraw', activeKey, '🔄 重做当前衣架') : ''}
-        ${totalOv > 0 ? button('dir-wd-reset-follow', '', `🔗 全员恢复跟随全局 (${totalOv}人单独穿衣)`) : ''}</div>`;
+        ${activeKey !== 'base' ? button('dir-wd-redraw', activeKey, '🔄 下轮重做新款') : ''}
+        ${totalOv > 0 ? button('dir-wd-reset-follow', '', `🔗 全员恢复跟随全局 (${totalOv}人单独设过)`, 'class="fg-dir-primary"') : ''}</div>`;
       if (!dirThemeOpen) { host.innerHTML = row2; return; }
       const groupsHtml = WardrobeThemes.THEME_GROUPS.map(([gid, gt]) => `<div class="fg-wd-theme-grp"><b>${escapeHtml(gt)}</b><div class="fg-wd-theme-chips">${
         WardrobeThemes.BUILTIN_THEME_KEYS.filter(k => WardrobeThemes.THEME_RECIPES[k].group === gid).map(k =>
@@ -486,6 +572,85 @@
       const customBox = `<div class="fg-wd-theme-custom"><input type="text" maxlength="10" id="fg_dir_custom_theme_inp" data-dir-custom-theme="1" placeholder="✏️ 自定义2~10字主题（如 温泉浴巾、海盗船长）" aria-label="自定义服装主题">${button('dir-wd-custom', '', '定做此主题')}</div>`;
       host.innerHTML = `${row2}<div class="fg-wd-theme-drawer">${groupsHtml}${customBox}</div>`;
     }
+
+    function renderQuickCastList(summary) {
+      const host = byId('quickcast_body');
+      if (!host) return;
+      const all = Array.isArray(summary.quickRoles) ? summary.quickRoles : [];
+      if (!all.length) {
+        host.innerHTML = '<div class="fg-dir-note">当前聊天还没有识别到出场角色。发一段剧情后会自动出现在这里，也可以点下方按钮手动添加。</div>';
+        return;
+      }
+      const q = qcFilter.trim().toLowerCase();
+      const filtered = q ? all.filter(r => r.name.toLowerCase().includes(q) || (r.actorName || '').toLowerCase().includes(q)) : all;
+      const shown = (qcShowAll || q || filtered.length <= 6) ? filtered : filtered.slice(0, 6);
+      const filterBar = all.length > 6 ? `<div class="fg-dir-qc-bar"><input type="search" class="fg-dir-custom-input" data-dir-qc-filter="1" value="${escapeHtml(qcFilter)}" placeholder="筛角色名…">${filtered.length > 6 && !q ? button('dir-qc-more', '', qcShowAll ? '收起' : `展开其余 ${filtered.length - 6} 人`) : ''}</div>` : '';
+      const optsFor = ov => {
+        const base = [
+          ['follow', '🔗 跟随全局'],
+          ['original', '🛡️ 锁正常穿(免改)'],
+          ['lingerie_peek', '🎀 单独内衣走光'],
+          ['erotic', '🔥 单独真空擦边'],
+          ['direct_peek', '💋 单独真空直球'],
+        ];
+        if (ov && ov.startsWith('theme:')) base.push([ov, WardrobeThemes.getHangerLabel(ov)]);
+        base.push(['__open_crew__', '🎭 去衣柜挑专属皮肤…']);
+        return base.map(([k, lbl]) => `<option value="${escapeHtml(k)}"${ov === k ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('');
+      };
+      host.innerHTML = filterBar + shown.map(r => {
+        const badge = r.castStatus === 'canon' && r.actorName
+          ? `🌟 原作本人：${r.actorName}`
+          : r.actorName ? `🎭 借脸：${r.actorName}` : '📝 按小说描写画';
+        const thumbUrl = r.ctag && cfg.wardrobeShowThumbnails !== false && typeof getThumbUrl === 'function' ? getThumbUrl(r.ctag) : '';
+        const avHtml = thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="" loading="lazy">` : escapeHtml([...r.name][0] || '?');
+        return `<div class="fg-dir-qc-row">
+          <div class="fg-dir-qc-left">
+            <div class="fg-dir-qc-av">${avHtml}</div>
+            <div class="fg-dir-qc-meta">
+              <div class="fg-dir-qc-name">${escapeHtml(r.name)}${r.present ? '<span class="fg-dir-qc-here">在场</span>' : ''}</div>
+              <div class="fg-dir-qc-badge">${escapeHtml(badge)}</div>
+            </div>
+          </div>
+          <div class="fg-dir-qc-acts">
+            ${button('dir-qc-pick', escapeHtml(r.name), r.actorName ? '🎭 换脸' : '🎭 挑脸')}
+            <select class="fg-dir-qc-select" data-dir-qc-outfit="${escapeHtml(r.name)}" aria-label="${escapeHtml(r.name)}穿衣">${optsFor(r.outfitOverride || 'follow')}</select>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function renderEggCarriersBox(v, v23) {
+      const host = byId('egg_carriers_body');
+      if (!host) return;
+      const dis = (!v.writable || v.adapter !== 'dual-core') ? ' disabled' : '';
+      const M = v.eggCount || 1;
+      const mode = v23.eggAssignMode || 'unified';
+      if (mode === 'unified') {
+        host.innerHTML = `<div class="fg-dir-egg-grid">${EGG_CARRIER_CATALOG.map(c =>
+          button('v23-egg-unified', c.key, `${c.icon} ${c.label}`, `aria-pressed="${v23.eggUnifiedCarrier === c.key}" title="${escapeHtml(c.desc)}"${dis}`)
+        ).join('')}</div>`;
+      } else if (mode === 'rotate' || mode === 'pool_shuffle') {
+        const pool = v23.eggPoolCarriers;
+        const curSlots = D.resolveEggSlotCarriers(M, v23, cfg.directorEggRotIdx || 0);
+        const curText = curSlots.map((k, i) => {
+          const c = EGG_CARRIER_CATALOG.find(x => x.key === k);
+          return `${M > 1 ? `第${i + 1}张:` : ''}${c ? c.icon + c.label : k}`;
+        }).join(' · ');
+        host.innerHTML = `<div class="fg-dir-egg-grid">${EGG_CARRIER_CATALOG.map(c =>
+          button('v23-egg-pool', c.key, `${c.icon} ${c.label}`, `aria-pressed="${pool.includes(c.key)}" title="${escapeHtml(c.desc)}"${dis}`)
+        ).join('')}</div>
+        <div class="fg-dir-top fg-dir-divider"><span class="fg-dir-note">本次抽签：${escapeHtml(curText)}</span>${button('v23-egg-roll', '', '🎲 换一签', dis)}</div>`;
+      } else {
+        host.innerHTML = `<div class="fg-dir-egg-slots">${Array.from({ length: M }, (_, i) => {
+          const picked = v23.eggPerSlotCarriers[i] || '纯画作';
+          return `<div class="fg-dir-egg-slot-row"><b>🎁 彩蛋第 ${i + 1} 张</b>
+            <select class="fg-dir-qc-select" data-dir-egg-slot="${i}" aria-label="彩蛋第${i + 1}张载体"${dis}>
+              ${EGG_CARRIER_CATALOG.map(c => `<option value="${escapeHtml(c.key)}"${picked === c.key ? ' selected' : ''}>${c.icon} ${escapeHtml(c.label)} — ${escapeHtml(c.desc.slice(0, 14))}</option>`).join('')}
+            </select></div>`;
+        }).join('')}</div>`;
+      }
+    }
+
     async function applyDirGlobalTheme(themeKey) {
       const chatKey = Chatu8SnsStore.getCurrentChatKey();
       const st = await WardrobeCasting.loadChatStore(chatKey);
@@ -501,6 +666,7 @@
       sync(DirectorBridge.capture());
       flash('🎭 全局皮肤已切换为 ' + WardrobeThemes.getHangerLabel(themeKey));
     }
+
     async function runDirWardrobeAction(kind, value) {
       const chatKey = Chatu8SnsStore.getCurrentChatKey();
       if (kind === 'dir-wd-toggle-themes') { dirThemeOpen = !dirThemeOpen; sync(view); return; }
@@ -524,8 +690,7 @@
           flash('🎲 已随机抽取不重样皮肤：' + Object.entries(pm).map(([n, k]) => `${n}→${WardrobeThemes.getHangerLabel(k)}`).join('、'));
           return;
         }
-        const picked = WardrobeThemes.pickRandomThemeKey({ currentKey: st.globalHangerMode });
-        return applyDirGlobalTheme(picked);
+        return applyDirGlobalTheme(WardrobeThemes.pickRandomThemeKey({ currentKey: st.globalHangerMode }));
       }
       if (kind === 'dir-wd-redraw') {
         const res = await WardrobeCasting.redrawGlobalActiveHangers(chatKey);
@@ -537,86 +702,127 @@
         const res = await WardrobeCasting.resetAllOverridesToFollow(chatKey);
         WardrobeUI.syncStatusEntry();
         sync(DirectorBridge.capture());
-        flash(res?.count ? `🔗 已将 ${res.count} 名角色全部恢复跟随全局穿衣（已收集的衣架仍完整保留）` : '全员已处于跟随全局状态');
+        flash(res?.count ? `🔗 已将 ${res.count} 名角色全部恢复跟随全局穿衣` : '全员已处于跟随全局状态');
       }
     }
+
     function sync(next) {
-      const presetKey = [next.adapter,next.presetName,chatSessionEpoch].join(':');
+      const presetKey = [next.adapter, next.presetName, chatSessionEpoch].join(':');
       if (presetKey !== lastPresetKey) {
-        customCountOpenId = eggSetupOpenId = draftLayout = draftPhoto = '';
+        customCountOpenId = eggSetupOpenId = '';
         lastPresetKey = presetKey;
       }
       view = next;
       const { writable, connected, engine, mode, count, mix, gen, climax, eggMode } = view;
       const dual = view.adapter === 'dual-core', generic = connected && !dual, multi = engine === '多格';
-      const cap = capabilities(dual ? gen : 0), max = Math.ceil(count/2);
+      if (dual && engine && !engPreviewSticky) viewEngine = engine;
+      const engDiff = dual && viewEngine !== engine;
+      const cap = capabilities(dual ? gen : 0), max = Math.ceil((count || 7) / 2);
+      const v23 = D.normalizeV23Pref(cfg.directorV23);
       const wdSummary = WardrobeCasting.chatSummary();
-      const states = F.resolveFeatureState(view,cfg,{ ...wdSummary, materials:eggCfg.enabled });
+      if (wdSummary.present == null) hydrateQuickCastIfNeeded();
+      const states = F.resolveFeatureState(view, cfg, { ...wdSummary, materials: eggCfg.enabled });
       renderDirGlobalRow2(view, wdSummary);
+      renderQuickCastList(wdSummary);
+      renderEggCarriersBox(view, v23);
+
       for (const cb of pane.querySelectorAll('[data-dir-wd-cfg]')) cb.checked = cfg[cb.dataset.dirWdCfg] !== false;
-      const inPool = mode?.endsWith('_轮换') && mix?.[multi?'mCarriers':'sCarriers'].includes(multi?'m_folio':'folio');
-      const justText = (mode?.endsWith('_手札') || inPool) && view.bubble === '关';
-      const collapsed = cfg.directorQuickCollapsed;
-      const light = !writable?'off':view.schemaWarning || view.repairs || view.custom?.length?'warn':'ready';
-      for (const root of [quick,pane]) root.dataset.dirLight = light;
-      pane.classList.toggle('fg-dir-compact',prefs.compactHelp);
-      quick.hidden = !writable;
-      collapse.setAttribute('aria-controls',dual?'fg_dir_quick_bar':'fg_dir_gen_quick_bar');
-      collapse.setAttribute('aria-expanded',String(!collapsed));
-      collapse.setAttribute('aria-label',collapsed?'展开预设快捷卡':'收起预设快捷卡');
-      const show = {
-        expanded:!collapsed, dualExpanded:dual && !collapsed, genExpanded:generic && !collapsed,
-        genConnected:generic, dualConnected:dual, notDual:!dual, temporary:view.temporary,
-        intro:!prefs.dismissIntro, canUndo:view.canUndo, repair:dual && view.repairs,
-        climax:dual && climax != null, eggCount:dual && view.eggCount != null,
-        eggMode:dual && eggMode, eggOff:dual && view.egg === '关', folio:cap.folio,
-        folioLayout:dual && view.folioLayout, polaroidStyle:dual && view.polaroidStyle, wardrobe:cap.wardrobe,
-      };
-      const status = view.reason || view.schemaWarning || (dual ? (view.repairs ?
-        `发现 ${view.repairs} 条门控与当前模式不符，请查看预设检查与修复。` : view.custom.length ?
-        '检测到自定义轮换配方，已暂停数量联动。' : '可调整 · 下次生图生效') :
-        `${view.tierLabel} · 已识别 ${view.controls?.length} 项控件${view.author?' · '+view.author:''}`);
-      const text = {
-        ...directorStatusText(view), status, preset:view.presetName || '未选择预设',
-        profile:view.profileName?'档案 · '+view.profileName:'', people:[states.wardrobeMode.valueText,states.crew.valueText,'›'].filter(Boolean).join(' · '),
-        notice:[P.notice,!P.saved && P.storageWarning].filter(Boolean).join(' '), undo:'已改为'+(view.undoLabel || '当前设置'),
-        count:count || '', countTitle:multi?'漫画基准页数 · 1–30':'正片张数 · 1–30',
-        description:dual?F.mode(mode).short+' · '+F.mode(mode).desc:'点问号查看用途',
-        bubble:view.bubble === '开'?'已开启':'已关闭', egg:view.egg === '开'?'已开启':'已关闭',
-        interaction:'图鉴评论与手札翻页 · '+(cfg.enableSnsReplies === false?'已关':'已开')+' ›',
-        textHint:view.bubble === '关'?'关闭文字会影响对白、推文评论、手札内页和彩蛋互动。':
-          cfg.enableSnsReplies === false?'互动显示已关。请在设置开启推文评论和三页手札。':
-          DirectorDualCore.effectiveBubble(view) === '关'?'本张无字，全局文字仍开。':'控制对白、寄语、字幕和笔记。',
-        limit:`0–${max} 页，计入基准页数。${multi?'':'先记住页数，选多格才生效。'}`,
-        eggHint:`${view.egg === '关'?'已关闭，修改只记住下次的设置。':''}${cfg.directorEggAutoRotate && eggMode?'正在轮抽 · '+eggMode:''}${states.materials.effectText}`,
-        atlasEgg:'图鉴彩蛋素材 · '+(eggCfg.enabled?'已开启':'未开启'), materialAction:(eggCfg.enabled?'关闭':'开启')+'图鉴彩蛋素材',
-        draftLayout:'仅查看 · '+(draftLayout || view.folioLayout || '')+'，当前仍画'+(F.mode(mode)?.label || '原画面'),
-        folioAction:justText?'使用所选版式并开启画面文字':multi?'切到手札拼贴并开启文字':'改为单格手札并开启文字',
-        repairs:dual?`已启用 ${view.activeEntries} / ${view.totalEntries} 条。17 组互斥条目中，${view.repairs} 条开关需按当前模式调整，其他内容保持原样。`:'当前预设未提供双核门控。',
-      };
-      for (const f of F.catalog) {
-        const s = states[f.id];
-        text['new_'+f.id] = f.isNew && !prefs.seenNewFeatures.includes(f.id)?'新':'';
-        const related = view.controls?.find(c => (f.id === 'eggMode' && (c.isEggCount || c.isEgg)) ||
-          (f.id === 'wardrobeMode' && c.kind === 'wardrobe'));
-        const link = byId('related_'+f.id);
-        const key = related?.id || '';
-        if (link.dataset.related !== key) {
-          link.dataset.related = key;
-          link.innerHTML = related ? button('jump','control_'+key,'前往'+escapeHtml(related.label)) : '';
-        }
-        link.hidden = !related;
-        text['state_'+f.id] = [s.valueText,s.reason || s.effectText,'›'].filter(Boolean).join(' · ');
-        text['why_'+f.id] = [s.reason,s.effectText].filter(Boolean).join(' · ');
+      const customLingerieEl = pane.querySelector('#fg_dir_lingerie_custom');
+      if (customLingerieEl && topDoc.activeElement !== customLingerieEl) customLingerieEl.value = v23.lingerieCustomText || '';
+
+      // 切换单格/多格网格：仅展示当前引擎的模式，彻底告别 14 按钮糊满屏
+      const singleBox = byId('modes_single'), mangaBox = byId('modes_manga');
+      if (singleBox && mangaBox) {
+        singleBox.hidden = viewEngine !== '单格';
+        mangaBox.hidden = viewEngine !== '多格';
       }
+      for (const eb of pane.querySelectorAll('[data-dir-eng-btn]')) {
+        eb.setAttribute('aria-pressed', String(eb.dataset.dirEngBtn === viewEngine));
+      }
+
+      const collapsed = cfg.directorQuickCollapsed;
+      const light = !writable ? 'off' : view.schemaWarning || view.repairs || view.custom?.length ? 'warn' : 'ready';
+      for (const root of [quick, pane]) root.dataset.dirLight = light;
+      quick.hidden = !writable;
+      collapse.setAttribute('aria-controls', dual ? 'fg_dir_quick_bar' : 'fg_dir_gen_quick_bar');
+      collapse.setAttribute('aria-expanded', String(!collapsed));
+      collapse.setAttribute('aria-label', collapsed ? '展开预设快捷卡' : '收起预设快捷卡');
+
+      const gHanger = wdSummary.globalHangerMode || '';
+      const isGlobalTheme = gHanger.startsWith('theme:');
+      const isPeekMode = dual && !isGlobalTheme && ['内衣走光', '色气暴改', '直球走光'].includes(view.wardrobeMode);
+      const isLingerie = dual && !isGlobalTheme && view.wardrobeMode === '内衣走光';
+      const rotating = dual && mode?.endsWith('_轮换');
+      const polInPool = rotating && mix && ((multi ? mix.mCarriers.includes('m_polaroid') : mix.sCarriers.includes('polaroid')));
+      const folioInPool = rotating && mix && ((multi ? mix.mCarriers.includes('m_folio') : mix.sCarriers.includes('folio')));
+      const show = {
+        expanded: !collapsed, dualExpanded: dual && !collapsed, genExpanded: generic && !collapsed,
+        genConnected: generic, dualConnected: dual, notDual: !dual, temporary: view.temporary,
+        canUndo: view.canUndo, repair: dual && view.repairs, engPreviewDiff: engDiff,
+        sMixActive: dual && !multi && rotating && !!mix, mMixActive: dual && multi && rotating && !!mix,
+        polSubVisible: dual && !!view.polaroidStyle && (mode?.endsWith('_拍立得') || polInPool),
+        folioSubVisible: dual && !!view.folioLayout && (mode?.endsWith('_手札') || folioInPool),
+        climaxVisible: dual && multi && climax != null,
+        eggCount: dual && view.eggCount != null, eggMode: dual && !!eggMode,
+        wardrobe: cap.wardrobe,
+        wdGenderVisible: isPeekMode,
+        peekQuotaVisible: isPeekMode,
+        lingerieVisible: isLingerie,
+      };
+      const peekN = count || 7, peekK = D.resolvePeekQuotaCount(peekN, v23);
+      const peekPreview = peekK >= peekN
+        ? `💡 下次生图共 ${peekN} 张：全部 ${peekN} 张均优先采用走光窥视机位。`
+        : `💡 下次生图共 ${peekN} 张：AI 会挑最自然的 ${peekK} 张打散拍走光，其余 ${peekN - peekK} 张正常平视拍剧情${view.wardrobeMode === '直球走光' ? `（仅这 ${peekK} 张触发意外失守）` : ''}。`;
+      const flavorMeta = LINGERIE_FLAVORS.find(f => f.key === v23.lingerieFlavor) || LINGERIE_FLAVORS[0];
+      const assignMeta = EGG_ASSIGN_MODES.find(m => m.key === v23.eggAssignMode) || EGG_ASSIGN_MODES[0];
+
+      const status = view.reason || view.schemaWarning || (dual ? (view.repairs ?
+        `发现 ${view.repairs} 条门控开关与当前模式不符，请到「💾 方案与工具」一键修复。` : view.custom.length ?
+        '检测到自定义轮换配方，已暂停数量联动。' : '已连接 · 调整后下次生图立即生效') :
+        `${view.tierLabel} · 已识别 ${view.controls?.length} 项控件${view.author ? ' · ' + view.author : ''}`);
+      const qRoles = wdSummary.quickRoles || [];
+      const boundCnt = qRoles.filter(r => r.actorName).length;
+      const text = {
+        ...directorStatusText(view), status, preset: view.presetName || '未选择预设',
+        profile: view.profileName ? '· ' + view.profileName : '',
+        notice: [P.notice, !P.saved && P.storageWarning].filter(Boolean).join(' '),
+        undo: '↩ 撤销 · ' + (view.undoLabel || '上次修改'),
+        chipVisual: dual ? `🎬 ${F.mode(mode)?.short || mode} ${count}${multi ? '页' : '张'}` : '🎬 画面设置',
+        chipText: dual ? `💬 文字：${view.bubble}` : '💬 文字',
+        chipWardrobe: `👗 ${states.wardrobeMode.valueText || '正常穿'}${isPeekMode ? `(${peekK}/${peekN}张)` : ''}`,
+        state_wardrobeMode: [states.wardrobeMode.valueText, states.wardrobeMode.effectText].filter(Boolean).join(' · '),
+        state_eggMode: [states.eggMode.valueText, states.eggMode.effectText].filter(Boolean).join(' · '),
+        state_materials: [states.materials.valueText, states.materials.effectText].filter(Boolean).join(' · '),
+        chipRoles: `🎭 本场角色：${qRoles.length}人${boundCnt ? `(${boundCnt}已配脸)` : ''}`,
+        chipEgg: `🎁 ${F.eggCarrierSummary(view, v23, cfg.directorEggRotIdx || 0)}`,
+        count: count || '', countTitle: multi ? '漫画基准页数 · 1–30' : '正片张数 · 1–30',
+        engPreviewTip: engDiff ? `👀 正在预览「${viewEngine}」画面（当前仍为 ${F.mode(mode)?.short || mode}），点下方任一模式生效，防误触` : '',
+        engConfirmBtn: `确认切到${viewEngine}·自选轮换`,
+        description: dual ? F.mode(mode).short + ' · ' + F.mode(mode).desc : '点问号查看用途',
+        bubble: view.bubble === '开' ? '开启文字 / 气泡' : '纯画面不写字',
+        egg: view.egg === '开' ? '已开启' : '已关闭',
+        interaction: '图鉴评论与手札翻页显示 · ' + (cfg.enableSnsReplies === false ? '已关' : '已开') + ' ›',
+        textHint: view.bubble === '关' ? '关闭文字后画面不画对白、字幕、评论和手札翻页。' :
+          cfg.enableSnsReplies === false ? '互动显示已关。请在设置开启推文评论和三页手札。' :
+          D.effectiveBubble(view) === '关' ? '拍立得纯净无字已静默文字，其他画面文字仍开。' : '控制对白气泡、字幕、手写字、评论楼与翻页笔记。',
+        limit: `0–${max} 页（计入基准总页数，最多为总页数的一半）。`,
+        peekCountVal: `${peekK} / ${peekN} 张`,
+        peekPreview,
+        lingerieDesc: flavorMeta.desc + (v23.lingerieCustomText ? ` 当前自定义：「${v23.lingerieCustomText}」` : ''),
+        qcCount: `${qRoles.length} 人`,
+        eggAssignDesc: assignMeta.desc,
+        eggHint: view.egg === '关' ? '当前彩蛋开关已关闭，修改载体与张数会先记住，开启彩蛋后立即生效。' : (view.bubble === '关' ? '提示：当前画面文字已关，推文评论与翻页手札会以纯净无字版输出。' : ''),
+        atlasEgg: '图鉴彩蛋素材 · ' + (eggCfg.enabled ? '已开启' : '未开启'),
+        materialAction: (eggCfg.enabled ? '关闭' : '开启') + '图鉴彩蛋素材',
+        repairs: dual ? `当前激活 ${view.activeEntries} / ${view.totalEntries} 条规则。${view.repairs ? `有 ${view.repairs} 条内部开关需要归位。` : '17 组互斥开关全部正常。'}` : '当前预设非双核结构，无需门控修复。',
+      };
       if (mix) {
-        const preview = buildMixVariablesAndPreview(count,mix,gen);
-        for (const s of ['s','m']) {
+        const preview = buildMixVariablesAndPreview(count, mix, gen);
+        for (const s of ['s', 'm']) {
           const custom = view.custom.includes(s);
-          show[s+'Mix'] = true;
-          show[s+'Pool'] = show[s+'Ratio'] = !custom;
-          text[s+'Preview'] = custom?'自定义配方已保护。恢复默认只替换本组配额和名单。':mixSummary(preview,s);
-          text[s+'RatioHint'] = !mix[s+'Base'] || !mix[s+'Carriers'].length?'两类都选时才使用比例。':'';
+          show[s + 'Pool'] = show[s + 'Ratio'] = !custom;
+          text[s + 'Preview'] = custom ? '自定义配方已保护，点「恢复默认 4:3」可重置。' : mixSummary(preview, s);
+          text[s + 'RatioHint'] = !mix[s + 'Base'] || !mix[s + 'Carriers'].length ? '普通和特殊两类都选时才会按比例分配。' : '';
         }
       }
       for (const el of capNodes) el.hidden = !cap[el.dataset.dirCap];
@@ -635,47 +841,53 @@
         const value = String(view[k] ?? '');
         if (input.value !== value) input.value = value;
       }
-      const gHanger = wdSummary.globalHangerMode || '';
-      const activePresetWardrobe = gHanger.startsWith('theme:') && gHanger !== 'theme:swimsuit' ? '' : (gHanger === 'theme:swimsuit' ? '泳装' : view.wardrobeMode);
-      const pressed = { bubble:view.bubble === '开', egg:view.egg === '开', polaroid:draftPhoto || view.polaroidStyle,
-        wardrobeMode:activePresetWardrobe, wardrobeGender:wdSummary.globalWardrobeGender || view.wardrobeGender, folioLayout:draftLayout || view.folioLayout,
-        eggMode:cfg.directorEggAutoRotate?'自动轮抽':eggMode, count:String(count), compact:prefs.compactHelp, materials:eggCfg.enabled };
+      const activePresetWardrobe = isGlobalTheme && gHanger !== 'theme:swimsuit' ? '' : (gHanger === 'theme:swimsuit' ? '泳装' : view.wardrobeMode);
+      const pressed = {
+        bubble: view.bubble === '开', egg: view.egg === '开',
+        'polaroid-now': view.polaroidStyle, 'folio-now': view.folioLayout,
+        wardrobeMode: activePresetWardrobe, wardrobeGender: wdSummary.globalWardrobeGender || view.wardrobeGender,
+        count: String(count), materials: eggCfg.enabled,
+        'v23-peek-preset': v23.peekQuotaMode,
+        'v23-lingerie-flavor': v23.lingerieFlavor,
+        'v23-egg-assign': v23.eggAssignMode,
+        'dir-story-mode': wdSummary.storyMode || 'fanwork',
+      };
       for (const b of buttons) {
         const d = b.dataset, kind = d.dirAction, s = d.dirScope, k = d.dirNumber;
         if (d.dirQuick != null) {
           const m = F.mode(prefs.quickModes[Number(d.dirQuick)]);
           d.dirValue = m.key;
-          b.setAttribute('aria-label',m.short);
+          b.setAttribute('aria-label', m.short);
           if (b.textContent !== m.label) b.textContent = m.label;
         }
         const value = d.dirValue;
         let selected, disabled = !dual || !writable;
         if (kind === 'mode' || kind === 'engine') {
           const key = d.dirMode || value;
-          const state = states['mode_'+key];
+          const state = states['mode_' + key];
           selected = !!state?.active;
           disabled = !state?.writable;
-          if (disabled) b.setAttribute('aria-description',view.reason || '当前预设不支持此画面，可点问号查看说明');
-          else b.removeAttribute('aria-description');
-        } else if (Object.hasOwn(pressed,kind)) {
-          selected = typeof pressed[kind] === 'boolean'?pressed[kind]:pressed[kind] === value;
-          if (kind === 'compact' || kind === 'materials') disabled = false;
+        } else if (Object.hasOwn(pressed, kind)) {
+          selected = typeof pressed[kind] === 'boolean' ? pressed[kind] : pressed[kind] === value;
+          if (kind === 'materials' || kind === 'dir-story-mode') disabled = false;
         } else if (kind === 'step') {
-          const lo = k === 'climax'?0:1, hi = k === 'count'?30:k === 'climax'?max:5;
-          disabled ||= view[k] == null || (Number(value)<0?view[k]<=lo:view[k]>=hi);
+          const lo = k === 'climax' ? 0 : 1, hi = k === 'count' ? 30 : k === 'climax' ? max : 5;
+          disabled ||= view[k] == null || (Number(value) < 0 ? view[k] <= lo : view[k] >= hi);
+        } else if (kind === 'v23-peek-step') {
+          disabled ||= Number(value) < 0 ? peekK <= 1 : peekK >= peekN;
         } else if (kind === 'mix' && mix) {
           disabled ||= view.custom.includes(s) && value !== 'reset';
-          if (value === 'base') selected = mix[s+'Base'];
+          if (value === 'base') selected = mix[s + 'Base'];
           else if (value.includes(':')) {
-            selected = mix[s+'Ratio'] === value;
-            disabled ||= !mix[s+'Base'] || !mix[s+'Carriers'].length;
-          } else if (!['all','reset','plain','carriers'].includes(value)) selected = mix[s+'Carriers'].includes(value === 'tweet_dual'?'tweet':value);
+            selected = mix[s + 'Ratio'] === value;
+            disabled ||= !mix[s + 'Base'] || !mix[s + 'Carriers'].length;
+          } else if (!['all', 'reset', 'plain', 'carriers'].includes(value)) selected = mix[s + 'Carriers'].includes(value === 'tweet_dual' ? 'tweet' : value);
         } else if (kind === 'profiles') disabled = value === 'save' && !connected;
-        else if (!['combo','save-layout','save-photo','repair','mode-mix'].includes(kind)) continue;
+        else if (!['repair'].includes(kind)) continue;
         if (b.disabled !== disabled) b.disabled = disabled;
-        if (selected !== undefined && b.getAttribute('aria-pressed') !== String(selected)) b.setAttribute('aria-pressed',String(selected));
+        if (selected !== undefined && b.getAttribute('aria-pressed') !== String(selected)) b.setAttribute('aria-pressed', String(selected));
       }
-      const genKey = generic ? JSON.stringify([view.controls,writable,customCountOpenId,eggSetupOpenId]) : '';
+      const genKey = generic ? JSON.stringify([view.controls, writable, customCountOpenId, eggSetupOpenId]) : '';
       if (genKey !== lastGeneric) {
         lastGeneric = genKey;
         if (generic) { renderGenericQuickBar(view); renderGenericPane(view); }
@@ -683,22 +895,18 @@
       }
       const up = P.upgrade(view), banner = byId('upgrade');
       banner.hidden = !up;
-      if (up) banner.innerHTML = (up.factory?'新预设仍为出厂设置。'+button('use-profile',up.profile.id,'套用'+escapeHtml(up.profile.name)):
-        '发现新预设，可比较常用方案。'+button('profiles','switch','查看差异'))+button('later',up.fingerprint,'暂不');
-    }
-    function mixSummary(preview,s) {
-      const {plainCount,carrierCount} = preview[s], unit = s === 's'?' 张':' 页';
-      const catalog = s === 's'?SINGLE_MIX_CATALOG:MANGA_MIX_CATALOG;
-      const names = catalog.filter(c => view.mix[s+'Carriers'].includes(c.id)).map(c => c.short);
-      return '普通'+(s === 's'?'插画':'漫画')+' '+plainCount+unit+'，特殊画面 '+carrierCount+unit+
-        (names.length?'，在'+names.join('、')+'间轮换。':'');
+      if (up) banner.innerHTML = (up.factory ? '新预设仍为出厂设置。' + button('use-profile', up.profile.id, '套用' + escapeHtml(up.profile.name)) :
+        '发现新预设，可比较常用方案。' + button('profiles', 'switch', '查看差异')) + button('later', up.fingerprint, '暂不');
     }
 
-    function refresh() {
-      flushPendingStep();
-      hideFeedback();
-      sync(DirectorBridge.capture());
+    function mixSummary(preview, s) {
+      const { plainCount, carrierCount } = preview[s], unit = s === 's' ? ' 张' : ' 页';
+      const catalog = s === 's' ? SINGLE_MIX_CATALOG : MANGA_MIX_CATALOG;
+      const names = catalog.filter(c => view.mix[s + 'Carriers'].includes(c.id)).map(c => c.short);
+      return '普通' + (s === 's' ? '插画' : '漫画') + ' ' + plainCount + unit + '，特殊画面 ' + carrierCount + unit +
+        (names.length ? '（在 ' + names.join('、') + ' 间穿插）' : '');
     }
+    function refresh() { flushPendingStep(); hideFeedback(); sync(DirectorBridge.capture()); }
     function apply(action) {
       if (!view) return;
       if (pendingStep) flushPendingStep();
@@ -711,11 +919,7 @@
       sync(result.view);
       const limited = result.ok && result.view.engine === '多格' && result.view.climax < previous.climax &&
         (action.kind === 'mode' || action.kind === 'count');
-      if (result.ok && action.kind !== 'ctrl-undo') {
-        lastFeature = ({ polaroid:'polaroidStyle', folioLayout:'folioLayout', eggCount:'eggMode',
-          eggMode:'eggMode', materials:'materials', mix:'mix', climax:'climax', repair:'repair', wardrobeGender:'wardrobeMode', wardrobeMode:'wardrobeMode' })[action.kind] || '';
-      }
-      flash(limited ? result.message+'，整页特写已调至 '+result.view.climax+' 页' : result.message, !result.ok);
+      flash(limited ? result.message + '，整页特写已调至 ' + result.view.climax + ' 页' : result.message, !result.ok);
       return result;
     }
     function commitNumber(input) {
@@ -723,125 +927,78 @@
       if (pendingStep && pendingStep.kind !== kind && flushPendingStep()?.ok === false) return;
       clearPendingStep();
       const value = Number(input.value);
-      if (!input.value.trim() || !Number.isInteger(value)) {
-        sync(view);
-        flash('请输入整数。', true);
-      } else if (value !== view[kind]) apply({ kind, value });
+      if (!input.value.trim() || !Number.isInteger(value)) { sync(view); flash('请输入整数。', true); }
+      else if (value !== view[kind]) apply({ kind, value });
     }
     function findCustomInput(ctrlId) {
       return [...genGrid.querySelectorAll('[data-dir-custom-input]')].find(el => el.dataset.dirCustomInput === ctrlId);
     }
     function commitCustomCount(ctrlId) {
       const inp = findCustomInput(ctrlId);
-      if (!inp) return;
-      apply({ kind: 'ctrl-count', id: ctrlId, value: inp.value });
+      if (inp) apply({ kind: 'ctrl-count', id: ctrlId, value: inp.value });
     }
 
-    const focus = el => {
-      el?.scrollIntoView?.({block:'nearest'});
-      el?.focus?.({preventScroll:true});
-    };
-    function reveal(id, toggle = false) {
-      const old = opened;
-      opened = toggle && old === id ? '' : id;
-      if (old !== opened) draftLayout = draftPhoto = '';
-      for (const f of F.catalog) {
-        const open = f.id === opened;
-        pane.querySelector('#fg_detail_'+f.id).hidden = !open;
-        featureButton(f.id).setAttribute('aria-expanded',String(open));
-      }
-      if (opened) lastFeature = opened;
-      if (F.catalog.some(f=>f.id === opened && f.isNew) && !prefs.seenNewFeatures.includes(opened)) {
-        prefs.seenNewFeatures = [...prefs.seenNewFeatures,opened].slice(-64);
-        P.persist();
-      }
-      sync(view);
-      focus(featureButton(opened || old));
-    }
-    const query = byId('query'), results = byId('hits'), search = byId('search');
-    const scroller = modal.querySelector('.fg-body') || pane;
+    const query = byId('query'), results = byId('hits'), clearQBtn = byId('clear_q');
     function find() {
-      results.innerHTML = F.search(query.value,view).map(f=>button('jump',f.id,escapeHtml(f.label))).join('') ||
-        (query.value.trim()?'未找到功能，试试手札、衣柜或撤销。':'');
+      const q = query.value.trim();
+      if (clearQBtn) clearQBtn.hidden = !q;
+      results.innerHTML = F.search(q, view).map(f => button('jump', f.id, escapeHtml(f.label))).join('') ||
+        (q ? '<span class="fg-dir-note">没找到相关项，试试 走光张数、短裙、挑脸、彩蛋拍立得 或 恢复全局。</span>' : '');
     }
     function clearSearch() {
       query.value = '';
       results.innerHTML = '';
-      search.hidden = true;
-      if (searchTop != null) scroller.scrollTop = searchTop;
-      searchTop = null;
-      buttons.find(b=>b.dataset.dirAction === 'find')?.focus({preventScroll:true});
+      if (clearQBtn) clearQBtn.hidden = true;
     }
-    query.addEventListener('input',e => {
-      if (e.isComposing) return;
-      find();
-      if (!query.value && searchTop != null) scroller.scrollTop = searchTop;
-    });
-    query.addEventListener('compositionend',find);
+    query.addEventListener('input', e => { if (!e.isComposing) find(); });
+    query.addEventListener('compositionend', find);
+
     function jump(id) {
       if (help.open) closeHelp();
       if (activeTab !== 'director') modal.querySelector('.fg-tab[data-tab="director"]')?.click();
-      const key = F.catalog.find(f=>f.helpKey === id)?.id ||
-        ({ ctrl_wardrobe_gender:'wardrobeMode', ctrl_egg_count:'eggMode', mix_ratio:'mix', dock_tab:'profiles',
-          engine_single:'mode_单格_纯插图', engine_manga:'mode_多格_纯漫画' })[id] || id.replace(/^ctrl_/,'');
-      if (featureButton(key)) return reveal(key);
-      if (key.startsWith('control_')) {
-        const id = key.slice(8);
-        return focus([...genGrid.querySelectorAll('[data-dir-ctrl]')].find(b=>b.dataset.dirCtrl === id));
+      const cardMeta = F.FEATURE_CARDS.find(f => f.id === id || f.helpKey === id) ||
+        F.search(id, view)[0];
+      if (id.startsWith('mode_')) {
+        const m = F.mode(id.slice(5));
+        if (m) { viewEngine = m.engine; switchWorkspace('visual'); sync(view); return flashCard('card_visual_mode'); }
       }
-      if (key === 'undo' && !view.canUndo) { flash('当前没有可撤销的操作'); return; }
-      const kind = key === 'undo'?'ctrl-undo':key;
-      if (view.controls && ['count','egg'].includes(key)) {
-        const c = view.controls.find(c=>key === 'count'?c.kind === 'count' && !c.isEggCount:c.isEgg);
-        if (c) return jump('control_'+c.id);
+      if (id.startsWith('control_')) {
+        switchWorkspace('visual');
+        return flashCard('dir_gen_grid');
       }
-      const item = buttons.find(b=>pane.contains(b) && (b.dataset.dirMode === key.slice(5) || b.dataset.dirAction === kind));
-      focus(item?.disabled ? buttons.find(b=>b.dataset.dirValue === key && b.dataset.dirAction === 'help') : item);
+      if (id === 'undo') {
+        if (!view?.canUndo) return flash('当前没有可撤销的操作');
+        return apply({ kind: 'ctrl-undo' });
+      }
+      const ws = cardMeta?.workspace || ({ count: 'visual', bubble: 'visual', egg: 'egg', profiles: 'tools', dock_tab: 'tools' }[id] || 'visual');
+      const cardId = cardMeta?.cardId || ({ count: 'card_visual_count', bubble: 'card_visual_count', egg: 'card_egg_main', profiles: 'card_tools_profiles' }[id] || 'card_visual_mode');
+      switchWorkspace(ws);
+      sync(view);
+      flashCard(cardId);
     }
+
     function finish(result, message) {
-      if (result.ok) {
-        draftPhoto = draftLayout = '';
-        if (help.open) closeHelp();
-      }
+      if (result.ok && help.open) closeHelp();
       sync(result.view);
-      flash(result.ok && result.saved !== false && message || result.message,!result.ok || result.saved === false);
+      flash(result.ok && result.saved !== false && message || result.message, !result.ok || result.saved === false);
       if (!result.ok && help.open) profileError(result.message);
     }
-    function combo(value) {
-      const multi = view.engine === '多格';
-      const patch = {};
-      if (value === 'folio') {
-        if (view.folioLayout) patch.folioLayout = draftLayout || view.folioLayout;
-        const mixed = view.mode.endsWith('_轮换') && view.mix?.[multi?'mCarriers':'sCarriers'].includes(multi?'m_folio':'folio');
-        if (!(mixed && view.bubble === '关')) patch.mode = view.engine+'_手札';
-        patch.bubble = '开';
-      } else if (value === 'polaroid') {
-        if (view.polaroidCustom) { flash('自定义款式已保护，请先确认只保存款式。',true); return; }
-        patch.mode = '单格_拍立得';
-        patch.polaroidStyle = draftPhoto || view.polaroidStyle;
-      } else if (value === 'manga') patch.mode = '多格_纯漫画';
-      else if (value === 'egg') patch.egg = '开';
-      const label = [patch.mode && F.mode(patch.mode).short,patch.folioLayout,patch.polaroidStyle,
-        patch.bubble && '画面文字开',patch.egg && '末尾彩蛋开'].filter(Boolean).join(' · ');
-      lastFeature = opened;
-      finish(DirectorBridge.applyCombo(view,patch,label));
-    }
-    function mixAction(scope,value) {
+    function mixAction(scope, value) {
       if (value === 'reset' && view.custom.includes(scope) &&
           !topWin.confirm('恢复默认将替换本组的自定义配额和名单，是否继续？')) return;
-      apply({kind:'mix',scope,value});
+      apply({ kind: 'mix', scope, value });
     }
     const profileError = msg => {
       const el = byId('profile_error');
       if (help.open && el) el.textContent = msg;
-      else flash(msg,true);
+      else flash(msg, true);
     };
     const profileSummary = p => {
       const a = p.payload;
-      if (a.controls) return a.controls.map(c=>[c.label || c.variable || c.stable || '选择',c.value].join(' ')).join(' · ');
-      return [F.mode(a.mode)?.short, a.count && a.count+(a.engine === '单格'?' 张':' 页'), a.bubble && '文字'+a.bubble,
-        a.egg && '彩蛋'+a.egg, WARDROBE_MODE_TIERS.find(t=>t.key === a.wardrobeMode)?.label,
-        a.wardrobeMode !== '泳装' && WARDROBE_GENDER_TIERS.find(t=>t.key === a.wardrobeGender)?.label].filter(Boolean).join(' · ');
+      if (a.controls) return a.controls.map(c => [c.label || c.variable || c.stable || '选择', c.value].join(' ')).join(' · ');
+      return [F.mode(a.mode)?.short, a.count && a.count + (a.engine === '单格' ? ' 张' : ' 页'), a.bubble && '文字' + a.bubble,
+        a.egg && '彩蛋' + a.egg, WARDROBE_MODE_TIERS.find(t => t.key === a.wardrobeMode)?.label,
+        a.wardrobeMode !== '泳装' && WARDROBE_GENDER_TIERS.find(t => t.key === a.wardrobeGender)?.label].filter(Boolean).join(' · ');
     };
     let profileCard = '', previewView = null;
     const included = new Set();
@@ -849,237 +1006,164 @@
       if (!opener) opener = source;
       profileCard = P.cardKey();
       const binding = cfg.directorCardProfileMap[profileCard];
-      const titles = {switch:'换方案',save:'保存当前',manage:'管理方案',bind:'绑定角色卡',share:'分享与导入',
-        rename:'改名',copy:'另存副本',imported:'已存为新方案',export:'复制分享码'};
-      const a = (act,label,id='',attrs='')=>button('profile-'+act,id,label,attrs);
+      const titles = { switch: '换方案', save: '保存当前', manage: '管理方案', bind: '绑定角色卡', share: '分享与导入',
+        rename: '改名', copy: '另存副本', imported: '已存为新方案', export: '复制分享码' };
+      const a = (act, label, id = '', attrs = '') => button('profile-' + act, id, label, attrs);
       const p = P.get(id), local = '保存在本机当前酒馆地址。清理站点数据前请复制分享码备份。';
       let body = '', submit = '';
       previewView = DirectorBridge.capture();
-      if (['save','copy','rename'].includes(page)) {
+      if (['save', 'copy', 'rename'].includes(page)) {
         body = `<p>${local}</p><label>方案名（1–20 个可见字符）<input id="fg_dir_name" class="fg-dir-custom-input" autocomplete="off"></label>`;
-        submit = a('write',titles[page],id,`class="fg-dir-primary" data-dir-page="${page}"`);
+        submit = a('write', titles[page], id, `class="fg-dir-primary" data-dir-page="${page}"`);
         if (page === 'save') {
-          const v = previewView;
           included.clear();
-          body += '<p>保存可安全重建的选项，包括关闭的彩蛋和未使用的轮换。人物、衣柜与聊天不随方案保存。</p>'+
-            '<p>可选本机偏好，选中后套用时会影响所有聊天。分享码始终排除这些偏好。</p><div class="fg-dir-tools">'+
-            Object.entries(P.localValues()).map(([k,v])=>a('pref',P.localSummary({localPrefs:{[k]:v}}),k,'aria-pressed="false"')).join('')+'</div>';
-          if (v.custom?.length || v.polaroidCustom) body += '<p>不包含作者自定义配方。</p>';
-          if (v.controls && v.controls.length > P.optionsOf(v).controls.length) body += '<p>文字策略、未定义开关和有歧义的选项会保留原值。</p>';
+          body += '<p>可选附带本机偏好（分享码始终排除这些偏好）：</p><div class="fg-dir-tools">' +
+            Object.entries(P.localValues()).map(([k, v]) => a('pref', P.localSummary({ localPrefs: { [k]: v } }), k, 'aria-pressed="false"')).join('') + '</div>';
         }
       } else if (page === 'export') {
-        body = `<p>只含方案名、适配器和画面选项。</p><textarea aria-label="分享码" id="fg_dir_code" readonly></textarea>${a('clipboard','复制分享码')}`;
+        body = `<p>只含方案名、适配器和画面选项。</p><textarea aria-label="分享码" id="fg_dir_code" readonly></textarea>${a('clipboard', '复制分享码')}`;
       } else if (page === 'imported') {
-        body = `<p>${escapeHtml(p.name+' · '+profileSummary(p))}</p>${button('use-profile',id,'立即使用')}`;
+        body = `<p>${escapeHtml(p.name + ' · ' + profileSummary(p))}</p>${button('use-profile', id, '立即使用')}`;
       } else {
-        if (page === 'switch') body += '<p>套用会改变当前智绘姬预设，同用该预设的聊天也会受影响。未列出的设置保持原样。</p>';
-        if (page === 'manage') body += '<p>'+local+'</p>';
-        if (page === 'share') body += `<textarea id="fg_dir_code" aria-label="粘贴分享码" placeholder="粘贴分享码" maxlength="32769"></textarea>
-          ${a('inspect','查看内容')}<div id="fg_dir_import"></div>`;
-        if (page === 'bind') body += (profileCard?`<p>${escapeHtml(profileCard)} · ${escapeHtml(P.get(binding)?.name || '未绑定')}</p>`:'<p>角色卡或群聊标识不明确，暂不能绑定。</p>')+
-          '<p>打开这张卡时自动使用指定方案，将改变当前智绘姬预设。离开时只恢复未被手调的配置。</p>'+(binding?a('unbind','取消绑定'):'');
+        if (page === 'switch') body += '<p>套用会改变当前智绘姬预设，未列出的设置保持原样。</p>';
+        if (page === 'manage') body += '<p>' + local + '</p>';
+        if (page === 'share') body += `<textarea id="fg_dir_code" aria-label="粘贴分享码" placeholder="粘贴分享码" maxlength="32769"></textarea>${a('inspect', '查看内容')}<div id="fg_dir_import"></div>`;
+        if (page === 'bind') body += (profileCard ? `<p>${escapeHtml(profileCard)} · ${escapeHtml(P.get(binding)?.name || '未绑定')}</p>` : '<p>角色卡或群聊标识不明确，暂不能绑定。</p>') +
+          '<p>打开这张卡时自动使用指定方案。</p>' + (binding ? a('unbind', '取消绑定') : '');
         for (const item of P.list()) {
           const key = item.id, builtin = key.startsWith('builtin_');
           if (page === 'bind' && key === 'builtin_spicy') continue;
           let actions = '';
           if (page === 'switch') {
-            const c = P.compatibility(item,previewView);
-            const info = c.ok ? (c.message || c.level)+' · '+(c.differences.join('、') || '已一致') : c.message;
-            actions = '<p>'+escapeHtml(info)+'</p>'+button('use-profile',key,'使用'+escapeHtml(item.name),c.ok?'':'disabled');
-          } else if (page === 'bind') actions = a('bind','绑定此方案',key,profileCard?'':'disabled');
-          else if (page === 'share') actions = a('export','导出分享码',key);
+            const c = P.compatibility(item, previewView);
+            actions = '<p>' + escapeHtml(c.ok ? (c.message || c.level) + ' · ' + (c.differences.join('、') || '已一致') : c.message) + '</p>' + button('use-profile', key, '使用' + escapeHtml(item.name), c.ok ? '' : 'disabled');
+          } else if (page === 'bind') actions = a('bind', '绑定此方案', key, profileCard ? '' : 'disabled');
+          else if (page === 'share') actions = a('export', '导出分享码', key);
           else {
             const recommended = cfg.directorDefaultProfileId === key;
-            actions = a('copy','另存副本',key)+a('recommend',recommended?'取消升级推荐':'设为升级推荐',key);
-            if (!builtin) actions += a('rename','改名',key)+a('update','用当前设置更新此方案',key)+a('delete','删除',key);
+            actions = a('copy', '另存副本', key) + a('recommend', recommended ? '取消升级推荐' : '设为升级推荐', key);
+            if (!builtin) actions += a('rename', '改名', key) + a('update', '用当前设置更新', key) + a('delete', '删除', key);
           }
-          body += `<section class="fg-dir-card"><h3>${escapeHtml(item.name)} · ${builtin?'内置只读':'我的方案'}</h3>
-            <p>${escapeHtml(profileSummary(item))}</p>
-            ${item.localPrefs && page !== 'share'?'<p>本机所有聊天 · '+escapeHtml(P.localSummary(item))+'</p>':''}
-            <div class="fg-dir-tools">${actions}</div></section>`;
+          body += `<section class="fg-dir-card"><h3>${escapeHtml(item.name)} · ${builtin ? '内置只读' : '我的方案'}</h3>
+            <p>${escapeHtml(profileSummary(item))}</p><div class="fg-dir-tools">${actions}</div></section>`;
         }
       }
       help.innerHTML = `<section class="fg-dir-dialog"><header class="fg-dir-top"><h2 id="fg_director_help_title">${titles[page]}</h2>
-        ${button('close-help','','关闭')}</header><div class="fg-dir-scroll fg-dir-side">${body}</div>
-        <footer class="fg-dir-top"><span role="status" id="fg_dir_profile_error"></span>${button('close-help','','取消')}${submit}</footer></section>`;
+        ${button('close-help', '', '关闭')}</header><div class="fg-dir-scroll fg-dir-side">${body}</div>
+        <footer class="fg-dir-top"><span role="status" id="fg_dir_profile_error"></span>${button('close-help', '', '取消')}${submit}</footer></section>`;
       if (!help.open) {
         if (help.showModal) help.showModal();
-        else help.setAttribute('open','');
-        OverlayStack.push('director-help',closeHelp,()=>help.open || help.getAttribute('open') !== null);
+        else help.setAttribute('open', '');
+        OverlayStack.push('director-help', closeHelp, () => help.open || help.getAttribute('open') !== null);
       }
       if (page === 'export') byId('code').value = P.exportCode(p);
       if (page === 'rename') byId('name').value = p.name;
       if (!P.saved) profileError(P.storageWarning);
       (byId('name') || byId('code') || help.querySelector('button'))?.focus?.();
     }
-    function profileAction(kind,id,b) {
+    function profileAction(kind, id, b) {
       const item = P.get(id);
-      if (kind === 'profiles') return profileSheet(id,b);
+      if (kind === 'profiles') return profileSheet(id, b);
       if (kind === 'later') { P.dismiss(id); sync(view); return; }
       if (kind === 'use-profile') {
         const v = help.open ? previewView : view;
         if (v?.writable && !DirectorBridge.isCurrent(v)) {
-          if (help.open) profileSheet('switch',b);
-          else refresh();
+          if (help.open) profileSheet('switch', b); else refresh();
           return profileError('设置已改变，已刷新差异，请重新选择。');
         }
-        const check = P.compatibility(item,v);
+        const check = P.compatibility(item, v);
         if (!check.ok) return profileError(check.message);
         const warns = [];
-        if (item.localPrefs) warns.push('将改变所有聊天共用的本机偏好。'+P.localSummary(item)+'。');
+        if (item.localPrefs) warns.push('将改变所有聊天共用的本机偏好。' + P.localSummary(item) + '。');
         const warnSpicy = id === 'builtin_spicy' && !prefs.seenNewFeatures.includes(id);
         if (warnSpicy) warns.push('福利换装仅改女角，使用真空擦边走光，受原作服装保护限制。');
-        if (check.skipped.length) warns.push(check.message+'。只应用支持的项目。');
-        if (warns.length && !topWin.confirm(warns.join('\n')+'确认套用？')) return;
-        const result = DirectorBridge.applyProfile(item,{view:v,allowPartial:true});
+        if (check.skipped.length) warns.push(check.message + '。只应用支持的项目。');
+        if (warns.length && !topWin.confirm(warns.join('\n') + '确认套用？')) return;
+        const result = DirectorBridge.applyProfile(item, { view: v, allowPartial: true });
         if (result.ok && warnSpicy) {
-          prefs.seenNewFeatures = [...prefs.seenNewFeatures,id].slice(-64);
+          prefs.seenNewFeatures = [...prefs.seenNewFeatures, id].slice(-64);
           P.persist();
         }
         if (result.ok && P.upgrade(v)?.profile.id === id) P.dismiss(v.fingerprint);
-        if (result.ok) lastFeature = '';
         return finish(result);
       }
       const act = kind.slice(8);
-      if (['rename','copy','export'].includes(act)) return profileSheet(act,b,id);
+      if (['rename', 'copy', 'export'].includes(act)) return profileSheet(act, b, id);
       if (act === 'pref') {
-        if (included.has(id)) included.delete(id);
-        else included.add(id);
-        b.setAttribute('aria-pressed',String(included.has(id)));
+        if (included.has(id)) included.delete(id); else included.add(id);
+        b.setAttribute('aria-pressed', String(included.has(id)));
         return;
       }
       if (act === 'clipboard') {
-        const el = byId('code');
-        el.select();
+        const el = byId('code'); el.select();
         const api = topWin.navigator?.clipboard;
-        if (api) api.writeText(el.value).then(()=>profileError('已复制'),()=>profileError('请手动复制所选内容。'));
+        if (api) api.writeText(el.value).then(() => profileError('已复制'), () => profileError('请手动复制所选内容。'));
         else profileError('请手动复制所选内容。');
         return;
       }
       if (act === 'inspect') {
-        const code = byId('code').value.trim();
-        const p = P.decode(code);
-        byId('import').innerHTML = '<p>'+escapeHtml(p.name+' · '+profileSummary(p))+'</p>'+button('profile-import','','存为新方案');
+        const code = byId('code').value.trim(), p = P.decode(code);
+        byId('import').innerHTML = '<p>' + escapeHtml(p.name + ' · ' + profileSummary(p)) + '</p>' + button('profile-import', '', '存为新方案');
         byId('import').dataset.preview = code;
         return;
       }
       if (act === 'import') {
         const code = byId('code').value.trim();
         if (code !== byId('import').dataset.preview) return profileError('分享码已改变，请重新查看内容。');
-        const p = P.importCode(code);
-        sync(view);
-        return profileSheet('imported',b,p.id);
+        const p = P.importCode(code); sync(view);
+        return profileSheet('imported', b, p.id);
       }
       if (act === 'write') {
         const name = byId('name').value.trim();
-        if (b.dataset.dirPage === 'rename') P.rename(id,name);
-        else if (b.dataset.dirPage === 'copy') P.copy(id,name);
+        if (b.dataset.dirPage === 'rename') P.rename(id, name);
+        else if (b.dataset.dirPage === 'copy') P.copy(id, name);
         else {
-          const same = P.list().find(x=>x.name === name);
+          const same = P.list().find(x => x.name === name);
           if (same?.id.startsWith('builtin_')) return profileError('内置方案只读，请换一个名称。');
-          if (same && !topWin.confirm('已存在「'+name+'」。确定用当前设置覆盖？取消后可以改名。')) return;
-          if (previewView?.writable && !DirectorBridge.isCurrent(previewView)) {
-            previewView = DirectorBridge.capture();
-            return profileError('预设已变化，请核对当前设置后再次保存。');
-          }
-          P.saveCurrent(name,{overwriteId:same?.id,include:[...included]});
+          if (same && !topWin.confirm('已存在「' + name + '」。确定覆盖？')) return;
+          P.saveCurrent(name, { overwriteId: same?.id, include: [...included] });
         }
       } else if (act === 'delete') {
-        const cards = P.affected(id);
-        if (!topWin.confirm('删除「'+item.name+'」？'+(cards.length?'同时解除绑定 '+cards.join('、'):'没有绑定角色卡。')+
-            (cfg.directorDefaultProfileId === id?'同时取消升级推荐。':''))) return;
+        if (!topWin.confirm('删除「' + item.name + '」？')) return;
         P.remove(id);
-      } else if (act === 'recommend') P.recommend(cfg.directorDefaultProfileId === id?'':id);
+      } else if (act === 'recommend') P.recommend(cfg.directorDefaultProfileId === id ? '' : id);
       else if (act === 'update') {
-        if (!DirectorBridge.isCurrent(previewView)) {
-          profileSheet('manage',b);
-          return profileError('预设已变化或只读，请检查后再更新。');
-        }
-        const diff = P.diff(item,previewView,true);
-        if (!topWin.confirm('用当前设置更新「'+item.name+'」？更改 '+(diff.join('、') || '无差异'))) return;
+        if (!DirectorBridge.isCurrent(previewView)) { profileSheet('manage', b); return profileError('预设已变化，请核对后再更新。'); }
+        if (!topWin.confirm('用当前设置更新「' + item.name + '」？')) return;
         P.update(id);
       } else if (act === 'bind' || act === 'unbind') {
         if (profileCard !== P.cardKey()) return profileError('角色卡已切换，请重新打开绑定。');
-        if (item?.localPrefs && !topWin.confirm('打开这张卡时也会改变本机所有聊天的偏好。'+P.localSummary(item)+'。确认绑定？')) return;
-        P.bind(act === 'bind'?id:'');
+        P.bind(act === 'bind' ? id : '');
       } else return;
-      closeHelp();
-      refresh();
-      flash(P.saved?'已保存到本机':P.storageWarning,!P.saved);
+      closeHelp(); refresh();
+      flash(P.saved ? '已保存到本机' : P.storageWarning, !P.saved);
     }
-    function discovery(kind,value,b) {
-      if (kind === 'feature') return reveal(value,featureButton(value) === b);
-      if (kind === 'close-feature') return reveal(value,true);
-      if (kind === 'find') {
-        if (search.hidden) searchTop = scroller.scrollTop;
-        search.hidden = false;
-        return focus(query);
+
+    function handleV23Action(kind, value) {
+      const v23 = D.normalizeV23Pref(cfg.directorV23);
+      if (kind === 'v23-peek-preset') return apply({ kind: 'v23', patch: { peekQuotaMode: value }, forceWardrobe: true, label: '走光张数配比' });
+      if (kind === 'v23-peek-step') {
+        const N = view?.count || 7, cur = D.resolvePeekQuotaCount(N, v23);
+        const nextK = Math.max(1, Math.min(N, cur + Number(value)));
+        return apply({ kind: 'v23', patch: { peekQuotaMode: 'exact', peekExactCount: nextK }, forceWardrobe: true, label: `走光 ${nextK}/${N} 张` });
       }
-      if (kind === 'jump') return jump(value);
-      if (kind === 'clear-find') return clearSearch();
-      if (kind === 'compact' || kind === 'intro') {
-        if (kind === 'compact') prefs.compactHelp = !prefs.compactHelp;
-        else prefs.dismissIntro = true;
-        P.persist();
-        return sync(view);
+      if (kind === 'v23-lingerie-flavor') return apply({ kind: 'v23', patch: { lingerieFlavor: value }, forceWardrobe: true, label: '内衣走光风味' });
+      if (kind === 'v23-lingerie-apply') {
+        const txt = D.sanitizeLingerieCustom(pane.querySelector('#fg_dir_lingerie_custom')?.value || '');
+        return apply({ kind: 'v23', patch: { lingerieCustomText: txt }, forceWardrobe: true, label: txt ? '自定义内衣款式' : '清空自定义内衣' });
       }
-      if (kind === 'numbers' || kind === 'all-modes') {
-        const area = byId(kind === 'numbers'?'numbers':'all');
-        area.hidden = !area.hidden;
-        byId('fav').hidden = true;
-        b.setAttribute('aria-expanded',String(!area.hidden));
-        return;
+      if (kind === 'v23-egg-assign') return apply({ kind: 'v23', patch: { eggAssignMode: value }, forceEgg: true, label: '彩蛋载体分配' });
+      if (kind === 'v23-egg-unified') return apply({ kind: 'v23', patch: { eggAssignMode: 'unified', eggUnifiedCarrier: value }, forceEgg: true, label: '彩蛋载体 ' + value });
+      if (kind === 'v23-egg-pool') {
+        const pool = v23.eggPoolCarriers.slice();
+        const idx = pool.indexOf(value);
+        if (idx >= 0) {
+          if (pool.length <= 1) return flash('至少保留 1 种彩蛋载体在轮抽池中', true);
+          pool.splice(idx, 1);
+        } else pool.push(value);
+        return apply({ kind: 'v23', patch: { eggPoolCarriers: pool }, forceEgg: true, label: '彩蛋轮抽池' });
       }
-      if (kind === 'favorite') {
-        const box = byId('fav');
-        box.hidden = false;
-        box.innerHTML = `<p>将${F.mode(value).short}设为常用</p>`+prefs.quickModes.map((key,i)=>
-          button('pin-mode',value,'替换'+F.mode(key).short,`data-dir-slot="${i}"`)).join('');
-        return focus(box.querySelector('button'));
-      }
-      if (kind === 'pin-mode') {
-        const i = Number(b.dataset.dirSlot), old = prefs.quickModes.indexOf(value);
-        const next = [...prefs.quickModes];
-        if (old >= 0) next[old] = next[i];
-        next[i] = value;
-        prefs.quickModes = next;
-        P.persist();
-        byId('fav').hidden = true;
-        sync(view);
-        return focus(buttons.find(el=>el.dataset.dirQuick === String(i)));
-      }
-      if (kind === 'interaction') {
-        modal.querySelector('.fg-tab[data-tab="settings"]')?.click();
-        return focus(modal.querySelector('#fg_enable_sns_replies'));
-      }
-      if (kind === 'materials' && !view.writable) {
-        eggCfg.enabled = !eggCfg.enabled;
-        P.persist(true);
-        scheduleSync(80,'图鉴彩蛋素材切换',true);
-        return refresh();
-      }
-      if (kind === 'mode-mix') return apply({kind:'mode', value:(value === 's'?'单格':'多格')+'_轮换'});
-      if (kind === 'combo') return combo(value);
-      if (kind === 'folioLayout' || kind === 'polaroid') {
-        if (kind === 'folioLayout') draftLayout = value;
-        else draftPhoto = value;
-        return sync(view);
-      }
-      if (kind === 'save-layout' || kind === 'save-photo') {
-        const folio = kind === 'save-layout';
-        const k = folio?'folioLayout':'polaroid', choice = folio?draftLayout || view.folioLayout:draftPhoto || view.polaroidStyle;
-        if (!folio && view.polaroidCustom && !topWin.confirm('只替换拍立得的五项风味变量，确认继续？')) return;
-        const r = apply({kind:k,value:choice});
-        if (r.ok) {
-          draftLayout = draftPhoto = '';
-          sync(view);
-          flash('已记住'+choice+'，当前仍画'+F.mode(view.mode).label);
-        }
-        return;
-      }
-      if (kind === 'profiles' || kind.startsWith('profile-') || kind === 'use-profile' || kind === 'later')
-        return profileAction(kind,value,b);
-      return false;
+      if (kind === 'v23-egg-roll') return apply({ kind: 'v23', patch: {}, advanceRot: true, forceEgg: true, label: '换一签彩蛋载体' });
     }
 
     modal.addEventListener('click', e => {
@@ -1092,79 +1176,167 @@
       const { dirAction: kind, dirValue: value, dirScope: scope, dirNumber, dirCtrl: ctrlId } = b.dataset;
       if (kind !== 'step' && pendingStep && flushPendingStep()?.ok === false) return;
       try {
-        if (discovery(kind,value,b) !== false) return;
+        if (kind === 'ws') { switchWorkspace(value); return; }
+        if (kind === 'chip-jump') {
+          const [ws, cid] = String(value || '').split(':');
+          switchWorkspace(ws || 'visual');
+          if (cid) flashCard(cid);
+          return;
+        }
+        if (kind === 'switch-engine') {
+          viewEngine = value;
+          engPreviewSticky = Boolean(view?.adapter === 'dual-core' && view.engine !== value);
+          sync(view);
+          return;
+        }
+        if (kind === 'confirm-engine') {
+          engPreviewSticky = false;
+          apply({ kind: 'mode', value: viewEngine + '_轮换' });
+          return;
+        }
+        if (kind === 'jump') return jump(value);
+        if (kind === 'clear-find') return clearSearch();
+        if (kind === 'numbers' || kind === 'all-modes') {
+          const area = byId(kind === 'numbers' ? 'numbers' : 'all');
+          area.hidden = !area.hidden; byId('fav').hidden = true;
+          b.setAttribute('aria-expanded', String(!area.hidden));
+          return;
+        }
+        if (kind === 'favorite') {
+          const box = byId('fav'); box.hidden = false;
+          box.innerHTML = `<p>将${F.mode(value).short}设为常用</p>` + prefs.quickModes.map((key, i) =>
+            button('pin-mode', value, '替换' + F.mode(key).short, `data-dir-slot="${i}"`)).join('');
+          return;
+        }
+        if (kind === 'pin-mode') {
+          const i = Number(b.dataset.dirSlot), old = prefs.quickModes.indexOf(value), next = [...prefs.quickModes];
+          if (old >= 0) next[old] = next[i];
+          next[i] = value; prefs.quickModes = next; P.persist(); byId('fav').hidden = true; sync(view);
+          return;
+        }
+        if (kind === 'interaction') {
+          modal.querySelector('.fg-tab[data-tab="settings"]')?.click();
+          modal.querySelector('#fg_enable_sns_replies')?.focus?.({ preventScroll: true });
+          return;
+        }
+        if (kind === 'materials' && !view?.writable) {
+          eggCfg.enabled = !eggCfg.enabled; P.persist(true);
+          scheduleSync(80, '图鉴彩蛋素材切换', true);
+          return refresh();
+        }
+        if (kind === 'polaroid-now') return apply({ kind: 'polaroid', value });
+        if (kind === 'folio-now') return apply({ kind: 'folioLayout', value });
+        if (kind === 'dir-story-mode') {
+          WardrobeCasting.loadChatStore().then(st => {
+            st.storyMode = value === 'original' ? 'original' : 'fanwork';
+            return WardrobeCasting.saveChatStore(st);
+          }).then(() => {
+            scheduleSync(80, '故事类型切换', false);
+            sync(view);
+            flash(value === 'original' ? '已切为纯原创故事模式（暂停同人名自动扫描）' : '已切为含动漫同人模式');
+          }).catch(err => flash(String(err?.message || err), true));
+          return;
+        }
+        if (kind === 'dir-qc-pick') {
+          if (typeof WardrobeUI !== 'undefined') WardrobeUI.openPickerDrawer(value, { standalone: true });
+          return;
+        }
+        if (kind === 'dir-qc-more') { qcShowAll = !qcShowAll; sync(view); return; }
+        if (kind === 'dir-qc-add') {
+          const raw = topWin.prompt('输入要添加的角色名（1~40字）：');
+          const name = String(raw || '').trim();
+          if (!name) return;
+          if (!WardrobeCasting.validName(name)) return flash('角色名格式无效，请避免特殊符号。', true);
+          WardrobeCasting.loadChatStore().then(st => {
+            st.roles[name] ||= WardrobeCasting.createRole({ lastSeenFloor: 1 });
+            return WardrobeCasting.saveChatStore(st);
+          }).then(() => {
+            sync(DirectorBridge.capture());
+            flash(`已添加角色「${name}」，可立即为其挑脸或设穿衣`);
+          }).catch(err => flash(String(err?.message || err), true));
+          return;
+        }
+        if (kind.startsWith('v23-')) { handleV23Action(kind, value); return; }
+        if (kind === 'profiles' || kind.startsWith('profile-') || kind === 'use-profile' || kind === 'later')
+          return profileAction(kind, value, b);
       } catch (err) { profileError(err.message); return; }
+
       if (kind === 'help') { showHelp(value, b); return; }
       if (kind === 'close-help') { closeHelp(); return; }
       if (kind === 'refresh') { refresh(); flash(view.reason || '已刷新当前预设', !view.writable); return; }
-      if (kind === 'director' || kind === 'eggs') {
-        modal.querySelector(`.fg-tab[data-tab="${kind}"]`)?.click();
-        return;
-      }
-      if (kind === 'wardrobe-crew') {
-        if (typeof WardrobeUI !== 'undefined') WardrobeUI.openCrewDrawer();
-        return;
-      }
-      if (kind.startsWith('dir-wd-')) {
-        runDirWardrobeAction(kind, value).catch(err => flash(String(err?.message || err), true));
-        return;
-      }
+      if (kind === 'director' || kind === 'eggs') { modal.querySelector(`.fg-tab[data-tab="${kind}"]`)?.click(); return; }
+      if (kind === 'wardrobe-crew') { if (typeof WardrobeUI !== 'undefined') WardrobeUI.openCrewDrawer(); return; }
+      if (kind.startsWith('dir-wd-')) { runDirWardrobeAction(kind, value).catch(err => flash(String(err?.message || err), true)); return; }
       if (!view) return;
-      if (kind === 'collapse') {
-        cfg.directorQuickCollapsed = !cfg.directorQuickCollapsed;
-        saveCfg();
-        sync(view);
-      } else if (kind === 'ctrl-custom-open') {
-        customCountOpenId = customCountOpenId === ctrlId ? '' : ctrlId;
-        sync(view);
-        if (customCountOpenId) findCustomInput(ctrlId)?.focus?.();
-      } else if (kind === 'ctrl-custom-cancel') {
-        customCountOpenId = '';
-        sync(view);
-      } else if (kind === 'ctrl-custom-apply') {
-        commitCustomCount(ctrlId);
-      } else if (kind === 'ctrl-egg-setup-open') {
-        eggSetupOpenId = eggSetupOpenId === ctrlId ? '' : ctrlId;
-        sync(view);
-      } else if (kind === 'ctrl-egg-setup-cancel') {
-        eggSetupOpenId = '';
-        sync(view);
-      } else if (kind === 'ctrl-undo') {
-        draftLayout = draftPhoto = '';
-        const r = apply({kind:'ctrl-undo'});
-        if (r?.ok && lastFeature && activeTab === 'director') focus(featureButton(lastFeature));
-      } else if (kind.startsWith('ctrl-')) apply({kind,id:ctrlId,value});
+      if (kind === 'collapse') { cfg.directorQuickCollapsed = !cfg.directorQuickCollapsed; saveCfg(); sync(view); }
+      else if (kind === 'ctrl-custom-open') { customCountOpenId = customCountOpenId === ctrlId ? '' : ctrlId; sync(view); if (customCountOpenId) findCustomInput(ctrlId)?.focus?.(); }
+      else if (kind === 'ctrl-custom-cancel') { customCountOpenId = ''; sync(view); }
+      else if (kind === 'ctrl-custom-apply') commitCustomCount(ctrlId);
+      else if (kind === 'ctrl-egg-setup-open') { eggSetupOpenId = eggSetupOpenId === ctrlId ? '' : ctrlId; sync(view); }
+      else if (kind === 'ctrl-egg-setup-cancel') { eggSetupOpenId = ''; sync(view); }
+      else if (kind === 'ctrl-undo') apply({ kind: 'ctrl-undo' });
+      else if (kind.startsWith('ctrl-')) apply({ kind, id: ctrlId, value });
       else if (kind === 'engine' || kind === 'mode') {
-        const key = kind === 'engine'?value+'_轮换':value;
-        if (key === view.mode) showHelp('mode_'+key,b);
-        else apply({kind:'mode',value:key});
-      } else if (kind === 'step') queueStep(dirNumber,Number(value));
-      else if (kind === 'mix') mixAction(scope,value);
-      else apply({kind,scope,value:kind === 'count'?Number(value):value});
+        const key = kind === 'engine' ? value + '_轮换' : value;
+        engPreviewSticky = false;
+        if (key === view.mode) showHelp('mode_' + key, b);
+        else apply({ kind: 'mode', value: key });
+      } else if (kind === 'step') queueStep(dirNumber, Number(value));
+      else if (kind === 'mix') mixAction(scope, value);
+      else apply({ kind, scope, value: kind === 'count' ? Number(value) : value });
     });
+
     pane.addEventListener('change', e => {
-      if (e.target.dataset.dirInput) commitNumber(e.target);
-      else if (e.target.dataset.dirWdCfg) {
-        WardrobeCasting.updateConfig({ [e.target.dataset.dirWdCfg]: e.target.checked });
+      const t = e.target;
+      if (t.dataset.dirInput) commitNumber(t);
+      else if (t.dataset.dirWdCfg) {
+        WardrobeCasting.updateConfig({ [t.dataset.dirWdCfg]: t.checked });
         sync(view);
+      } else if (t.dataset.dirQcOutfit) {
+        const rn = t.dataset.dirQcOutfit, val = t.value;
+        if (val === '__open_crew__') {
+          sync(view);
+          if (typeof WardrobeUI !== 'undefined') WardrobeUI.openCrewDrawer();
+          return;
+        }
+        WardrobeCasting.loadChatStore().then(st => {
+          const r = (st.roles[rn] ||= WardrobeCasting.createRole());
+          r.outfitOverride = val;
+          delete r.overrideViaGlobalRandom;
+          return WardrobeCasting.saveChatStore(st);
+        }).then(() => {
+          WardrobeUI.syncStatusEntry();
+          scheduleSync(80, '单人穿衣设置', false);
+          sync(DirectorBridge.capture());
+          flash(`👗 已更新「${rn}」的穿衣设置`);
+        }).catch(err => flash(String(err?.message || err), true));
+      } else if (t.dataset.dirEggSlot != null) {
+        const idx = Number(t.dataset.dirEggSlot);
+        const v23 = D.normalizeV23Pref(cfg.directorV23);
+        const slots = v23.eggPerSlotCarriers.slice();
+        slots[idx] = t.value;
+        apply({ kind: 'v23', patch: { eggAssignMode: 'per_egg', eggPerSlotCarriers: slots }, forceEgg: true, label: `彩蛋第${idx + 1}张载体` });
       }
+    });
+    pane.addEventListener('input', e => {
+      if (e.target.dataset.dirQcFilter) { qcFilter = e.target.value; renderQuickCastList(WardrobeCasting.chatSummary()); }
     });
     for (const event of ['keydown', 'keyup', 'keypress']) {
       pane.addEventListener(event, e => {
-        if (!e.target.dataset.dirInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme) return;
+        if (!e.target.dataset.dirInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme && !e.target.dataset.dirLingerieInput) return;
         e.stopPropagation();
         if (event === 'keydown' && e.key === 'Enter') {
           e.preventDefault();
           if (e.target.dataset.dirInput) commitNumber(e.target);
           else if (e.target.dataset.dirCustomTheme) runDirWardrobeAction('dir-wd-custom', '').catch(err => flash(String(err?.message || err), true));
+          else if (e.target.dataset.dirLingerieInput) handleV23Action('v23-lingerie-apply', '');
           else commitCustomCount(e.target.dataset.dirCustomInput);
         } else if (event === 'keydown' && e.key === 'Escape' && e.target.dataset.dirCustomInput) {
-          e.preventDefault();
-          customCountOpenId = '';
-          sync(view);
+          e.preventDefault(); customCountOpenId = ''; sync(view);
         }
       });
     }
     help.addEventListener('cancel', e => { e.preventDefault(); closeHelp(); });
-    directorPanel = { refresh, flush: flushPendingStep, closeHelp, dispose() { flushPendingStep(); hideFeedback(); closeHelp(); help.remove(); } };
+    switchWorkspace('visual');
+    directorPanel = { refresh, flush: flushPendingStep, closeHelp, switchWorkspace, dispose() { flushPendingStep(); hideFeedback(); closeHelp(); help.remove(); } };
   }

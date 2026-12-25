@@ -208,11 +208,23 @@
       return '';
     }
 
-    function buildHangerTodoLine(roleName, hangerKey, genderBit = 0, extraUc = '') {
+    function buildHangerTodoLine(roleName, hangerKey, genderBit = 0, extraUc = '', v23Opt = null) {
       const k = normalizeHangerKey(hangerKey);
       const ucTail = extraUc ? ` | uc:${extraUc}` : '';
       if (k === 'lingerie_peek') {
-        return `【🎀待定妆内衣走光(外衣同步剪裁改短开高叉敞领+内层叠穿角色色细带镂空蕾丝与高拉腰系带腿环双层露边)】${roleName} @need_wardrobe_save=lingerie_peek${ucTail}`;
+        if (genderBit === 2) {
+          return `【🎀待定妆内衣走光(男角保留原外衣与配饰，衬衫/外套自然解开上方两颗扣子微敞领口，露内层黑色皮革战术胸背带边缘 subtle leather chest harness strap under open collar 与低腰内裤边，禁套女装)】${roleName} @need_wardrobe_save=lingerie_peek${ucTail}`;
+        }
+        const v23 = v23Opt || (typeof DirectorDualCore !== 'undefined' && DirectorDualCore.normalizeV23Pref
+          ? DirectorDualCore.normalizeV23Pref(typeof cfg !== 'undefined' ? cfg.directorV23 : null)
+          : { lingerieFlavor: 'natural50', lingerieCustomText: '' });
+        const customNote = v23.lingerieCustomText ? `；玩家指定内衣款式「${v23.lingerieCustomText}」(须穿在外衣里面 worn underneath)` : '';
+        const flavorDesc = v23.lingerieFlavor === 'strappy'
+          ? '外衣领口与裙叉适度放宽禁内衣外穿，内层穿同色系镂空细带蕾丝与大腿吊带袜环(禁1.1权重，写清 worn underneath outer clothes)'
+          : v23.lingerieFlavor === 'cotton'
+            ? '外衣仅做70cm→50cm自然微短微松(膝上短裙/松两颗扣，禁内衣外穿)，内层穿干净纯棉小蝴蝶结内衣(禁1.1权重，写清 soft cotton bra and panties worn underneath outer clothes)'
+            : '外衣保持原本日常版型不暴改禁内衣外穿，仅做70cm→50cm自然微短微松(膝上短裙 above-knee short skirt / 领口松1~2颗扣)，内层贴身穿角色色精致蕾丝内衣(禁1.1权重，写清 worn underneath outer clothes)';
+        return `【🎀待定妆内衣走光(${flavorDesc}${customNote})】${roleName} @need_wardrobe_save=lingerie_peek${ucTail}`;
       }
       if (k === 'erotic') {
         const gHint = genderBit === 2 ? '(男角解扣敞怀露胸腹肌与低腰人鱼线，禁套女装)' : genderBit === 1 ? '(女角全真空零打底+敞领/高叉裸侧胯微凸)' : '(女角全真空；男角敞怀露胸腹肌)';

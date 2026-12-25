@@ -105,7 +105,7 @@
       const view = { ...base, ...target.state, adapter:adapter.id, connected:true, writable:!reason, reason, schemaWarning };
       const snap = { view, ctx, entries, target, adapter, preset:settings.test_context_profiles[presetName],
         epoch:chatSessionEpoch, chat:Chatu8SnsStore.getCurrentChatKey(ctx),
-        linked:JSON.stringify([cfg.directorMix, cfg.directorEggAutoRotate, cfg.directorEggRotIdx, DirectorProfiles.localValues()]) };
+        linked:JSON.stringify([cfg.directorMix, cfg.directorEggAutoRotate, cfg.directorEggRotIdx, cfg.directorV23 || null, DirectorProfiles.localValues()]) };
       if (adapter.id === 'dual-core') {
         // 本地核过的原版配置中心。只用于给出恢复建议，不按文件名认定出厂状态。
         const known = {14:'34e87239e3df6769',15:'9c10c4cbcca9fe61',17:'48abddfa2db1f0d3',18:'b397bc565e17d70f',
@@ -147,20 +147,23 @@
         w.item === wb[i].item && w.id === wb[i].id && w.name === wb[i].name && w.content === wb[i].content && w.enabled === wb[i].enabled);
     }
 
-    function batch(target, payload, adapter, options) {
+    function batch(target, payload, adapter, options = {}) {
       if (adapter.id !== 'dual-core') return adapter.planBatch(target, payload);
       const p = { ...payload }, local = {};
+      const v23 = options?.v23 === false ? null : DirectorDualCore.normalizeV23Pref(options?.v23 ?? cfg.directorV23);
       if (Object.hasOwn(p, 'eggAutoRotate')) {
         local.directorEggAutoRotate = p.eggAutoRotate;
         if (p.eggAutoRotate) {
-          const pool = DirectorDualCore.EGG_ROTATION_POOL;
+          const useV23Pool = Boolean(v23 && (v23.eggAssignMode === 'rotate' || v23.eggAssignMode === 'pool_shuffle'));
+          const pool = useV23Pool ? v23.eggPoolCarriers : DirectorDualCore.EGG_ROTATION_POOL;
           const i = options.rotate ? (cfg.directorEggRotIdx + 1) % pool.length :
-            cfg.directorEggAutoRotate ? cfg.directorEggRotIdx : Math.max(0, pool.indexOf(p.eggMode));
+            cfg.directorEggAutoRotate ? (cfg.directorEggRotIdx % pool.length) : Math.max(0, pool.indexOf(p.eggMode));
           local.directorEggRotIdx = i;
           p.eggMode = pool[i];
         }
       }
-      return { ...adapter.planBatch(target, p, options), local };
+      const rotIdx = local.directorEggRotIdx ?? cfg.directorEggRotIdx ?? 0;
+      return { ...adapter.planBatch(target, p, { ...options, v23, rotIdx }), local };
     }
     function preview(view, payload, options = {}) {
       const snap = snapshots.get(view);
@@ -174,7 +177,7 @@
       if (flushed && !flushed.ok) return flushed;
       const check = DirectorProfiles.compatibility(profile, view);
       if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-          (options.auto && (check.skipped.length || view.repairs || view.gen > 22 || profile.id === 'builtin_spicy'))) {
+          (options.auto && (check.skipped.length || view.repairs || view.gen > 23 || profile.id === 'builtin_spicy'))) {
         return { ...check, ok: false, view, message: check.message || '需要手动确认' };
       }
       const result = commit(view, { kind:'batch', payload:check.payload, label:profile.name, auto:options.auto,
@@ -235,8 +238,26 @@
         } else if (action.kind === 'eggMode' && after.adapter.id === 'dual-core') {
           const auto = action.value === '自动轮抽';
           plan = batch(after.target, { eggAutoRotate:auto, ...(auto ? {} : {eggMode:action.value}) }, after.adapter,
-            { rotate:auto && cfg.directorEggAutoRotate });
-        } else plan = after.adapter.plan(after.target, action);
+            { rotate:auto && cfg.directorEggAutoRotate, v23: false });
+        } else if (action.kind === 'v23' && after.adapter.id === 'dual-core') {
+          const curV23 = DirectorDualCore.normalizeV23Pref(cfg.directorV23);
+          const nextV23 = DirectorDualCore.normalizeV23Pref({ ...curV23, ...(action.patch || {}) });
+          const nextRot = action.advanceRot ? ((cfg.directorEggRotIdx || 0) + 1) % Math.max(1, nextV23.eggPoolCarriers.length) : (cfg.directorEggRotIdx || 0);
+          const autoRot = nextV23.eggAssignMode === 'rotate' || nextV23.eggAssignMode === 'pool_shuffle';
+          const fw = !!action.forceWardrobe || nextV23.peekQuotaMode !== curV23.peekQuotaMode || nextV23.peekExactCount !== curV23.peekExactCount ||
+            nextV23.lingerieFlavor !== curV23.lingerieFlavor || nextV23.lingerieCustomText !== curV23.lingerieCustomText;
+          const fe = !!action.forceEgg || nextV23.eggAssignMode !== curV23.eggAssignMode || nextV23.eggUnifiedCarrier !== curV23.eggUnifiedCarrier ||
+            JSON.stringify(nextV23.eggPoolCarriers) !== JSON.stringify(curV23.eggPoolCarriers) ||
+            JSON.stringify(nextV23.eggPerSlotCarriers) !== JSON.stringify(curV23.eggPerSlotCarriers) || !!action.advanceRot;
+          plan = after.adapter.plan(after.target, { kind: 'v23', v23: nextV23, forceWardrobe: fw, forceEgg: fe, rotIdx: nextRot });
+          plan.local = { ...(plan.local || {}), directorV23: nextV23, directorEggAutoRotate: autoRot, directorEggRotIdx: nextRot };
+        } else {
+          const curV23 = after.adapter.id === 'dual-core' ? DirectorDualCore.normalizeV23Pref(cfg.directorV23) : null;
+          const clampedV23 = (curV23 && action.kind === 'count' && curV23.peekQuotaMode === 'exact' && Number.isInteger(action.value) && curV23.peekExactCount > action.value)
+            ? { ...curV23, peekExactCount: Math.max(1, action.value) } : curV23;
+          plan = after.adapter.plan(after.target, { ...action, v23: clampedV23, rotIdx: cfg.directorEggRotIdx || 0 });
+          if (clampedV23 && clampedV23 !== curV23) plan.local = { ...(plan.local || {}), directorV23: clampedV23 };
+        }
       } catch (err) { return fail(err.message); }
 
       const { changes, mix, recordOriginal, records = [], local = {} } = plan;
@@ -249,8 +270,10 @@
       const wardrobeChanged = changes.some(c => c.item === cfg && c.key.startsWith('wardrobe'));
       const undo = [];
       try {
-        if (changes.some(({item,key}) => !Object.getOwnPropertyDescriptor(item,key)?.writable))
-          return fail('智绘姬预设包含只读字段，未做修改。');
+        if (changes.some(({item,key}) => {
+          const desc = Object.getOwnPropertyDescriptor(item, key);
+          return (item === cfg || item === eggCfg) ? Boolean(desc && !desc.writable) : !desc?.writable;
+        })) return fail('智绘姬预设包含只读字段，未做修改。');
         for (const {item,key,value} of changes) {
           undo.push({ item, key, old:item[key], applied:value });
           item[key] = value;
@@ -329,14 +352,18 @@
       return null;
     }
     function rotateEggFrontendIfAuto() {
-      if (!cfg?.directorEggAutoRotate) return null;
+      const hasV23Auto = Boolean(cfg?.directorV23 && (cfg.directorV23.eggAssignMode === 'rotate' || cfg.directorV23.eggAssignMode === 'pool_shuffle'));
+      if (!cfg?.directorEggAutoRotate && !hasV23Auto) return null;
       const v = capture();
       if (!v || !v.connected || !v.writable || v.adapter !== 'dual-core' || v.egg !== '开') return null;
       const cap = DirectorDualCore.capabilities(v.gen);
       if (!cap.eggInteract) return null;
-      const pool = DirectorDualCore.EGG_ROTATION_POOL;
-      const res = commit(v, { kind:'eggMode', value:'自动轮抽', rotation:true });
-      const nextPicked = pool[cfg.directorEggRotIdx];
+      const v23 = hasV23Auto ? DirectorDualCore.normalizeV23Pref(cfg.directorV23) : null;
+      const res = hasV23Auto
+        ? commit(v, { kind: 'v23', patch: {}, advanceRot: true, forceEgg: true, rotation: true })
+        : commit(v, { kind:'eggMode', value:'自动轮抽', rotation:true });
+      const pool = hasV23Auto ? v23.eggPoolCarriers : DirectorDualCore.EGG_ROTATION_POOL;
+      const nextPicked = pool[(cfg.directorEggRotIdx || 0) % pool.length];
       if (res.ok && typeof renderDirectorTab === 'function') {
         try { renderDirectorTab(); } catch {}
       }

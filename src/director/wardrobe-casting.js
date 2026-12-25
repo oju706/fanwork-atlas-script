@@ -759,6 +759,7 @@
             !role?.needsReselect && role?.castStatus !== 'native_bo' && role?.identityMode !== 'cos_oc' &&
             (!role?.castingPrimaryCid || role.skinSource === 'auto' && skinMismatch(role, hints))) eligibleNames.push(name);
       }
+      if (presentNames.length && store?.chatKey && store.chatKey === currentKey()) lastPresent = { chatKey: store.chatKey, names: presentNames.slice() };
       return { presentNames, eligibleNames, pendingNames: eligibleNames, traits, confirmed, uncertain, taggedNames, text, card, names, descriptions };
     }
 
@@ -1606,10 +1607,26 @@
       chatSummary() {
         const key = currentKey(), store = cache.get(key), roles = store?.roles || {};
         const names = lastPresent?.chatKey === key ? lastPresent.names : null;
+        const presentSet = new Set(names || []);
         const totalOverrides = Object.values(roles).filter(r => r && r.outfitOverride && r.outfitOverride !== 'follow').length;
+        const quickNames = unique([...(names || []), ...Object.keys(roles).filter(n => roles[n]?.castingPrimaryCid || roles[n]?.boundCanonCid || (roles[n]?.outfitOverride && roles[n].outfitOverride !== 'follow'))]);
+        const quickRoles = quickNames.map(n => {
+          const r = roles[n] || {};
+          const cid = actorCid(r);
+          const idx = cid ? idToIdx.get(cid) : undefined;
+          const rec = idx !== undefined ? records[idx] : null;
+          return {
+            name: n, present: presentSet.has(n),
+            castStatus: r.castStatus || 'pending', identityMode: r.identityMode || 'auto',
+            cid: cid || '', actorName: rec ? rec[0] : '', actorWork: idx !== undefined ? workAt(idx) : '',
+            ctag: rec ? (rec[3] || '') : '',
+            outfitOverride: r.outfitOverride || 'follow',
+          };
+        });
         return { present: names?.length, presentNames: names ? names.slice() : null, records: Object.keys(roles).length,
           exceptions: names?.filter(n => roles[n] && roles[n].outfitOverride !== 'follow').length,
-          totalOverrides,
+          totalOverrides, quickRoles,
+          storyMode: store?.storyMode || 'fanwork',
           globalHangerMode: store?.globalHangerMode || '',
           globalWardrobeGender: store?.globalWardrobeGender || '' };
       },

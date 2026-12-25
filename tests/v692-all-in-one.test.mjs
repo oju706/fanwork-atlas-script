@@ -706,7 +706,6 @@ test('8. 无框原画 + 🐦动态推文帖同轮自由混排：双核 22 第 5 
   // UI 点击交互验证：点亮原画 + polaroid + tweet，再点 folio 仅替下 tweet 保留 sBase 与 polaroid
   click('mode', '单格_轮换');
   click('bubble');
-  click('feature', 'mix');
   const mixBtn = val => pane.querySelectorAll('[data-dir-action]').find(b => b.dataset.dirAction === 'mix' && b.dataset.dirValue === val && b.dataset.dirScope === 's');
   click(mixBtn('plain'));
   click(mixBtn('polaroid'));

@@ -1,9 +1,4 @@
-  // ==================== 独立彩蛋引擎：配置、IndexedDB 与 ZIP/DOCX 词条清洗导入 (eggs/egg-storage.js) ====================
-  // =========================================================================
-  // 10_5_egg_extension.js — 独立彩蛋扩展引擎 v3.2.2 (Step 2: 官网同款树形目录 + 2列防社死图片墙 + 每页原作者署名)（官网同款树形目录 + 分类卡片浏览 + 每页原作者署名）
-  // 核心逻辑：每次生图随机轮换 1 条彩蛋灵感写入【同人图鉴_动态绿灯】供智绘姬自然融合（保留原人数，以实际剧情为准）
-  // 严格懒加载：eggCfg.enabled === false 时，启动 0 IDB 读取、0 内存占用、0 绿灯写入
-  // =========================================================================
+  // 彩蛋配置、IDB 与词条清洗导入 (eggs/egg-storage.js)
   const EGG_DB_NAME = 'ST_Fanwork_Eggs_DB_v3';
   const EGG_DB_VER = 1;
   const EGG_CFG_KEY = 'st_fanwork_egg_cfg_v3';
@@ -81,6 +76,7 @@
     blockedEntryIds: [],
     blockedEntryMeta: {},
     styleAutoBlockedPacks: {},
+    entryCarrierMap: {},
   };
 
   const EGG_R18G_PATH_RE = /(?:r18g|重口)/i;

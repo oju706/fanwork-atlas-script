@@ -129,45 +129,27 @@
           saveBtn.textContent = savedId ? '⭐ 已藏' : '☆ 收藏';
         };
         saveBtn.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          if (saving) return;
-          saving = true;
+          e.stopPropagation(); if (saving) return; saving = true;
           try {
             if (savedId) {
-              await Chatu8BoundVault.removeCard(savedId);
-              setSavedUi('');
+              await Chatu8BoundVault.removeCard(savedId); setSavedUi('');
               if (typeof showToast === 'function') showToast('已从图文相册移除');
             } else {
               const liveUrl = resolveImgSrc();
-              if (!liveUrl) {
-                if (typeof showToast === 'function') showToast('图片尚未加载完成，请稍候再点收藏', true);
-                return;
-              }
+              if (!liveUrl) { if (typeof showToast === 'function') showToast('图片尚未加载完成，请稍候再点收藏', true); return; }
               const imgNode = typeof getImgEl === 'function' ? getImgEl() : null;
               const persistUrl = Chatu8BoundVault.snapshotBlobImg ? Chatu8BoundVault.snapshotBlobImg(imgNode, liveUrl) : liveUrl;
               const ctx = stAdapter.getContext();
               const saved = await Chatu8BoundVault.saveCard({
-                cardId: card.id || '',
-                characterId: ctx?.characterId ?? '',
-                carrierType: 'sns',
-                imgUrl: persistUrl,
-                size: card.size || '832x1216',
-                title: titleFallback || '推文收藏',
-                rawFrontendXml: Chatu8SnsProtocol.serializeSnsRepliesToXml(sns),
-                isBonusEgg: Boolean(card.isBonusEgg),
+                cardId: card.id || '', characterId: ctx?.characterId ?? '', carrierType: 'sns',
+                imgUrl: persistUrl, size: card.size || '832x1216', title: titleFallback || '推文收藏',
+                rawFrontendXml: Chatu8SnsProtocol.serializeSnsRepliesToXml(sns), isBonusEgg: Boolean(card.isBonusEgg),
               });
-              if (saved) {
-                setSavedUi(saved.id);
-                if (typeof showToast === 'function') showToast('⭐ 已收藏推文图文至相册');
-              } else if (typeof showToast === 'function') {
-                showToast('收藏失败：未获取到有效图片地址', true);
-              }
+              if (saved) { setSavedUi(saved.id); if (typeof showToast === 'function') showToast('⭐ 已收藏推文图文至相册'); }
+              else if (typeof showToast === 'function') showToast('收藏失败：未获取到有效图片地址', true);
             }
-          } catch (err) {
-            if (typeof showToast === 'function') showToast('收藏失败：' + (err?.message || err), true);
-          } finally {
-            saving = false;
-          }
+          } catch (err) { if (typeof showToast === 'function') showToast('收藏失败：' + (err?.message || err), true); }
+          finally { saving = false; }
         });
         const initUrl = resolveImgSrc();
         if (initUrl || card.id) {
@@ -175,41 +157,28 @@
             if (hit && host.isConnected) setSavedUi(hit.id);
           }).catch(() => {});
         }
+        const albBtn = typeof Chatu8FolioRuntime !== 'undefined' ? elText(doc, 'button', 'sns-toolbtn', '📖 相册') : null;
         right.appendChild(saveBtn);
-        if (typeof Chatu8FolioRuntime !== 'undefined') {
-          const albBtn = elText(doc, 'button', 'sns-toolbtn', '📖 相册');
-          albBtn.type = 'button';
-          albBtn.title = '打开图文绑定相册';
+        if (albBtn) {
+          albBtn.type = 'button'; albBtn.title = '打开图文绑定相册';
           albBtn.addEventListener('click', (e) => { e.stopPropagation(); Chatu8FolioRuntime.openBoundAlbumModal(); });
           right.appendChild(albBtn);
         }
       };
 
-      if (sns.poster) {
-        const p = sns.poster;
-        const metaBar = elText(doc, 'div', 'sns-meta');
-        const left = elText(doc, 'span', 'sns-poster');
+      if (sns.poster || (!inAlbum && (card.isBonusEgg || sns.replies?.length))) {
+        const p = sns.poster, metaBar = elText(doc, 'div', 'sns-meta'), left = elText(doc, 'span', 'sns-poster'), right = elText(doc, 'span', 'sns-poster');
         if (card.isBonusEgg) left.appendChild(elText(doc, 'span', 'sns-bonus-pill', '🎲 番外特典'));
-        left.appendChild(elText(doc, 'span', 'sns-name', p.name));
-        if (p.verified) left.appendChild(createBlueVIcon(doc));
-        if (p.handle) left.appendChild(elText(doc, 'span', 'sns-handle', p.handle));
-        left.appendChild(elText(doc, 'span', 'sns-dot', '·'));
-        left.appendChild(elText(doc, 'span', 'sns-time', p.time));
-        metaBar.appendChild(left);
-        const right = elText(doc, 'span', 'sns-poster');
-        right.appendChild(elText(doc, 'span', '', p.stats));
-        mountTools(right, p.name || '推文收藏');
-        metaBar.appendChild(right);
-        root.appendChild(metaBar);
-      } else if (!inAlbum && (card.isBonusEgg || (sns.replies && sns.replies.length))) {
-        const metaBar = elText(doc, 'div', 'sns-meta');
-        const left = elText(doc, 'span', 'sns-poster');
-        if (card.isBonusEgg) left.appendChild(elText(doc, 'span', 'sns-bonus-pill', '🎲 番外特典'));
-        metaBar.appendChild(left);
-        const right = elText(doc, 'span', 'sns-poster');
-        mountTools(right, card.isBonusEgg ? '番外推文' : '推文收藏');
-        metaBar.appendChild(right);
-        root.appendChild(metaBar);
+        if (p) {
+          left.appendChild(elText(doc, 'span', 'sns-name', p.name));
+          if (p.verified) left.appendChild(createBlueVIcon(doc));
+          if (p.handle) left.appendChild(elText(doc, 'span', 'sns-handle', p.handle));
+          left.appendChild(elText(doc, 'span', 'sns-dot', '·'));
+          left.appendChild(elText(doc, 'span', 'sns-time', p.time));
+          right.appendChild(elText(doc, 'span', '', p.stats));
+        }
+        mountTools(right, p?.name || (card.isBonusEgg ? '番外推文' : '推文收藏'));
+        metaBar.appendChild(left); metaBar.appendChild(right); root.appendChild(metaBar);
       }
 
       const replies = sns.replies || [];
@@ -339,47 +308,26 @@
 
     function mountCardOnContainer(img, container, card, ctx, mesId) {
       if (!img || !container || !card) return false;
-      if (card.folio && typeof Chatu8FolioRuntime !== 'undefined') {
+      const mountFolio = card.folio && typeof Chatu8FolioRuntime !== 'undefined';
+      if (mountFolio) {
         const ok = Chatu8FolioRuntime.mountFolioOnContainer(img, container, card, ctx, mesId);
-        if (ok) {
-          container.setAttribute('data-fg-card-id', card.id);
-          watchBoundSpan(container.closest?.('.st-chatu8-image-span'));
-          stats.mounts++;
-        }
+        if (ok) { container.setAttribute('data-fg-card-id', card.id); watchBoundSpan(container.closest?.('.st-chatu8-image-span')); stats.mounts++; }
         return ok;
       }
       if (!card.sns) return false;
-      const doc = container.ownerDocument || topDoc;
-      ensureHostStyle(doc);
-
-      const imgSrc = img.currentSrc || img.src || '';
-      const existing = boundContainers.get(container);
+      const doc = container.ownerDocument || topDoc; ensureHostStyle(doc);
+      const imgSrc = img.currentSrc || img.src || '', existing = boundContainers.get(container);
       if (existing && existing.cardId === card.id && existing.threadEl?.isConnected && existing.threadEl.parentNode === container) {
-        if (existing.boundSrc !== imgSrc || existing.imgEl !== img) {
-          existing.boundSrc = imgSrc;
-          existing.imgEl = img;
-          applyVisualCalibration(img, container, card, ctx, mesId);
-        }
+        if (existing.boundSrc !== imgSrc || existing.imgEl !== img) { existing.boundSrc = imgSrc; existing.imgEl = img; applyVisualCalibration(img, container, card, ctx, mesId); }
         return true;
       }
-
-      // 清理容器内旧的评论/手札节点（不碰 img 节点本身！）
-      const staleThreads = container.querySelectorAll?.('.fg-sns-thread, .fg-folio-host') || [];
-      for (const st of staleThreads) st.remove();
-
-      const initOrient = (img.naturalWidth && img.naturalHeight)
-        ? (img.naturalWidth > img.naturalHeight ? 'landscape' : 'portrait')
-        : Chatu8SnsProtocol.parseOrientFromSize(card.size);
+      for (const st of (container.querySelectorAll?.('.fg-sns-thread, .fg-folio-host') || [])) st.remove();
+      const initOrient = (img.naturalWidth && img.naturalHeight) ? (img.naturalWidth > img.naturalHeight ? 'landscape' : 'portrait') : Chatu8SnsProtocol.parseOrientFromSize(card.size);
       const initTheme = card.theme === 'dark' ? 'dark' : 'light';
-
-      container.classList.add('fg-sns-bound', 'st-chatu8-sns-card');
-      container.setAttribute('data-fg-card-id', card.id);
-      container.classList.toggle('theme-dark', initTheme === 'dark');
-      container.classList.toggle('theme-light', initTheme !== 'dark');
+      container.classList.add('fg-sns-bound', 'st-chatu8-sns-card'); container.setAttribute('data-fg-card-id', card.id);
+      container.classList.toggle('theme-dark', initTheme === 'dark'); container.classList.toggle('theme-light', initTheme !== 'dark');
       container.setAttribute('data-orient', initOrient);
-
-      const collapseWrap = container.closest?.('.st-chatu8-collapse-wrapper');
-      if (collapseWrap) collapseWrap.classList.add('fg-sns-collapse');
+      container.closest?.('.st-chatu8-collapse-wrapper')?.classList?.add('fg-sns-collapse');
 
       const threadEl = buildThreadElement(doc, card, {
         imgSrc,
@@ -490,33 +438,29 @@
         if (hit && isImgTagButton(hit)) btn = hit;
       }
       if (!btn && span) {
-        const sibs = span.parentNode?.children ? Array.from(span.parentNode.children) : [];
-        const idx = sibs.indexOf(span), cands = [];
-        const passRe = /^(?:BR|SPAN|EM|STRONG|I|B|SMALL)$/;
-        let cur = idx > 0 ? sibs[idx - 1] : span.previousElementSibling;
-        for (let i = idx - 1, steps = 0; cur && steps < 12; steps++, cur = idx > 0 ? sibs[--i] : cur.previousElementSibling) {
-          if (isImgTagButton(cur)) {
-            if ((!reqId || !cur.dataset?.requestId || cur.dataset.requestId === reqId) && !isButtonClaimedByOther(cur, span, mesEl)) cands.push(cur);
+        const anchor = span.parentNode?.classList?.contains?.('st-chatu8-collapse-wrapper') ? span.parentNode : span;
+        const sibs = anchor.parentNode?.children ? Array.from(anchor.parentNode.children) : [];
+        const idx = sibs.indexOf(anchor), clusterBtns = [], passRe = /^(?:BR|SPAN|EM|STRONG|I|B|SMALL)$/;
+        let spansBefore = 0, sawBtn = false, cur = idx > 0 ? sibs[idx - 1] : anchor.previousElementSibling;
+        for (let i = idx - 1, steps = 0; cur && steps < 16; steps++, cur = idx > 0 ? sibs[--i] : cur.previousElementSibling) {
+          if (isImgTagButton(cur)) { sawBtn = true; clusterBtns.unshift(cur); continue; }
+          if (cur?.classList?.contains?.('st-chatu8-image-span') || cur?.classList?.contains?.('st-chatu8-collapse-wrapper')) {
+            if (sawBtn) break;
+            spansBefore++;
             continue;
           }
-          if (!cur?.classList?.contains?.('st-chatu8-image-span') && !cur?.classList?.contains?.('st-chatu8-collapse-wrapper') && !passRe.test(String(cur?.tagName || '').toUpperCase())) break;
+          if (!passRe.test(String(cur?.tagName || '').toUpperCase())) break;
         }
-        if (cands.length) btn = cands[cands.length - 1];
+        const picked = spansBefore < clusterBtns.length ? clusterBtns[spansBefore] : null;
+        if (picked && (!reqId || !picked.dataset?.requestId || picked.dataset.requestId === reqId) && !isButtonClaimedByOther(picked, span, mesEl)) btn = picked;
       }
       if (!btn && span && mesEl) {
         const allBtns = Array.from(mesEl.querySelectorAll?.('button.image-tag-button') || []);
-        const spanIdx = Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-span') || []).indexOf(span);
-        const persisted = (ctx?.chat && mesId >= 0) ? Chatu8SnsStore.readMessageCards(ctx.chat[mesId]) : [];
-        const okBtn = b => {
-          if (!b || isButtonClaimedByOther(b, span, mesEl) || (reqId && b.dataset?.requestId && b.dataset.requestId !== reqId)) return false;
-          const d = b.dataset?.link ? Chatu8SnsProtocol.digestChatu8ButtonLink(b.dataset.link) : null;
-          if (!d || (!d.normDigest && !d.looseDigest && !d.tagDigest)) return false;
-          if (matchCardInList(persisted, d)) return true;
-          const m = matchPendingBlock(d, chatKey, snsEpoch);
-          return Boolean(m.block && (m.block.folio || m.block.sns));
-        };
-        if (spanIdx >= 0 && spanIdx < allBtns.length && okBtn(allBtns[spanIdx])) btn = allBtns[spanIdx];
-        if (!btn) { const free = allBtns.filter(okBtn); if (free.length === 1) btn = free[0]; }
+        const allSpans = Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-span') || []);
+        const spanIdx = allSpans.indexOf(span);
+        const canClaim = b => Boolean(b && !isButtonClaimedByOther(b, span, mesEl) && (!reqId || !b.dataset?.requestId || b.dataset.requestId === reqId));
+        if (allBtns.length === allSpans.length && spanIdx >= 0 && canClaim(allBtns[spanIdx])) btn = allBtns[spanIdx];
+        else if (allBtns.length === 1 && allSpans.length === 1 && canClaim(allBtns[0])) btn = allBtns[0];
       }
       if (btn && span) claimedBtnBySpan.set(span, btn);
       return { span, btn, mesEl, mesId, rawLink: btn?.dataset?.link || '' };
@@ -575,16 +519,29 @@
       return totalBtns <= 1 && (hit(btn?.parentNode?.textContent) || hit(mesEl?.textContent));
     }
 
+    function isCardMountedOnOtherContainer(cardId, selfC, mesEl) {
+      if (!cardId || !mesEl) return false;
+      for (const el of (mesEl.querySelectorAll?.('.st-chatu8-image-container[data-fg-card-id]') || [])) {
+        if (el !== selfC && el.isConnected !== false && el.getAttribute?.('data-fg-card-id') === cardId) return true;
+      }
+      return false;
+    }
+
     function matchCardInList(cards, d, fb = null) {
       if (!Array.isArray(cards) || !cards.length) return null;
       const exact = cards.find(c => exactDigestHit(c, d));
       if (exact) return exact;
-      if (d.sceneDigest) { const h = cards.filter(c => c.sceneDigest === d.sceneDigest); if (h.length === 1) return h[0]; }
+      const selfC = fb?.container || null, mesEl = fb?.mesEl || null;
+      const freeCards = cards.filter(c => !isCardMountedOnOtherContainer(c.id, selfC, mesEl));
+      if (d.sceneDigest) { const h = freeCards.filter(c => c.sceneDigest === d.sceneDigest); if (h.length === 1) return h[0]; }
       if (fb) {
-        const { btnIndex = -1, totalBtns = 0, btn = null, mesEl = null } = fb;
-        if (btnIndex >= 0 && totalBtns > 0) { const h = cards.filter(c => c.sourceIndex === btnIndex && (c.folio || c.sns)); if (h.length === 1) return h[0]; }
+        const { btnIndex = -1, totalBtns = 0, btn = null } = fb;
+        if (btnIndex >= 0 && totalBtns > 0) {
+          const h = freeCards.filter(c => c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns) && (c.folio || c.sns));
+          if (h.length === 1) return h[0];
+        }
         if (btn || mesEl) {
-          const h = cards.filter(c => c.anchorText && (c.folio || c.sns) && !(c.sourceIndex >= 0 && btnIndex >= 0 && c.sourceIndex !== btnIndex) && btnMatchesAnchorText(btn, mesEl, c.anchorText, totalBtns));
+          const h = freeCards.filter(c => c.anchorText && (c.folio || c.sns) && !(c.sourceIndex >= 0 && btnIndex >= 0 && c.sourceIndex !== btnIndex) && btnMatchesAnchorText(btn, mesEl, c.anchorText, totalBtns));
           if (h.length === 1) return h[0];
         }
       }
@@ -629,11 +586,12 @@
       return { block: null, ambiguous: false };
     }
 
-    const createCardFromBlock = (b, bd = null) => ({
+    const createCardFromBlock = (b, bd = null, totalBlocks = 0) => ({
       id: (b.folio ? 'f_' : 'c_') + (b.looseDigest || b.normDigest || b.tagDigest || String(b.sourceIndex ?? '0')).slice(0, 12),
       tagDigest: b.tagDigest, normDigest: b.normDigest, rawTagDigest: b.rawTagDigest || '', rawNormDigest: b.rawNormDigest || '',
       looseDigest: b.looseDigest || '', boundLinkDigest: bd?.looseDigest || bd?.normDigest || '', sceneDigest: b.sceneDigest || '',
       anchorDigest: b.anchorDigest, anchorText: b.anchorText || '', sourceIndex: Number.isInteger(b.sourceIndex) ? b.sourceIndex : -1,
+      totalBlocks: Number.isInteger(totalBlocks) && totalBlocks > 0 ? totalBlocks : 0,
       size: b.size, isBonusEgg: Boolean(b.isBonusEgg), theme: '', skinOverride: '', timeOverride: '',
       folio: b.folio || null, sns: b.folio ? null : (b.sns || null),
     });
@@ -657,7 +615,7 @@
         const matched = matchPendingBlock(digests, chatKey, snsEpoch, fallbackCtx);
         if (matched.ambiguous) { stats.ignoredAmbiguous++; continue; }
         if (matched.block && (matched.block.folio || matched.block.sns)) {
-          const card = createCardFromBlock(matched.block, digests);
+          const card = createCardFromBlock(matched.block, digests, matched.batch?.blocks?.length || 0);
           matched.block.bound = true;
           Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, persist: true });
           boundNow++;
@@ -700,11 +658,11 @@
       const allBtns = mesEl ? Array.from(mesEl.querySelectorAll?.('button.image-tag-button, .image-tag-button') || []) : [];
       const btnIndex = btn ? allBtns.indexOf(btn) : (mesEl ? Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-container') || []).indexOf(container) : -1);
       const totalBtns = allBtns.length || (mesEl ? (mesEl.querySelectorAll?.('.st-chatu8-image-container') || []).length : 0);
-      const fallbackCtx = { btn, btnIndex, totalBtns, mesEl };
+      const fallbackCtx = { btn, btnIndex, totalBtns, mesEl, container };
       if (!rawLink) {
         const byOrder = matchPendingBlock(null, chatKey, snsEpoch, fallbackCtx);
         if (byOrder.block && (byOrder.block.folio || byOrder.block.sns)) {
-          const card = createCardFromBlock(byOrder.block);
+          const card = createCardFromBlock(byOrder.block, null, byOrder.batch?.blocks?.length || 0);
           byOrder.block.bound = true;
           if (msg && mesId >= 0) Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, persist: true });
           pruneStaleBatches();
@@ -745,7 +703,7 @@
         return false;
       }
       if (matched.block && (matched.block.folio || matched.block.sns)) {
-        const card = createCardFromBlock(matched.block, digests);
+        const card = createCardFromBlock(matched.block, digests, matched.batch?.blocks?.length || 0);
         matched.block.bound = true;
         if (msg && mesId >= 0) {
           Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, persist: true });
@@ -788,49 +746,29 @@
     function scanFloorElement(mesEl) {
       if (!mesEl || !active || !isEnabled()) return;
       stats.domScans++;
-      const imgs = mesEl.querySelectorAll?.(IMG_SEL) || [];
-      for (const img of imgs) {
-        if (img.complete && img.naturalWidth > 0) resolveAndMountImg(img);
-        else resolveAndMountImg(img); // 允许尚未解码完成时先挂骨架并在 load 时校准吸色
-      }
-      // 同源 iframe 补偿（仅在有 SNS 任务的楼层检查）
-      const iframes = mesEl.querySelectorAll?.('iframe') || [];
-      for (const fr of iframes) {
+      for (const img of (mesEl.querySelectorAll?.(IMG_SEL) || [])) resolveAndMountImg(img);
+      for (const fr of (mesEl.querySelectorAll?.('iframe') || [])) {
         try {
           const idoc = fr.contentDocument;
           if (!idoc) continue;
           ensureDocListeners(idoc);
-          const fImgs = idoc.querySelectorAll?.(IMG_SEL) || [];
-          for (const fImg of fImgs) resolveAndMountImg(fImg);
+          for (const fImg of (idoc.querySelectorAll?.(IMG_SEL) || [])) resolveAndMountImg(fImg);
         } catch {}
       }
     }
 
     function sweepKnownSnsFloors() {
       if (!active || !isEnabled()) return { pendingFloors: 0 };
-      const ctx = stAdapter.getContext();
-      const chat = ctx?.chat;
+      const ctx = stAdapter.getContext(), chat = ctx?.chat;
       if (!Array.isArray(chat) || !topDoc?.querySelector) return { pendingFloors: 0 };
-      const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx);
-
-      const targetMesIds = new Set();
-      for (let i = 0; i < chat.length; i++) {
-        if (Chatu8SnsStore.readMessageCards(chat[i]).length > 0) targetMesIds.add(i);
-      }
-
-      // 若存在待绑定批次，检查所有当前可见 .mes 里的按钮提前落盘（兼容较早楼层补图）
+      const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx), targetMesIds = new Set();
+      for (let i = 0; i < chat.length; i++) if (Chatu8SnsStore.readMessageCards(chat[i]).length > 0) targetMesIds.add(i);
       if (pendingBatches.size > 0) {
-        const chatRoot = topDoc.getElementById?.('chat') || topDoc;
-        const visibleMes = chatRoot.querySelectorAll?.('.mes') || [];
-        for (const el of visibleMes) {
+        for (const el of ((topDoc.getElementById?.('chat') || topDoc).querySelectorAll?.('.mes') || [])) {
           const id = Number(el?.getAttribute?.('mesid'));
-          if (Number.isInteger(id) && id >= 0) {
-            prebindButtonsInElement(el, id, ctx, chatKey);
-            targetMesIds.add(id);
-          }
+          if (Number.isInteger(id) && id >= 0) { prebindButtonsInElement(el, id, ctx, chatKey); targetMesIds.add(id); }
         }
       }
-
       if (!targetMesIds.size) return { pendingFloors: 0 };
       let unmountedExpected = 0;
       for (const mesId of targetMesIds) {
@@ -839,7 +777,7 @@
         if (pendingBatches.size > 0) prebindButtonsInElement(mesEl, mesId, ctx, chatKey);
         scanFloorElement(mesEl);
         const expected = Chatu8SnsStore.readMessageCards(chat[mesId]).length;
-        const mounted = (mesEl.querySelectorAll?.('.fg-sns-thread') || []).length + (mesEl.querySelectorAll?.('.fg-folio-host') || []).length;
+        const mounted = (mesEl.querySelectorAll?.('.fg-sns-thread, .fg-folio-host') || []).length;
         if (expected > mounted) unmountedExpected += (expected - mounted);
       }
       return { pendingFloors: unmountedExpected };

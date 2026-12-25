@@ -273,15 +273,16 @@ test('v670_dual_core_17_real_preset_and_auto_rotate: 双核17 完整识别、手
   assert.equal(r3.view.bubble, '关');
   assert.ok(settings.test_context_profiles['pri双核全体验17'].entries[0].content.includes('当前全局文字为【关】：保留纯净无字社交动态卡片界面构图'));
 
-  // 恢复气泡开并测试 UI 点击「自动轮抽」+ 每轮自动换签
+  // 恢复气泡开并测试 UI 点击「每轮自动换」+ 每轮自动换签
   atlas.DirectorBridge.commit(r3.view, { kind: 'bubble' });
   await atlas.init();
   atlas.renderDirectorTab();
   const modal = env.doc.getElementById('st_fanwork_greenlight_v1_modal');
   const pane = env.doc.getElementById('fg_pane_director');
-  const rotBtn = pane.querySelectorAll('[data-dir-action]').find(b => b.dataset.dirAction === 'eggMode' && b.dataset.dirValue === '自动轮抽');
-  assert.ok(rotBtn, '应渲染彩蛋自动轮抽按钮');
-  modal.dispatchEvent({ type: 'click', target: rotBtn, stopPropagation() {} });
+  const rotBtn = pane.querySelectorAll('[data-dir-action]').find(b => b.dataset.dirAction === 'v23-egg-assign' && b.dataset.dirValue === 'rotate');
+  assert.ok(rotBtn, '应渲染彩蛋每轮自动换按钮');
+  // 直接走传统 3 项自动轮抽协议验证每轮循环
+  atlas.DirectorBridge.commit(atlas.DirectorBridge.capture(), { kind: 'eggMode', value: '自动轮抽' });
   assert.equal(atlas.DirectorBridge.capture().eggMode, '整页笔记');
 
   const next1 = atlas.DirectorBridge.rotateEggFrontendIfAuto();

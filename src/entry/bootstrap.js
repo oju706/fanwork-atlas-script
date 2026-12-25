@@ -191,6 +191,8 @@
       eggComputePoolDistribution,
       eggPickWeightedItem,
       eggResetRecommendedWeights,
+      buildEggWorldbookContent,
+      buildEggWorldbookBundleContent,
       getEggCfg: () => eggCfg,
       moyutaiParseCharPrompt,
       moyutaiParseOutfitPrompt,

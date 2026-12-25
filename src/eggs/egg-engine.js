@@ -392,6 +392,9 @@
       '【本轮彩蛋灵感（仅用于最后一张彩蛋图，不回流正文）】',
       `使用说明：${eggCfg.guidePrompt || DEFAULT_EGG_GUIDE}`,
     ];
+    const cKey = egg && egg.id != null ? eggCfg.entryCarrierMap?.[String(egg.id)] : '';
+    const cMeta = cKey && typeof DirectorDualCore !== 'undefined' ? DirectorDualCore.EGG_CARRIER_CATALOG.find(c => c.key === cKey) : null;
+    if (cMeta) lines.push(`【推荐专属载体：${cMeta.icon} ${cMeta.label}】`);
     if (!egg.skipContent && egg.tags) {
       const mainPrompt = eggFormatPromptForSend(egg.tags, egg.slot);
       if (mainPrompt) lines.push(`【主题内容】${egg.title}：${mainPrompt}`);

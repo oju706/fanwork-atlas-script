@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.10.1';
+  const SCRIPT_VERSION = '6.11.0';
   const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
   const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
   const topWin = (() => {
@@ -100,6 +100,7 @@
       seenNewFeatures:[], dismissedUpgradeFingerprints:[] },
     directorEggAutoRotate: false,
     directorEggRotIdx: 0,
+    directorV23: null,
     fontScale: 'auto',      // 字体缩放：'auto'(按屏幕比例) | 0.9 | 1 | 1.12 | 1.25
     skin: 'palette-05',
     autoCheckScript: true,

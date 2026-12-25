@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.10.1';
+const SCRIPT_VERSION = '6.11.0';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -100,6 +100,7 @@ directorUiPrefs:{compactHelp:false,quickModes:['单格_纯插图','多格_纯漫
 seenNewFeatures:[],dismissedUpgradeFingerprints:[]},
 directorEggAutoRotate:false,
 directorEggRotIdx:0,
+directorV23:null,
 fontScale:'auto',
 skin:'palette-05',
 autoCheckScript:true,
@@ -5826,14 +5827,106 @@ const FOLIO_LAYOUT_TIERS = [
 ];
 const FOLIO_LAYOUT_KEYS = FOLIO_LAYOUT_TIERS.map(t => t.key);
 const EGG_INTERACT_TIERS = [
-{key:'纯画作',label:'🖼️ 纯图',toast:'🖼️纯画作彩蛋（无附加前端块）'},
-{key:'番外推文',label:'📱 推文',toast:'📱平行番外动态推文+角色评论楼'},
-{key:'双格手札',label:'📖 手札',toast:'📖平行番外三页双格反差手札'},
-{key:'整页笔记',label:'✒️ 笔记',toast:'✒️平行番外150~350字整页信笺笔记'},
-{key:'自动轮抽',label:'🎲 轮抽',toast:'🎲每轮自动单选轮抽（推文/手札/笔记）'},
+{key:'纯画作',label:'🖼️ 纯插画',toast:'🖼️纯插画彩蛋（无附加前端块）'},
+{key:'番外推文',label:'📱 番外推文',toast:'📱平行番外动态推文+角色评论楼'},
+{key:'双格手札',label:'📖 双格手札',toast:'📖平行番外三页双格反差手札'},
+{key:'整页笔记',label:'✒️ 整页笔记',toast:'✒️平行番外150~350字整页信笺笔记'},
+{key:'自动轮抽',label:'🎲 自动轮抽',toast:'🎲每轮自动单选轮抽'},
 ];
-const CONCRETE_EGG_MODES = ['纯画作','番外推文','双格手札','整页笔记'];
+const PEEK_QUOTA_PRESETS = [
+{key:'light',label:'点缀 1~2 张',ratio:0.28,desc:'日常慢热剧情偶尔拍一两张走光'},
+{key:'half',label:'均衡一半',ratio:0.50,desc:'一半拍常规剧情，一半拍走光角度'},
+{key:'default70',label:'默认约 7 成',ratio:0.70,desc:'走光氛围较足，保留约三成常规正脸'},
+{key:'all',label:'张张全满',ratio:1.0,desc:'每张都优先找走光构图'},
+];
+const LINGERIE_FLAVORS = [
+{key:'natural50',label:'✨ 自然微短',desc:'外衣保持日常款式只稍微短一点点（70→50cm 膝上短裙/松两颗扣），顺动作自然看见内衣，绝不内衣外穿。'},
+{key:'strappy',label:'🔥 心机细带露边',desc:'领口与裙叉更宽松，内层穿同色系镂空细带蕾丝与大腿吊带袜环（穿在里面防画成外穿）。'},
+{key:'cotton',label:'🤍 清纯棉质日常',desc:'外衣微短微松（70→50cm），内层穿干净清纯的纯棉小蝴蝶结内衣或清爽日常款。'},
+];
+const EGG_CARRIER_CATALOG = [
+{key:'纯画作',icon:'🖼️',label:'纯插画',desc:'单幅干净无外框全屏番外插画，无附加卡片'},
+{key:'分格小漫',icon:'🗯️',label:'分格小漫',desc:'一页 2~4 格连续番外小剧场漫画'},
+{key:'拍立得',icon:'📸',label:'拍立得',desc:'三窄一宽白边相卡（联动拍立得款式）'},
+{key:'明信片',icon:'✉️',label:'明信片',desc:'四边窄白卡纪念明信片，配邮戳与寄语'},
+{key:'电影黑边',icon:'🎬',label:'电影黑边',desc:'上下电影银幕黑遮幅，配片尾台词字幕'},
+{key:'ADV游戏框',icon:'🎮',label:'ADV游戏框',desc:'Galgame 视觉小说底部半透明台词框'},
+{key:'杂志封面',icon:'📰',label:'杂志封面',desc:'单幅特刊杂志封面，配醒目玩梗大标题'},
+{key:'番外推文',icon:'📱',label:'番外推文',desc:'动态推文卡 + 角色围观吐槽评论楼'},
+{key:'双格手札',icon:'📖',label:'双格手札',desc:'可翻页看上下两段嘴硬 vs 涂黑真心话'},
+{key:'整页笔记',icon:'✒️',label:'整页笔记',desc:'可翻页看 150~350 字私密日记或长信'},
+];
+const EGG_CARRIER_MAP = new Map(EGG_CARRIER_CATALOG.map(c => [c.key,c]));
+const EGG_ASSIGN_MODES = [
+{key:'unified',label:'📌 统一同一种',desc:'本轮所有彩蛋统一使用下方选中的同一种画面载体。'},
+{key:'rotate',label:'🎲 每轮自动换',desc:'每画完一轮自动在勾选的载体池里切到下一种。'},
+{key:'pool_shuffle',label:'🔀 同轮混抽不重样',desc:'彩蛋 ≥2 张时，从勾选池抽出互不重样的载体分给每张彩蛋。'},
+{key:'per_egg',label:'🎯 逐张指定不同载体',desc:'分别指定第 1 张、第 2 张…每张彩蛋各自使用的载体。'},
+];
+const CONCRETE_EGG_MODES = [...EGG_CARRIER_CATALOG.map(c => c.key),'逐张独立载体'];
 const EGG_ROTATION_POOL = ['整页笔记','番外推文','双格手札'];
+function sanitizeLingerieCustom(raw) {
+const s = String(raw || '').replace(/[\r\n{@}]/g,'').trim();
+return [...s].slice(0,40).join('');
+}
+function defaultV23Pref() {
+return {
+peekQuotaMode:'default70',
+peekExactCount:3,
+lingerieFlavor:'natural50',
+lingerieCustomText:'',
+eggAssignMode:'unified',
+eggUnifiedCarrier:'纯画作',
+eggPoolCarriers:['拍立得','番外推文','双格手札','整页笔记','分格小漫'],
+eggPerSlotCarriers:['拍立得','番外推文','整页笔记','分格小漫','杂志封面'],
+};
+}
+function normalizeV23Pref(raw) {
+const def = defaultV23Pref();
+if (!raw || typeof raw !== 'object') return def;
+const validPool = Array.isArray(raw.eggPoolCarriers)
+? [...new Set(raw.eggPoolCarriers.filter(k => EGG_CARRIER_MAP.has(k)))]
+:def.eggPoolCarriers;
+const validSlots = [0,1,2,3,4].map(i =>
+EGG_CARRIER_MAP.has(raw.eggPerSlotCarriers?.[i]) ? raw.eggPerSlotCarriers[i] :def.eggPerSlotCarriers[i]
+);
+return {
+peekQuotaMode:['light','half','default70','all','exact'].includes(raw.peekQuotaMode) ? raw.peekQuotaMode :def.peekQuotaMode,
+peekExactCount:clampInt(raw.peekExactCount,1,30,def.peekExactCount),
+lingerieFlavor:LINGERIE_FLAVORS.some(f => f.key === raw.lingerieFlavor) ? raw.lingerieFlavor :def.lingerieFlavor,
+lingerieCustomText:sanitizeLingerieCustom(raw.lingerieCustomText),
+eggAssignMode:EGG_ASSIGN_MODES.some(m => m.key === raw.eggAssignMode) ? raw.eggAssignMode :def.eggAssignMode,
+eggUnifiedCarrier:EGG_CARRIER_MAP.has(raw.eggUnifiedCarrier) ? raw.eggUnifiedCarrier :def.eggUnifiedCarrier,
+eggPoolCarriers:validPool.length ? validPool :def.eggPoolCarriers.slice(),
+eggPerSlotCarriers:validSlots,
+};
+}
+function resolvePeekQuotaCount(totalCountNum,v23Raw) {
+const N = clampInt(totalCountNum,1,30,7);
+const p = normalizeV23Pref(v23Raw);
+if (p.peekQuotaMode === 'exact') return Math.max(1,Math.min(N,p.peekExactCount));
+const preset = PEEK_QUOTA_PRESETS.find(x => x.key === p.peekQuotaMode) || PEEK_QUOTA_PRESETS[2];
+if (preset.key === 'light') return Math.min(N,Math.max(1,Math.min(2,Math.round(N * preset.ratio))));
+if (preset.key === 'all') return N;
+return Math.max(1,Math.min(N,Math.round(N * preset.ratio)));
+}
+function pickShuffledCarriers(pool,count,seedOffset = 0) {
+const clean = Array.isArray(pool) && pool.length ? pool.filter(k => EGG_CARRIER_MAP.has(k)) :['拍立得','番外推文','整页笔记'];
+const src = clean.length ? clean :['纯画作'];
+const start = Math.abs(Math.trunc(Number(seedOffset) || 0)) % src.length;
+return Array.from({length:count},(_,i) => src[(start + i) % src.length]);
+}
+function resolveEggSlotCarriers(eggCountNum,v23Raw,rotIdx = 0) {
+const M = clampInt(eggCountNum,1,5,1);
+const p = normalizeV23Pref(v23Raw);
+if (p.eggAssignMode === 'rotate') {
+const pool = p.eggPoolCarriers.length ? p.eggPoolCarriers :EGG_ROTATION_POOL;
+return Array(M).fill(pool[Math.abs(Math.trunc(Number(rotIdx) || 0)) % pool.length]);
+}
+if (p.eggAssignMode === 'pool_shuffle') return pickShuffledCarriers(p.eggPoolCarriers,M,rotIdx);
+if (p.eggAssignMode === 'per_egg') return p.eggPerSlotCarriers.slice(0,M);
+return Array(M).fill(p.eggUnifiedCarrier);
+}
 const CLASSIC_SINGLE_IDS = ['polaroid','postcard','movie','adv','magazine','funframe'];
 const SINGLE_MIX_COMMON_TAIL = [
 {id:'postcard',icon:'✉️',short:'明信片',wl:'②特典纪念明信片(postcard)',bl:'②纪念明信片(postcard)'},
@@ -5883,12 +5976,20 @@ eggInteract:gen >= 17,
 v17:gen >= 17,
 wardrobe:gen >= 19,
 wardrobePeek:gen >= 22,
+v23:gen >= 23,
 };
 }
-function buildWardrobeGlobalVars(modeKey = '原装',genderKey = '仅女角') {
+function buildWardrobeGlobalVars(modeKey = '原装',genderKey = '仅女角',totalCountNum = 7,v23Raw = null) {
 if (!WARDROBE_MODE_TIERS.some(t => t.key === modeKey) || !WARDROBE_GENDER_TIERS.some(t => t.key === genderKey)) {
 throw new Error('无法识别服装演出模式或适用性别。');
 }
+const pref = normalizeV23Pref(v23Raw);
+const N = clampInt(totalCountNum,1,30,7);
+const K = resolvePeekQuotaCount(N,pref);
+const rest = Math.max(0,N - K);
+const peekQuotaLine = rest === 0
+? `【3. 本轮走光张数配额（严格执行：本轮共 ${N} 张正片全部 ${N} 张采用走光窥视构图）】拒绝正面立正站桩并严守 #13 禁崩脸极端顶底拍，全部 ${N} 张优先切为俯身撑桌 + \`slight high angle\`、登阶/回眸/交叠腿/抬臂拉伸 + \`slight low angle\` 或微风吹掀衣摆 \`wind lift\` 拍出走光细节。`
+:`【3. 本轮走光张数配额（严格执行：本轮共 ${N} 张正片中精准安排 ${K} 张走光构图，其余 ${rest} 张保持自然常规叙事机位）】挑选动作幅度最顺理成章的 ${K} 张（打散穿插禁连刷，优先俯身撑桌 + \`slight high angle\`、迈步登阶/坐姿交叠腿/抬臂拉伸 + \`slight low angle\`、微风吹掀衣摆 \`wind lift\`）执行走光窥视构图（若为💋真空直球档，仅限在这 ${K} 张兑现 \`wardrobe malfunction, accidental slip\` 意外失守并升入 Explicit 分级）；剩余 ${rest} 张保持常规自然平视/叙事机位正常演出剧情，衣服款式全程一致不变！`;
 const eroticScope = '适用范围为' + genderKey + '。单人衣柜指令优先，标有 🛡️锁原装 的真同人免改。';
 const swimScope = '全局泳装对同人本尊与原创全员生效（不受原作服装保护限制），忽略改造档的「' + genderKey + '」性别筛选。单人衣柜指令优先，单人选择「按剧情正常穿」即豁免。';
 let rule = '【当前全局服装演出：👗 原装剧情服】未在 `<历史前文>` 单独下发【👗衣柜已锁定 / 单人暴改·泳装指令】的角色均按正文与原装设定正常着装；若 `<历史前文>` 下发了某角色的单人衣柜锁定（含无DNA存档的首套原装锁定 `base`）或单人暴改/泳装指令，则对该角色按单人指令执行。';
@@ -5898,23 +5999,38 @@ const header = isDirect
 ? '【当前全局服装演出：💋 真空直球走光（档2·与擦边走光共用 erotic 衣柜）】'
 :'【当前全局服装演出：🔥 真空擦边走光（档1·色气暴改）】';
 const tierRule = isDirect
-? '【档2直球失守尺度与分级解封】与档1共用同一套零内衣清凉装无需重画衣服，解除差一毫米遮挡限制：遇俯身/抬臂/风吹/交叠腿或近景缝隙时允许直接画出 `wardrobe malfunction, accidental slip` 意外走光失守画面，触发失守图按 #11 自动升入 `nsfw, uncensored, rating:explicit` 解封；未暴改同框角色的 <uc> 排斥高露肤词防串衣。'
-:'【档1临界擦边尺度与分级托底】死卡差一毫米临界擦边不直接露点，日常剧情张力拉满；凡画面含真空轮廓或走光隙间时按 #11 保底 `nsfw, rating:questionable` 防保守 UC 糊出假抹胸或安全裤；未暴改同框角色的 <uc> 排斥高露肤词防串衣。';
+? `【档2直球失守尺度与分级解封】与档1共用同一套零内衣清凉装无需重画衣服，解除差一毫米遮挡限制：仅在配额选定的那 ${K} 张遇俯身/抬臂/风吹/交叠腿或近景缝隙时直接画出 \`wardrobe malfunction, accidental slip\` 意外走光失守画面并按 #11 升入 \`nsfw, uncensored, rating:explicit\` 解封；其余 ${rest} 张保持常规遮挡不失守；未暴改同框角色的 <uc> 排斥高露肤词防串衣。`
+:`【档1临界擦边尺度与分级托底】配额选定的那 ${K} 张死卡差一毫米临界擦边不直接露点，日常剧情张力拉满；凡画面含真空轮廓或走光隙间时按 #11 保底 \`nsfw, rating:questionable\` 防保守 UC 糊出假抹胸或安全裤；未暴改同框角色的 <uc> 排斥高露肤词防串衣。`;
 rule = [
 header + eroticScope,
 '【1. 内层全真空与禁安全裤封杀】少的更少，布料单调递减，绝对禁止给短款、泳装、内衣、浴巾、已裸或男角赤膊反向添衣。男女分流：女角定妆串必含 `no bra, no panties`，该角 `<uc>` 必压 `bra, panties, safety shorts, bike shorts, undershorts, camisole, bandeau`；男角仅解扣敞怀露胸腹肌与低腰人鱼线，绝不套用女装。',
 '【2. 外层减料与真空视觉证据】100% 保留头颈耳腕标志身份配饰与原衣主副色材质：薄软衣料写 `clinging thin fabric, taut across chest, skindentation` 贴肤显轮廓；硬挺外套/裙装削为大敞领腋下侧隙零肩带 + 及胯高开叉或微掀超短摆露裸侧胯腰窝零底裤系带。',
-'【3. 70%+ 走光窥视构图与微物理催化】拒绝正面立正站桩并严守 #13 禁崩脸极端顶底拍，7成以上镜头自动切为「俯身撑桌 + `slight high angle` 窥敞领无内衣深沟」「登阶/回眸/交叠腿/抬臂拉伸下摆 + `slight low angle` 拍微扬短摆无安全裤腿根与裸侧胯」「微风吹贴掀角 `wind lift` 或单手虚按裙摆 + 局部侧胯裙沿特写」。',
+peekQuotaLine,
 tierRule,
 '首次定妆或换整套新衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 @save|角色名|erotic|完整英文服装定妆串（档1与档2共用 erotic 槽）。',
 ].join('\n');
 } else if (modeKey === '内衣走光') {
+const customTxt = pref.lingerieCustomText;
+let ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau, sports bra';
+let flavorRule = '';
+if (pref.lingerieFlavor === 'strappy') {
+flavorRule = '外衣领口与下摆开叉适度放宽（松开领扣敞领、高开叉裙或微短摆，严禁把胸罩画在外衣表面！），内层贴身穿同色系镂空细带蕾丝内衣与大腿吊带袜环（**禁加 `1.1::` 强权重**，明确写清 `<角色代表色> strappy sheer lace bra and side-tie lace panties with garter thigh straps worn underneath outer clothes`）';
+} else if (pref.lingerieFlavor === 'cotton') {
+ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau';
+flavorRule = '外衣保持原本日常版型不暴改、严禁内衣外穿（bra worn outside shirt），仅做 **70cm→50cm 程度的自然微短微松**（长裙微短至 50cm 膝上短裙 `above-knee short skirt`、长上衣微短至腰际下摆、领口自然松开 1~2 颗扣子 `top two buttons undone, slightly loose collar`），内层贴身穿干净清纯的纯棉小蝴蝶结日常内衣（**禁加 `1.1::` 强权重**，写清 `soft cotton bra and matching panties with tiny ribbon bow worn underneath outer clothes`）';
+} else {
+flavorRule = '外衣保持原本日常版型不暴改、严禁暴改成超短胸衣、严禁内衣外穿（bra worn outside shirt），仅做 **70cm→50cm 程度的自然微短微松**（原本过膝 70cm 中长裙微短至 50cm 膝上短裙 `above-knee short skirt`、长上衣微短至腰际微扬下摆 `waist-length hem slightly lifting`、紧扣衣领自然松开顶上 1~2 颗扣子 `top two buttons undone, slightly loose collar`），内层贴身穿角色代表色精致蕾丝内衣（**禁加 `1.1::` 强权重**，写清 `<角色代表色> delicate lace bra and matching panties worn underneath outer clothes`）';
+}
+if (customTxt) {
+flavorRule += `；**玩家特别指定内衣款式：「${customTxt}」——内层内衣须按此款式译为精准英文 Tag 并写明 worn underneath outer clothes**`;
+if (/运动|sports/i.test(customTxt)) ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau';
+}
 rule = [
-'【当前全局服装演出：🎀 内衣走光（lingerie_peek · 外衣剪裁暴改 + 角色色心机内衣双层露边）】' + eroticScope,
-'【1. 外衣「少的更少」同步剪裁暴改 + 内层角色色心机内衣双层露边】若 `<历史前文>` 已下发该角色的 `【👗衣柜已锁定(lingerie_peek)】` 且剧情未发生换新日常衣，100% 原样照抄该锁定三段串严禁改色改款！首次定妆或剧情换新日常衣时，100% 保留原衣主副色、标志材质与头颈耳腕招牌配饰：严实高领/长袍/长上衣同步剪裁改造成超短露腰 `cropped`、深 V 大敞领或滑肩款；严实长裤/长裙改造成低腰超短款或及胯超高开叉；从敞领、露腰沿、低腰高叉处大面积露出同色系超细系带镂空蕾丝内搭、高拉腰侧系带与吊带腿环形成双层露边。',
-'【2. 禁反向添衣与男女精准分流】原衣本就是泳装、睡裙、浴巾或清凉装时严禁反向添外衣，直接就地做镂空细带化心机改造；女角该角 `<uc>` 压制严实打底词 `camisole, undershorts, safety shorts, bike shorts` 防把精致蕾丝细带糊成普通秋衣打底裤；男角改造成短款敞怀西装或半解扣紧身衬衫，露出皮革战术胸背带（harness）与低腰人鱼线，绝不套用女装蕾丝裙袜；未改造同框角色的 `<uc>` 排斥高露肤内衣词防串衣。',
-'【3. 70%+ 走光窥视构图与分级托底】拒绝正面呆板站桩并严守 #13 禁崩脸极端顶底拍，7 成以上镜头切为俯身撑桌 + `slight high angle` 拍敞领蕾丝深沟、登阶/交叠腿/抬臂拉伸下摆 + `slight low angle` 拍高叉裙沿吊带腿环与腰侧细带、或微风吹掀衣角 `wind lift` 特写；凡含大面积内衣走光露边时按 #11 保底 `rating:questionable` 防保守 UC 抹平蕾丝细节。',
-'【4. 三段式衣架回传与新衣双存】首次定妆或剧情换新日常衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 `@save|角色名|lingerie_peek|上半身; 下半身与鞋袜; 衣服小细节`（露出的蕾丝边、系带腿环与招牌配饰写入第三段 details）；若属新角色首秀或剧情刚换了新日常原装，同轮须一并回传未经改造的干净 `@save|角色名|base|上半身; 下半身与鞋袜; 衣服小细节` 供日常底档留存。',
+'【当前全局服装演出：🎀 内衣走光（lingerie_peek · 自然微短 70cm→50cm 防内衣外穿 + 角色色内衣隐约露边）】' + eroticScope,
+`【1. 外衣自然微短不暴改 + 内层内衣 worn underneath 防外穿】若 \`<历史前文>\` 已下发该角色的 \`【👗衣柜已锁定(lingerie_peek)】\` 且剧情未发生换新日常衣，100% 原样照抄该锁定三段串严禁改色改款！首次定妆或剧情换新日常衣时，100% 保留原衣主副色、标志材质与头颈耳腕招牌配饰：${flavorRule}；靠俯身领口微敞、扣间微绷缝隙、单侧滑落细肩带、抬手下摆微扬或坐姿/微风吹起 50cm 短裙底边顺理成章看见内衣边。`,
+`【2. 禁反向添衣与男女精准分流】原衣本就是泳装、睡裙、浴巾或清凉装时严禁反向添外衣；女角该角 \`<uc>\` 仅压严实打底安全裤 \`${ucList}\`（绝不压 \`bra, panties\`）；男角保持原本外衣配色与头颈腕配饰，衬衫/外套自然解开上方两颗扣子微敞领口，露出内层黑色皮革战术胸背带边缘与锁骨链 \`subtle leather chest harness strap under open collar, collarbone chain\` 及微露低腰内裤边，绝不套用女装；未改造同框角色的 \`<uc>\` 排斥高露肤内衣词防串衣。`,
+`${peekQuotaLine} 凡含内衣走光露边的那 ${K} 张按 #11 保底 \`nsfw, rating:questionable\` 防保守 UC 抹平内衣细节。`,
+'【4. 三段式衣架回传与新衣双存】首次定妆或剧情换新日常衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 `@save|角色名|lingerie_peek|上半身; 下半身与鞋袜; 衣服小细节`（露出的内衣边与招牌配饰写入第三段 details）；若属新角色首秀或剧情刚换了新日常原装，同轮须一并回传未经改造的干净 `@save|角色名|base|上半身; 下半身与鞋袜; 衣服小细节` 供日常底档留存。',
 ].join('\n');
 } else if (modeKey === '泳装') {
 rule = [
@@ -6055,45 +6171,93 @@ xmlBlock:
 mShortHint:`@cover|底皮(${skins})|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章`,
 };
 }
-function buildEggFrontendVars(concreteEggMode,bubbleFlag = '开') {
-const isBubOn = bubbleFlag !== '关';
-const mode = CONCRETE_EGG_MODES.includes(concreteEggMode) ? concreteEggMode :'纯画作';
+function describeSingleEggCarrierSpec(carrierKey,isBubOn,polStyle = '轻小表情') {
+const polVars = buildPolaroidFlavorVars(polStyle);
 const pureArtBase =
-'彩蛋第 2 页图片的 `<prompts>` 保持原版纯画作彩蛋形式不变：按抽到的绿灯内容或画面张力自由选用**单图、二格或多格漫画、分屏或媒介 UI**（单图用 `This is a single borderless full-page panel` 或常规单图写法；分格漫画 `<uc>` 不排斥 `comic`），**不套画内 `scrapbook` 手账/丝绒相框，且除非彩蛋画面内容本身含角色对白或衣服印字/标牌/屏幕等场景文字，否则严禁在画内签写手札短题或彩蛋标题 `Text:`**；';
-if (mode === '番外推文') {
+'彩蛋图片的 `<prompts>` 保持无相框纯原画（不套画内 `scrapbook` 手账/丝绒相框，除非原内容本身含角色对白或场景固有文字，否则严禁在画内签写手札短题或彩蛋标题 `Text:`）；';
+if (carrierKey === '分格小漫') {
+return `【🗯️趣味分格小漫】采用一页 2~4 格连续番外小剧场分镜（主串写 \`manga page, comic, multi-panel comic, crisp panel borders\`，该张彩蛋 \`<uc>\` **绝不排斥 \`comic\`**；${isBubOn ? '配贴合番外剧情的精炼中文对白气泡 \`speech bubble, chinese text, text. Text: ...\`' :'当前文字为关，画无字趣味分格动作，不写 Text:'}），\`</prompts>\` 后直接闭合 \`</image>\`。`;
+}
+if (carrierKey === '拍立得') {
+const txt = (isBubOn && polStyle !== '纯净无字')
+? `并在白底边按当前拍立得款式写手写短句（${polVars['拍立得轮换文字指令']}）`
+:'拍立得底边保持无字（不写 `Text:`）';
+return `【📸拍立得纪念相卡】三窄一宽白边拍立得装帧（主串写 \`polaroid photo, instant film, white border, uneven border, wide bottom margin, ${polVars['拍立得正向风味Tag']}\`，UC 追加 \`${polVars['拍立得负面追加Tag']}\`），${txt}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+}
+if (carrierKey === '明信片') {
+return `【✉️特典纪念明信片】四边等宽窄白卡边框（主串写 \`postcard, clean thin four-sided white card border, commemorative stamp emblem in corner\`），${isBubOn ? '在留白区写 4~10 字醒目手写中文寄语 `Text: 寄语短句`' :'保持无字纯净明信片'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+}
+if (carrierKey === '电影黑边') {
+return `【🎬电影银幕黑边】上下电影黑遮幅构图（主串写 \`letterboxed, cinematic widescreen framing, movie still\`，禁用圆气泡），${isBubOn ? '底部黑遮幅居中白字电影字幕 `Text: 台词短句`' :'无字幕纯净剧照'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+}
+if (carrierKey === 'ADV游戏框') {
+return `【🎮ADV视觉小说对话框】日系 Galgame 事件 CG 截图装帧（主串写 \`visual novel cg, fake screenshot, user interface, translucent bottom dialogue box\`，禁圆气泡），${isBubOn ? '底部半透明框内显示说话人与一句番外台词 `Text: 台词`' :'极简无字UI'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+}
+if (carrierKey === '杂志封面') {
+return `【📰特刊杂志封面】单幅主编风味杂志封面（主串写 \`fake magazine cover, editorial cover layout, stylish typography\`，禁假条形码），${isBubOn ? '仅在 `<scene_composition>` 输出唯一 1 次撞色玩梗主打标题 `Text: 4~10字封面标题`' :'无字纯净封面大片'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+}
+if (carrierKey === '番外推文') {
 const snsTail = isBubOn
-? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；并在该彩蛋 `</prompts>` **之后**、`</image>` **之前**输出以下 `<sns_replies>`（严格按 6 列发帖 + 8 列回复，严禁省略评论！）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁瞎编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|围观该番外彩蛋画面的角色吐槽或起哄评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或补充吐槽|♡ 19\n</sns_replies>'
+? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；并在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 `<sns_replies>`（严格按 6 列发帖 + 8 列回复，严禁省略评论！）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁瞎编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|围观该番外彩蛋画面的角色吐槽或起哄评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或补充吐槽|♡ 19\n</sns_replies>'
 :'当前全局文字为【关】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。';
-return {
-'彩蛋互动形态':'番外推文',
-'彩蛋形式与前端互动专规':
-'【当前彩蛋锁定：📱平行番外动态推文帖 + 角色评论盖楼（仅作用于最末位彩蛋 `<image>` 块，严禁反向改动前面正片正常图的槽位结构！）】本轮彩蛋画面统一采用社交动态帖卡片装帧：主串禁写 `solo`（改用 `solo focus, chibi inset`），竖图 `832x1216` 写 `fake phone screenshot, social network, social media post, like and retweet, chibi inset, full-screen clean minimalist white or sleek dark-mode social media post card interface, subtle red heart like icon and retweet arrows along bottom bar`（横图 `1216x832` 换 `fake screenshot, full-width widescreen desktop social media post card interface spanning edge to edge`；西幻/古风换 `full-bleed fantasy adventurer guild crystal bulletin post card interface`）；【拆槽铁律】该彩蛋的 `<character_1>` 钉在左上 `{0.130,0.085}`（横 `{0.095,0.110}`）专画发帖人 Q 版圆头像（写 `girl/boy, chibi, chibi inset, circular profile picture icon, head only, face focus` + 极简发色瞳色Q版表情，禁塞全身调用串，UC 压 `1.4::torso, upper body, full body, breasts, arms, hands::, text`），`<character_2+>` 钉在 `{0.500,0.575}` 用正比角色 100% 忠实还原抽到的绿灯彩蛋词条画面（保原尺度/姿态/服装，UC 必加 `1.4::chibi, chibi inset::, speech bubble, text, comment section`）；' + snsTail,
-};
+return `【📱平行番外动态推文帖+角色评论盖楼】社交动态帖卡片装帧（主串禁写 \`solo\` 改 \`solo focus, chibi inset, fake phone screenshot, social media post, like and retweet\`；西幻古风换 \`adventurer guild crystal bulletin post card interface\`）；【拆槽铁律】仅该张彩蛋的 \`<character_1>\` 钉在左上 \`{0.130,0.085}\` 专画发帖人 Q 版圆头像（\`chibi, circular profile picture icon, head only, face focus\`，UC 压 \`1.4::torso, upper body, full body, breasts, arms, hands::, text\`），\`<character_2+>\` 钉在 \`{0.500,0.575}\` 用正比角色 100% 忠实还原彩蛋画面（UC 加 \`1.4::chibi, chibi inset::, speech bubble, text, comment section\`）；${snsTail}`;
 }
-if (mode === '双格手札') {
+if (carrierKey === '双格手札') {
 const folioTail = isBubOn
-? '仅在该彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 4 行双格反差 `<folio_note>`：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|BONUS.01|情境时点(无明确日历禁瞎编，写如 零点落幕后 或填 -)|6~16字番外手札标题|执笔署名\n@upper|番外现场速记|50~95字平行番外表面经过或嘴硬纪事(可用 **重点划线**)\n@lower|暗格夹页私语|50~95字平行番外真实心声或失控复盘(可用 ~~点击刮开涂黑真心话~~)\n@seal|简短PS(无填-)|2~4字方印(如 深夜特典)\n</folio_note>'
+? '仅在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 4 行双格反差 `<folio_note>`：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|BONUS.01|情境时点(无明确日历禁瞎编，写如 零点落幕后 或填 -)|6~16字番外手札标题|执笔署名\n@upper|番外现场速记|50~95字平行番外表面经过或嘴硬纪事(可用 **重点划线**)\n@lower|暗格夹页私语|50~95字平行番外真实心声或失控复盘(可用 ~~点击刮开涂黑真心话~~)\n@seal|简短PS(无填-)|2~4字方印(如 深夜特典)\n</folio_note>'
 :'当前全局文字为【关】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
-return {
-'彩蛋互动形态':'双格手札',
-'彩蛋形式与前端互动专规':
-'【当前彩蛋锁定：📖平行番外三页双格反差手札（仅作用于最末位彩蛋 `<image>` 块！）】' + pureArtBase + folioTail,
-};
+return `【📖平行番外三页双格反差手札】${pureArtBase}${folioTail}`;
 }
-if (mode === '整页笔记') {
+if (carrierKey === '整页笔记') {
 const letterTail = isBubOn
-? '仅在该彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 5 行整页连贯信笺版 `<folio_note>`（总正文严格控制在 **150~350 字**：单张彩蛋推荐写满 220~340 字铺开平行 IF 微故事或深夜私密长日记，若彩蛋数量≥2 则每篇精炼在 150~220 字）：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|LETTER.EX|情境时点(无明确日历禁瞎编，写如 烛火微暗的深夜 或填 -)|6~18字番外信笺标题|执笔署名\n@p1|60~120字第一段（顺着抽到的绿灯彩蛋画面起笔定格私密契机与感官细节，可用 **重点划线**）\n@p2|60~120字第二段（连贯铺开平行番外里的心理拉扯、角色关系张力或幕后隐情）\n@p3|50~110字第三段（深夜落笔余韵或藏不住的真心话，可用 ~~点击显影涂改句~~；若前两段已满160+字且意尽可填 @p3|-）\n@sign|页尾简短P.S.(无填-)|落款署名|2~4字方印(如 孤本特典)\n</folio_note>'
+? '仅在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 5 行整页连贯信笺版 `<folio_note>`（总正文严格控制在 **150~350 字**）：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|LETTER.EX|情境时点(无明确日历禁瞎编，写如 烛火微暗的深夜 或填 -)|6~18字番外信笺标题|执笔署名\n@p1|60~120字第一段（顺着彩蛋画面起笔定格私密契机与感官细节，可用 **重点划线**）\n@p2|60~120字第二段（连贯铺开平行番外里的心理拉扯或幕后隐情）\n@p3|50~110字第三段（深夜落笔余韵或藏不住的真心话，可用 ~~点击显影涂改句~~；意尽可填 @p3|-）\n@sign|页尾简短P.S.(无填-)|落款署名|2~4字方印(如 孤本特典)\n</folio_note>'
 :'当前全局文字为【关】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
-return {
-'彩蛋互动形态':'整页笔记',
-'彩蛋形式与前端互动专规':
-'【当前彩蛋锁定：✒️平行番外 150~350 字整页连贯信笺笔记（仅作用于最末位彩蛋 `<image>` 块！）】' + pureArtBase + letterTail,
-};
+return `【✒️平行番外 150~350 字整页连贯信笺笔记】${pureArtBase}${letterTail}`;
 }
+return '【🖼️纯插画（无附加前端块）】单幅无框完整插画（`This is a single borderless full-page panel` 或常规单图写法；若抽到的绿灯内容本身明确要求 `2koma/4koma/comic` 多格则从其构图，`<uc>` 不排斥 `comic`），除非画面含角色对白或场景固有文字否则不在画内写彩蛋标题 `Text:`；在 `</prompts>` 后直接闭合 `</image>`，不输出任何前端附加标签。';
+}
+function buildEggFrontendVars(concreteEggMode,bubbleFlag = '开',eggCountNum = 1,polStyle = '轻小表情',v23Raw = null,rotIdx = 0) {
+const isBubOn = bubbleFlag !== '关';
+const M = clampInt(eggCountNum,1,5,1);
+const slotCarriers = v23Raw
+? resolveEggSlotCarriers(M,v23Raw,rotIdx)
+:Array(M).fill(EGG_CARRIER_MAP.has(concreteEggMode) ? concreteEggMode :'纯画作');
+const allSame = slotCarriers.every(c => c === slotCarriers[0]);
+if (allSame) {
+const mode = slotCarriers[0];
+if (mode === '纯画作') {
 return {
 '彩蛋互动形态':'纯画作',
 '彩蛋形式与前端互动专规':
-'【当前彩蛋互动形态：🖼️ 纯画作（无附加前端块）】彩蛋不强制画成多格漫画，完全按抽到的绿灯内容或画面张力自由选用**单图、二格或多格漫画、分屏或媒介 UI**；若选用单图则用 `This is a single borderless full-page panel` 或常规单图写法；若选用分格漫画，每格单帧定格、格间有视线/因果/时间联动、`<uc>` 中绝不排斥 `comic`；除非画面内容本身含角色对白或场景固有文字，否则不在画内写彩蛋标题 `Text:`；在 `</prompts>` 后直接闭合 `</image>`，不输出任何前端附加标签。',
+'【当前彩蛋互动形态：🖼️ 纯插画（无附加前端块；若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】' +
+describeSingleEggCarrierSpec('纯画作',isBubOn,polStyle),
+};
+}
+const meta = EGG_CARRIER_MAP.get(mode) || {icon:'🎁',label:mode};
+return {
+'彩蛋互动形态':mode,
+'彩蛋形式与前端互动专规':
+`【当前彩蛋锁定：${meta.icon} ${meta.label}（仅作用于最末位彩蛋 <image> 块，严禁反向改动前面正片槽位！若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】` +
+describeSingleEggCarrierSpec(mode,isBubOn,polStyle),
+};
+}
+const snsSlots = [],folioSlots = [];
+const lines = [
+`【当前彩蛋采用「逐张独立载体」模式（共 ${M} 张彩蛋，仅作用于最末位彩蛋 <image> 块，严禁改动前面正片！严格按下列序号一对一执行，若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】：`,
+];
+for (let i = 0;i < M;i++) {
+const ck = slotCarriers[i];
+if (ck === '番外推文') snsSlots.push(`🎲彩蛋${i + 1}`);
+if (ck === '双格手札' || ck === '整页笔记') folioSlots.push(`🎲彩蛋${i + 1}`);
+lines.push(`  · 🎲彩蛋${i + 1}（末尾第 ${i + 1} 张彩蛋）➔ ${describeSingleEggCarrierSpec(ck,isBubOn,polStyle)}`);
+}
+const iso = [];
+iso.push(snsSlots.length ? `仅 ${snsSlots.join('、')} 拆左上Q版头像槽并输出 <sns_replies>` :'本轮无推文彩蛋，全部彩蛋禁出 <sns_replies>');
+iso.push(folioSlots.length ? `仅 ${folioSlots.join('、')} 输出 <folio_note>` :'本轮无手札/笔记彩蛋，全部彩蛋禁出 <folio_note>');
+lines.push(`【前端块严格隔离】${iso.join('；')}；其余彩蛋直接闭合 </image> 严禁串出前端块。`);
+return {
+'彩蛋互动形态':'逐张独立载体',
+'彩蛋形式与前端互动专规':lines.join('\n'),
 };
 }
 function buildSingleProtocolVars(mix,bubbleFlag = '开',activeMode = '单格_轮换',folioLayoutKey = '双格手札',gen = 15) {
@@ -6598,7 +6762,7 @@ const cap = capabilities(gen);
 return MODE_MAP.has(key) && (key !== '单格_杂志' || cap.magazine) &&
 (key !== '单格_推文' || cap.tweet) && (!key.endsWith('_手札') || cap.folio);
 }
-function normalizePayload(p,gen = 22) {
+function normalizePayload(p,gen = 23) {
 const bad = () => {throw new Error('方案选项或组合无效。');};
 if (!p || typeof p !== 'object' || Array.isArray(p)) bad();
 const out = {};
@@ -6632,7 +6796,7 @@ out[k] = v;
 }
 return out;
 }
-function planBatch(target,payload,{reset,replaceStyle = false} = {}) {
+function planBatch(target,payload,{reset,replaceStyle = false,v23 = null,forceWardrobe = false,forceEgg = false,rotIdx = 0} = {}) {
 const {state:st,center,slots,gates,content} = target;
 const p = normalizePayload(payload,st.gen);
 const n = {...st,...p};
@@ -6669,8 +6833,16 @@ if (changed('polaroidStyle') || replaceStyle) {
 if (st.polaroidCustom && !replaceStyle) throw new Error('请先确认覆盖自定义拍立得款式。');
 assign(buildPolaroidFlavorVars(n.polaroidStyle));
 }
-if (changed('wardrobeMode') || changed('wardrobeGender')) assign(buildWardrobeGlobalVars(n.wardrobeMode,n.wardrobeGender));
-if (st.eggMode && (changed('bubble') || changed('eggMode'))) assign(buildEggFrontendVars(n.eggMode,n.bubble));
+const isPeekMode = ['内衣走光','色气暴改','直球走光'].includes(n.wardrobeMode);
+if (n.wardrobeMode && (changed('wardrobeMode') || changed('wardrobeGender') || forceWardrobe || (isPeekMode && changed('count')))) {
+assign(buildWardrobeGlobalVars(n.wardrobeMode,n.wardrobeGender,n.count,v23));
+}
+const useV23Egg = forceEgg || (v23 && v23.eggAssignMode && v23.eggAssignMode !== 'unified');
+const polAffectsEgg = changed('polaroidStyle') && (n.eggMode === '拍立得' || useV23Egg);
+if (st.eggMode && (changed('bubble') || changed('eggMode') || forceEgg || polAffectsEgg || (useV23Egg && changed('eggCount')))) {
+assign(buildEggFrontendVars(n.eggMode,n.bubble,n.eggCount || 1,n.polaroidStyle || '轻小表情',useV23Egg ? v23 :null,rotIdx));
+if (patch['彩蛋互动形态']) n.eggMode = patch['彩蛋互动形态'];
+}
 if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout')))
 assign(buildSingleProtocolVars(n.mix,n.bubble,n.mode,n.folioLayout || '双格手札',n.gen));
 const updated = replaceValues(content,slots,patch);
@@ -6683,7 +6855,7 @@ if (check.error || check.state.repairs) throw new Error(invalid);
 }
 return {changes,mix:mixChanged ? n.mix :null,state:n};
 }
-function plan(target,{kind,value,scope}) {
+function plan(target,{kind,value,scope,v23,forceWardrobe,forceEgg,rotIdx}) {
 const s = target.state;
 if (kind === 'repair') return planBatch(target,{});
 if (kind === 'mode' && value === '单格_杂志' && s.gen < 5) throw new Error('当前预设不含杂志条目。');
@@ -6694,15 +6866,19 @@ return planBatch(target,{mix:Object.fromEntries(Object.entries(mix).filter(([k])
 {reset:value === 'reset' ? scope :null});
 }
 if (kind === 'egg' || kind === 'bubble') value = s[kind] === '开' ? '关' :'开';
-if (kind === 'polaroid') return planBatch(target,{polaroidStyle:value},{replaceStyle:s.polaroidCustom});
+if (kind === 'polaroid') return planBatch(target,{polaroidStyle:value},{replaceStyle:s.polaroidCustom,v23,rotIdx});
+if (kind === 'v23') return planBatch(target,{},{v23,forceWardrobe,forceEgg,rotIdx});
 if (!Object.hasOwn(fields,kind) || kind === 'engine') throw new Error(invalid);
 if (['count','climax','eggCount'].includes(kind)) {
 if (!Number.isInteger(value)) throw new Error('请输入整数。');
 value = Math.max(kind === 'climax' ? 0 :1,Math.min(kind === 'count' ? 30 :kind === 'climax' ? 15 :5,value));
 }
-return planBatch(target,{[kind]:value});
+return planBatch(target,{[kind]:value},{v23,forceWardrobe,forceEgg,rotIdx});
 }
 return {MODES,POLAROID_TIERS,FOLIO_LAYOUT_TIERS,EGG_INTERACT_TIERS,EGG_ROTATION_POOL,
+PEEK_QUOTA_PRESETS,LINGERIE_FLAVORS,EGG_CARRIER_CATALOG,EGG_ASSIGN_MODES,CONCRETE_EGG_MODES,
+sanitizeLingerieCustom,defaultV23Pref,normalizeV23Pref,resolvePeekQuotaCount,
+pickShuffledCarriers,resolveEggSlotCarriers,describeSingleEggCarrierSpec,
 WARDROBE_FIELDS,WARDROBE_MODE_TIERS,WARDROBE_GENDER_TIERS,buildWardrobeGlobalVars,
 SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,
 capabilities,getSingleCatalog,getMangaCatalog,buildPolaroidFlavorVars,
@@ -7497,118 +7673,164 @@ genericAdapter,
 })();
 const DirectorFeatures = (() => {
 const D = DirectorDualCore;
-const groups = ['画面细节','彩蛋','角色与衣服','预设维护'];
-const wardrobeHelp = '按剧情正常穿保留日常装。内衣走光与两档真空走光均按适用性别生效且受原作服装保护限制。20 款二游主题皮肤（含泳装）按角色性别自动选男女专属配方全员生效，单人选「按剧情正常穿」即可豁免。';
-const catalog = [
-['mix',0,'轮换种类与比例','普通画面和选中的特殊画面交替出现。','混搭池 配比 载体 推文双拼','mix_pool'],
-['polaroidStyle',0,'拍立得款式','选择轻小表情、浓贴纸或纯净无字。','照片 白框 浓Emo 风味','ctrl_polaroid'],
-['folioLayout',0,'手札版式','选择上下两段、整页笔记或交替混排。','日记 手账 内页 信笺 秘藏手札','ctrl_folio_layout'],
-['climax',0,'漫画整页特写','在漫画里留几页给一个大画面。','漫画大图 高潮页 单格页','ctrl_climax'],
-['eggMode',1,'彩蛋数量与玩法','纯图、番外推文、双格手札、整页笔记或自动轮抽。','彩蛋张数 末尾彩蛋 彩蛋互动','ctrl_egg_mode'],
-['materials',1,'图鉴彩蛋素材','为彩蛋提供题材，和追加彩蛋分开设置。','彩蛋池 注入 题材'],
-['wardrobeMode',2,'全局穿衣与适用角色','日常、内衣走光、两档真空走光与 20 款男女双版二游皮肤。','服装演出 内衣走光 色气暴改 二游皮肤 泳装 适用性别 锁原装 全员跟随','ctrl_wardrobe_mode'],
-['crew',2,'角色长相与衣柜','给某个人挑脸、查看画图词、单独换衣。','换脸 借脸 剧组 不随剧情换衣 锁原装'],
-['recognition',2,'角色识别与自动配脸','查看本机自动配脸、发瞳和原作服装保护。','试镜 选角 匹配要求'],
-['repair',3,'预设检查与修复','核对当前设置和内部开关，查看修复范围。','门控 互斥 重新检查','overview'],
-].map(([id,g,label,shortHelp,aliases,helpKey]) => ({id,group:groups[g],label,shortHelp,aliases,helpKey}));
+const WORKSPACES = [
+{id:'visual',icon:'🎬',label:'画面与张数'},
+{id:'wardrobe',icon:'👗',label:'角色与穿衣'},
+{id:'egg',icon:'🎁',label:'末尾彩蛋'},
+{id:'tools',icon:'💾',label:'方案与工具'},
+];
+const groups = WORKSPACES.map(w => w.label);
+const wardrobeHelp = '按剧情正常穿保留日常装。🎀内衣走光默认外衣仅微短一点点（70→50cm）防内衣外穿，两档真空走光与内衣走光均支持自定义每轮几张图拍走光；20 款二游皮肤按男女双配方全员生效，单人选「锁正常穿」即可豁免。';
+const FEATURE_CARDS = [
+['mix','visual','card_visual_mode','','轮换种类与比例','自选普通画面与特殊画面的穿插种类和配比。','混搭池 配比 载体 推文双拼 自选轮换 封杀','mix_pool'],
+['polaroidStyle','visual','card_visual_mode','mix','拍立得款式','选轻小表情、浓贴纸或纯净无字白框。','照片 白框 浓Emo 风味 拍立得 贴纸','ctrl_polaroid'],
+['folioLayout','visual','card_visual_mode','mix','翻页手札内页','选上下两段反差、整页长信日记或交替混排。','日记 手账 内页 信笺 秘藏手札 长信','ctrl_folio_layout'],
+['climax','visual','card_visual_count','','漫画整页大图特写','在多格漫画里留几页画一整页大画面。','漫画大图 高潮页 单格页 整页特写','ctrl_climax'],
+['wardrobeMode','wardrobe','card_wd_global','','全员默认穿衣与二游皮肤','日常、内衣走光、两档真空走光与 20 款男女双版二游皮肤。','服装演出 穿衣 衣服 正常穿 内衣走光 真空擦边 真空直球 色气暴改 二游皮肤 泳装 适用性别 不换衣服 恢复全局 全员跟随','ctrl_wardrobe_mode'],
+['peekQuota','wardrobe','card_wd_global','wardrobeMode','每轮几张图拍走光角度','只挑几张动作自然的画面拍走光，其余图片正常拍剧情。','走光张数 走光数量 偷拍比例 擦边张数 几张走光 点缀 审美疲劳','ctrl_wardrobe_mode'],
+['lingerieStyle','wardrobe','card_wd_global','wardrobeMode','内衣走光尺度与自定义款式','外衣微短 70→50cm 防内衣外穿，支持 3 档风味与手填款式。','短裙 50cm 内衣款式 防外穿 蕾丝 纯棉 吊带袜 运动内衣 自定义内衣','ctrl_wardrobe_mode'],
+['crew','wardrobe','card_wd_quickcast','','本场角色挑脸与完整衣柜','在预设页直接给在场角色挑动漫脸、单人免改或打开完整衣柜。','挑脸 换脸 借脸 本场角色 单人豁免 剧组 衣柜 锁正常穿 不随剧情换衣','ctrl_wardrobe_mode'],
+['recognition','wardrobe','card_wd_rules','','自动认人与保护规则','切换原创/同人模式、新角色自动配脸、存原装与原作服装保护。','试镜 选角 故事类型 原创 同人 自动建档 原作保护 匹配要求','ctrl_wardrobe_gender'],
+['eggMode','egg','card_egg_main','','彩蛋张数与 10 种载体','末尾 1~5 张彩蛋，支持 10 种视觉载体与逐张指定不同载体。','彩蛋 彩蛋张数 彩蛋载体 彩蛋拍立得 末尾彩蛋 逐张指定 混抽 小漫 杂志 明信片 推文 手札 笔记 轮抽','ctrl_egg_mode'],
+['materials','egg','card_egg_materials','','图鉴彩蛋素材库','管理彩蛋灵感池，也可给单条素材绑定专属推荐载体。','彩蛋池 注入 题材 单条载体 推荐载体','ctrl_egg'],
+['repair','tools','card_tools_repair','','预设内部开关自检与修复','核对 46/113 条开关一致性，一键归位冲突项。','门控 互斥 46 体检 重新检查 修复','overview'],
+].map(([id,workspace,cardId,parentCardId,label,shortHelp,aliases,helpKey]) => ({
+id,workspace,cardId,parentCardId,
+group:WORKSPACES.find(w => w.id === workspace)?.label || workspace,
+label,shortHelp,aliases,helpKey,
+}));
+const catalog = FEATURE_CARDS;
 for (const feature of catalog) {
 feature.resolveFeatureState = (view,config,chat) => resolveFeatureState(view,config,chat)[feature.id];
 }
 const commands = [
-['undo','撤销上次操作','返回 恢复'],['profiles','我的常用方案','保存当前 绑定角色卡 分享 导入 换方案 更新此方案 管理方案'],
-['count','正片张数','生图数量 基准页数'],['bubble','画面文字','气泡 对白 字幕 评论 翻页'],['egg','末尾彩蛋','追加彩蛋'],
-].map(([id,label,aliases]) => ({id,label,aliases}));
+['undo','tools','card_tools_profiles','撤销上次操作','返回 恢复'],
+['profiles','tools','card_tools_profiles','我的常用方案','保存当前 绑定角色卡 分享 导入 换方案 更新此方案 管理方案'],
+['count','visual','card_visual_count','正片张数','生图数量 基准页数 几张'],
+['bubble','visual','card_visual_count','画面文字与对白','气泡 对白 字幕 评论 翻页 无字'],
+['egg','egg','card_egg_main','末尾彩蛋开关','追加彩蛋 番外'],
+].map(([id,workspace,cardId,label,aliases]) => ({id,workspace,cardId,label,aliases}));
 const order = '纯插图 纯漫画 自选轮换 动态推文 手札拼贴 拍立得 拍立得集 明信片 明信片集 手札 游戏对话框 电影黑边 杂志封面'.split(' ');
 const modes = engine => D.MODES.filter(m => !engine || m.engine === engine)
 .sort((a,b) => order.indexOf(a.label) - order.indexOf(b.label));
 const mode = key => D.MODES.find(m => m.key === key);
 const list = (view = {}) => [...catalog,...(view.controls || []).map(c => ({
-id:'control_'+c.id,group:'当前预设控件',label:c.label,shortHelp:c.variable || '当前预设提供的选项',controlId:c.id,
+id:'control_' + c.id,workspace:'visual',cardId:'dir_gen_grid',group:'当前预设控件',
+label:c.label,shortHelp:c.variable || '当前预设提供的选项',controlId:c.id,
 }))];
 function search(term,view) {
 const q = String(term).trim().toLowerCase();
-return q ? [...list(view),...commands,...modes().map(m => ({id:'mode_'+m.key,label:m.short,aliases:[m.alias,m.key]}))]
-.filter(f => [f.label,f.shortHelp,f.aliases].join(' ').toLowerCase().includes(q)) :[];
+if (!q) return [];
+const tokens = q.split(/\s+/).filter(Boolean);
+return [...list(view),...commands,...modes().map(m => ({
+id:'mode_' + m.key,workspace:'visual',cardId:'card_visual_mode',
+label:m.icon + ' ' + m.short,shortHelp:m.desc,aliases:[m.alias,m.key,m.engine].join(' '),
+}))].filter(f => {
+const hay = [f.label,f.shortHelp,f.aliases].join(' ').toLowerCase();
+return tokens.every(t => hay.includes(t));
+});
 }
 const tier = (items,key) => items.find(t => t.key === key)?.label || key || '';
+function eggCarrierSummary(v,v23Raw = cfg?.directorV23,rotIdx = cfg?.directorEggRotIdx || 0) {
+if (!v || v.egg !== '开') return '无彩蛋';
+const cnt = v.eggCount || 1;
+const v23 = D.normalizeV23Pref(v23Raw);
+const useV23 = v23.eggAssignMode !== 'unified' || !v.eggMode || v.eggMode === v23.eggUnifiedCarrier || v.eggMode === '逐张独立载体';
+const slots = useV23 ? D.resolveEggSlotCarriers(cnt,v23,rotIdx) :Array(cnt).fill(v.eggMode);
+const uniq = [...new Set(slots)].map(k => D.EGG_CARRIER_CATALOG.find(c => c.key === k)?.label || k);
+return `彩蛋 ${cnt} 张(${uniq.slice(0,3).join('+')}${uniq.length > 3 ? '…' :''})`;
+}
 function resolveFeatureState(v = {},config = cfg,chat = {}) {
 const dual = v.adapter === 'dual-core',text = v.bubble === '开',multi = v.engine === '多格';
 const pool = v.mix,scope = multi ? 'm' :'s',rotating = v.mode?.endsWith('_轮换');
 const quota = pool && D.buildMixVariablesAndPreview(v.count,pool,v.gen)[scope];
-const hit = (name,key) => v.mode?.endsWith('_'+name) ||
-!!(rotating && quota?.carrierCount && !v.custom?.includes(scope) && pool[scope+'Carriers'].includes((multi?'m_':'')+key));
+const hit = (name,key) => v.mode?.endsWith('_' + name) ||
+!!(rotating && quota?.carrierCount && !v.custom?.includes(scope) && pool[scope + 'Carriers'].includes((multi ? 'm_' :'') + key));
 const egg = (v.egg || v.eggState) === '开';
-const genericEgg = v.controls?.find(c=>c.isEggCount);
+const genericEgg = v.controls?.find(c => c.isEggCount);
 const gHanger = String(chat.globalHangerMode || '');
 const isGlobalTheme = gHanger.startsWith('theme:');
+const v23 = D.normalizeV23Pref(config?.directorV23);
+const isPeek = !isGlobalTheme && ['内衣走光','色气暴改','直球走光'].includes(v.wardrobeMode);
+const peekK = D.resolvePeekQuotaCount(v.count || 7,v23);
 const wardrobeLabel = isGlobalTheme && typeof WardrobeThemes !== 'undefined' ? WardrobeThemes.getHangerLabel(gHanger) :tier(D.WARDROBE_MODE_TIERS,v.wardrobeMode);
 const wardrobeActive = Boolean(isGlobalTheme || (wardrobeLabel && v.wardrobeMode !== '原装'));
 const wardrobeEffect = isGlobalTheme ? '全员按性别配方生效'
-:v.wardrobeMode === '原装' ? '暂不筛选性别'
-:v.wardrobeMode === '泳装' ? '全员生效，单人设置优先' :tier(D.WARDROBE_GENDER_TIERS,v.wardrobeGender);
-const roles = chat.present == null ? '已记录 '+(chat.records || 0)+' 人' :
-'当前出场 '+chat.present+' 人，'+(chat.exceptions || 0)+' 人有单独设置';
+:v.wardrobeMode === '原装' ? '按剧情正常着装'
+:v.wardrobeMode === '泳装' ? '全员生效，单人设置优先'
+:`${tier(D.WARDROBE_GENDER_TIERS,v.wardrobeGender)} · 每轮 ${peekK}/${v.count || 7} 张走光`;
+const roles = chat.present == null ? '已记录 ' + (chat.records || 0) + ' 人' :
+'在场 ' + chat.present + ' 人' + (chat.exceptions ? ' · ' + chat.exceptions + ' 人单独穿衣' :'');
 const out = {};
 function add(id,supported,active,valueText,effectText,reason = '',local = false) {
 const writable = !!supported && (local || v.writable === true);
-out[id] = {supported:!!supported,writable,active:!!active,valueText:String(valueText || ''),
+out[id] = {
+supported:!!supported,writable,active:!!active,valueText:String(valueText || ''),
 effectText:effectText || '',reason:!supported ? reason || '当前预设缺少这个选项' :!writable ? v.reason || '当前只读' :'',
-primaryAction:id};
+primaryAction:id,
+};
 }
-add('mix',pool,rotating && pool && !v.custom?.includes(scope),v.custom?.length?'自定义配方受保护':rotating && quota ? '普通 '+quota.plainCount+' · 特殊 '+quota.carrierCount :'',
+add('mix',pool,rotating && pool && !v.custom?.includes(scope),v.custom?.length ? '自定义配方受保护' :rotating && quota ? '普通 ' + quota.plainCount + ' · 特殊 ' + quota.carrierCount :'',
 rotating ? '抽到时生效' :'切到自选轮换后使用','自选轮换池需要双核 8 及以上');
-add('polaroidStyle',v.polaroidStyle,v.polaroidStyle && hit('拍立得','polaroid'),v.polaroidCustom?'作者自定义款式':v.polaroidStyle?.replace('浓Emo贴纸','浓贴纸'),
+add('polaroidStyle',v.polaroidStyle,v.polaroidStyle && hit('拍立得','polaroid'),v.polaroidCustom ? '作者自定义款式' :v.polaroidStyle?.replace('浓Emo贴纸','浓贴纸'),
 hit('拍立得','polaroid') ? (rotating ? '抽到时生效' :'当前使用') :'选拍立得后生效','款式需要双核 14 及以上');
 add('folioLayout',v.folioLayout,v.folioLayout && hit('手札','folio') && text && config.enableSnsReplies !== false,v.folioLayout,!hit('手札','folio') ? '选手札并开文字后生效' :
 !text ? '开启画面文字才有内页' :config.enableSnsReplies === false ? '互动显示已关' :rotating ? '抽到时生效' :'当前使用',
 '版式需要双核 17 或对应字段，双核 15 可画手札');
-add('climax',v.climax != null,multi && v.climax > 0,v.climax != null ? v.climax+' 页' :'',multi ? '计入基准页数' :'选多格后可用');
-add('eggMode',genericEgg || (dual && (v.eggMode || v.eggCount != null)),egg,(egg?'已开':'已关')+
-(v.eggCount || genericEgg ? ' · '+(v.eggCount || genericEgg.value)+' 张' :''),
-(v.eggMode ? (config.directorEggAutoRotate?'轮抽 · ':'')+v.eggMode :'互动玩法需要双核 17')+(!text && egg ? ' · 不加文字' :''));
-add('materials',true,chat.materials,chat.materials?'已开':'已关',egg && !chat.materials?'会画彩蛋，未使用图鉴题材':
-!egg && chat.materials?'提供素材，预设未要求追加彩蛋':'管理素材','',true);
-add('wardrobeMode',Boolean(wardrobeLabel || isGlobalTheme),wardrobeActive,wardrobeLabel,
-wardrobeEffect,'需要双核 19 或服装演出变量');
-add('crew',true,true,roles,'本聊天独立保存','',true);
-add('recognition',true,config.wardrobeAutoAudition,'自动配脸'+(config.wardrobeAutoAudition?'开':'关')+' · 自动建档'+(config.wardrobeLockBaseWhenNoDna !== false?'开':'关'),'本机偏好','',true);
-add('repair',dual,v.repairs,dual ? (v.repairs ? v.repairs+' 条待修复' :'正常') :'','查看详情','双核互斥组检查');
+add('climax',v.climax != null,multi && v.climax > 0,v.climax != null ? v.climax + ' 页' :'',multi ? '计入基准页数' :'选多格后可用');
+add('eggMode',genericEgg || (dual && (v.eggMode || v.eggCount != null)),egg,(egg ? '已开' :'已关') +
+(v.eggCount || genericEgg ? ' · ' + (v.eggCount || genericEgg.value) + ' 张' :''),
+egg ? eggCarrierSummary(v,v23,config?.directorEggRotIdx || 0) :'开启后生效');
+add('materials',true,chat.materials,chat.materials ? '已开' :'已关',egg && !chat.materials ? '会画彩蛋，未使用图鉴素材' :
+!egg && chat.materials ? '提供素材，预设未要求追加彩蛋' :'管理素材','',true);
+add('wardrobeMode',Boolean(wardrobeLabel || isGlobalTheme),wardrobeActive,wardrobeLabel,wardrobeEffect,'需要双核 19 或服装演出变量');
+add('peekQuota',dual && Boolean(v.wardrobeMode),isPeek,`${peekK}/${v.count || 7} 张`,isPeek ? '打散穿插拍走光，其余正常拍剧情' :'选走光档后生效');
+add('lingerieStyle',dual && v.gen >= 22,!isGlobalTheme && v.wardrobeMode === '内衣走光',
+D.LINGERIE_FLAVORS.find(f => f.key === v23.lingerieFlavor)?.label || '✨ 自然微短',
+v23.lingerieCustomText ? '自定义：' + v23.lingerieCustomText :'70→50cm 防内衣外穿');
+add('crew',true,true,roles,'预设页直接挑脸与单人免改','',true);
+add('recognition',true,config.wardrobeAutoAudition,'自动配脸' + (config.wardrobeAutoAudition ? '开' :'关') + ' · 存原装' + (config.wardrobeLockBaseWhenNoDna !== false ? '开' :'关'),'全剧组统一规则','',true);
+add('repair',dual,v.repairs,dual ? (v.repairs ? v.repairs + ' 条待修复' :'正常') :'','查看详情','双核互斥组检查');
 for (const [id,k] of [['count','count'],['bubble','bubble'],['egg','egg']]) {
-const alt = v.controls?.find(c => id === 'count'?c.kind === 'count' && !c.isEggCount:id === 'egg' && c.isEgg);
-const value = v[k] ?? alt?.value ?? (alt?.enabled == null ? '' :alt.enabled?'开':'关');
-add(id,dual || alt,id === 'count'?!!value:value === '开',value,'');
+const alt = v.controls?.find(c => id === 'count' ? c.kind === 'count' && !c.isEggCount :id === 'egg' && c.isEgg);
+const value = v[k] ?? alt?.value ?? (alt?.enabled == null ? '' :alt.enabled ? '开' :'关');
+add(id,dual || alt,id === 'count' ? !!value :value === '开',value,'');
 }
-for (const m of modes()) add('mode_'+m.key,dual && D.supportsMode(m.key,v.gen),m.key === v.mode,m.label,m.desc);
+for (const m of modes()) add('mode_' + m.key,dual && D.supportsMode(m.key,v.gen),m.key === v.mode,m.label,m.desc);
 add('undo',v.canUndo,v.canUndo,v.undoLabel,'','当前没有可撤销的操作');
-for (const c of v.controls || []) add('control_'+c.id,true,c.enabled ?? true,
-c.value || c.mode || c.options?.find(o => o.enabled)?.label || (c.enabled?'开':'关'),'');
+for (const c of v.controls || []) add('control_' + c.id,true,c.enabled ?? true,
+c.value || c.mode || c.options?.find(o => o.enabled)?.label || (c.enabled ? '开' :'关'),'');
 for (const f of catalog) if (!out[f.id]) add(f.id,false,false,'','',f.reason);
 return out;
 }
 function summary(v) {
 if (!v.connected) return '尚未连接预设';
-if (v.adapter !== 'dual-core') return v.controls.map(c => c.label+' '+(c.value || c.mode || c.options?.find(o=>o.enabled)?.label ||
-(c.enabled == null ? '待配置' :c.enabled?'开':'关'))).join(' · ');
+if (v.adapter !== 'dual-core') return v.controls.map(c => c.label + ' ' + (c.value || c.mode || c.options?.find(o => o.enabled)?.label ||
+(c.enabled == null ? '待配置' :c.enabled ? '开' :'关'))).join(' · ');
 const noText = v.bubble === '开' && D.effectiveBubble(v) === '关';
-return [mode(v.mode)?.label+' '+v.count+(v.engine === '多格'?' 页':' 张'),
+return [mode(v.mode)?.label + ' ' + v.count + (v.engine === '多格' ? ' 页' :' 张'),
 v.mode.endsWith('_手札') && v.bubble === '开' && v.folioLayout,
-noText?'本张无字 · 全局文字仍开':'文字'+v.bubble,
-v.egg === '开'?'彩蛋'+(v.eggCount?' '+v.eggCount+' 张':'')+(v.eggMode?' '+v.eggMode:''):'无彩蛋'].filter(Boolean).join(' · ');
+noText ? '本张无字 · 全局文字仍开' :'文字' + v.bubble,
+eggCarrierSummary(v)].filter(Boolean).join(' · ');
 }
 function label(key) {
 return [...catalog,...commands].find(x => x.id === key)?.label ||
-({mode:'画面',engine:'引擎',eggCount:'彩蛋数量',eggAutoRotate:'自动轮抽',wardrobeGender:'适用角色'})[key] || key;
+({mode:'画面',engine:'引擎',eggCount:'彩蛋数量',eggAutoRotate:'自动轮抽',wardrobeGender:'适用角色',v23:'穿衣/彩蛋细调'})[key] || key;
 }
 function actionLabel(a,v) {
 if (a.kind.startsWith('ctrl-')) return v.controls?.find(c => c.id === a.id)?.label || '预设选项';
 if (a.kind === 'mode') return mode(v.mode)?.short;
-if (a.kind === 'count') return v.count+(v.engine === '多格'?' 页':' 张');
+if (a.kind === 'count') return v.count + (v.engine === '多格' ? ' 页' :' 张');
 if (a.kind === 'polaroid') return v.polaroidStyle;
-if (a.kind === 'materials') return '图鉴彩蛋素材'+(eggCfg.enabled?'开':'关');
-return label(a.kind)+(typeof v[a.kind] === 'object' ? '' :' '+(v[a.kind] ?? ''));
+if (a.kind === 'materials') return '图鉴彩蛋素材' + (eggCfg.enabled ? '开' :'关');
+if (a.kind === 'v23') return a.label || '穿衣/彩蛋细调';
+return label(a.kind) + (typeof v[a.kind] === 'object' ? '' :' ' + (v[a.kind] ?? ''));
 }
-return {catalog,groups,list,search,modes,mode,resolveFeatureState,summary,label,actionLabel,wardrobeHelp,
-get modeCount() {return D.MODES.length;}};
+return {
+WORKSPACES,FEATURE_CARDS,catalog,groups,list,search,modes,mode,
+resolveFeatureState,eggCarrierSummary,summary,label,actionLabel,wardrobeHelp,
+get modeCount() {return D.MODES.length;},
+};
 })();
 const DirectorBridge = (() => {
 const snapshots = new WeakMap();
@@ -7706,7 +7928,7 @@ else if (!stAdapter.canSaveSettings(ctx)) reason = '酒馆保存接口暂不可�
 const view = {...base,...target.state,adapter:adapter.id,connected:true,writable:!reason,reason,schemaWarning};
 const snap = {view,ctx,entries,target,adapter,preset:settings.test_context_profiles[presetName],
 epoch:chatSessionEpoch,chat:Chatu8SnsStore.getCurrentChatKey(ctx),
-linked:JSON.stringify([cfg.directorMix,cfg.directorEggAutoRotate,cfg.directorEggRotIdx,DirectorProfiles.localValues()])};
+linked:JSON.stringify([cfg.directorMix,cfg.directorEggAutoRotate,cfg.directorEggRotIdx,cfg.directorV23 || null,DirectorProfiles.localValues()])};
 if (adapter.id === 'dual-core') {
 const known = {14:'34e87239e3df6769',15:'9c10c4cbcca9fe61',17:'48abddfa2db1f0d3',18:'b397bc565e17d70f',
 19:'31b449b9be4df32d',20:'e34f45d42208d1dd',21:'c23a72de89cfd0de'};
@@ -7744,20 +7966,23 @@ const wa = a.watched || [],wb = b.watched || [];
 return wa.length === wb.length && wa.every((w,i) =>
 w.item === wb[i].item && w.id === wb[i].id && w.name === wb[i].name && w.content === wb[i].content && w.enabled === wb[i].enabled);
 }
-function batch(target,payload,adapter,options) {
+function batch(target,payload,adapter,options = {}) {
 if (adapter.id !== 'dual-core') return adapter.planBatch(target,payload);
 const p = {...payload},local = {};
+const v23 = options?.v23 === false ? null :DirectorDualCore.normalizeV23Pref(options?.v23 ?? cfg.directorV23);
 if (Object.hasOwn(p,'eggAutoRotate')) {
 local.directorEggAutoRotate = p.eggAutoRotate;
 if (p.eggAutoRotate) {
-const pool = DirectorDualCore.EGG_ROTATION_POOL;
+const useV23Pool = Boolean(v23 && (v23.eggAssignMode === 'rotate' || v23.eggAssignMode === 'pool_shuffle'));
+const pool = useV23Pool ? v23.eggPoolCarriers :DirectorDualCore.EGG_ROTATION_POOL;
 const i = options.rotate ? (cfg.directorEggRotIdx + 1) % pool.length :
-cfg.directorEggAutoRotate ? cfg.directorEggRotIdx :Math.max(0,pool.indexOf(p.eggMode));
+cfg.directorEggAutoRotate ? (cfg.directorEggRotIdx % pool.length) :Math.max(0,pool.indexOf(p.eggMode));
 local.directorEggRotIdx = i;
 p.eggMode = pool[i];
 }
 }
-return {...adapter.planBatch(target,p,options),local};
+const rotIdx = local.directorEggRotIdx ?? cfg.directorEggRotIdx ?? 0;
+return {...adapter.planBatch(target,p,{...options,v23,rotIdx}),local};
 }
 function preview(view,payload,options = {}) {
 const snap = snapshots.get(view);
@@ -7771,7 +7996,7 @@ const view = flushed?.view || options.view || capture();
 if (flushed && !flushed.ok) return flushed;
 const check = DirectorProfiles.compatibility(profile,view);
 if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-(options.auto && (check.skipped.length || view.repairs || view.gen > 22 || profile.id === 'builtin_spicy'))) {
+(options.auto && (check.skipped.length || view.repairs || view.gen > 23 || profile.id === 'builtin_spicy'))) {
 return {...check,ok:false,view,message:check.message || '需要手动确认'};
 }
 const result = commit(view,{kind:'batch',payload:check.payload,label:profile.name,auto:options.auto,
@@ -7831,8 +8056,26 @@ if (plan.skipped?.length && (!action.allowPartial || action.auto)) return fail(p
 } else if (action.kind === 'eggMode' && after.adapter.id === 'dual-core') {
 const auto = action.value === '自动轮抽';
 plan = batch(after.target,{eggAutoRotate:auto,...(auto ? {} :{eggMode:action.value})},after.adapter,
-{rotate:auto && cfg.directorEggAutoRotate});
-} else plan = after.adapter.plan(after.target,action);
+{rotate:auto && cfg.directorEggAutoRotate,v23:false});
+} else if (action.kind === 'v23' && after.adapter.id === 'dual-core') {
+const curV23 = DirectorDualCore.normalizeV23Pref(cfg.directorV23);
+const nextV23 = DirectorDualCore.normalizeV23Pref({...curV23,...(action.patch || {})});
+const nextRot = action.advanceRot ? ((cfg.directorEggRotIdx || 0) + 1) % Math.max(1,nextV23.eggPoolCarriers.length) :(cfg.directorEggRotIdx || 0);
+const autoRot = nextV23.eggAssignMode === 'rotate' || nextV23.eggAssignMode === 'pool_shuffle';
+const fw = !!action.forceWardrobe || nextV23.peekQuotaMode !== curV23.peekQuotaMode || nextV23.peekExactCount !== curV23.peekExactCount ||
+nextV23.lingerieFlavor !== curV23.lingerieFlavor || nextV23.lingerieCustomText !== curV23.lingerieCustomText;
+const fe = !!action.forceEgg || nextV23.eggAssignMode !== curV23.eggAssignMode || nextV23.eggUnifiedCarrier !== curV23.eggUnifiedCarrier ||
+JSON.stringify(nextV23.eggPoolCarriers) !== JSON.stringify(curV23.eggPoolCarriers) ||
+JSON.stringify(nextV23.eggPerSlotCarriers) !== JSON.stringify(curV23.eggPerSlotCarriers) || !!action.advanceRot;
+plan = after.adapter.plan(after.target,{kind:'v23',v23:nextV23,forceWardrobe:fw,forceEgg:fe,rotIdx:nextRot});
+plan.local = {...(plan.local || {}),directorV23:nextV23,directorEggAutoRotate:autoRot,directorEggRotIdx:nextRot};
+} else {
+const curV23 = after.adapter.id === 'dual-core' ? DirectorDualCore.normalizeV23Pref(cfg.directorV23) :null;
+const clampedV23 = (curV23 && action.kind === 'count' && curV23.peekQuotaMode === 'exact' && Number.isInteger(action.value) && curV23.peekExactCount > action.value)
+? {...curV23,peekExactCount:Math.max(1,action.value)} :curV23;
+plan = after.adapter.plan(after.target,{...action,v23:clampedV23,rotIdx:cfg.directorEggRotIdx || 0});
+if (clampedV23 && clampedV23 !== curV23) plan.local = {...(plan.local || {}),directorV23:clampedV23};
+}
 } catch (err) {return fail(err.message);}
 const {changes,mix,recordOriginal,records = [],local = {}} = plan;
 if (mix) local.directorMix = {presetName:current.presetName,mix};
@@ -7844,8 +8087,10 @@ const materialsChanged = changes.some(c => c.item === eggCfg);
 const wardrobeChanged = changes.some(c => c.item === cfg && c.key.startsWith('wardrobe'));
 const undo = [];
 try {
-if (changes.some(({item,key}) => !Object.getOwnPropertyDescriptor(item,key)?.writable))
-return fail('智绘姬预设包含只读字段，未做修改。');
+if (changes.some(({item,key}) => {
+const desc = Object.getOwnPropertyDescriptor(item,key);
+return (item === cfg || item === eggCfg) ? Boolean(desc && !desc.writable) :!desc?.writable;
+})) return fail('智绘姬预设包含只读字段，未做修改。');
 for (const {item,key,value} of changes) {
 undo.push({item,key,old:item[key],applied:value});
 item[key] = value;
@@ -7923,14 +8168,18 @@ if (n >= 1 && n <= 5) return n;
 return null;
 }
 function rotateEggFrontendIfAuto() {
-if (!cfg?.directorEggAutoRotate) return null;
+const hasV23Auto = Boolean(cfg?.directorV23 && (cfg.directorV23.eggAssignMode === 'rotate' || cfg.directorV23.eggAssignMode === 'pool_shuffle'));
+if (!cfg?.directorEggAutoRotate && !hasV23Auto) return null;
 const v = capture();
 if (!v || !v.connected || !v.writable || v.adapter !== 'dual-core' || v.egg !== '开') return null;
 const cap = DirectorDualCore.capabilities(v.gen);
 if (!cap.eggInteract) return null;
-const pool = DirectorDualCore.EGG_ROTATION_POOL;
-const res = commit(v,{kind:'eggMode',value:'自动轮抽',rotation:true});
-const nextPicked = pool[cfg.directorEggRotIdx];
+const v23 = hasV23Auto ? DirectorDualCore.normalizeV23Pref(cfg.directorV23) :null;
+const res = hasV23Auto
+? commit(v,{kind:'v23',patch:{},advanceRot:true,forceEgg:true,rotation:true})
+:commit(v,{kind:'eggMode',value:'自动轮抽',rotation:true});
+const pool = hasV23Auto ? v23.eggPoolCarriers :DirectorDualCore.EGG_ROTATION_POOL;
+const nextPicked = pool[(cfg.directorEggRotIdx || 0) % pool.length];
 if (res.ok && typeof renderDirectorTab === 'function') {
 try {renderDirectorTab();} catch {}
 }
@@ -7953,7 +8202,7 @@ const DirectorProfiles = (() => {
 const D = DirectorDualCore,C = DirectorControls,B = DirectorBridge,F = DirectorFeatures;
 const prefix = '同人图鉴生图方案v1::',limit = 32768;
 const storageWarning = '本机设置未保存，当前只在本次打开期间有效，请复制分享码备份。';
-const defaults = {schemaVersion:1,adapter:'dual-core',sourceGen:22};
+const defaults = {schemaVersion:1,adapter:'dual-core',sourceGen:23};
 const builtin = (id,name,payload) => ({...defaults,id:'builtin_'+id,name,
 payload:{engine:payload.mode.slice(0,2),egg:'关',wardrobeMode:'原装',bubble:'开',...payload}});
 const builtins = [
@@ -8004,7 +8253,7 @@ if (input?.schemaVersion !== 1 || !['dual-core','generic','schema-v1'].includes(
 const {adapter,sourceGen} = input;
 let payload = clone(input.payload);
 if (adapter === 'dual-core') {
-if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 22 || !payload.mode) fail();
+if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 23 || !payload.mode) fail();
 for (const [old,k] of Object.entries({climaxCount:'climax',polaroidTier:'polaroidStyle',mixPref:'mix'})) {
 if (!Object.hasOwn(payload,old)) continue;
 if (Object.hasOwn(payload,k)) fail();
@@ -8015,7 +8264,7 @@ payload = D.normalizePayload(payload,sourceGen);
 payload.engine = F.mode(payload.mode).engine;
 for (const [k,min] of Object.entries({mix:8,polaroidStyle:14,folioLayout:17,eggMode:17,eggAutoRotate:17,
 wardrobeMode:19,wardrobeGender:19})) if (sourceGen < min && k in payload) fail();
-if (payload.eggAutoRotate && payload.eggMode && !D.EGG_ROTATION_POOL.includes(payload.eggMode)) fail();
+if (payload.eggAutoRotate && payload.eggMode && !D.CONCRETE_EGG_MODES.includes(payload.eggMode)) fail();
 } else {
 const a = payload.controls;
 if (sourceGen !== 0 || Object.keys(payload).length !== 1 || !Array.isArray(a) || !a.length || a.length > 12 ||
@@ -8394,7 +8643,7 @@ const items = [
 ['ctrl_bubble','画面文字','控制对白、字幕、手写字、寄语和刊头。','关文字也会影响评论、手札内页和彩蛋互动。','互动区没显示时检查设置中的推文评论和三页手札。'],
 ['ctrl_egg','末尾彩蛋','正片结束后另外追加彩蛋。','关闭后仍记住彩蛋数量和玩法。','图鉴彩蛋素材单独开关，可在彩蛋页管理。'],
 ['ctrl_egg_count','彩蛋数量','可在正片之外追加一至五张彩蛋。','数量变量存在时联动图鉴素材抽取。','关掉彩蛋不会把上次的张数改成零。'],
-['ctrl_egg_mode','彩蛋玩法','选纯图、番外推文、双格手札、整页笔记或自动轮抽。','双核 17 起轮抽按笔记、推文、手札切换，成功才推进。','想固定某一类，直接选中对应玩法。'],
+['ctrl_egg_mode','彩蛋 10 载体与逐张指定','支持纯插画、分格小漫、拍立得、明信片、电影黑边、ADV框、杂志封面、番外推文、双格手札、整页笔记共 10 种载体。','可选统一同一种、每轮自动换、同轮不重样混抽，或按第 1~5 张逐张分别指定不同载体；单条彩蛋素材还能绑定专属推荐载体。','把彩蛋设为 2~3 张并开启逐张指定或同轮混抽，片尾像开特典盲盒一样爽。'],
 ['ctrl_folio_layout','手札版式','双格分上下两段，整页连续书写，混排则交替出现。','双核 15 可画手札，17 起可以切换文字内页。','正片和轮换共用版式，彩蛋手札单独选。'],
 ['ctrl_count','正片张数','单格 1–30 张或漫画基准 1–30 页。','长剧情可能扩页，数量变化同时重算两组轮换配额。','作者自定义配方会暂停重算，先检查对应组。'],
 ['ctrl_polaroid','拍立得款式','双核 14 起可选轻小表情、浓贴纸和纯净无字。','纯净无字只让单格拍立得静默，轮换时只影响抽到的照片。','保留全局文字偏好，多格沿用自己的协议。'],
@@ -8402,9 +8651,9 @@ const items = [
 ];
 HELP_CATALOG.push(...items.map(a => row(...a)));
 const WARDROBE_HELP = [
-row('ctrl_wardrobe_mode','全局穿衣与二游皮肤',F.wardrobeHelp,'三档走光改造按性别生效，20 款二游皮肤按男女双配方自动投喂并永久挂入角色衣架盒。','在预设页或角色长相与衣柜里均可切换全局皮肤与单人例外。'),
-row('ctrl_wardrobe_gender','适用角色','只改女角、只改男角或男女都改。','只影响三档走光改造，日常和 20 款二游皮肤（含泳装）不筛选性别。',
-'按剧情正常穿决定穿哪类，不随剧情换衣决定是否固定款式。'),
+row('ctrl_wardrobe_mode','全员默认穿衣、走光张数与内衣防外穿',F.wardrobeHelp,'三档走光支持自定义每轮几张图拍走光（1~N张或4档配比），其余张数正常拍剧情；内衣走光默认70→50cm自然微短+worn underneath防内衣外穿，支持3档风味与手填自定义内衣款式；20款二游皮肤按男女双配方全员生效。','在预设页本场角色快挑条可直接挑脸或把单个角色设为「锁正常穿(免改)」；改完内衣款式后点「下轮重做新款」即可刷新已缓存角色。'),
+row('ctrl_wardrobe_gender','适用角色','只改女角、只改男角或男女都改。','只影响三档走光，日常和 20 款二游皮肤不筛选性别。',
+'按剧情正常穿决定穿哪类，固定款式决定剧情换衣时是否跟着换。'),
 ];
 HELP_CATALOG.push(...WARDROBE_HELP);
 const HELP_INDEX_MAP = new Map(HELP_CATALOG.map((h,i) => [h.key,i]));
@@ -8481,9 +8730,10 @@ cleanupDirector();
 const quick = modal.querySelector('#fg_status_director_quick');
 const pane = modal.querySelector('#fg_pane_director');
 const quickFeedback = modal.querySelector('#fg_director_quick_feedback');
-const {POLAROID_TIERS,FOLIO_LAYOUT_TIERS,EGG_INTERACT_TIERS,
-WARDROBE_MODE_TIERS,WARDROBE_GENDER_TIERS,
-SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,capabilities,buildMixVariablesAndPreview} = DirectorDualCore;
+const D = DirectorDualCore;
+const {POLAROID_TIERS,FOLIO_LAYOUT_TIERS,PEEK_QUOTA_PRESETS,LINGERIE_FLAVORS,
+EGG_CARRIER_CATALOG,EGG_ASSIGN_MODES,WARDROBE_MODE_TIERS,WARDROBE_GENDER_TIERS,
+SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,capabilities,buildMixVariablesAndPreview} = D;
 const {HELP_CATALOG,HELP_INDEX_MAP,buildLiveHelpHint} = DirectorHelp;
 const GENERIC_COUNT_CHIPS = ['1','2','3','3-4'];
 const button = (action,value,label,attrs = '') =>
@@ -8506,14 +8756,13 @@ const dot = '<i class="fg-dir-dot" aria-hidden="true"></i>';
 const quickPick = (key,i) => button('mode',key,escapeHtml(F.mode(key).label),`data-dir-quick="${i}" aria-label="${F.mode(key).short}"`);
 const modeGrid = (engine,home) => {
 const all = F.modes(engine);
-return `<div class="fg-dir-row"><b>${engine}（${all.length} 种）</b>${home?'':question(engine === '单格'?'engine_single':'engine_manga')}</div>
-        <p class="fg-dir-note fg-dir-smallhelp">${engine === '单格'?'每张画一个画面':'一页可以有多个画面'}</p>
-        <div class="fg-dir-modes">${all.map(m => {
+return `<div class="fg-dir-modes">${all.map(m => {
 const rotation = home && m.key.endsWith('_轮换');
-const pick = button(rotation?'engine':'mode',rotation?engine:m.key,escapeHtml(m.label),
+const pick = button(rotation ? 'engine' :'mode',rotation ? engine :m.key,
+home ? escapeHtml(m.label) :`${m.icon} ${escapeHtml(m.label)}`,
 `aria-label="${engine} ${escapeHtml(m.label)}" data-dir-mode="${m.key}"`);
 return home ? `<div class="fg-dir-side">${pick}${button('favorite',m.key,'设为常用',`aria-label="设${m.short}为常用"`)}</div>` :
-`<div class="fg-dir-pair">${pick}${question('mode_'+m.key)}</div>`;
+`<div class="fg-dir-pair">${pick}${question('mode_' + m.key)}</div>`;
 }).join('')}</div>`;
 };
 quick.innerHTML = `<div class="fg-dir-top">
@@ -8527,8 +8776,8 @@ quick.innerHTML = `<div class="fg-dir-top">
       <div id="fg_dir_quick_bar" data-dir-show="dualExpanded">
         <div class="fg-dir-top">${stepper('count','正片数量',true)}${button('bubble','','','data-dir-text="quickBubble"')}${button('egg','','','data-dir-text="quickEgg"')}</div>
         <div class="fg-dir-counts" id="fg_dir_numbers" hidden>${counts}</div>
-        <div class="fg-dir-tools">${prefs.quickModes.map(quickPick).join('')}${button('all-modes','','全部 '+F.modeCount+' 种画面','aria-expanded="false"')}</div>
-        <div id="fg_dir_all" hidden>${engines.map(e=>modeGrid(e,true)).join('')}</div>
+        <div class="fg-dir-tools">${prefs.quickModes.map(quickPick).join('')}${button('all-modes','','全部 ' + F.modeCount + ' 种画面','aria-expanded="false"')}</div>
+        <div id="fg_dir_all" hidden>${engines.map(e => `<div class="fg-dir-row"><b>${e}（${F.modes(e).length} 种）</b></div>` + modeGrid(e,true)).join('')}</div>
         <div id="fg_dir_fav" hidden></div>
       </div>
       <div class="fg-dir-rail" id="fg_dir_gen_quick_bar" data-dir-show="genExpanded" hidden></div>`;
@@ -8536,101 +8785,233 @@ function mixDrawer(scope) {
 const single = scope === 's';
 const catalog = single ? SINGLE_MIX_CATALOG :MANGA_MIX_CATALOG;
 const mixButton = (val,name) => button('mix',val,name,`data-dir-scope="${scope}"`);
-return `<section class="fg-dir-mix" data-dir-show="${scope}Mix">
-        <div class="fg-dir-row"><strong>${single ? '单格' :'多格'}轮换</strong>${question('mix_pool')}</div>
+return `<div class="fg-dir-subbox" data-dir-show="${scope}MixActive" hidden>
+        <div class="fg-dir-row"><strong>🎛️ 勾选允许出现的${single ? '特殊画面' :'特殊拼贴页'} & 配比</strong>${question('mix_pool')}</div>
         <div class="fg-dir-preview" data-dir-text="${scope}Preview"></div>
-        ${button('mode-mix',scope,'切到'+(single?'单格':'多格')+'自选轮换')}
         <div class="fg-dir-tools">
-          ${mixButton('all','全选可一起用的种类')}${mixButton('plain','只要普通画面')}${mixButton('carriers','只要特殊画面')}${single ? button('mix','tweet_dual','原画+推文','data-dir-scope="s" data-dir-cap="tweet"') :''}${mixButton('reset','恢复默认 4:3')}
+          ${mixButton('all','全选可混搭')}${mixButton('plain','只要普通画面')}${mixButton('carriers','只要特殊画面')}${single ? button('mix','tweet_dual','原画+推文','data-dir-scope="s" data-dir-cap="tweet"') :''}${mixButton('reset','恢复默认 4:3')}
         </div>
-        ${single?'<p data-dir-cap="tweet">全选不含推文。动态推文可与普通插画及其他特殊画面自由混排，仅与手札二选一互斥。</p>':''}
+        ${single ? '<p class="fg-dir-note" data-dir-cap="tweet">推文可与普通插画及其他特殊画面混排，仅与手札二选一互斥。</p>' :''}
         <div class="fg-dir-pool" data-dir-show="${scope}Pool">
-          ${mixButton('base',single?'普通插画':'普通漫画')}
-          ${catalog.map(c => button('mix',c.id,c.short,`data-dir-scope="${scope}"`+
-(c.id === 'tweet'?' data-dir-cap="tweet"':c.id.endsWith('folio')?' data-dir-cap="folio"':''))).join('')}
+          ${mixButton('base',single ? '普通插画' :'普通漫画')}
+          ${catalog.map(c => button('mix',c.id,c.icon + ' ' + c.short,`data-dir-scope="${scope}"` +
+(c.id === 'tweet' ? ' data-dir-cap="tweet"' :c.id.endsWith('folio') ? ' data-dir-cap="folio"' :''))).join('')}
         </div>
         <div data-dir-show="${scope}Ratio">
           <div class="fg-dir-row"><b>普通与特殊画面比例</b>${question('mix_ratio')}</div>
-          <div class="fg-dir-tiers">${RATIO_TIERS.map((r,i)=>mixButton(r.key,['偶尔穿插 ','均衡 ','多放特殊 '][i]+r.key)).join('')}</div>
-          <p data-dir-text="${scope}RatioHint"></p>
+          <div class="fg-dir-tiers">${RATIO_TIERS.map((r,i) => mixButton(r.key,['偶尔穿插 ','均衡 ','多放特殊 '][i] + r.key)).join('')}</div>
+          <p class="fg-dir-note" data-dir-text="${scope}RatioHint"></p>
         </div>
-      </section>`;
+      </div>`;
 }
 const tierButtons = (kind,items) => `<div class="fg-dir-pol-tiers">${items.map(t =>
-button(kind,t.key,t.key === '浓Emo贴纸'?'浓贴纸':t.label,t.minGen ? 'data-dir-cap="wardrobePeek"' :'')).join('')}</div>`;
-const details = {
-mix:mixDrawer('s')+mixDrawer('m'),
-polaroidStyle:`<div class="fg-dir-demo">排版示意 <b>白边照片<br>手写字 ♡</b><b>纯净白框<br>无字</b></div>
-        <p>只影响拍立得，单格纯净无字保留全局文字偏好。</p>${question('ctrl_polaroid')}
-        <div data-dir-show="polaroidStyle">${tierButtons('polaroid',POLAROID_TIERS)}
-        ${button('save-photo','','只保存款式')}${button('combo','polaroid','改为单格拍立得并使用所选款式')}</div>`,
-folioLayout:`<div class="fg-dir-demo">排版示意 <b>上段<br>下段</b><b>整页笔记</b></div>
-        <p>手札可把剧情做成翻页笔记。正片和轮换共用，彩蛋另选。</p>${question('ctrl_folio_layout')}
-        <div data-dir-show="folioLayout">${tierButtons('folioLayout',FOLIO_LAYOUT_TIERS)}
-          <p data-dir-text="draftLayout"></p>${button('save-layout','','只保存版式')}</div>
-        <div data-dir-show="folio">${button('combo','folio','','data-dir-text="folioAction" class="fg-dir-primary"')}
-          ${button('feature','mix','查看轮换种类与比例')}</div>`,
-climax:`${question('ctrl_climax')}<div data-dir-show="climax"><p data-dir-text="limit"></p>
-        ${stepper('climax','整页特写')}${button('combo','manga','改为纯漫画并使用特写页数')}</div>`,
-eggMode:`<div data-dir-show="eggCount">${stepper('eggCount','彩蛋数量')}${question('ctrl_egg_count')}</div>
-        ${question('ctrl_egg_mode')}<div data-dir-show="eggMode">${tierButtons('eggMode',EGG_INTERACT_TIERS)}</div>
-        <p data-dir-text="eggHint"></p>${button('combo','egg','开启末尾彩蛋','data-dir-show="eggOff"')}`,
-materials:`<p data-dir-text="atlasEgg"></p>${button('materials','','','data-dir-text="materialAction"')}${button('eggs','','管理彩蛋素材 ›')}`,
-wardrobeMode:`<p>${F.wardrobeHelp}</p>${question('ctrl_wardrobe_mode')}
-        <div data-dir-show="wardrobe">${tierButtons('wardrobeMode',WARDROBE_MODE_TIERS)}
-        <div id="fg_dir_global_hanger_row2" class="fg-wd-hanger-bar"></div>
-        <div class="fg-dir-row">三档走光改造的适用角色 ${question('ctrl_wardrobe_gender')}</div>${tierButtons('wardrobeGender',WARDROBE_GENDER_TIERS)}
-        <div class="fg-wd-hanger-row2"><label><input type="checkbox" data-dir-wd-cfg="wardrobeLockBaseWhenNoDna"> 新角色自动建档与记原装</label><label><input type="checkbox" data-dir-wd-cfg="wardrobeProtectCanonOutfit"> 原作角色服装保护</label></div></div>`,
-crew:`<p>旧称「锁原装」涉及两件事。按剧情正常穿决定穿哪类，不随剧情换衣决定是否固定款式。</p>${button('wardrobe-crew','','管理长相与衣服 ›')}`,
-recognition:`<p>在剧组内调整发瞳匹配与自动配脸。手选的长相按聊天保存。</p>
-        <div class="fg-wd-hanger-row2"><label><input type="checkbox" data-dir-wd-cfg="wardrobeLockBaseWhenNoDna"> 新角色自动建档与记原装</label><label><input type="checkbox" data-dir-wd-cfg="wardrobeProtectCanonOutfit"> 原作角色服装保护</label></div>
-        ${button('wardrobe-crew','','打开角色识别设置 ›')}`,
-repair:`<p data-dir-text="repairs"></p>${button('refresh','','重新检查')}${button('repair','','修复不一致的门控','data-dir-show="repair"')}${question('overview')}${question('dock_tab')}`,
-};
-const featureRow = f => `<section class="fg-dir-feature">
-      ${button('feature',f.id,`<b>${escapeHtml(f.label)} <small data-dir-text="new_${f.id}"></small></b><span class="fg-dir-smallhelp">${escapeHtml(f.shortHelp)}</span>
-        <span data-dir-text="state_${f.id}"></span>`,`class="fg-dir-entry" aria-expanded="false" aria-controls="fg_detail_${f.id}"`)}
-      <div class="fg-dir-detail" id="fg_detail_${f.id}" hidden>
-        <p data-dir-text="why_${f.id}"></p><div id="fg_dir_related_${f.id}"></div>${details[f.id] || escapeHtml(f.shortHelp)}${button('close-feature',f.id,'取消')}
-      </div></section>`;
-pane.innerHTML = `<div class="fg-dir-top"><h2>正文生图预设</h2>
-      <div class="fg-dir-row">${button('find','','查找功能')}${button('help','directory','说明')}${button('refresh','','刷新')}</div></div>
-      <div id="fg_dir_search" hidden><input id="fg_dir_query" type="search" class="fg-dir-custom-input" aria-label="查找功能" placeholder="试试日记、漫画大图、换脸">
-        ${button('clear-find','','清空并返回')}<div id="fg_dir_hits" class="fg-dir-tools"></div></div>
-      <div class="fg-dir-grid"><div class="fg-dir-side">
-        <section class="fg-dir-card">
-          <div class="fg-dir-info">${dot} <strong data-dir-text="preset"></strong> <span data-dir-text="profile"></span>
-            <p data-dir-show="temporary">正在临时使用此预设</p></div>
-          <div class="fg-dir-message" role="status"><div data-dir-text="status"></div><div class="fg-dir-feedback" id="fg_director_feedback" hidden></div></div>
-          <div id="fg_dir_upgrade" hidden></div>
-          <div class="fg-dir-top"><b>我的方案 · <span data-dir-text="profileName"></span></b>
-            ${button('profiles','switch','换方案')}${button('profiles','save','保存当前')}</div>
-          <div class="fg-dir-tools">${button('profiles','manage','管理方案')}${button('profiles','bind','绑定角色卡')}${button('profiles','share','分享与导入')}</div>
-          <div role="status" data-dir-text="notice"></div>
-          <strong class="fg-dir-quote" data-dir-text="next" role="status"></strong>
-          <div class="fg-dir-top" data-dir-show="canUndo" hidden><span data-dir-text="undo"></span>${button('ctrl-undo','','撤销')}</div>
-          ${button('wardrobe-crew','','','class="fg-dir-link" data-dir-text="people"')}
-          <div class="fg-dir-note" data-dir-show="intro">先选画面，再调张数。下面还有彩蛋、手札和角色换衣。${button('intro','','知道了')}</div>
+button(kind,t.key,t.key === '浓Emo贴纸' ? '💖 浓贴纸' :t.label,t.minGen ? 'data-dir-cap="wardrobePeek"' :'')).join('')}</div>`;
+pane.innerHTML = `<div class="fg-dir-flow">
+      <div class="fg-dir-top">
+        <div class="fg-dir-row">${dot}<strong data-dir-text="preset"></strong><span class="fg-dir-muted" data-dir-text="profile"></span></div>
+        <div class="fg-dir-row">${button('help','directory','📖 说明')}${button('refresh','','🔄 刷新')}</div>
+      </div>
+      <div class="fg-dir-message" role="status">
+        <div data-dir-text="status"></div>
+        <div class="fg-dir-feedback" id="fg_director_feedback" hidden></div>
+      </div>
+      <div id="fg_dir_upgrade" hidden></div>
+
+      <!-- 第1行：可点击的下次生图实时总览芯片条 -->
+      <div class="fg-dir-chips-bar" id="fg_dir_summary_chips">
+        ${button('chip-jump','visual:card_visual_mode','','class="fg-dir-chip" data-dir-text="chipVisual"')}
+        ${button('chip-jump','visual:card_visual_count','','class="fg-dir-chip" data-dir-text="chipText"')}
+        ${button('chip-jump','wardrobe:card_wd_global','','class="fg-dir-chip" data-dir-text="chipWardrobe"')}
+        ${button('chip-jump','wardrobe:card_wd_quickcast','','class="fg-dir-chip" data-dir-text="chipRoles"')}
+        ${button('chip-jump','egg:card_egg_main','','class="fg-dir-chip" data-dir-text="chipEgg"')}
+        ${button('ctrl-undo','','','class="fg-dir-chip is-undo" data-dir-show="canUndo" data-dir-text="undo" hidden')}
+      </div>
+      <strong class="fg-dir-sr-only" data-dir-text="next" role="status"></strong>
+
+      <!-- 第2行：大白话即时搜索框 -->
+      <div class="fg-dir-searchbar">
+        <input id="fg_dir_query" type="search" class="fg-dir-custom-input" aria-label="查找功能" placeholder="🔍 搜你想干嘛：试试 走光张数、短裙、挑脸、恢复全局、彩蛋拍立得、不换衣服…">
+        ${button('clear-find','','清空','id="fg_dir_clear_q" hidden')}
+      </div>
+      <div id="fg_dir_hits" class="fg-dir-tools"></div>
+
+      <!-- 第3行：4 大分段工作区切换栏 -->
+      <div class="fg-dir-ws-tabs" role="tablist" aria-label="导演台工作区">
+        ${F.WORKSPACES.map(w => button('ws',w.id,`${w.icon} ${w.label}`,`role="tab" data-dir-ws-tab="${w.id}" aria-selected="${w.id === 'visual'}"`)).join('')}
+      </div>
+
+      <!-- 工作区 1：🎬 画面与张数 -->
+      <div class="fg-dir-ws" id="fg_ws_visual" data-dir-ws-pane="visual">
+        <div class="fg-dir-gen-grid" id="fg_dir_gen_grid" data-dir-show="genConnected" hidden></div>
+        <section class="fg-dir-card" id="fg_card_visual_mode">
+          <div class="fg-dir-top"><h3>🎬 怎么画这一轮</h3><span class="fg-dir-row">${question('engine_single')}${question('engine_manga')}</span></div>
+          <p class="fg-dir-note" data-dir-show="notDual" hidden>以下为双核画面示例，当前预设请用上方实际控件调整。</p>
+          <div class="fg-dir-engine-switch">
+            ${button('switch-engine','单格','🖼️ 单格插画 <small>每张一幅画（9种）</small>','data-dir-eng-btn="单格"')}
+            ${button('switch-engine','多格','📖 多格漫画 <small>一页多格分镜（5种）</small>','data-dir-eng-btn="多格"')}
+          </div>
+          <div class="fg-dir-preview fg-dir-top" id="fg_dir_eng_preview" data-dir-show="engPreviewDiff" hidden>
+            <span data-dir-text="engPreviewTip"></span>
+            ${button('confirm-engine','','确认切换','class="fg-dir-primary" data-dir-text="engConfirmBtn"')}
+          </div>
+          <div id="fg_dir_modes_single">${modeGrid('单格',false)}</div>
+          <div id="fg_dir_modes_manga" hidden>${modeGrid('多格',false)}</div>
+          <p class="fg-dir-caption" data-dir-text="description"></p>
+          ${mixDrawer('s')}${mixDrawer('m')}
+          <div class="fg-dir-subbox" id="fg_sub_polaroid" data-dir-show="polSubVisible" hidden>
+            <div class="fg-dir-row"><strong>📸 拍立得边框与贴纸款式</strong>${question('ctrl_polaroid')}</div>
+            <p class="fg-dir-note">只影响拍立得画面；选「纯净无字」时保留全局文字开关不变。</p>
+            ${tierButtons('polaroid-now',POLAROID_TIERS)}
+          </div>
+          <div class="fg-dir-subbox" id="fg_sub_folio" data-dir-show="folioSubVisible" hidden>
+            <div class="fg-dir-row"><strong>✒️ 翻页手札内页写多长</strong>${question('ctrl_folio_layout')}</div>
+            <p class="fg-dir-note">上下双段适合表面嘴硬 vs 涂黑真心话，整页笔记适合 150~350 字私密长信。</p>
+            ${tierButtons('folio-now',FOLIO_LAYOUT_TIERS)}
+          </div>
         </section>
-        <section class="fg-dir-card" data-dir-show="dualConnected">
-          <h3>常用操作</h3>
+
+        <section class="fg-dir-card" id="fg_card_visual_count" data-dir-show="dualConnected">
+          <h3>🔢 每轮画几张 & 画面文字</h3>
           <div class="fg-dir-top"><span class="fg-dir-row"><b data-dir-text="countTitle"></b>${question('ctrl_count')}</span>${stepper('count','正片数量')}</div>
           <div class="fg-dir-counts">${counts}</div>
-          <div class="fg-dir-top"><span class="fg-dir-row"><b>画面文字</b>${question('ctrl_bubble')}</span>${button('bubble','','','data-dir-text="bubble" aria-label="画面文字"')}</div>
+          <div class="fg-dir-subbox" id="fg_sub_climax" data-dir-show="climaxVisible" hidden>
+            <div class="fg-dir-top"><span class="fg-dir-row"><b>★ 其中留几页画整页大图特写</b>${question('ctrl_climax')}</span>${stepper('climax','整页特写')}</div>
+            <p class="fg-dir-note" data-dir-text="limit"></p>
+          </div>
+          <div class="fg-dir-divider fg-dir-top">
+            <span class="fg-dir-row"><b>💬 画面对白与文字</b>${question('ctrl_bubble')}</span>
+            ${button('bubble','','','data-dir-text="bubble" aria-label="画面文字"')}
+          </div>
           <p data-dir-text="textHint" class="fg-dir-note"></p>
           ${button('interaction','','','class="fg-dir-link" data-dir-text="interaction"')}
-          <div class="fg-dir-top"><span class="fg-dir-row"><b>末尾彩蛋</b>${question('ctrl_egg')}</span><span class="fg-dir-row">${button('egg','','','data-dir-text="egg" aria-label="末尾彩蛋"')}${button('feature','eggMode','数量与玩法 ›')}</span></div>
         </section>
-        <div class="fg-dir-gen-grid" id="fg_dir_gen_grid" data-dir-show="genConnected" hidden></div>
-        <section class="fg-dir-card"><h3>选择画面</h3>
-          <p data-dir-show="notDual">以下为双核画面示例。当前预设按实际控件调整。</p>
-          ${engines.map(e=>modeGrid(e,false)).join('')}
-          <p class="fg-dir-caption" data-dir-text="description"></p>
+      </div>
+
+      <!-- 工作区 2：👗 角色与穿衣 -->
+      <div class="fg-dir-ws" id="fg_ws_wardrobe" data-dir-ws-pane="wardrobe" hidden>
+        <section class="fg-dir-card" id="fg_card_wd_global">
+          <div class="fg-dir-top"><span class="fg-dir-row"><h3>🌍 全员默认穿什么</h3>${question('ctrl_wardrobe_mode')}</span><span class="fg-dir-muted" data-dir-text="state_wardrobeMode"></span></div>
+          <p class="fg-dir-note">${F.wardrobeHelp}</p>
+          <div data-dir-show="wardrobe">
+            ${tierButtons('wardrobeMode',WARDROBE_MODE_TIERS)}
+            <div id="fg_dir_global_hanger_row2" class="fg-wd-hanger-bar"></div>
+            <div class="fg-dir-subbox" id="fg_sub_wd_gender" data-dir-show="wdGenderVisible" hidden>
+              <div class="fg-dir-row"><strong>⚤ 这套穿衣改哪些人</strong>${question('ctrl_wardrobe_gender')}</div>
+              ${tierButtons('wardrobeGender',WARDROBE_GENDER_TIERS)}
+            </div>
+            <div class="fg-dir-subbox" id="fg_sub_peek_quota" data-dir-show="peekQuotaVisible" hidden>
+              <div class="fg-dir-row"><strong>🎯 每轮几张图拍走光角度</strong>${question('ctrl_peek_quota')}</div>
+              <div class="fg-dir-pol-tiers">${PEEK_QUOTA_PRESETS.map(p => button('v23-peek-preset',p.key,p.label)).join('')}</div>
+              <div class="fg-dir-top">
+                <span class="fg-dir-note">精确指定张数：</span>
+                <div class="fg-dir-step">
+                  ${button('v23-peek-step','-1','−','aria-label="减少走光张数"')}
+                  <span class="fg-dir-step-val" data-dir-text="peekCountVal">3 张</span>
+                  ${button('v23-peek-step','1','+','aria-label="增加走光张数"')}
+                </div>
+              </div>
+              <p class="fg-dir-note" data-dir-text="peekPreview"></p>
+            </div>
+            <div class="fg-dir-subbox" id="fg_sub_lingerie" data-dir-show="lingerieVisible" hidden>
+              <div class="fg-dir-row"><strong>👙 内衣走光尺度与自定义款式</strong>${question('ctrl_lingerie')}</div>
+              <div class="fg-dir-pol-tiers">${LINGERIE_FLAVORS.map(f => button('v23-lingerie-flavor',f.key,f.label)).join('')}</div>
+              <p class="fg-dir-note" data-dir-text="lingerieDesc"></p>
+              <div class="fg-wd-theme-custom">
+                <input type="text" maxlength="40" id="fg_dir_lingerie_custom" data-dir-lingerie-input="1" placeholder="✏️ 选填想看的内衣款式（如 黑色半透蕾丝吊带袜、蓝白纯棉胖次）" aria-label="自定义内衣款式">
+                ${button('v23-lingerie-apply','','应用款式')}
+              </div>
+              <p class="fg-dir-note">💡 改完风味或款式后，若角色之前已缓存旧款内衣，点上方「🔄 下轮重做新款」即可换新。</p>
+            </div>
+          </div>
         </section>
-      </div><section class="fg-dir-card">
-        <div class="fg-dir-top"><h3>还能怎么调</h3>${button('compact','','精简说明')}</div>
-        ${F.groups.map(group => `<h3 class="fg-dir-group">${group}</h3>${F.catalog.filter(f=>f.group===group).map(featureRow).join('')}`).join('')}
-      </section></div>`;
+
+        <section class="fg-dir-card" id="fg_card_wd_quickcast">
+          <div class="fg-dir-top"><h3>🎭 本场出场角色快挑</h3><span class="fg-dir-muted" data-dir-text="qcCount"></span></div>
+          <p class="fg-dir-note">在预设页直接给本场角色挑动漫脸，或单独设置某人免改正常穿，无需绕道进大衣柜。</p>
+          <div id="fg_dir_quickcast_body" class="fg-dir-qc-list"></div>
+          <div class="fg-dir-tools fg-dir-divider">
+            ${button('dir-qc-add','','➕ 手动添加未出场角色')}
+            ${button('wardrobe-crew','','📂 打开完整衣柜（已收集衣服 / 微调五官 / 历史角色）›','class="fg-dir-text-btn"')}
+          </div>
+        </section>
+
+        <section class="fg-dir-card" id="fg_card_wd_rules">
+          <h3>🛡️ 自动认人与保护规则</h3>
+          <div class="fg-dir-rule-row">
+            <div><b>本聊天故事类型</b><p class="fg-dir-note">纯原创故事会关闭同人名字自动扫描，防止重名误认成动漫角色。</p></div>
+            <div class="fg-dir-seg-sm">
+              ${button('dir-story-mode','fanwork','含动漫同人')}
+              ${button('dir-story-mode','original','纯原创故事')}
+            </div>
+          </div>
+          <label class="fg-dir-rule-row">
+            <div><b>新角色自动配相似动漫脸</b><p class="fg-dir-note">正文新出场角色只要写明了性别和发色，自动挑一张不撞脸的动漫长相。</p></div>
+            <input type="checkbox" data-dir-wd-cfg="wardrobeAutoAudition">
+          </label>
+          <label class="fg-dir-rule-row">
+            <div><b>新角色自动建档与记原装</b><p class="fg-dir-note">首次画完自动把干净日常衣服记入档案库，以后换装随时能穿回来。</p></div>
+            <input type="checkbox" data-dir-wd-cfg="wardrobeLockBaseWhenNoDna">
+          </label>
+          <label class="fg-dir-rule-row">
+            <div><b>原作角色服装保护</b><p class="fg-dir-note">认出是动漫原作本人时，就算全局开了走光也保留她的原版衣服（二游皮肤除外）。</p></div>
+            <input type="checkbox" data-dir-wd-cfg="wardrobeProtectCanonOutfit">
+          </label>
+        </section>
+      </div>
+
+      <!-- 工作区 3：🎁 末尾彩蛋 -->
+      <div class="fg-dir-ws" id="fg_ws_egg" data-dir-ws-pane="egg" hidden>
+        <section class="fg-dir-card" id="fg_card_egg_main">
+          <div class="fg-dir-top">
+            <span class="fg-dir-row"><h3>🎁 末尾番外彩蛋</h3>${question('ctrl_egg')}</span>
+            ${button('egg','','','data-dir-text="egg" aria-label="末尾彩蛋"')}
+          </div>
+          <div class="fg-dir-top" data-dir-show="eggCount">
+            <span class="fg-dir-row"><b>每次追加几张彩蛋 (1~5 张)</b>${question('ctrl_egg_count')}</span>
+            ${stepper('eggCount','彩蛋数量')}
+          </div>
+          <div id="fg_dir_egg_v23_box" data-dir-show="eggMode">
+            <div class="fg-dir-divider fg-dir-row"><b>🎨 彩蛋载体分配方式（10 种视觉载体）</b>${question('ctrl_egg_mode')}</div>
+            <div class="fg-dir-pol-tiers">${EGG_ASSIGN_MODES.map(m => button('v23-egg-assign',m.key,m.label)).join('')}</div>
+            <p class="fg-dir-note" data-dir-text="eggAssignDesc"></p>
+            <div id="fg_dir_egg_carriers_body"></div>
+          </div>
+          <p class="fg-dir-note" data-dir-text="eggHint"></p>
+        </section>
+
+        <section class="fg-dir-card" id="fg_card_egg_materials">
+          <div class="fg-dir-top">
+            <div><h3>📦 图鉴彩蛋素材库</h3><p class="fg-dir-note" data-dir-text="atlasEgg"></p><p class="fg-dir-note" data-dir-text="state_materials"></p></div>
+            ${button('materials','','','data-dir-text="materialAction"')}
+          </div>
+          ${button('eggs','','<span>打开彩蛋素材库（给单条素材绑定专属推荐载体）</span><b>前往管理 ›</b>','class="fg-dir-link"')}
+        </section>
+      </div>
+
+      <!-- 工作区 4：💾 方案与工具 -->
+      <div class="fg-dir-ws" id="fg_ws_tools" data-dir-ws-pane="tools" hidden>
+        <section class="fg-dir-card" id="fg_card_tools_profiles">
+          <div class="fg-dir-top"><h3>💾 我的常用方案 · <span data-dir-text="profileName"></span></h3>
+            <div class="fg-dir-row">${button('profiles','switch','换方案')}${button('profiles','save','保存当前')}</div>
+          </div>
+          <div class="fg-dir-tools">
+            ${button('profiles','manage','管理方案')}${button('profiles','bind','绑定角色卡')}${button('profiles','share','分享与导入')}
+          </div>
+          <div role="status" class="fg-dir-note" data-dir-text="notice"></div>
+        </section>
+
+        <section class="fg-dir-card" id="fg_card_tools_repair">
+          <div class="fg-dir-top"><span class="fg-dir-row"><h3>🔧 预设内部开关自检与修复</h3>${question('overview')}${question('dock_tab')}</span></div>
+          <p class="fg-dir-note" data-dir-text="repairs"></p>
+          <p class="fg-dir-note" data-dir-show="temporary" hidden>当前正在临时使用此预设。</p>
+          <div class="fg-dir-tools">
+            ${button('refresh','','🔄 重新检查')}
+            ${button('repair','','🛠️ 一键修复不一致开关','data-dir-show="repair" class="fg-dir-primary"')}
+            ${button('help','directory','📖 查看全部功能说明')}
+          </div>
+        </section>
+      </div>
+    </div>`;
 const help = topDoc.createElement('dialog');
 help.id = 'fg_director_help';
 help.className = 'fg-director';
@@ -8649,6 +9030,44 @@ const collapse = buttons.find(b => b.dataset.dirAction === 'collapse');
 let view = null,feedbackTimer = null,opener = null,helpKey = '';
 let customCountOpenId = '',eggSetupOpenId = '',lastPresetKey = '';
 let pendingStep = null,stepTimer = null;
+let activeWorkspace = 'visual',viewEngine = '单格',engPreviewSticky = false,lastGeneric = '',dirThemeOpen = false,qcShowAll = false,qcFilter = '',qcHydratedKey = '';
+function hydrateQuickCastIfNeeded() {
+const ck = Chatu8SnsStore.getCurrentChatKey();
+if (!ck || qcHydratedKey === ck || typeof WardrobeCasting === 'undefined') return;
+if (WardrobeCasting.chatSummary().present != null) {qcHydratedKey = ck;return;}
+qcHydratedKey = ck;
+Promise.all([
+WardrobeCasting.loadChatStore(ck),
+typeof getRecentChatPayload === 'function' ? getRecentChatPayload(2,'all',cfg.skipGreeting !== false,true) :Promise.resolve({rawText:'',floors:[]}),
+]).then(([st,payload]) => {
+if (isDestroyed || Chatu8SnsStore.getCurrentChatKey() !== ck) return;
+const floors = payload?.wardrobeFloors || payload?.floors || [];
+if (!floors.length) return;
+const txt = WardrobeCasting.recentText(payload?.rawText || '',floors);
+const lib = WardrobeCasting.readDnaLibrary() || {records:{}};
+WardrobeCasting.detectPresentAndNewRoles(st,txt,floors,WardrobeCasting.getCurrentHits(),lib.records);
+if (view) sync(view);
+}).catch(() => {});
+}
+function switchWorkspace(wsId) {
+if (!F.WORKSPACES.some(w => w.id === wsId)) return;
+activeWorkspace = wsId;
+for (const el of pane.querySelectorAll('[data-dir-ws-pane]')) el.hidden = el.dataset.dirWsPane !== wsId;
+for (const btn of pane.querySelectorAll('[data-dir-ws-tab]')) {
+const on = btn.dataset.dirWsTab === wsId;
+btn.setAttribute('aria-selected',String(on));
+btn.setAttribute('aria-pressed',String(on));
+}
+}
+function flashCard(cardId) {
+const el = pane.querySelector('#fg_' + cardId) || pane.querySelector('#' + cardId);
+if (!el) return;
+el.scrollIntoView?.({block:'nearest'});
+el.classList.remove('fg-dir-flash-hi');
+void el.offsetWidth;
+el.classList.add('fg-dir-flash-hi');
+setTimeout(() => el.classList.remove('fg-dir-flash-hi'),1200);
+}
 function hideFeedback() {
 clearTimeout(feedbackTimer);
 if (!quickFeedback.hidden) quickFeedback.hidden = true;
@@ -8682,35 +9101,23 @@ if (input.value !== s) input.value = s;
 }
 for (const el of labels) {
 const k = el.dataset.dirText;
-if (k === 'next') el.textContent = '下次生图：'+F.summary({...view,...eff});
-if (k === 'count') {
-const s = String(nextCount);
-if (el.textContent !== s) el.textContent = s;
-} else if (k === 'limit') {
-const s = `0–${maxC}${nextClimax > maxC ? ' · 超出上限' :''}`;
-if (el.textContent !== s) el.textContent = s;
-}
+if (k === 'next') el.textContent = '下次生图：' + F.summary({...view,...eff});
+if (k === 'count') el.textContent = String(nextCount);
+else if (k === 'limit') el.textContent = `0–${maxC} 页，计入基准页数。`;
 }
 if (kind === 'count' && view.mix && !view.custom.length) {
 const preview = buildMixVariablesAndPreview(nextCount,view.mix,view.gen);
 for (const el of labels) {
-const k = el.dataset.dirText;
-if (k === 'sPreview' || k === 'mPreview') {
-el.textContent = mixSummary(preview,k[0]);
-}
+if (el.dataset.dirText === 'sPreview' || el.dataset.dirText === 'mPreview') el.textContent = mixSummary(preview,el.dataset.dirText[0]);
 }
 }
 for (const b of buttons) {
 const {dirAction:act,dirValue:val,dirNumber:dn} = b.dataset;
-if (act === 'count') {
-const sel = String(nextCount === Number(val));
-if (b.getAttribute('aria-pressed') !== sel) b.setAttribute('aria-pressed',sel);
-} else if (act === 'step') {
+if (act === 'count') b.setAttribute('aria-pressed',String(nextCount === Number(val)));
+else if (act === 'step') {
 const isCount = dn === 'count',isEggC = dn === 'eggCount';
-const lo = (isCount || isEggC) ? 1 :0;
-const hi = isCount ? 30 :(isEggC ? 5 :maxC);
-const dis = !view.writable || (Number(val) < 0 ? eff[dn] <= lo :eff[dn] >= hi);
-if (b.disabled !== dis) b.disabled = dis;
+const lo = (isCount || isEggC) ? 1 :0,hi = isCount ? 30 :(isEggC ? 5 :maxC);
+b.disabled = !view.writable || (Number(val) < 0 ? eff[dn] <= lo :eff[dn] >= hi);
 }
 }
 }
@@ -8726,8 +9133,7 @@ if (!view || !view.writable) return;
 if (pendingStep && pendingStep.kind !== kind && flushPendingStep()?.ok === false) return;
 if (!view || !view.writable) return;
 const isCount = kind === 'count',isEggC = kind === 'eggCount';
-const lo = (isCount || isEggC) ? 1 :0;
-const hi = isCount ? 30 :(isEggC ? 5 :Math.ceil(view.count / 2));
+const lo = (isCount || isEggC) ? 1 :0,hi = isCount ? 30 :(isEggC ? 5 :Math.ceil(view.count / 2));
 const base = pendingStep ? pendingStep.value :view[kind];
 if (!Number.isInteger(base)) return;
 const nextVal = Math.max(lo,Math.min(hi,base + delta));
@@ -8754,7 +9160,7 @@ const item = HELP_CATALOG[at],size = HELP_CATALOG.length;
 const nav = (delta,title) => button('help',HELP_CATALOG[(at + delta + size) % size].key,title);
 const hint = directory ? '' :buildLiveHelpHint(helpKey,DirectorBridge.capture());
 const list = entries => '<ul>' + entries.map(line => `<li>${escapeHtml(line)}</li>`).join('') + '</ul>';
-const body = directory ? '<div class="fg-dir-tools">'+F.list(view).map(f=>button('jump',f.id,escapeHtml(f.label))).join('')+'</div>'+[...new Set(HELP_CATALOG.map(h => h.cat))].map(cat =>
+const body = directory ? '<div class="fg-dir-tools">' + F.list(view).map(f => button('jump',f.id,escapeHtml(f.label))).join('') + '</div>' + [...new Set(HELP_CATALOG.map(h => h.cat))].map(cat =>
 `<h3>${cat}</h3><div class="fg-dir-index">${HELP_CATALOG.filter(h => h.cat === cat)
 .map(h => button('help',h.key,h.icon + ' ' + h.short,h.key === helpKey ? 'aria-current="true"' :'')).join('')}</div>`).join('') :
 `${hint ? `<div class="fg-dir-preview">${escapeHtml(hint)}</div>` :''}
@@ -8779,9 +9185,7 @@ help.querySelector('button')?.focus({preventScroll:true});
 OverlayStack.push('director-help',closeHelp,() => Boolean(help.open || help.getAttribute('open') !== null));
 }
 function renderGenericQuickBar(next) {
-const controls = next.controls || [];
-const parts = [];
-const dis = next.writable ? '' :' disabled';
+const controls = next.controls || [],parts = [],dis = next.writable ? '' :' disabled';
 for (const c of controls) {
 const cid = escapeHtml(c.id);
 if (c.kind === 'count') {
@@ -8795,123 +9199,51 @@ parts.push(`<div class="fg-dir-segment">${c.options.map(o =>
 `<button type="button" data-dir-action="ctrl-exclusive" data-dir-ctrl="${cid}" data-dir-value="${escapeHtml(o.entryId)}" aria-pressed="${c.activeEntryId === o.entryId}"${dis}>${escapeHtml(o.label)}</button>`
 ).join('')}</div>`);
 } else if (c.kind === 'toggle' || c.kind === 'entry') {
-const shortLbl = c.isEgg ? '彩蛋' :c.label;
-parts.push(`<button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${escapeHtml(shortLbl)}</button>`);
+parts.push(`<button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${escapeHtml(c.isEgg ? '彩蛋' :c.label)}</button>`);
 } else if (c.kind === 'wardrobe') {
 parts.push(`<div class="fg-dir-segment">${WARDROBE_MODE_TIERS.map(t =>
 `<button type="button" data-dir-action="ctrl-wardrobe-mode" data-dir-ctrl="${cid}" data-dir-value="${t.key}" aria-pressed="${c.mode === t.key}"${dis}>${t.label}</button>`
 ).join('')}</div>`);
-} else if (c.kind === 'egg-setup') {
-parts.push(`<button type="button" data-dir-action="director">彩蛋·未配置</button>`);
-}
+} else if (c.kind === 'egg-setup') parts.push(`<button type="button" data-dir-action="director">彩蛋·未配置</button>`);
 }
 genQuickBar.innerHTML = parts.join('');
 }
 function renderGenericPane(next) {
-const controls = next.controls || [];
-const dis = next.writable ? '' :' disabled';
-const cards = [];
-const featureRows = [];
+const controls = next.controls || [],dis = next.writable ? '' :' disabled',cards = [],featureRows = [];
 for (const c of controls) {
 const cid = escapeHtml(c.id);
 if (c.kind === 'count') {
 const chips = Array.isArray(c.chips) && c.chips.length ? c.chips :GENERIC_COUNT_CHIPS;
-const isCustomOpen = customCountOpenId === c.id;
-const isLong = c.value.length > 10;
-const modified = Boolean(c.originalValue && c.value !== c.originalValue);
-const customPressed = isCustomOpen || !chips.includes(c.value);
-cards.push(`<section class="fg-dir-card">
-            <div class="fg-dir-top">
-              <h3>${escapeHtml(c.label)}</h3>
-              <span class="fg-dir-val-tag">${escapeHtml(isLong ? '自然语言策略' :'当前 ' + c.value)}</span>
-            </div>
+const isCustomOpen = customCountOpenId === c.id,isLong = c.value.length > 10,modified = Boolean(c.originalValue && c.value !== c.originalValue);
+cards.push(`<section class="fg-dir-card"><div class="fg-dir-top"><h3>${escapeHtml(c.label)}</h3><span class="fg-dir-val-tag">${escapeHtml(isLong ? '自然语言策略' :'当前 ' + c.value)}</span></div>
             ${isLong ? `<div class="fg-dir-caption fg-dir-quote">${escapeHtml(c.value)}</div>` :''}
-            <div class="fg-dir-gen-chips">
-              ${chips.map(chip =>
-`<button type="button" data-dir-action="ctrl-count" data-dir-ctrl="${cid}" data-dir-value="${chip}" aria-pressed="${c.value === chip}"${dis}>${chip}</button>`
-).join('')}
-              <button type="button" data-dir-action="ctrl-custom-open" data-dir-ctrl="${cid}" aria-pressed="${customPressed}"${dis}>自定义</button>
-            </div>
-            ${isCustomOpen ? `<div class="fg-dir-custom-box">
-              <input type="text" class="fg-dir-custom-input" data-dir-custom-input="${cid}" value="${escapeHtml(c.value)}" placeholder="输入数量、区间（如 3-4）或文字策略" aria-label="自定义${escapeHtml(c.label)}"${dis} />
-              <div class="fg-dir-row fg-dir-custom-acts">
-                <button type="button" data-dir-action="ctrl-custom-cancel" data-dir-ctrl="${cid}">取消</button>
-                <button type="button" data-dir-action="ctrl-custom-apply" data-dir-ctrl="${cid}" class="fg-dir-primary"${dis}>应用</button>
-              </div>
-            </div>` :''}
-            ${modified ? `<div class="fg-dir-top fg-dir-divider">
-              <span class="fg-dir-note">原值：${escapeHtml(c.originalValue.length > 26 ? c.originalValue.slice(0,26) + '…' :c.originalValue)}</span>
-              <button type="button" data-dir-action="ctrl-restore-original" data-dir-ctrl="${cid}"${dis}>恢复原策略</button>
-            </div>` :''}
-            ${c.isEggCount ? `<div class="fg-dir-note">✨ 修改后将自动同步图鉴彩蛋池抽取对应条数注入世界书。</div>` :''}
-            ${c.hasProseRuleHint ? `<div class="fg-dir-note">ⓘ 该预设另有正文数量规则，修改变量可能无法完全决定最终张数。</div>` :''}
-          </section>`);
+            <div class="fg-dir-gen-chips">${chips.map(chip => `<button type="button" data-dir-action="ctrl-count" data-dir-ctrl="${cid}" data-dir-value="${chip}" aria-pressed="${c.value === chip}"${dis}>${chip}</button>`).join('')}
+              <button type="button" data-dir-action="ctrl-custom-open" data-dir-ctrl="${cid}" aria-pressed="${isCustomOpen || !chips.includes(c.value)}"${dis}>自定义</button></div>
+            ${isCustomOpen ? `<div class="fg-dir-custom-box"><input type="text" class="fg-dir-custom-input" data-dir-custom-input="${cid}" value="${escapeHtml(c.value)}" placeholder="输入数量或策略"${dis}/>
+              <div class="fg-dir-row fg-dir-custom-acts"><button type="button" data-dir-action="ctrl-custom-cancel" data-dir-ctrl="${cid}">取消</button><button type="button" data-dir-action="ctrl-custom-apply" data-dir-ctrl="${cid}" class="fg-dir-primary"${dis}>应用</button></div></div>` :''}
+            ${modified ? `<div class="fg-dir-top fg-dir-divider"><span class="fg-dir-note">原值：${escapeHtml(c.originalValue.slice(0,26))}</span><button type="button" data-dir-action="ctrl-restore-original" data-dir-ctrl="${cid}"${dis}>恢复原策略</button></div>` :''}</section>`);
 } else if (c.kind === 'egg-setup') {
 const open = eggSetupOpenId === c.id;
-cards.push(`<section class="fg-dir-card">
-            <div class="fg-dir-top">
-              <h3>${escapeHtml(c.label)}</h3>
-              <span class="fg-dir-val-tag">未配置</span>
-            </div>
-            <div class="fg-dir-caption">该预设引用了 ${c.refCount} 次彩蛋开关，但未定义初始值。</div>
-            ${open ? `<div class="fg-dir-setup-box">
-              <div class="fg-dir-caption">将在当前预设的配置中心补充一条彩蛋变量，原有彩蛋规则保持不变。</div>
-              <div class="fg-dir-row fg-dir-custom-acts">
-                <button type="button" data-dir-action="ctrl-egg-setup-cancel" data-dir-ctrl="${cid}">取消</button>
-                <button type="button" data-dir-action="ctrl-egg-setup" data-dir-ctrl="${cid}" data-dir-value="关"${dis}>设置为关</button>
-                <button type="button" data-dir-action="ctrl-egg-setup" data-dir-ctrl="${cid}" data-dir-value="开" class="fg-dir-primary"${dis}>设置为开</button>
-              </div>
-            </div>` :`<div class="fg-dir-row fg-dir-custom-acts">
-              <button type="button" data-dir-action="ctrl-egg-setup-open" data-dir-ctrl="${cid}"${dis}>配置彩蛋开关</button>
-            </div>`}
-            <button type="button" class="fg-dir-link" data-dir-action="eggs"><span>图鉴彩蛋注入 · ${eggCfg.enabled ? '已开启' :'未开启'}</span><b>管理彩蛋 ›</b></button>
-          </section>`);
+cards.push(`<section class="fg-dir-card"><div class="fg-dir-top"><h3>${escapeHtml(c.label)}</h3><span class="fg-dir-val-tag">未配置</span></div>
+            ${open ? `<div class="fg-dir-row fg-dir-custom-acts"><button type="button" data-dir-action="ctrl-egg-setup-cancel" data-dir-ctrl="${cid}">取消</button><button type="button" data-dir-action="ctrl-egg-setup" data-dir-ctrl="${cid}" data-dir-value="关"${dis}>设为关</button><button type="button" data-dir-action="ctrl-egg-setup" data-dir-ctrl="${cid}" data-dir-value="开" class="fg-dir-primary"${dis}>设为开</button></div>` :
+`<button type="button" data-dir-action="ctrl-egg-setup-open" data-dir-ctrl="${cid}"${dis}>配置彩蛋开关</button>`}</section>`);
 } else if (c.isEgg && (c.kind === 'toggle' || c.kind === 'entry')) {
-cards.push(`<section class="fg-dir-card">
-            <div class="fg-dir-top">
-              <h3>${escapeHtml(c.label)}</h3>
-              <button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${c.enabled ? '已开启' :'已关闭'}</button>
-            </div>
-            <button type="button" class="fg-dir-link" data-dir-action="eggs"><span>图鉴彩蛋注入 · ${eggCfg.enabled ? '已开启' :'未开启'}</span><b>管理彩蛋 ›</b></button>
-          </section>`);
+cards.push(`<section class="fg-dir-card"><div class="fg-dir-top"><h3>${escapeHtml(c.label)}</h3><button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${c.enabled ? '已开启' :'已关闭'}</button></div></section>`);
 } else if (c.kind === 'wardrobe') {
-cards.push(`<section class="fg-dir-card">
-            <div class="fg-dir-row"><h3>👗 ${escapeHtml(c.label)}</h3>${question('ctrl_wardrobe_mode')}<span class="fg-dir-badge">通用特征识别</span></div>
-            <div class="fg-dir-pol-tiers">${WARDROBE_MODE_TIERS.map(t =>
-`<button type="button" data-dir-action="ctrl-wardrobe-mode" data-dir-ctrl="${cid}" data-dir-value="${t.key}" aria-pressed="${c.mode === t.key}"${dis}>${t.label}</button>`
-).join('')}</div>
-            ${c.hasGender ? `<div class="fg-dir-row fg-dir-divider"><b>⚤ 生效性别</b>${question('ctrl_wardrobe_gender')}</div>
-            <div class="fg-dir-pol-tiers">${WARDROBE_GENDER_TIERS.map(t =>
-`<button type="button" data-dir-action="ctrl-wardrobe-gender" data-dir-ctrl="${cid}" data-dir-value="${t.key}" aria-pressed="${c.gender === t.key}"${dis}>${t.label}</button>`
-).join('')}</div>` :''}
-            <button type="button" class="fg-dir-link" data-dir-action="wardrobe-crew"><span>🎭 剧组试镜与衣柜 · 本聊天独立存档</span><b>打开剧组 ›</b></button>
-          </section>`);
+cards.push(`<section class="fg-dir-card"><div class="fg-dir-row"><h3>👗 ${escapeHtml(c.label)}</h3></div>
+            <div class="fg-dir-pol-tiers">${WARDROBE_MODE_TIERS.map(t => `<button type="button" data-dir-action="ctrl-wardrobe-mode" data-dir-ctrl="${cid}" data-dir-value="${t.key}" aria-pressed="${c.mode === t.key}"${dis}>${t.label}</button>`).join('')}</div></section>`);
 } else if (c.kind === 'exclusive') {
-featureRows.push(`<div class="fg-dir-feat-blk">
-            <div class="fg-dir-top">
-              <h3>${escapeHtml(c.label)}</h3>
-              ${c.activeEntryId === null ? '<span class="fg-dir-val-tag">当前未明确选择</span>' :''}
-            </div>
-            <div class="fg-dir-exclusive">${c.options.map(o =>
-`<button type="button" data-dir-action="ctrl-exclusive" data-dir-ctrl="${cid}" data-dir-value="${escapeHtml(o.entryId)}" aria-pressed="${c.activeEntryId === o.entryId}"${dis}>${escapeHtml(o.label)}</button>`
-).join('')}</div>
-          </div>`);
+featureRows.push(`<div class="fg-dir-feat-blk"><div class="fg-dir-top"><h3>${escapeHtml(c.label)}</h3></div>
+            <div class="fg-dir-exclusive">${c.options.map(o => `<button type="button" data-dir-action="ctrl-exclusive" data-dir-ctrl="${cid}" data-dir-value="${escapeHtml(o.entryId)}" aria-pressed="${c.activeEntryId === o.entryId}"${dis}>${escapeHtml(o.label)}</button>`).join('')}</div></div>`);
 } else if (c.kind === 'toggle' || c.kind === 'entry') {
-featureRows.push(`<div class="fg-dir-top${featureRows.length ? ' fg-dir-divider' :''}">
-            <span class="fg-dir-feat-lbl">${escapeHtml(c.label)}</span>
-            <button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${c.enabled ? '已开启' :'已关闭'}</button>
-          </div>`);
+featureRows.push(`<div class="fg-dir-top${featureRows.length ? ' fg-dir-divider' :''}"><span class="fg-dir-feat-lbl">${escapeHtml(c.label)}</span><button type="button" data-dir-action="ctrl-${c.kind}" data-dir-ctrl="${cid}" aria-pressed="${Boolean(c.enabled)}"${dis}>${c.enabled ? '已开启' :'已关闭'}</button></div>`);
 }
 }
-if (featureRows.length) {
-cards.splice(cards.length > 0 ? 1 :0,0,`<section class="fg-dir-card">${featureRows.join('')}</section>`);
-}
+if (featureRows.length) cards.splice(cards.length > 0 ? 1 :0,0,`<section class="fg-dir-card">${featureRows.join('')}</section>`);
 genGrid.classList.toggle('single',cards.length <= 1);
 genGrid.innerHTML = cards.join('');
 }
-const byId = id => modal.querySelector('#fg_dir_'+id);
-const featureButton = id => buttons.find(b => b.classList.contains('fg-dir-entry') && b.dataset.dirValue === id);
-let opened = '',draftLayout = '',draftPhoto = '',lastGeneric = '',searchTop = null,lastFeature = '',dirThemeOpen = false;
+const byId = id => modal.querySelector('#fg_dir_' + id);
 function renderDirGlobalRow2(v,summary) {
 const host = byId('global_hanger_row2');
 if (!host) return;
@@ -8923,8 +9255,8 @@ const activeChip = atk ? `<button type="button" class="fg-wd-theme-active" data-
 const row2 = `<div class="fg-wd-hanger-row2">${activeChip}
         ${button('dir-wd-toggle-themes','',`🎭 挑二游皮肤${dirThemeOpen ? ' ▴' :' (20款) ▾'}`,`aria-pressed="${dirThemeOpen}"`)}
         ${button('dir-wd-random','','🎲 随机抽皮肤')}
-        ${activeKey !== 'base' ? button('dir-wd-redraw',activeKey,'🔄 重做当前衣架') :''}
-        ${totalOv > 0 ? button('dir-wd-reset-follow','',`🔗 全员恢复跟随全局 (${totalOv}人单独穿衣)`) :''}</div>`;
+        ${activeKey !== 'base' ? button('dir-wd-redraw',activeKey,'🔄 下轮重做新款') :''}
+        ${totalOv > 0 ? button('dir-wd-reset-follow','',`🔗 全员恢复跟随全局 (${totalOv}人单独设过)`,'class="fg-dir-primary"') :''}</div>`;
 if (!dirThemeOpen) {host.innerHTML = row2;return;}
 const groupsHtml = WardrobeThemes.THEME_GROUPS.map(([gid,gt]) => `<div class="fg-wd-theme-grp"><b>${escapeHtml(gt)}</b><div class="fg-wd-theme-chips">${
 WardrobeThemes.BUILTIN_THEME_KEYS.filter(k => WardrobeThemes.THEME_RECIPES[k].group === gid).map(k =>
@@ -8932,6 +9264,82 @@ button('dir-wd-theme',k,WardrobeThemes.THEME_RECIPES[k].label,`aria-pressed="${a
 ).join('')}</div></div>`).join('');
 const customBox = `<div class="fg-wd-theme-custom"><input type="text" maxlength="10" id="fg_dir_custom_theme_inp" data-dir-custom-theme="1" placeholder="✏️ 自定义2~10字主题（如 温泉浴巾、海盗船长）" aria-label="自定义服装主题">${button('dir-wd-custom','','定做此主题')}</div>`;
 host.innerHTML = `${row2}<div class="fg-wd-theme-drawer">${groupsHtml}${customBox}</div>`;
+}
+function renderQuickCastList(summary) {
+const host = byId('quickcast_body');
+if (!host) return;
+const all = Array.isArray(summary.quickRoles) ? summary.quickRoles :[];
+if (!all.length) {
+host.innerHTML = '<div class="fg-dir-note">当前聊天还没有识别到出场角色。发一段剧情后会自动出现在这里，也可以点下方按钮手动添加。</div>';
+return;
+}
+const q = qcFilter.trim().toLowerCase();
+const filtered = q ? all.filter(r => r.name.toLowerCase().includes(q) || (r.actorName || '').toLowerCase().includes(q)) :all;
+const shown = (qcShowAll || q || filtered.length <= 6) ? filtered :filtered.slice(0,6);
+const filterBar = all.length > 6 ? `<div class="fg-dir-qc-bar"><input type="search" class="fg-dir-custom-input" data-dir-qc-filter="1" value="${escapeHtml(qcFilter)}" placeholder="筛角色名…">${filtered.length > 6 && !q ? button('dir-qc-more','',qcShowAll ? '收起' :`展开其余 ${filtered.length - 6} 人`) :''}</div>` :'';
+const optsFor = ov => {
+const base = [
+['follow','🔗 跟随全局'],
+['original','🛡️ 锁正常穿(免改)'],
+['lingerie_peek','🎀 单独内衣走光'],
+['erotic','🔥 单独真空擦边'],
+['direct_peek','💋 单独真空直球'],
+];
+if (ov && ov.startsWith('theme:')) base.push([ov,WardrobeThemes.getHangerLabel(ov)]);
+base.push(['__open_crew__','🎭 去衣柜挑专属皮肤…']);
+return base.map(([k,lbl]) => `<option value="${escapeHtml(k)}"${ov === k ? ' selected' :''}>${escapeHtml(lbl)}</option>`).join('');
+};
+host.innerHTML = filterBar + shown.map(r => {
+const badge = r.castStatus === 'canon' && r.actorName
+? `🌟 原作本人：${r.actorName}`
+:r.actorName ? `🎭 借脸：${r.actorName}` :'📝 按小说描写画';
+const thumbUrl = r.ctag && cfg.wardrobeShowThumbnails !== false && typeof getThumbUrl === 'function' ? getThumbUrl(r.ctag) :'';
+const avHtml = thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="" loading="lazy">` :escapeHtml([...r.name][0] || '?');
+return `<div class="fg-dir-qc-row">
+          <div class="fg-dir-qc-left">
+            <div class="fg-dir-qc-av">${avHtml}</div>
+            <div class="fg-dir-qc-meta">
+              <div class="fg-dir-qc-name">${escapeHtml(r.name)}${r.present ? '<span class="fg-dir-qc-here">在场</span>' :''}</div>
+              <div class="fg-dir-qc-badge">${escapeHtml(badge)}</div>
+            </div>
+          </div>
+          <div class="fg-dir-qc-acts">
+            ${button('dir-qc-pick',escapeHtml(r.name),r.actorName ? '🎭 换脸' :'🎭 挑脸')}
+            <select class="fg-dir-qc-select" data-dir-qc-outfit="${escapeHtml(r.name)}" aria-label="${escapeHtml(r.name)}穿衣">${optsFor(r.outfitOverride || 'follow')}</select>
+          </div>
+        </div>`;
+}).join('');
+}
+function renderEggCarriersBox(v,v23) {
+const host = byId('egg_carriers_body');
+if (!host) return;
+const dis = (!v.writable || v.adapter !== 'dual-core') ? ' disabled' :'';
+const M = v.eggCount || 1;
+const mode = v23.eggAssignMode || 'unified';
+if (mode === 'unified') {
+host.innerHTML = `<div class="fg-dir-egg-grid">${EGG_CARRIER_CATALOG.map(c =>
+button('v23-egg-unified',c.key,`${c.icon} ${c.label}`,`aria-pressed="${v23.eggUnifiedCarrier === c.key}" title="${escapeHtml(c.desc)}"${dis}`)
+).join('')}</div>`;
+} else if (mode === 'rotate' || mode === 'pool_shuffle') {
+const pool = v23.eggPoolCarriers;
+const curSlots = D.resolveEggSlotCarriers(M,v23,cfg.directorEggRotIdx || 0);
+const curText = curSlots.map((k,i) => {
+const c = EGG_CARRIER_CATALOG.find(x => x.key === k);
+return `${M > 1 ? `第${i + 1}张:` :''}${c ? c.icon + c.label :k}`;
+}).join(' · ');
+host.innerHTML = `<div class="fg-dir-egg-grid">${EGG_CARRIER_CATALOG.map(c =>
+button('v23-egg-pool',c.key,`${c.icon} ${c.label}`,`aria-pressed="${pool.includes(c.key)}" title="${escapeHtml(c.desc)}"${dis}`)
+).join('')}</div>
+        <div class="fg-dir-top fg-dir-divider"><span class="fg-dir-note">本次抽签：${escapeHtml(curText)}</span>${button('v23-egg-roll','','🎲 换一签',dis)}</div>`;
+} else {
+host.innerHTML = `<div class="fg-dir-egg-slots">${Array.from({length:M},(_,i) => {
+const picked = v23.eggPerSlotCarriers[i] || '纯画作';
+return `<div class="fg-dir-egg-slot-row"><b>🎁 彩蛋第 ${i + 1} 张</b>
+            <select class="fg-dir-qc-select" data-dir-egg-slot="${i}" aria-label="彩蛋第${i + 1}张载体"${dis}>
+              ${EGG_CARRIER_CATALOG.map(c => `<option value="${escapeHtml(c.key)}"${picked === c.key ? ' selected' :''}>${c.icon} ${escapeHtml(c.label)} — ${escapeHtml(c.desc.slice(0,14))}</option>`).join('')}
+            </select></div>`;
+}).join('')}</div>`;
+}
 }
 async function applyDirGlobalTheme(themeKey) {
 const chatKey = Chatu8SnsStore.getCurrentChatKey();
@@ -8971,8 +9379,7 @@ sync(DirectorBridge.capture());
 flash('🎲 已随机抽取不重样皮肤：' + Object.entries(pm).map(([n,k]) => `${n}→${WardrobeThemes.getHangerLabel(k)}`).join('、'));
 return;
 }
-const picked = WardrobeThemes.pickRandomThemeKey({currentKey:st.globalHangerMode});
-return applyDirGlobalTheme(picked);
+return applyDirGlobalTheme(WardrobeThemes.pickRandomThemeKey({currentKey:st.globalHangerMode}));
 }
 if (kind === 'dir-wd-redraw') {
 const res = await WardrobeCasting.redrawGlobalActiveHangers(chatKey);
@@ -8984,86 +9391,120 @@ if (kind === 'dir-wd-reset-follow') {
 const res = await WardrobeCasting.resetAllOverridesToFollow(chatKey);
 WardrobeUI.syncStatusEntry();
 sync(DirectorBridge.capture());
-flash(res?.count ? `🔗 已将 ${res.count} 名角色全部恢复跟随全局穿衣（已收集的衣架仍完整保留）` :'全员已处于跟随全局状态');
+flash(res?.count ? `🔗 已将 ${res.count} 名角色全部恢复跟随全局穿衣` :'全员已处于跟随全局状态');
 }
 }
 function sync(next) {
 const presetKey = [next.adapter,next.presetName,chatSessionEpoch].join(':');
 if (presetKey !== lastPresetKey) {
-customCountOpenId = eggSetupOpenId = draftLayout = draftPhoto = '';
+customCountOpenId = eggSetupOpenId = '';
 lastPresetKey = presetKey;
 }
 view = next;
 const {writable,connected,engine,mode,count,mix,gen,climax,eggMode} = view;
 const dual = view.adapter === 'dual-core',generic = connected && !dual,multi = engine === '多格';
-const cap = capabilities(dual ? gen :0),max = Math.ceil(count/2);
+if (dual && engine && !engPreviewSticky) viewEngine = engine;
+const engDiff = dual && viewEngine !== engine;
+const cap = capabilities(dual ? gen :0),max = Math.ceil((count || 7) / 2);
+const v23 = D.normalizeV23Pref(cfg.directorV23);
 const wdSummary = WardrobeCasting.chatSummary();
+if (wdSummary.present == null) hydrateQuickCastIfNeeded();
 const states = F.resolveFeatureState(view,cfg,{...wdSummary,materials:eggCfg.enabled});
 renderDirGlobalRow2(view,wdSummary);
+renderQuickCastList(wdSummary);
+renderEggCarriersBox(view,v23);
 for (const cb of pane.querySelectorAll('[data-dir-wd-cfg]')) cb.checked = cfg[cb.dataset.dirWdCfg] !== false;
-const inPool = mode?.endsWith('_轮换') && mix?.[multi?'mCarriers':'sCarriers'].includes(multi?'m_folio':'folio');
-const justText = (mode?.endsWith('_手札') || inPool) && view.bubble === '关';
+const customLingerieEl = pane.querySelector('#fg_dir_lingerie_custom');
+if (customLingerieEl && topDoc.activeElement !== customLingerieEl) customLingerieEl.value = v23.lingerieCustomText || '';
+const singleBox = byId('modes_single'),mangaBox = byId('modes_manga');
+if (singleBox && mangaBox) {
+singleBox.hidden = viewEngine !== '单格';
+mangaBox.hidden = viewEngine !== '多格';
+}
+for (const eb of pane.querySelectorAll('[data-dir-eng-btn]')) {
+eb.setAttribute('aria-pressed',String(eb.dataset.dirEngBtn === viewEngine));
+}
 const collapsed = cfg.directorQuickCollapsed;
-const light = !writable?'off':view.schemaWarning || view.repairs || view.custom?.length?'warn':'ready';
+const light = !writable ? 'off' :view.schemaWarning || view.repairs || view.custom?.length ? 'warn' :'ready';
 for (const root of [quick,pane]) root.dataset.dirLight = light;
-pane.classList.toggle('fg-dir-compact',prefs.compactHelp);
 quick.hidden = !writable;
-collapse.setAttribute('aria-controls',dual?'fg_dir_quick_bar':'fg_dir_gen_quick_bar');
+collapse.setAttribute('aria-controls',dual ? 'fg_dir_quick_bar' :'fg_dir_gen_quick_bar');
 collapse.setAttribute('aria-expanded',String(!collapsed));
-collapse.setAttribute('aria-label',collapsed?'展开预设快捷卡':'收起预设快捷卡');
+collapse.setAttribute('aria-label',collapsed ? '展开预设快捷卡' :'收起预设快捷卡');
+const gHanger = wdSummary.globalHangerMode || '';
+const isGlobalTheme = gHanger.startsWith('theme:');
+const isPeekMode = dual && !isGlobalTheme && ['内衣走光','色气暴改','直球走光'].includes(view.wardrobeMode);
+const isLingerie = dual && !isGlobalTheme && view.wardrobeMode === '内衣走光';
+const rotating = dual && mode?.endsWith('_轮换');
+const polInPool = rotating && mix && ((multi ? mix.mCarriers.includes('m_polaroid') :mix.sCarriers.includes('polaroid')));
+const folioInPool = rotating && mix && ((multi ? mix.mCarriers.includes('m_folio') :mix.sCarriers.includes('folio')));
 const show = {
 expanded:!collapsed,dualExpanded:dual && !collapsed,genExpanded:generic && !collapsed,
 genConnected:generic,dualConnected:dual,notDual:!dual,temporary:view.temporary,
-intro:!prefs.dismissIntro,canUndo:view.canUndo,repair:dual && view.repairs,
-climax:dual && climax != null,eggCount:dual && view.eggCount != null,
-eggMode:dual && eggMode,eggOff:dual && view.egg === '关',folio:cap.folio,
-folioLayout:dual && view.folioLayout,polaroidStyle:dual && view.polaroidStyle,wardrobe:cap.wardrobe,
+canUndo:view.canUndo,repair:dual && view.repairs,engPreviewDiff:engDiff,
+sMixActive:dual && !multi && rotating && !!mix,mMixActive:dual && multi && rotating && !!mix,
+polSubVisible:dual && !!view.polaroidStyle && (mode?.endsWith('_拍立得') || polInPool),
+folioSubVisible:dual && !!view.folioLayout && (mode?.endsWith('_手札') || folioInPool),
+climaxVisible:dual && multi && climax != null,
+eggCount:dual && view.eggCount != null,eggMode:dual && !!eggMode,
+wardrobe:cap.wardrobe,
+wdGenderVisible:isPeekMode,
+peekQuotaVisible:isPeekMode,
+lingerieVisible:isLingerie,
 };
+const peekN = count || 7,peekK = D.resolvePeekQuotaCount(peekN,v23);
+const peekPreview = peekK >= peekN
+? `💡 下次生图共 ${peekN} 张：全部 ${peekN} 张均优先采用走光窥视机位。`
+:`💡 下次生图共 ${peekN} 张：AI 会挑最自然的 ${peekK} 张打散拍走光，其余 ${peekN - peekK} 张正常平视拍剧情${view.wardrobeMode === '直球走光' ? `（仅这 ${peekK} 张触发意外失守）` :''}。`;
+const flavorMeta = LINGERIE_FLAVORS.find(f => f.key === v23.lingerieFlavor) || LINGERIE_FLAVORS[0];
+const assignMeta = EGG_ASSIGN_MODES.find(m => m.key === v23.eggAssignMode) || EGG_ASSIGN_MODES[0];
 const status = view.reason || view.schemaWarning || (dual ? (view.repairs ?
-`发现 ${view.repairs} 条门控与当前模式不符，请查看预设检查与修复。` :view.custom.length ?
-'检测到自定义轮换配方，已暂停数量联动。' :'可调整 · 下次生图生效') :
-`${view.tierLabel} · 已识别 ${view.controls?.length} 项控件${view.author?' · '+view.author:''}`);
+`发现 ${view.repairs} 条门控开关与当前模式不符，请到「💾 方案与工具」一键修复。` :view.custom.length ?
+'检测到自定义轮换配方，已暂停数量联动。' :'已连接 · 调整后下次生图立即生效') :
+`${view.tierLabel} · 已识别 ${view.controls?.length} 项控件${view.author ? ' · ' + view.author :''}`);
+const qRoles = wdSummary.quickRoles || [];
+const boundCnt = qRoles.filter(r => r.actorName).length;
 const text = {
 ...directorStatusText(view),status,preset:view.presetName || '未选择预设',
-profile:view.profileName?'档案 · '+view.profileName:'',people:[states.wardrobeMode.valueText,states.crew.valueText,'›'].filter(Boolean).join(' · '),
-notice:[P.notice,!P.saved && P.storageWarning].filter(Boolean).join(' '),undo:'已改为'+(view.undoLabel || '当前设置'),
-count:count || '',countTitle:multi?'漫画基准页数 · 1–30':'正片张数 · 1–30',
-description:dual?F.mode(mode).short+' · '+F.mode(mode).desc:'点问号查看用途',
-bubble:view.bubble === '开'?'已开启':'已关闭',egg:view.egg === '开'?'已开启':'已关闭',
-interaction:'图鉴评论与手札翻页 · '+(cfg.enableSnsReplies === false?'已关':'已开')+' ›',
-textHint:view.bubble === '关'?'关闭文字会影响对白、推文评论、手札内页和彩蛋互动。':
-cfg.enableSnsReplies === false?'互动显示已关。请在设置开启推文评论和三页手札。':
-DirectorDualCore.effectiveBubble(view) === '关'?'本张无字，全局文字仍开。':'控制对白、寄语、字幕和笔记。',
-limit:`0–${max} 页，计入基准页数。${multi?'':'先记住页数，选多格才生效。'}`,
-eggHint:`${view.egg === '关'?'已关闭，修改只记住下次的设置。':''}${cfg.directorEggAutoRotate && eggMode?'正在轮抽 · '+eggMode:''}${states.materials.effectText}`,
-atlasEgg:'图鉴彩蛋素材 · '+(eggCfg.enabled?'已开启':'未开启'),materialAction:(eggCfg.enabled?'关闭':'开启')+'图鉴彩蛋素材',
-draftLayout:'仅查看 · '+(draftLayout || view.folioLayout || '')+'，当前仍画'+(F.mode(mode)?.label || '原画面'),
-folioAction:justText?'使用所选版式并开启画面文字':multi?'切到手札拼贴并开启文字':'改为单格手札并开启文字',
-repairs:dual?`已启用 ${view.activeEntries} / ${view.totalEntries} 条。17 组互斥条目中，${view.repairs} 条开关需按当前模式调整，其他内容保持原样。`:'当前预设未提供双核门控。',
+profile:view.profileName ? '· ' + view.profileName :'',
+notice:[P.notice,!P.saved && P.storageWarning].filter(Boolean).join(' '),
+undo:'↩ 撤销 · ' + (view.undoLabel || '上次修改'),
+chipVisual:dual ? `🎬 ${F.mode(mode)?.short || mode} ${count}${multi ? '页' :'张'}` :'🎬 画面设置',
+chipText:dual ? `💬 文字：${view.bubble}` :'💬 文字',
+chipWardrobe:`👗 ${states.wardrobeMode.valueText || '正常穿'}${isPeekMode ? `(${peekK}/${peekN}张)` :''}`,
+state_wardrobeMode:[states.wardrobeMode.valueText,states.wardrobeMode.effectText].filter(Boolean).join(' · '),
+state_eggMode:[states.eggMode.valueText,states.eggMode.effectText].filter(Boolean).join(' · '),
+state_materials:[states.materials.valueText,states.materials.effectText].filter(Boolean).join(' · '),
+chipRoles:`🎭 本场角色：${qRoles.length}人${boundCnt ? `(${boundCnt}已配脸)` :''}`,
+chipEgg:`🎁 ${F.eggCarrierSummary(view,v23,cfg.directorEggRotIdx || 0)}`,
+count:count || '',countTitle:multi ? '漫画基准页数 · 1–30' :'正片张数 · 1–30',
+engPreviewTip:engDiff ? `👀 正在预览「${viewEngine}」画面（当前仍为 ${F.mode(mode)?.short || mode}），点下方任一模式生效，防误触` :'',
+engConfirmBtn:`确认切到${viewEngine}·自选轮换`,
+description:dual ? F.mode(mode).short + ' · ' + F.mode(mode).desc :'点问号查看用途',
+bubble:view.bubble === '开' ? '开启文字 / 气泡' :'纯画面不写字',
+egg:view.egg === '开' ? '已开启' :'已关闭',
+interaction:'图鉴评论与手札翻页显示 · ' + (cfg.enableSnsReplies === false ? '已关' :'已开') + ' ›',
+textHint:view.bubble === '关' ? '关闭文字后画面不画对白、字幕、评论和手札翻页。' :
+cfg.enableSnsReplies === false ? '互动显示已关。请在设置开启推文评论和三页手札。' :
+D.effectiveBubble(view) === '关' ? '拍立得纯净无字已静默文字，其他画面文字仍开。' :'控制对白气泡、字幕、手写字、评论楼与翻页笔记。',
+limit:`0–${max} 页（计入基准总页数，最多为总页数的一半）。`,
+peekCountVal:`${peekK} / ${peekN} 张`,
+peekPreview,
+lingerieDesc:flavorMeta.desc + (v23.lingerieCustomText ? ` 当前自定义：「${v23.lingerieCustomText}」` :''),
+qcCount:`${qRoles.length} 人`,
+eggAssignDesc:assignMeta.desc,
+eggHint:view.egg === '关' ? '当前彩蛋开关已关闭，修改载体与张数会先记住，开启彩蛋后立即生效。' :(view.bubble === '关' ? '提示：当前画面文字已关，推文评论与翻页手札会以纯净无字版输出。' :''),
+atlasEgg:'图鉴彩蛋素材 · ' + (eggCfg.enabled ? '已开启' :'未开启'),
+materialAction:(eggCfg.enabled ? '关闭' :'开启') + '图鉴彩蛋素材',
+repairs:dual ? `当前激活 ${view.activeEntries} / ${view.totalEntries} 条规则。${view.repairs ? `有 ${view.repairs} 条内部开关需要归位。` :'17 组互斥开关全部正常。'}` :'当前预设非双核结构，无需门控修复。',
 };
-for (const f of F.catalog) {
-const s = states[f.id];
-text['new_'+f.id] = f.isNew && !prefs.seenNewFeatures.includes(f.id)?'新':'';
-const related = view.controls?.find(c => (f.id === 'eggMode' && (c.isEggCount || c.isEgg)) ||
-(f.id === 'wardrobeMode' && c.kind === 'wardrobe'));
-const link = byId('related_'+f.id);
-const key = related?.id || '';
-if (link.dataset.related !== key) {
-link.dataset.related = key;
-link.innerHTML = related ? button('jump','control_'+key,'前往'+escapeHtml(related.label)) :'';
-}
-link.hidden = !related;
-text['state_'+f.id] = [s.valueText,s.reason || s.effectText,'›'].filter(Boolean).join(' · ');
-text['why_'+f.id] = [s.reason,s.effectText].filter(Boolean).join(' · ');
-}
 if (mix) {
 const preview = buildMixVariablesAndPreview(count,mix,gen);
 for (const s of ['s','m']) {
 const custom = view.custom.includes(s);
-show[s+'Mix'] = true;
-show[s+'Pool'] = show[s+'Ratio'] = !custom;
-text[s+'Preview'] = custom?'自定义配方已保护。恢复默认只替换本组配额和名单。':mixSummary(preview,s);
-text[s+'RatioHint'] = !mix[s+'Base'] || !mix[s+'Carriers'].length?'两类都选时才使用比例。':'';
+show[s + 'Pool'] = show[s + 'Ratio'] = !custom;
+text[s + 'Preview'] = custom ? '自定义配方已保护，点「恢复默认 4:3」可重置。' :mixSummary(preview,s);
+text[s + 'RatioHint'] = !mix[s + 'Base'] || !mix[s + 'Carriers'].length ? '普通和特殊两类都选时才会按比例分配。' :'';
 }
 }
 for (const el of capNodes) el.hidden = !cap[el.dataset.dirCap];
@@ -9082,11 +9523,17 @@ if (k === 'climax') input.max = String(max);
 const value = String(view[k] ?? '');
 if (input.value !== value) input.value = value;
 }
-const gHanger = wdSummary.globalHangerMode || '';
-const activePresetWardrobe = gHanger.startsWith('theme:') && gHanger !== 'theme:swimsuit' ? '' :(gHanger === 'theme:swimsuit' ? '泳装' :view.wardrobeMode);
-const pressed = {bubble:view.bubble === '开',egg:view.egg === '开',polaroid:draftPhoto || view.polaroidStyle,
-wardrobeMode:activePresetWardrobe,wardrobeGender:wdSummary.globalWardrobeGender || view.wardrobeGender,folioLayout:draftLayout || view.folioLayout,
-eggMode:cfg.directorEggAutoRotate?'自动轮抽':eggMode,count:String(count),compact:prefs.compactHelp,materials:eggCfg.enabled};
+const activePresetWardrobe = isGlobalTheme && gHanger !== 'theme:swimsuit' ? '' :(gHanger === 'theme:swimsuit' ? '泳装' :view.wardrobeMode);
+const pressed = {
+bubble:view.bubble === '开',egg:view.egg === '开',
+'polaroid-now':view.polaroidStyle,'folio-now':view.folioLayout,
+wardrobeMode:activePresetWardrobe,wardrobeGender:wdSummary.globalWardrobeGender || view.wardrobeGender,
+count:String(count),materials:eggCfg.enabled,
+'v23-peek-preset':v23.peekQuotaMode,
+'v23-lingerie-flavor':v23.lingerieFlavor,
+'v23-egg-assign':v23.eggAssignMode,
+'dir-story-mode':wdSummary.storyMode || 'fanwork',
+};
 for (const b of buttons) {
 const d = b.dataset,kind = d.dirAction,s = d.dirScope,k = d.dirNumber;
 if (d.dirQuick != null) {
@@ -9099,26 +9546,26 @@ const value = d.dirValue;
 let selected,disabled = !dual || !writable;
 if (kind === 'mode' || kind === 'engine') {
 const key = d.dirMode || value;
-const state = states['mode_'+key];
+const state = states['mode_' + key];
 selected = !!state?.active;
 disabled = !state?.writable;
-if (disabled) b.setAttribute('aria-description',view.reason || '当前预设不支持此画面，可点问号查看说明');
-else b.removeAttribute('aria-description');
 } else if (Object.hasOwn(pressed,kind)) {
-selected = typeof pressed[kind] === 'boolean'?pressed[kind]:pressed[kind] === value;
-if (kind === 'compact' || kind === 'materials') disabled = false;
+selected = typeof pressed[kind] === 'boolean' ? pressed[kind] :pressed[kind] === value;
+if (kind === 'materials' || kind === 'dir-story-mode') disabled = false;
 } else if (kind === 'step') {
-const lo = k === 'climax'?0:1,hi = k === 'count'?30:k === 'climax'?max:5;
-disabled ||= view[k] == null || (Number(value)<0?view[k]<=lo:view[k]>=hi);
+const lo = k === 'climax' ? 0 :1,hi = k === 'count' ? 30 :k === 'climax' ? max :5;
+disabled ||= view[k] == null || (Number(value) < 0 ? view[k] <= lo :view[k] >= hi);
+} else if (kind === 'v23-peek-step') {
+disabled ||= Number(value) < 0 ? peekK <= 1 :peekK >= peekN;
 } else if (kind === 'mix' && mix) {
 disabled ||= view.custom.includes(s) && value !== 'reset';
-if (value === 'base') selected = mix[s+'Base'];
+if (value === 'base') selected = mix[s + 'Base'];
 else if (value.includes(':')) {
-selected = mix[s+'Ratio'] === value;
-disabled ||= !mix[s+'Base'] || !mix[s+'Carriers'].length;
-} else if (!['all','reset','plain','carriers'].includes(value)) selected = mix[s+'Carriers'].includes(value === 'tweet_dual'?'tweet':value);
+selected = mix[s + 'Ratio'] === value;
+disabled ||= !mix[s + 'Base'] || !mix[s + 'Carriers'].length;
+} else if (!['all','reset','plain','carriers'].includes(value)) selected = mix[s + 'Carriers'].includes(value === 'tweet_dual' ? 'tweet' :value);
 } else if (kind === 'profiles') disabled = value === 'save' && !connected;
-else if (!['combo','save-layout','save-photo','repair','mode-mix'].includes(kind)) continue;
+else if (!['repair'].includes(kind)) continue;
 if (b.disabled !== disabled) b.disabled = disabled;
 if (selected !== undefined && b.getAttribute('aria-pressed') !== String(selected)) b.setAttribute('aria-pressed',String(selected));
 }
@@ -9130,21 +9577,17 @@ else genQuickBar.innerHTML = genGrid.innerHTML = '';
 }
 const up = P.upgrade(view),banner = byId('upgrade');
 banner.hidden = !up;
-if (up) banner.innerHTML = (up.factory?'新预设仍为出厂设置。'+button('use-profile',up.profile.id,'套用'+escapeHtml(up.profile.name)):
-'发现新预设，可比较常用方案。'+button('profiles','switch','查看差异'))+button('later',up.fingerprint,'暂不');
+if (up) banner.innerHTML = (up.factory ? '新预设仍为出厂设置。' + button('use-profile',up.profile.id,'套用' + escapeHtml(up.profile.name)) :
+'发现新预设，可比较常用方案。' + button('profiles','switch','查看差异')) + button('later',up.fingerprint,'暂不');
 }
 function mixSummary(preview,s) {
-const {plainCount,carrierCount} = preview[s],unit = s === 's'?' 张':' 页';
-const catalog = s === 's'?SINGLE_MIX_CATALOG:MANGA_MIX_CATALOG;
-const names = catalog.filter(c => view.mix[s+'Carriers'].includes(c.id)).map(c => c.short);
-return '普通'+(s === 's'?'插画':'漫画')+' '+plainCount+unit+'，特殊画面 '+carrierCount+unit+
-(names.length?'，在'+names.join('、')+'间轮换。':'');
+const {plainCount,carrierCount} = preview[s],unit = s === 's' ? ' 张' :' 页';
+const catalog = s === 's' ? SINGLE_MIX_CATALOG :MANGA_MIX_CATALOG;
+const names = catalog.filter(c => view.mix[s + 'Carriers'].includes(c.id)).map(c => c.short);
+return '普通' + (s === 's' ? '插画' :'漫画') + ' ' + plainCount + unit + '，特殊画面 ' + carrierCount + unit +
+(names.length ? '（在 ' + names.join('、') + ' 间穿插）' :'');
 }
-function refresh() {
-flushPendingStep();
-hideFeedback();
-sync(DirectorBridge.capture());
-}
+function refresh() {flushPendingStep();hideFeedback();sync(DirectorBridge.capture());}
 function apply(action) {
 if (!view) return;
 if (pendingStep) flushPendingStep();
@@ -9157,11 +9600,7 @@ if (action.kind === 'ctrl-egg-setup' || action.kind === 'ctrl-undo') eggSetupOpe
 sync(result.view);
 const limited = result.ok && result.view.engine === '多格' && result.view.climax < previous.climax &&
 (action.kind === 'mode' || action.kind === 'count');
-if (result.ok && action.kind !== 'ctrl-undo') {
-lastFeature = ({polaroid:'polaroidStyle',folioLayout:'folioLayout',eggCount:'eggMode',
-eggMode:'eggMode',materials:'materials',mix:'mix',climax:'climax',repair:'repair',wardrobeGender:'wardrobeMode',wardrobeMode:'wardrobeMode'})[action.kind] || '';
-}
-flash(limited ? result.message+'，整页特写已调至 '+result.view.climax+' 页' :result.message,!result.ok);
+flash(limited ? result.message + '，整页特写已调至 ' + result.view.climax + ' 页' :result.message,!result.ok);
 return result;
 }
 function commitNumber(input) {
@@ -9169,107 +9608,58 @@ const kind = input.dataset.dirInput;
 if (pendingStep && pendingStep.kind !== kind && flushPendingStep()?.ok === false) return;
 clearPendingStep();
 const value = Number(input.value);
-if (!input.value.trim() || !Number.isInteger(value)) {
-sync(view);
-flash('请输入整数。',true);
-} else if (value !== view[kind]) apply({kind,value});
+if (!input.value.trim() || !Number.isInteger(value)) {sync(view);flash('请输入整数。',true);}
+else if (value !== view[kind]) apply({kind,value});
 }
 function findCustomInput(ctrlId) {
 return [...genGrid.querySelectorAll('[data-dir-custom-input]')].find(el => el.dataset.dirCustomInput === ctrlId);
 }
 function commitCustomCount(ctrlId) {
 const inp = findCustomInput(ctrlId);
-if (!inp) return;
-apply({kind:'ctrl-count',id:ctrlId,value:inp.value});
+if (inp) apply({kind:'ctrl-count',id:ctrlId,value:inp.value});
 }
-const focus = el => {
-el?.scrollIntoView?.({block:'nearest'});
-el?.focus?.({preventScroll:true});
-};
-function reveal(id,toggle = false) {
-const old = opened;
-opened = toggle && old === id ? '' :id;
-if (old !== opened) draftLayout = draftPhoto = '';
-for (const f of F.catalog) {
-const open = f.id === opened;
-pane.querySelector('#fg_detail_'+f.id).hidden = !open;
-featureButton(f.id).setAttribute('aria-expanded',String(open));
-}
-if (opened) lastFeature = opened;
-if (F.catalog.some(f=>f.id === opened && f.isNew) && !prefs.seenNewFeatures.includes(opened)) {
-prefs.seenNewFeatures = [...prefs.seenNewFeatures,opened].slice(-64);
-P.persist();
-}
-sync(view);
-focus(featureButton(opened || old));
-}
-const query = byId('query'),results = byId('hits'),search = byId('search');
-const scroller = modal.querySelector('.fg-body') || pane;
+const query = byId('query'),results = byId('hits'),clearQBtn = byId('clear_q');
 function find() {
-results.innerHTML = F.search(query.value,view).map(f=>button('jump',f.id,escapeHtml(f.label))).join('') ||
-(query.value.trim()?'未找到功能，试试手札、衣柜或撤销。':'');
+const q = query.value.trim();
+if (clearQBtn) clearQBtn.hidden = !q;
+results.innerHTML = F.search(q,view).map(f => button('jump',f.id,escapeHtml(f.label))).join('') ||
+(q ? '<span class="fg-dir-note">没找到相关项，试试 走光张数、短裙、挑脸、彩蛋拍立得 或 恢复全局。</span>' :'');
 }
 function clearSearch() {
 query.value = '';
 results.innerHTML = '';
-search.hidden = true;
-if (searchTop != null) scroller.scrollTop = searchTop;
-searchTop = null;
-buttons.find(b=>b.dataset.dirAction === 'find')?.focus({preventScroll:true});
+if (clearQBtn) clearQBtn.hidden = true;
 }
-query.addEventListener('input',e => {
-if (e.isComposing) return;
-find();
-if (!query.value && searchTop != null) scroller.scrollTop = searchTop;
-});
+query.addEventListener('input',e => {if (!e.isComposing) find();});
 query.addEventListener('compositionend',find);
 function jump(id) {
 if (help.open) closeHelp();
 if (activeTab !== 'director') modal.querySelector('.fg-tab[data-tab="director"]')?.click();
-const key = F.catalog.find(f=>f.helpKey === id)?.id ||
-({ctrl_wardrobe_gender:'wardrobeMode',ctrl_egg_count:'eggMode',mix_ratio:'mix',dock_tab:'profiles',
-engine_single:'mode_单格_纯插图',engine_manga:'mode_多格_纯漫画'})[id] || id.replace(/^ctrl_/,'');
-if (featureButton(key)) return reveal(key);
-if (key.startsWith('control_')) {
-const id = key.slice(8);
-return focus([...genGrid.querySelectorAll('[data-dir-ctrl]')].find(b=>b.dataset.dirCtrl === id));
+const cardMeta = F.FEATURE_CARDS.find(f => f.id === id || f.helpKey === id) ||
+F.search(id,view)[0];
+if (id.startsWith('mode_')) {
+const m = F.mode(id.slice(5));
+if (m) {viewEngine = m.engine;switchWorkspace('visual');sync(view);return flashCard('card_visual_mode');}
 }
-if (key === 'undo' && !view.canUndo) {flash('当前没有可撤销的操作');return;}
-const kind = key === 'undo'?'ctrl-undo':key;
-if (view.controls && ['count','egg'].includes(key)) {
-const c = view.controls.find(c=>key === 'count'?c.kind === 'count' && !c.isEggCount:c.isEgg);
-if (c) return jump('control_'+c.id);
+if (id.startsWith('control_')) {
+switchWorkspace('visual');
+return flashCard('dir_gen_grid');
 }
-const item = buttons.find(b=>pane.contains(b) && (b.dataset.dirMode === key.slice(5) || b.dataset.dirAction === kind));
-focus(item?.disabled ? buttons.find(b=>b.dataset.dirValue === key && b.dataset.dirAction === 'help') :item);
+if (id === 'undo') {
+if (!view?.canUndo) return flash('当前没有可撤销的操作');
+return apply({kind:'ctrl-undo'});
+}
+const ws = cardMeta?.workspace || ({count:'visual',bubble:'visual',egg:'egg',profiles:'tools',dock_tab:'tools'}[id] || 'visual');
+const cardId = cardMeta?.cardId || ({count:'card_visual_count',bubble:'card_visual_count',egg:'card_egg_main',profiles:'card_tools_profiles'}[id] || 'card_visual_mode');
+switchWorkspace(ws);
+sync(view);
+flashCard(cardId);
 }
 function finish(result,message) {
-if (result.ok) {
-draftPhoto = draftLayout = '';
-if (help.open) closeHelp();
-}
+if (result.ok && help.open) closeHelp();
 sync(result.view);
 flash(result.ok && result.saved !== false && message || result.message,!result.ok || result.saved === false);
 if (!result.ok && help.open) profileError(result.message);
-}
-function combo(value) {
-const multi = view.engine === '多格';
-const patch = {};
-if (value === 'folio') {
-if (view.folioLayout) patch.folioLayout = draftLayout || view.folioLayout;
-const mixed = view.mode.endsWith('_轮换') && view.mix?.[multi?'mCarriers':'sCarriers'].includes(multi?'m_folio':'folio');
-if (!(mixed && view.bubble === '关')) patch.mode = view.engine+'_手札';
-patch.bubble = '开';
-} else if (value === 'polaroid') {
-if (view.polaroidCustom) {flash('自定义款式已保护，请先确认只保存款式。',true);return;}
-patch.mode = '单格_拍立得';
-patch.polaroidStyle = draftPhoto || view.polaroidStyle;
-} else if (value === 'manga') patch.mode = '多格_纯漫画';
-else if (value === 'egg') patch.egg = '开';
-const label = [patch.mode && F.mode(patch.mode).short,patch.folioLayout,patch.polaroidStyle,
-patch.bubble && '画面文字开',patch.egg && '末尾彩蛋开'].filter(Boolean).join(' · ');
-lastFeature = opened;
-finish(DirectorBridge.applyCombo(view,patch,label));
 }
 function mixAction(scope,value) {
 if (value === 'reset' && view.custom.includes(scope) &&
@@ -9283,10 +9673,10 @@ else flash(msg,true);
 };
 const profileSummary = p => {
 const a = p.payload;
-if (a.controls) return a.controls.map(c=>[c.label || c.variable || c.stable || '选择',c.value].join(' ')).join(' · ');
-return [F.mode(a.mode)?.short,a.count && a.count+(a.engine === '单格'?' 张':' 页'),a.bubble && '文字'+a.bubble,
-a.egg && '彩蛋'+a.egg,WARDROBE_MODE_TIERS.find(t=>t.key === a.wardrobeMode)?.label,
-a.wardrobeMode !== '泳装' && WARDROBE_GENDER_TIERS.find(t=>t.key === a.wardrobeGender)?.label].filter(Boolean).join(' · ');
+if (a.controls) return a.controls.map(c => [c.label || c.variable || c.stable || '选择',c.value].join(' ')).join(' · ');
+return [F.mode(a.mode)?.short,a.count && a.count + (a.engine === '单格' ? ' 张' :' 页'),a.bubble && '文字' + a.bubble,
+a.egg && '彩蛋' + a.egg,WARDROBE_MODE_TIERS.find(t => t.key === a.wardrobeMode)?.label,
+a.wardrobeMode !== '泳装' && WARDROBE_GENDER_TIERS.find(t => t.key === a.wardrobeGender)?.label].filter(Boolean).join(' · ');
 };
 let profileCard = '',previewView = null;
 const included = new Set();
@@ -9296,7 +9686,7 @@ profileCard = P.cardKey();
 const binding = cfg.directorCardProfileMap[profileCard];
 const titles = {switch:'换方案',save:'保存当前',manage:'管理方案',bind:'绑定角色卡',share:'分享与导入',
 rename:'改名',copy:'另存副本',imported:'已存为新方案',export:'复制分享码'};
-const a = (act,label,id='',attrs='')=>button('profile-'+act,id,label,attrs);
+const a = (act,label,id = '',attrs = '') => button('profile-' + act,id,label,attrs);
 const p = P.get(id),local = '保存在本机当前酒馆地址。清理站点数据前请复制分享码备份。';
 let body = '',submit = '';
 previewView = DirectorBridge.capture();
@@ -9304,44 +9694,36 @@ if (['save','copy','rename'].includes(page)) {
 body = `<p>${local}</p><label>方案名（1–20 个可见字符）<input id="fg_dir_name" class="fg-dir-custom-input" autocomplete="off"></label>`;
 submit = a('write',titles[page],id,`class="fg-dir-primary" data-dir-page="${page}"`);
 if (page === 'save') {
-const v = previewView;
 included.clear();
-body += '<p>保存可安全重建的选项，包括关闭的彩蛋和未使用的轮换。人物、衣柜与聊天不随方案保存。</p>'+
-'<p>可选本机偏好，选中后套用时会影响所有聊天。分享码始终排除这些偏好。</p><div class="fg-dir-tools">'+
-Object.entries(P.localValues()).map(([k,v])=>a('pref',P.localSummary({localPrefs:{[k]:v}}),k,'aria-pressed="false"')).join('')+'</div>';
-if (v.custom?.length || v.polaroidCustom) body += '<p>不包含作者自定义配方。</p>';
-if (v.controls && v.controls.length > P.optionsOf(v).controls.length) body += '<p>文字策略、未定义开关和有歧义的选项会保留原值。</p>';
+body += '<p>可选附带本机偏好（分享码始终排除这些偏好）：</p><div class="fg-dir-tools">' +
+Object.entries(P.localValues()).map(([k,v]) => a('pref',P.localSummary({localPrefs:{[k]:v}}),k,'aria-pressed="false"')).join('') + '</div>';
 }
 } else if (page === 'export') {
 body = `<p>只含方案名、适配器和画面选项。</p><textarea aria-label="分享码" id="fg_dir_code" readonly></textarea>${a('clipboard','复制分享码')}`;
 } else if (page === 'imported') {
-body = `<p>${escapeHtml(p.name+' · '+profileSummary(p))}</p>${button('use-profile',id,'立即使用')}`;
+body = `<p>${escapeHtml(p.name + ' · ' + profileSummary(p))}</p>${button('use-profile',id,'立即使用')}`;
 } else {
-if (page === 'switch') body += '<p>套用会改变当前智绘姬预设，同用该预设的聊天也会受影响。未列出的设置保持原样。</p>';
-if (page === 'manage') body += '<p>'+local+'</p>';
-if (page === 'share') body += `<textarea id="fg_dir_code" aria-label="粘贴分享码" placeholder="粘贴分享码" maxlength="32769"></textarea>
-          ${a('inspect','查看内容')}<div id="fg_dir_import"></div>`;
-if (page === 'bind') body += (profileCard?`<p>${escapeHtml(profileCard)} · ${escapeHtml(P.get(binding)?.name || '未绑定')}</p>`:'<p>角色卡或群聊标识不明确，暂不能绑定。</p>')+
-'<p>打开这张卡时自动使用指定方案，将改变当前智绘姬预设。离开时只恢复未被手调的配置。</p>'+(binding?a('unbind','取消绑定'):'');
+if (page === 'switch') body += '<p>套用会改变当前智绘姬预设，未列出的设置保持原样。</p>';
+if (page === 'manage') body += '<p>' + local + '</p>';
+if (page === 'share') body += `<textarea id="fg_dir_code" aria-label="粘贴分享码" placeholder="粘贴分享码" maxlength="32769"></textarea>${a('inspect','查看内容')}<div id="fg_dir_import"></div>`;
+if (page === 'bind') body += (profileCard ? `<p>${escapeHtml(profileCard)} · ${escapeHtml(P.get(binding)?.name || '未绑定')}</p>` :'<p>角色卡或群聊标识不明确，暂不能绑定。</p>') +
+'<p>打开这张卡时自动使用指定方案。</p>' + (binding ? a('unbind','取消绑定') :'');
 for (const item of P.list()) {
 const key = item.id,builtin = key.startsWith('builtin_');
 if (page === 'bind' && key === 'builtin_spicy') continue;
 let actions = '';
 if (page === 'switch') {
 const c = P.compatibility(item,previewView);
-const info = c.ok ? (c.message || c.level)+' · '+(c.differences.join('、') || '已一致') :c.message;
-actions = '<p>'+escapeHtml(info)+'</p>'+button('use-profile',key,'使用'+escapeHtml(item.name),c.ok?'':'disabled');
-} else if (page === 'bind') actions = a('bind','绑定此方案',key,profileCard?'':'disabled');
+actions = '<p>' + escapeHtml(c.ok ? (c.message || c.level) + ' · ' + (c.differences.join('、') || '已一致') :c.message) + '</p>' + button('use-profile',key,'使用' + escapeHtml(item.name),c.ok ? '' :'disabled');
+} else if (page === 'bind') actions = a('bind','绑定此方案',key,profileCard ? '' :'disabled');
 else if (page === 'share') actions = a('export','导出分享码',key);
 else {
 const recommended = cfg.directorDefaultProfileId === key;
-actions = a('copy','另存副本',key)+a('recommend',recommended?'取消升级推荐':'设为升级推荐',key);
-if (!builtin) actions += a('rename','改名',key)+a('update','用当前设置更新此方案',key)+a('delete','删除',key);
+actions = a('copy','另存副本',key) + a('recommend',recommended ? '取消升级推荐' :'设为升级推荐',key);
+if (!builtin) actions += a('rename','改名',key) + a('update','用当前设置更新',key) + a('delete','删除',key);
 }
-body += `<section class="fg-dir-card"><h3>${escapeHtml(item.name)} · ${builtin?'内置只读':'我的方案'}</h3>
-            <p>${escapeHtml(profileSummary(item))}</p>
-            ${item.localPrefs && page !== 'share'?'<p>本机所有聊天 · '+escapeHtml(P.localSummary(item))+'</p>':''}
-            <div class="fg-dir-tools">${actions}</div></section>`;
+body += `<section class="fg-dir-card"><h3>${escapeHtml(item.name)} · ${builtin ? '内置只读' :'我的方案'}</h3>
+            <p>${escapeHtml(profileSummary(item))}</p><div class="fg-dir-tools">${actions}</div></section>`;
 }
 }
 help.innerHTML = `<section class="fg-dir-dialog"><header class="fg-dir-top"><h2 id="fg_director_help_title">${titles[page]}</h2>
@@ -9350,7 +9732,7 @@ help.innerHTML = `<section class="fg-dir-dialog"><header class="fg-dir-top"><h2 
 if (!help.open) {
 if (help.showModal) help.showModal();
 else help.setAttribute('open','');
-OverlayStack.push('director-help',closeHelp,()=>help.open || help.getAttribute('open') !== null);
+OverlayStack.push('director-help',closeHelp,() => help.open || help.getAttribute('open') !== null);
 }
 if (page === 'export') byId('code').value = P.exportCode(p);
 if (page === 'rename') byId('name').value = p.name;
@@ -9364,55 +9746,49 @@ if (kind === 'later') {P.dismiss(id);sync(view);return;}
 if (kind === 'use-profile') {
 const v = help.open ? previewView :view;
 if (v?.writable && !DirectorBridge.isCurrent(v)) {
-if (help.open) profileSheet('switch',b);
-else refresh();
+if (help.open) profileSheet('switch',b);else refresh();
 return profileError('设置已改变，已刷新差异，请重新选择。');
 }
 const check = P.compatibility(item,v);
 if (!check.ok) return profileError(check.message);
 const warns = [];
-if (item.localPrefs) warns.push('将改变所有聊天共用的本机偏好。'+P.localSummary(item)+'。');
+if (item.localPrefs) warns.push('将改变所有聊天共用的本机偏好。' + P.localSummary(item) + '。');
 const warnSpicy = id === 'builtin_spicy' && !prefs.seenNewFeatures.includes(id);
 if (warnSpicy) warns.push('福利换装仅改女角，使用真空擦边走光，受原作服装保护限制。');
-if (check.skipped.length) warns.push(check.message+'。只应用支持的项目。');
-if (warns.length && !topWin.confirm(warns.join('\n')+'确认套用？')) return;
+if (check.skipped.length) warns.push(check.message + '。只应用支持的项目。');
+if (warns.length && !topWin.confirm(warns.join('\n') + '确认套用？')) return;
 const result = DirectorBridge.applyProfile(item,{view:v,allowPartial:true});
 if (result.ok && warnSpicy) {
 prefs.seenNewFeatures = [...prefs.seenNewFeatures,id].slice(-64);
 P.persist();
 }
 if (result.ok && P.upgrade(v)?.profile.id === id) P.dismiss(v.fingerprint);
-if (result.ok) lastFeature = '';
 return finish(result);
 }
 const act = kind.slice(8);
 if (['rename','copy','export'].includes(act)) return profileSheet(act,b,id);
 if (act === 'pref') {
-if (included.has(id)) included.delete(id);
-else included.add(id);
+if (included.has(id)) included.delete(id);else included.add(id);
 b.setAttribute('aria-pressed',String(included.has(id)));
 return;
 }
 if (act === 'clipboard') {
-const el = byId('code');
-el.select();
+const el = byId('code');el.select();
 const api = topWin.navigator?.clipboard;
-if (api) api.writeText(el.value).then(()=>profileError('已复制'),()=>profileError('请手动复制所选内容。'));
+if (api) api.writeText(el.value).then(() => profileError('已复制'),() => profileError('请手动复制所选内容。'));
 else profileError('请手动复制所选内容。');
 return;
 }
 if (act === 'inspect') {
-const code = byId('code').value.trim();
-const p = P.decode(code);
-byId('import').innerHTML = '<p>'+escapeHtml(p.name+' · '+profileSummary(p))+'</p>'+button('profile-import','','存为新方案');
+const code = byId('code').value.trim(),p = P.decode(code);
+byId('import').innerHTML = '<p>' + escapeHtml(p.name + ' · ' + profileSummary(p)) + '</p>' + button('profile-import','','存为新方案');
 byId('import').dataset.preview = code;
 return;
 }
 if (act === 'import') {
 const code = byId('code').value.trim();
 if (code !== byId('import').dataset.preview) return profileError('分享码已改变，请重新查看内容。');
-const p = P.importCode(code);
-sync(view);
+const p = P.importCode(code);sync(view);
 return profileSheet('imported',b,p.id);
 }
 if (act === 'write') {
@@ -9420,111 +9796,51 @@ const name = byId('name').value.trim();
 if (b.dataset.dirPage === 'rename') P.rename(id,name);
 else if (b.dataset.dirPage === 'copy') P.copy(id,name);
 else {
-const same = P.list().find(x=>x.name === name);
+const same = P.list().find(x => x.name === name);
 if (same?.id.startsWith('builtin_')) return profileError('内置方案只读，请换一个名称。');
-if (same && !topWin.confirm('已存在「'+name+'」。确定用当前设置覆盖？取消后可以改名。')) return;
-if (previewView?.writable && !DirectorBridge.isCurrent(previewView)) {
-previewView = DirectorBridge.capture();
-return profileError('预设已变化，请核对当前设置后再次保存。');
-}
+if (same && !topWin.confirm('已存在「' + name + '」。确定覆盖？')) return;
 P.saveCurrent(name,{overwriteId:same?.id,include:[...included]});
 }
 } else if (act === 'delete') {
-const cards = P.affected(id);
-if (!topWin.confirm('删除「'+item.name+'」？'+(cards.length?'同时解除绑定 '+cards.join('、'):'没有绑定角色卡。')+
-(cfg.directorDefaultProfileId === id?'同时取消升级推荐。':''))) return;
+if (!topWin.confirm('删除「' + item.name + '」？')) return;
 P.remove(id);
-} else if (act === 'recommend') P.recommend(cfg.directorDefaultProfileId === id?'':id);
+} else if (act === 'recommend') P.recommend(cfg.directorDefaultProfileId === id ? '' :id);
 else if (act === 'update') {
-if (!DirectorBridge.isCurrent(previewView)) {
-profileSheet('manage',b);
-return profileError('预设已变化或只读，请检查后再更新。');
-}
-const diff = P.diff(item,previewView,true);
-if (!topWin.confirm('用当前设置更新「'+item.name+'」？更改 '+(diff.join('、') || '无差异'))) return;
+if (!DirectorBridge.isCurrent(previewView)) {profileSheet('manage',b);return profileError('预设已变化，请核对后再更新。');}
+if (!topWin.confirm('用当前设置更新「' + item.name + '」？')) return;
 P.update(id);
 } else if (act === 'bind' || act === 'unbind') {
 if (profileCard !== P.cardKey()) return profileError('角色卡已切换，请重新打开绑定。');
-if (item?.localPrefs && !topWin.confirm('打开这张卡时也会改变本机所有聊天的偏好。'+P.localSummary(item)+'。确认绑定？')) return;
-P.bind(act === 'bind'?id:'');
+P.bind(act === 'bind' ? id :'');
 } else return;
-closeHelp();
-refresh();
-flash(P.saved?'已保存到本机':P.storageWarning,!P.saved);
+closeHelp();refresh();
+flash(P.saved ? '已保存到本机' :P.storageWarning,!P.saved);
 }
-function discovery(kind,value,b) {
-if (kind === 'feature') return reveal(value,featureButton(value) === b);
-if (kind === 'close-feature') return reveal(value,true);
-if (kind === 'find') {
-if (search.hidden) searchTop = scroller.scrollTop;
-search.hidden = false;
-return focus(query);
+function handleV23Action(kind,value) {
+const v23 = D.normalizeV23Pref(cfg.directorV23);
+if (kind === 'v23-peek-preset') return apply({kind:'v23',patch:{peekQuotaMode:value},forceWardrobe:true,label:'走光张数配比'});
+if (kind === 'v23-peek-step') {
+const N = view?.count || 7,cur = D.resolvePeekQuotaCount(N,v23);
+const nextK = Math.max(1,Math.min(N,cur + Number(value)));
+return apply({kind:'v23',patch:{peekQuotaMode:'exact',peekExactCount:nextK},forceWardrobe:true,label:`走光 ${nextK}/${N} 张`});
 }
-if (kind === 'jump') return jump(value);
-if (kind === 'clear-find') return clearSearch();
-if (kind === 'compact' || kind === 'intro') {
-if (kind === 'compact') prefs.compactHelp = !prefs.compactHelp;
-else prefs.dismissIntro = true;
-P.persist();
-return sync(view);
+if (kind === 'v23-lingerie-flavor') return apply({kind:'v23',patch:{lingerieFlavor:value},forceWardrobe:true,label:'内衣走光风味'});
+if (kind === 'v23-lingerie-apply') {
+const txt = D.sanitizeLingerieCustom(pane.querySelector('#fg_dir_lingerie_custom')?.value || '');
+return apply({kind:'v23',patch:{lingerieCustomText:txt},forceWardrobe:true,label:txt ? '自定义内衣款式' :'清空自定义内衣'});
 }
-if (kind === 'numbers' || kind === 'all-modes') {
-const area = byId(kind === 'numbers'?'numbers':'all');
-area.hidden = !area.hidden;
-byId('fav').hidden = true;
-b.setAttribute('aria-expanded',String(!area.hidden));
-return;
+if (kind === 'v23-egg-assign') return apply({kind:'v23',patch:{eggAssignMode:value},forceEgg:true,label:'彩蛋载体分配'});
+if (kind === 'v23-egg-unified') return apply({kind:'v23',patch:{eggAssignMode:'unified',eggUnifiedCarrier:value},forceEgg:true,label:'彩蛋载体 ' + value});
+if (kind === 'v23-egg-pool') {
+const pool = v23.eggPoolCarriers.slice();
+const idx = pool.indexOf(value);
+if (idx >= 0) {
+if (pool.length <= 1) return flash('至少保留 1 种彩蛋载体在轮抽池中',true);
+pool.splice(idx,1);
+} else pool.push(value);
+return apply({kind:'v23',patch:{eggPoolCarriers:pool},forceEgg:true,label:'彩蛋轮抽池'});
 }
-if (kind === 'favorite') {
-const box = byId('fav');
-box.hidden = false;
-box.innerHTML = `<p>将${F.mode(value).short}设为常用</p>`+prefs.quickModes.map((key,i)=>
-button('pin-mode',value,'替换'+F.mode(key).short,`data-dir-slot="${i}"`)).join('');
-return focus(box.querySelector('button'));
-}
-if (kind === 'pin-mode') {
-const i = Number(b.dataset.dirSlot),old = prefs.quickModes.indexOf(value);
-const next = [...prefs.quickModes];
-if (old >= 0) next[old] = next[i];
-next[i] = value;
-prefs.quickModes = next;
-P.persist();
-byId('fav').hidden = true;
-sync(view);
-return focus(buttons.find(el=>el.dataset.dirQuick === String(i)));
-}
-if (kind === 'interaction') {
-modal.querySelector('.fg-tab[data-tab="settings"]')?.click();
-return focus(modal.querySelector('#fg_enable_sns_replies'));
-}
-if (kind === 'materials' && !view.writable) {
-eggCfg.enabled = !eggCfg.enabled;
-P.persist(true);
-scheduleSync(80,'图鉴彩蛋素材切换',true);
-return refresh();
-}
-if (kind === 'mode-mix') return apply({kind:'mode',value:(value === 's'?'单格':'多格')+'_轮换'});
-if (kind === 'combo') return combo(value);
-if (kind === 'folioLayout' || kind === 'polaroid') {
-if (kind === 'folioLayout') draftLayout = value;
-else draftPhoto = value;
-return sync(view);
-}
-if (kind === 'save-layout' || kind === 'save-photo') {
-const folio = kind === 'save-layout';
-const k = folio?'folioLayout':'polaroid',choice = folio?draftLayout || view.folioLayout:draftPhoto || view.polaroidStyle;
-if (!folio && view.polaroidCustom && !topWin.confirm('只替换拍立得的五项风味变量，确认继续？')) return;
-const r = apply({kind:k,value:choice});
-if (r.ok) {
-draftLayout = draftPhoto = '';
-sync(view);
-flash('已记住'+choice+'，当前仍画'+F.mode(view.mode).label);
-}
-return;
-}
-if (kind === 'profiles' || kind.startsWith('profile-') || kind === 'use-profile' || kind === 'later')
-return profileAction(kind,value,b);
-return false;
+if (kind === 'v23-egg-roll') return apply({kind:'v23',patch:{},advanceRot:true,forceEgg:true,label:'换一签彩蛋载体'});
 }
 modal.addEventListener('click',e => {
 if (e.target === help) {e.stopPropagation();closeHelp();return;}
@@ -9536,81 +9852,167 @@ e.stopPropagation();
 const {dirAction:kind,dirValue:value,dirScope:scope,dirNumber,dirCtrl:ctrlId} = b.dataset;
 if (kind !== 'step' && pendingStep && flushPendingStep()?.ok === false) return;
 try {
-if (discovery(kind,value,b) !== false) return;
+if (kind === 'ws') {switchWorkspace(value);return;}
+if (kind === 'chip-jump') {
+const [ws,cid] = String(value || '').split(':');
+switchWorkspace(ws || 'visual');
+if (cid) flashCard(cid);
+return;
+}
+if (kind === 'switch-engine') {
+viewEngine = value;
+engPreviewSticky = Boolean(view?.adapter === 'dual-core' && view.engine !== value);
+sync(view);
+return;
+}
+if (kind === 'confirm-engine') {
+engPreviewSticky = false;
+apply({kind:'mode',value:viewEngine + '_轮换'});
+return;
+}
+if (kind === 'jump') return jump(value);
+if (kind === 'clear-find') return clearSearch();
+if (kind === 'numbers' || kind === 'all-modes') {
+const area = byId(kind === 'numbers' ? 'numbers' :'all');
+area.hidden = !area.hidden;byId('fav').hidden = true;
+b.setAttribute('aria-expanded',String(!area.hidden));
+return;
+}
+if (kind === 'favorite') {
+const box = byId('fav');box.hidden = false;
+box.innerHTML = `<p>将${F.mode(value).short}设为常用</p>` + prefs.quickModes.map((key,i) =>
+button('pin-mode',value,'替换' + F.mode(key).short,`data-dir-slot="${i}"`)).join('');
+return;
+}
+if (kind === 'pin-mode') {
+const i = Number(b.dataset.dirSlot),old = prefs.quickModes.indexOf(value),next = [...prefs.quickModes];
+if (old >= 0) next[old] = next[i];
+next[i] = value;prefs.quickModes = next;P.persist();byId('fav').hidden = true;sync(view);
+return;
+}
+if (kind === 'interaction') {
+modal.querySelector('.fg-tab[data-tab="settings"]')?.click();
+modal.querySelector('#fg_enable_sns_replies')?.focus?.({preventScroll:true});
+return;
+}
+if (kind === 'materials' && !view?.writable) {
+eggCfg.enabled = !eggCfg.enabled;P.persist(true);
+scheduleSync(80,'图鉴彩蛋素材切换',true);
+return refresh();
+}
+if (kind === 'polaroid-now') return apply({kind:'polaroid',value});
+if (kind === 'folio-now') return apply({kind:'folioLayout',value});
+if (kind === 'dir-story-mode') {
+WardrobeCasting.loadChatStore().then(st => {
+st.storyMode = value === 'original' ? 'original' :'fanwork';
+return WardrobeCasting.saveChatStore(st);
+}).then(() => {
+scheduleSync(80,'故事类型切换',false);
+sync(view);
+flash(value === 'original' ? '已切为纯原创故事模式（暂停同人名自动扫描）' :'已切为含动漫同人模式');
+}).catch(err => flash(String(err?.message || err),true));
+return;
+}
+if (kind === 'dir-qc-pick') {
+if (typeof WardrobeUI !== 'undefined') WardrobeUI.openPickerDrawer(value,{standalone:true});
+return;
+}
+if (kind === 'dir-qc-more') {qcShowAll = !qcShowAll;sync(view);return;}
+if (kind === 'dir-qc-add') {
+const raw = topWin.prompt('输入要添加的角色名（1~40字）：');
+const name = String(raw || '').trim();
+if (!name) return;
+if (!WardrobeCasting.validName(name)) return flash('角色名格式无效，请避免特殊符号。',true);
+WardrobeCasting.loadChatStore().then(st => {
+st.roles[name] ||= WardrobeCasting.createRole({lastSeenFloor:1});
+return WardrobeCasting.saveChatStore(st);
+}).then(() => {
+sync(DirectorBridge.capture());
+flash(`已添加角色「${name}」，可立即为其挑脸或设穿衣`);
+}).catch(err => flash(String(err?.message || err),true));
+return;
+}
+if (kind.startsWith('v23-')) {handleV23Action(kind,value);return;}
+if (kind === 'profiles' || kind.startsWith('profile-') || kind === 'use-profile' || kind === 'later')
+return profileAction(kind,value,b);
 } catch (err) {profileError(err.message);return;}
 if (kind === 'help') {showHelp(value,b);return;}
 if (kind === 'close-help') {closeHelp();return;}
 if (kind === 'refresh') {refresh();flash(view.reason || '已刷新当前预设',!view.writable);return;}
-if (kind === 'director' || kind === 'eggs') {
-modal.querySelector(`.fg-tab[data-tab="${kind}"]`)?.click();
-return;
-}
-if (kind === 'wardrobe-crew') {
-if (typeof WardrobeUI !== 'undefined') WardrobeUI.openCrewDrawer();
-return;
-}
-if (kind.startsWith('dir-wd-')) {
-runDirWardrobeAction(kind,value).catch(err => flash(String(err?.message || err),true));
-return;
-}
+if (kind === 'director' || kind === 'eggs') {modal.querySelector(`.fg-tab[data-tab="${kind}"]`)?.click();return;}
+if (kind === 'wardrobe-crew') {if (typeof WardrobeUI !== 'undefined') WardrobeUI.openCrewDrawer();return;}
+if (kind.startsWith('dir-wd-')) {runDirWardrobeAction(kind,value).catch(err => flash(String(err?.message || err),true));return;}
 if (!view) return;
-if (kind === 'collapse') {
-cfg.directorQuickCollapsed = !cfg.directorQuickCollapsed;
-saveCfg();
-sync(view);
-} else if (kind === 'ctrl-custom-open') {
-customCountOpenId = customCountOpenId === ctrlId ? '' :ctrlId;
-sync(view);
-if (customCountOpenId) findCustomInput(ctrlId)?.focus?.();
-} else if (kind === 'ctrl-custom-cancel') {
-customCountOpenId = '';
-sync(view);
-} else if (kind === 'ctrl-custom-apply') {
-commitCustomCount(ctrlId);
-} else if (kind === 'ctrl-egg-setup-open') {
-eggSetupOpenId = eggSetupOpenId === ctrlId ? '' :ctrlId;
-sync(view);
-} else if (kind === 'ctrl-egg-setup-cancel') {
-eggSetupOpenId = '';
-sync(view);
-} else if (kind === 'ctrl-undo') {
-draftLayout = draftPhoto = '';
-const r = apply({kind:'ctrl-undo'});
-if (r?.ok && lastFeature && activeTab === 'director') focus(featureButton(lastFeature));
-} else if (kind.startsWith('ctrl-')) apply({kind,id:ctrlId,value});
+if (kind === 'collapse') {cfg.directorQuickCollapsed = !cfg.directorQuickCollapsed;saveCfg();sync(view);}
+else if (kind === 'ctrl-custom-open') {customCountOpenId = customCountOpenId === ctrlId ? '' :ctrlId;sync(view);if (customCountOpenId) findCustomInput(ctrlId)?.focus?.();}
+else if (kind === 'ctrl-custom-cancel') {customCountOpenId = '';sync(view);}
+else if (kind === 'ctrl-custom-apply') commitCustomCount(ctrlId);
+else if (kind === 'ctrl-egg-setup-open') {eggSetupOpenId = eggSetupOpenId === ctrlId ? '' :ctrlId;sync(view);}
+else if (kind === 'ctrl-egg-setup-cancel') {eggSetupOpenId = '';sync(view);}
+else if (kind === 'ctrl-undo') apply({kind:'ctrl-undo'});
+else if (kind.startsWith('ctrl-')) apply({kind,id:ctrlId,value});
 else if (kind === 'engine' || kind === 'mode') {
-const key = kind === 'engine'?value+'_轮换':value;
-if (key === view.mode) showHelp('mode_'+key,b);
+const key = kind === 'engine' ? value + '_轮换' :value;
+engPreviewSticky = false;
+if (key === view.mode) showHelp('mode_' + key,b);
 else apply({kind:'mode',value:key});
 } else if (kind === 'step') queueStep(dirNumber,Number(value));
 else if (kind === 'mix') mixAction(scope,value);
-else apply({kind,scope,value:kind === 'count'?Number(value):value});
+else apply({kind,scope,value:kind === 'count' ? Number(value) :value});
 });
 pane.addEventListener('change',e => {
-if (e.target.dataset.dirInput) commitNumber(e.target);
-else if (e.target.dataset.dirWdCfg) {
-WardrobeCasting.updateConfig({[e.target.dataset.dirWdCfg]:e.target.checked});
+const t = e.target;
+if (t.dataset.dirInput) commitNumber(t);
+else if (t.dataset.dirWdCfg) {
+WardrobeCasting.updateConfig({[t.dataset.dirWdCfg]:t.checked});
 sync(view);
+} else if (t.dataset.dirQcOutfit) {
+const rn = t.dataset.dirQcOutfit,val = t.value;
+if (val === '__open_crew__') {
+sync(view);
+if (typeof WardrobeUI !== 'undefined') WardrobeUI.openCrewDrawer();
+return;
 }
+WardrobeCasting.loadChatStore().then(st => {
+const r = (st.roles[rn] ||= WardrobeCasting.createRole());
+r.outfitOverride = val;
+delete r.overrideViaGlobalRandom;
+return WardrobeCasting.saveChatStore(st);
+}).then(() => {
+WardrobeUI.syncStatusEntry();
+scheduleSync(80,'单人穿衣设置',false);
+sync(DirectorBridge.capture());
+flash(`👗 已更新「${rn}」的穿衣设置`);
+}).catch(err => flash(String(err?.message || err),true));
+} else if (t.dataset.dirEggSlot != null) {
+const idx = Number(t.dataset.dirEggSlot);
+const v23 = D.normalizeV23Pref(cfg.directorV23);
+const slots = v23.eggPerSlotCarriers.slice();
+slots[idx] = t.value;
+apply({kind:'v23',patch:{eggAssignMode:'per_egg',eggPerSlotCarriers:slots},forceEgg:true,label:`彩蛋第${idx + 1}张载体`});
+}
+});
+pane.addEventListener('input',e => {
+if (e.target.dataset.dirQcFilter) {qcFilter = e.target.value;renderQuickCastList(WardrobeCasting.chatSummary());}
 });
 for (const event of ['keydown','keyup','keypress']) {
 pane.addEventListener(event,e => {
-if (!e.target.dataset.dirInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme) return;
+if (!e.target.dataset.dirInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme && !e.target.dataset.dirLingerieInput) return;
 e.stopPropagation();
 if (event === 'keydown' && e.key === 'Enter') {
 e.preventDefault();
 if (e.target.dataset.dirInput) commitNumber(e.target);
 else if (e.target.dataset.dirCustomTheme) runDirWardrobeAction('dir-wd-custom','').catch(err => flash(String(err?.message || err),true));
+else if (e.target.dataset.dirLingerieInput) handleV23Action('v23-lingerie-apply','');
 else commitCustomCount(e.target.dataset.dirCustomInput);
 } else if (event === 'keydown' && e.key === 'Escape' && e.target.dataset.dirCustomInput) {
-e.preventDefault();
-customCountOpenId = '';
-sync(view);
+e.preventDefault();customCountOpenId = '';sync(view);
 }
 });
 }
 help.addEventListener('cancel',e => {e.preventDefault();closeHelp();});
-directorPanel = {refresh,flush:flushPendingStep,closeHelp,dispose() {flushPendingStep();hideFeedback();closeHelp();help.remove();}};
+switchWorkspace('visual');
+directorPanel = {refresh,flush:flushPendingStep,closeHelp,switchWorkspace,dispose() {flushPendingStep();hideFeedback();closeHelp();help.remove();}};
 }
 const NAI_TEXT_RE = /(?:^|[^A-Za-z0-9_])(Text:|teXt:)/g;
 const NAI_HAS_T = /Text:|teXt:/;
@@ -14831,6 +15233,7 @@ r18gWeight:0,
 blockedEntryIds:[],
 blockedEntryMeta:{},
 styleAutoBlockedPacks:{},
+entryCarrierMap:{},
 };
 const EGG_R18G_PATH_RE = /(?:r18g|重口)/i;
 const EGG_AUTO_EXCLUDE_STYLE_RE = /(?:编纂者常用画师组|编纂者OC|编纂者杂项|各种风格|画风搜集|质量词)/;
@@ -16550,6 +16953,9 @@ const lines = [
 '【本轮彩蛋灵感（仅用于最后一张彩蛋图，不回流正文）】',
 `使用说明：${eggCfg.guidePrompt || DEFAULT_EGG_GUIDE}`,
 ];
+const cKey = egg && egg.id != null ? eggCfg.entryCarrierMap?.[String(egg.id)] :'';
+const cMeta = cKey && typeof DirectorDualCore !== 'undefined' ? DirectorDualCore.EGG_CARRIER_CATALOG.find(c => c.key === cKey) :null;
+if (cMeta) lines.push(`【推荐专属载体：${cMeta.icon} ${cMeta.label}】`);
 if (!egg.skipContent && egg.tags) {
 const mainPrompt = eggFormatPromptForSend(egg.tags,egg.slot);
 if (mainPrompt) lines.push(`【主题内容】${egg.title}：${mainPrompt}`);
@@ -17484,103 +17890,76 @@ const cssVer = `${SCRIPT_VERSION}-v550`;
 if (st && st.dataset.ver === cssVer) return;
 if (!st) {st = topDoc.createElement('style');st.id = 'fg_egg_extra_css';topDoc.head.appendChild(st);}
 st.dataset.ver = cssVer;
-st.textContent = `
-      #${MODAL_ID} #fg_pane_eggs{padding:12px 10px 36px !important;box-sizing:border-box !important;overflow:visible !important;flex:0 0 auto !important;width:100% !important;min-height:120px !important;color:var(--fg-text);}
-      #${MODAL_ID} #fg_pane_eggs.active{display:block !important;}
-      #${MODAL_ID} #fg_pane_eggs *{box-sizing:border-box;min-width:0;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-card{display:block;flex:0 0 auto;border:1px solid var(--fg-border);border-radius:14px;padding:11px;margin-bottom:10px;background:var(--fg-card);color:var(--fg-text);width:100%;max-width:100%;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0;width:100%;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-pills{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;width:100%;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-pill{display:inline-flex !important;align-items:center !important;gap:5px !important;padding:5px 10px !important;margin:0 !important;border-radius:999px !important;border:1px solid var(--fg-border) !important;background:var(--fg-card-soft) !important;color:var(--fg-text) !important;font-size:12px !important;line-height:1.2 !important;cursor:pointer;width:auto !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-prob-grid{display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px;width:100%;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-prob-box{padding:8px 9px;border-radius:11px;background:var(--fg-card-soft);border:1px solid var(--fg-border);display:flex;flex-direction:column;gap:6px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-prob-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-seg4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;width:100%;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-seg-btn{padding:5px 3px !important;border-radius:8px !important;border:1px solid var(--fg-border) !important;background:var(--fg-input) !important;color:var(--fg-text) !important;font-size:11px !important;font-weight:600 !important;line-height:1.2 !important;cursor:pointer !important;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-seg-btn.active{background:var(--fg-brand) !important;color:var(--fg-brand-tx) !important;border-color:transparent !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-finetune{display:flex;align-items:center;gap:6px;padding-top:4px;border-top:1px dashed var(--fg-border);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-finetune input[type="range"]{flex:1;accent-color:var(--fg-brand);min-width:0;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-dist-card{margin-top:8px;padding:8px 10px;border-radius:11px;background:var(--fg-card-soft);border:1px solid var(--fg-border);display:flex;flex-direction:column;gap:6px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-dist-bar{display:flex;width:100%;height:8px;border-radius:999px;overflow:hidden;background:var(--fg-border);gap:1px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-dist-seg{height:100%;background:var(--fg-brand);min-width:2px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-dist-chips{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:10.5px;color:var(--fg-muted);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-strip,#${MODAL_ID} #fg_pane_eggs .fg-egg-src-strip{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;padding:4px 0 6px;width:100%;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-strip::-webkit-scrollbar,#${MODAL_ID} #fg_pane_eggs .fg-egg-src-strip::-webkit-scrollbar{display:none;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--fg-border);background:var(--fg-card);color:var(--fg-text);cursor:pointer;white-space:nowrap;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip .cnt{font-size:10.5px;opacity:.72;font-weight:500;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip.active{background:var(--fg-brand);color:var(--fg-brand-tx);border-color:transparent;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip.active .cnt{opacity:.92;color:var(--fg-brand-tx);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip.is-low{border-style:dashed;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-cat-chip.is-off{opacity:.62;border-style:dotted;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subbar{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:5px;padding:6px 8px;margin:4px 0 6px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);width:100%;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subbar::-webkit-scrollbar{display:none;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subchip{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:8px;font-size:11.5px;font-weight:600;border:1px solid var(--fg-border);background:var(--fg-input);color:var(--fg-text);cursor:pointer;line-height:1.25;white-space:nowrap;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subchip .cnt{font-size:10.5px;opacity:.68;font-weight:500;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subchip.active{background:var(--fg-pin-bg);border-color:var(--fg-brand);color:var(--fg-pin-tx);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-curbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;margin:4px 0 8px;border-radius:10px;background:var(--fg-card);border:1px solid var(--fg-border);color:var(--fg-text);font-size:11.5px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-author-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:7px 10px;border-radius:10px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd);color:var(--fg-text);font-size:11.5px;margin:4px 0 8px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-input{display:block !important;width:100% !important;max-width:100% !important;min-width:0 !important;padding:8px 10px !important;border-radius:10px !important;border:1px solid var(--fg-border) !important;font-size:12px !important;background:var(--fg-input) !important;color:var(--fg-text) !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-badge-live{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;background:var(--fg-green-bg);border:1px solid var(--fg-green-bd);color:var(--fg-green-tx);white-space:nowrap;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-badge-off{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;background:var(--fg-card-soft);border:1px solid var(--fg-border);color:var(--fg-muted);white-space:nowrap;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-payload-box{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--fg-input);color:var(--fg-text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:200px;overflow-y:auto;border:1px solid var(--fg-border);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-wrap{margin-top:8px;padding:9px 10px;border-radius:10px;background:var(--fg-card);border:1px solid var(--fg-border);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-list{display:flex;flex-direction:column;gap:6px;margin-top:6px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-item{padding:7px 9px;border-radius:9px;background:var(--fg-card-soft);border:1px solid var(--fg-border);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-idx{display:inline-flex;align-items:center;justify-content:center;min-width:22px;padding:1px 6px;border-radius:999px;background:var(--fg-pin-bg);color:var(--fg-pin-tx);border:1px solid var(--fg-pin-bd);font-size:10.5px;font-weight:700;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-hist-reason{display:inline-block;padding:1px 6px;border-radius:6px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd);color:var(--fg-pin-tx);font-size:10.5px;font-weight:600;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subtle-btn{display:inline-flex !important;align-items:center !important;justify-content:center !important;gap:3px !important;padding:4px 8px !important;border-radius:8px !important;border:1px solid var(--fg-border) !important;background:var(--fg-input) !important;color:var(--fg-text) !important;font-size:11px !important;font-weight:600 !important;line-height:1.2 !important;cursor:pointer !important;box-shadow:none !important;white-space:nowrap;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subtle-btn.is-picked{background:var(--fg-pin-bg) !important;border-color:var(--fg-brand) !important;color:var(--fg-pin-tx) !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-subtle-btn.is-danger{color:var(--fg-danger-tx, #be123c) !important;border-color:var(--fg-pin-bd) !important;background:var(--fg-pin-bg) !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-w3{display:inline-flex;align-items:center;border:1px solid var(--fg-border);border-radius:8px;overflow:hidden;background:var(--fg-input);flex-shrink:0;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-w3-btn{padding:3px 7px !important;border:none !important;border-right:1px solid var(--fg-border) !important;background:transparent !important;color:var(--fg-muted) !important;font-size:10.5px !important;font-weight:700 !important;cursor:pointer !important;line-height:1.3 !important;white-space:nowrap;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-w3-btn:last-child{border-right:none !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-w3-btn.active{background:var(--fg-brand) !important;color:var(--fg-brand-tx) !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-w3-btn.active.is-low{background:var(--fg-pin-bg) !important;color:var(--fg-pin-tx) !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-w3-btn.active.is-off{background:var(--fg-muted) !important;color:var(--fg-brand-tx) !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;align-items:start;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vcard{display:flex;flex-direction:column;border:1px solid var(--fg-border);border-radius:12px;background:var(--fg-card);overflow:hidden;width:100%;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vcard.is-active-pick{border-color:var(--fg-brand);box-shadow:0 0 0 2px var(--fg-pin-bg);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vmedia{position:relative;width:100%;aspect-ratio:3/4;background:var(--fg-card-soft);overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vmedia img{width:100%;height:100%;object-fit:cover;display:block;transition:filter .2s,transform .2s;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vmedia.is-blurred img{filter:blur(22px) brightness(.72);transform:scale(1.08);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-blur-btn{position:absolute;z-index:5;padding:5px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.42);background:rgba(15,23,42,.82);color:#fff;font-size:11px;line-height:1.2;cursor:pointer;backdrop-filter:blur(6px);white-space:nowrap;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vmedia:not(.is-blurred) .fg-egg-blur-btn{right:6px;top:6px;padding:3px 7px;font-size:10px;opacity:.85;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vbadge{position:absolute;left:6px;top:6px;z-index:4;padding:2px 6px;border-radius:6px;background:rgba(15,23,42,.72);color:#fff;font-size:10px;backdrop-filter:blur(4px);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-wtag{position:absolute;left:6px;bottom:6px;z-index:4;padding:2px 6px;border-radius:6px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd);color:var(--fg-pin-tx);font-size:9.5px;font-weight:700;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vbody{padding:7px 8px 8px;display:flex;flex-direction:column;gap:4px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vtitle{font-size:12px;font-weight:700;line-height:1.3;color:var(--fg-text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:31px;cursor:pointer;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vmeta{font-size:10px;color:var(--fg-muted);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vactions{display:flex;gap:4px;padding-top:4px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-vactions .fg-egg-subtle-btn{flex:1;padding:4px 5px !important;font-size:10px !important;}
-      #${MODAL_ID} .fg-egg-detail-mask{position:fixed;inset:0;z-index:2147483640;background:rgba(15,18,28,.56);display:flex;align-items:flex-end;justify-content:center;padding:0;backdrop-filter:blur(3px);}
-      #${MODAL_ID} .fg-egg-detail-sheet{width:100%;max-width:100%;max-height:min(84vh,calc(var(--fg-vh,100dvh) - max(24px,var(--fg-safe-top,0px))));overflow-y:auto;background:var(--fg-card);color:var(--fg-text);border-top:1.5px solid var(--fg-brand);border-radius:16px 16px 0 0;padding:14px max(14px,var(--fg-safe-right,0px)) max(18px,var(--fg-safe-bottom,0px)) max(14px,var(--fg-safe-left,0px));box-shadow:0 20px 45px rgba(0,0,0,.32);display:flex;flex-direction:column;gap:8px;box-sizing:border-box;}
-      #${MODAL_ID} .fg-egg-detail-pre{padding:9px 10px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);color:var(--fg-text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;user-select:text;}
-      #${MODAL_ID} .fg-egg-note{padding:7px 10px;border-radius:9px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd);color:var(--fg-text);font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;}
-      #${MODAL_ID} .fg-egg-wrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);flex-wrap:wrap;}
-      #${MODAL_ID} .fg-egg-wsub-list{display:flex;flex-direction:column;gap:5px;padding:6px 0 2px 10px;border-left:2px solid var(--fg-pin-bd);margin-left:6px;}
-      @media (max-width: 380px) {
-        #${MODAL_ID} #fg_pane_eggs{padding:10px 8px 32px !important;}
-        #${MODAL_ID} #fg_pane_eggs .fg-egg-grid-2{gap:6px;}
-        #${MODAL_ID} #fg_pane_eggs .fg-egg-vbody{padding:6px;}
-        #${MODAL_ID} #fg_pane_eggs .fg-egg-vactions .fg-egg-subtle-btn{padding:3px 4px !important;font-size:10px !important;}
-      }
-      @media (min-width: 900px) {
-        #${MODAL_ID} #fg_pane_eggs{padding:16px 18px 36px !important;}
-        #${MODAL_ID} #fg_pane_eggs .fg-egg-prob-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
-        #${MODAL_ID} #fg_pane_eggs .fg-egg-grid-2{grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px;}
-        #${MODAL_ID} .fg-egg-detail-mask{align-items:center;padding:24px;}
-        #${MODAL_ID} .fg-egg-detail-sheet{width:min(680px,94%);max-width:680px;max-height:84vh;border:1px solid var(--fg-border);border-radius:16px;padding:18px;}
-      }
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-text-grid{display:grid;grid-template-columns:1fr;gap:8px;width:100%;align-items:start;}
-      @media (min-width: 900px){#${MODAL_ID} #fg_pane_eggs .fg-egg-text-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-item-card{border:1px solid var(--fg-border);border-radius:12px;padding:10px 11px;background:var(--fg-card);color:var(--fg-text);width:100%;display:flex;flex-direction:column;gap:4px;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-item-card.is-active-pick{border-color:var(--fg-brand);box-shadow:0 0 0 2px var(--fg-pin-bg);}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;width:100%;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-tag{display:inline-block !important;font-size:10px !important;line-height:1.25 !important;padding:2px 6px !important;margin:0 !important;border-radius:6px !important;border:1px solid var(--fg-pin-bd) !important;background:var(--fg-pin-bg) !important;color:var(--fg-text) !important;max-width:100% !important;overflow-wrap:anywhere !important;word-break:break-word !important;}
-      #${MODAL_ID} #fg_pane_eggs .fg-egg-pager{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px;padding-top:8px;border-top:1px dashed var(--fg-border);font-size:11px;color:var(--fg-muted);}
-    `;
+const P = `#${MODAL_ID} #fg_pane_eggs`,M = `#${MODAL_ID}`;
+st.textContent = [
+`${P}{padding:12px 10px 36px!important;box-sizing:border-box!important;overflow:visible!important;flex:0 0 auto!important;width:100%!important;min-height:120px!important;color:var(--fg-text)}`,
+`${P}.active{display:block!important}${P} *{box-sizing:border-box;min-width:0}`,
+`${P} .fg-egg-card{display:block;flex:0 0 auto;border:1px solid var(--fg-border);border-radius:14px;padding:11px;margin-bottom:10px;background:var(--fg-card);color:var(--fg-text);width:100%;max-width:100%}`,
+`${P} .fg-egg-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}`,
+`${P} .fg-egg-row,${P} .fg-egg-pills{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;width:100%}${P} .fg-egg-row{align-items:center}`,
+`${P} .fg-egg-pill{display:inline-flex!important;align-items:center!important;gap:5px!important;padding:5px 10px!important;margin:0!important;border-radius:999px!important;border:1px solid var(--fg-border)!important;background:var(--fg-card-soft)!important;color:var(--fg-text)!important;font-size:12px!important;line-height:1.2!important;cursor:pointer;width:auto!important}`,
+`${P} .fg-egg-prob-grid{display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px;width:100%}`,
+`${P} .fg-egg-prob-box{padding:8px 9px;border-radius:11px;background:var(--fg-card-soft);border:1px solid var(--fg-border);display:flex;flex-direction:column;gap:6px}`,
+`${P} .fg-egg-prob-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px}`,
+`${P} .fg-egg-seg4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;width:100%}`,
+`${P} .fg-egg-seg-btn{padding:5px 3px!important;border-radius:8px!important;border:1px solid var(--fg-border)!important;background:var(--fg-input)!important;color:var(--fg-text)!important;font-size:11px!important;font-weight:600!important;line-height:1.2!important;cursor:pointer!important;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,
+`${P} .fg-egg-seg-btn.active{background:var(--fg-brand)!important;color:var(--fg-brand-tx)!important;border-color:transparent!important}`,
+`${P} .fg-egg-finetune{display:flex;align-items:center;gap:6px;padding-top:4px;border-top:1px dashed var(--fg-border)}${P} .fg-egg-finetune input[type="range"]{flex:1;accent-color:var(--fg-brand);min-width:0}`,
+`${P} .fg-egg-dist-card{margin-top:8px;padding:8px 10px;border-radius:11px;background:var(--fg-card-soft);border:1px solid var(--fg-border);display:flex;flex-direction:column;gap:6px}`,
+`${P} .fg-egg-dist-bar{display:flex;width:100%;height:8px;border-radius:999px;overflow:hidden;background:var(--fg-border);gap:1px}${P} .fg-egg-dist-seg{height:100%;background:var(--fg-brand);min-width:2px}`,
+`${P} .fg-egg-dist-chips{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:10.5px;color:var(--fg-muted)}`,
+`${P} .fg-egg-cat-strip,${P} .fg-egg-src-strip{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;padding:4px 0 6px;width:100%;-webkit-overflow-scrolling:touch;scrollbar-width:none}`,
+`${P} .fg-egg-cat-strip::-webkit-scrollbar,${P} .fg-egg-src-strip::-webkit-scrollbar,${P} .fg-egg-subbar::-webkit-scrollbar{display:none}`,
+`${P} .fg-egg-cat-chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--fg-border);background:var(--fg-card);color:var(--fg-text);cursor:pointer;white-space:nowrap}`,
+`${P} .fg-egg-cat-chip .cnt{font-size:10.5px;opacity:.72;font-weight:500}${P} .fg-egg-cat-chip.active{background:var(--fg-brand);color:var(--fg-brand-tx);border-color:transparent}`,
+`${P} .fg-egg-cat-chip.active .cnt{opacity:.92;color:var(--fg-brand-tx)}${P} .fg-egg-cat-chip.is-low{border-style:dashed}${P} .fg-egg-cat-chip.is-off{opacity:.62;border-style:dotted}`,
+`${P} .fg-egg-subbar{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:5px;padding:6px 8px;margin:4px 0 6px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);width:100%}`,
+`${P} .fg-egg-subchip{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:8px;font-size:11.5px;font-weight:600;border:1px solid var(--fg-border);background:var(--fg-input);color:var(--fg-text);cursor:pointer;line-height:1.25;white-space:nowrap}`,
+`${P} .fg-egg-subchip .cnt{font-size:10.5px;opacity:.68;font-weight:500}${P} .fg-egg-subchip.active{background:var(--fg-pin-bg);border-color:var(--fg-brand);color:var(--fg-pin-tx)}`,
+`${P} .fg-egg-curbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;margin:4px 0 8px;border-radius:10px;background:var(--fg-card);border:1px solid var(--fg-border);color:var(--fg-text);font-size:11.5px}`,
+`${P} .fg-egg-author-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:7px 10px;border-radius:10px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd);color:var(--fg-text);font-size:11.5px;margin:4px 0 8px}`,
+`${P} .fg-egg-input{display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;padding:8px 10px!important;border-radius:10px!important;border:1px solid var(--fg-border)!important;font-size:12px!important;background:var(--fg-input)!important;color:var(--fg-text)!important}`,
+`${P} .fg-egg-badge-live,${P} .fg-egg-badge-off{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap}`,
+`${P} .fg-egg-badge-live{background:var(--fg-green-bg);border:1px solid var(--fg-green-bd);color:var(--fg-green-tx)}${P} .fg-egg-badge-off{background:var(--fg-card-soft);border:1px solid var(--fg-border);color:var(--fg-muted)}`,
+`${P} .fg-egg-payload-box{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--fg-input);color:var(--fg-text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:200px;overflow-y:auto;border:1px solid var(--fg-border)}`,
+`${P} .fg-egg-hist-wrap{margin-top:8px;padding:9px 10px;border-radius:10px;background:var(--fg-card);border:1px solid var(--fg-border)}`,
+`${P} .fg-egg-hist-list{display:flex;flex-direction:column;gap:6px;margin-top:6px}${P} .fg-egg-hist-item{padding:7px 9px;border-radius:9px;background:var(--fg-card-soft);border:1px solid var(--fg-border)}`,
+`${P} .fg-egg-hist-top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}`,
+`${P} .fg-egg-hist-idx{display:inline-flex;align-items:center;justify-content:center;min-width:22px;padding:1px 6px;border-radius:999px;background:var(--fg-pin-bg);color:var(--fg-pin-tx);border:1px solid var(--fg-pin-bd);font-size:10.5px;font-weight:700}`,
+`${P} .fg-egg-hist-reason{display:inline-block;padding:1px 6px;border-radius:6px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd);color:var(--fg-pin-tx);font-size:10.5px;font-weight:600}`,
+`${P} .fg-egg-subtle-btn{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:3px!important;padding:4px 8px!important;border-radius:8px!important;border:1px solid var(--fg-border)!important;background:var(--fg-input)!important;color:var(--fg-text)!important;font-size:11px!important;font-weight:600!important;line-height:1.2!important;cursor:pointer!important;box-shadow:none!important;white-space:nowrap}`,
+`${P} .fg-egg-subtle-btn.is-picked{background:var(--fg-pin-bg)!important;border-color:var(--fg-brand)!important;color:var(--fg-pin-tx)!important}`,
+`${P} .fg-egg-subtle-btn.is-danger{color:var(--fg-danger-tx,#be123c)!important;border-color:var(--fg-pin-bd)!important;background:var(--fg-pin-bg)!important}`,
+`${P} .fg-egg-w3{display:inline-flex;align-items:center;border:1px solid var(--fg-border);border-radius:8px;overflow:hidden;background:var(--fg-input);flex-shrink:0}`,
+`${P} .fg-egg-w3-btn{padding:3px 7px!important;border:none!important;border-right:1px solid var(--fg-border)!important;background:transparent!important;color:var(--fg-muted)!important;font-size:10.5px!important;font-weight:700!important;cursor:pointer!important;line-height:1.3!important;white-space:nowrap}`,
+`${P} .fg-egg-w3-btn:last-child{border-right:none!important}${P} .fg-egg-w3-btn.active{background:var(--fg-brand)!important;color:var(--fg-brand-tx)!important}`,
+`${P} .fg-egg-w3-btn.active.is-low{background:var(--fg-pin-bg)!important;color:var(--fg-pin-tx)!important}${P} .fg-egg-w3-btn.active.is-off{background:var(--fg-muted)!important;color:var(--fg-brand-tx)!important}`,
+`${P} .fg-egg-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;align-items:start}`,
+`${P} .fg-egg-vcard{display:flex;flex-direction:column;border:1px solid var(--fg-border);border-radius:12px;background:var(--fg-card);overflow:hidden;width:100%}`,
+`${P} .fg-egg-vcard.is-active-pick,${P} .fg-egg-item-card.is-active-pick{border-color:var(--fg-brand);box-shadow:0 0 0 2px var(--fg-pin-bg)}`,
+`${P} .fg-egg-vmedia{position:relative;width:100%;aspect-ratio:3/4;background:var(--fg-card-soft);overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer}`,
+`${P} .fg-egg-vmedia img{width:100%;height:100%;object-fit:cover;display:block;transition:filter .2s,transform .2s}${P} .fg-egg-vmedia.is-blurred img{filter:blur(22px) brightness(.72);transform:scale(1.08)}`,
+`${P} .fg-egg-blur-btn{position:absolute;z-index:5;padding:5px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.42);background:rgba(15,23,42,.82);color:#fff;font-size:11px;line-height:1.2;cursor:pointer;backdrop-filter:blur(6px);white-space:nowrap}`,
+`${P} .fg-egg-vmedia:not(.is-blurred) .fg-egg-blur-btn{right:6px;top:6px;padding:3px 7px;font-size:10px;opacity:.85}`,
+`${P} .fg-egg-vbadge{position:absolute;left:6px;top:6px;z-index:4;padding:2px 6px;border-radius:6px;background:rgba(15,23,42,.72);color:#fff;font-size:10px;backdrop-filter:blur(4px)}`,
+`${P} .fg-egg-wtag{position:absolute;left:6px;bottom:6px;z-index:4;padding:2px 6px;border-radius:6px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd);color:var(--fg-pin-tx);font-size:9.5px;font-weight:700}`,
+`${P} .fg-egg-vbody{padding:7px 8px 8px;display:flex;flex-direction:column;gap:4px}`,
+`${P} .fg-egg-vtitle{font-size:12px;font-weight:700;line-height:1.3;color:var(--fg-text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:31px;cursor:pointer}`,
+`${P} .fg-egg-vmeta{font-size:10px;color:var(--fg-muted);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,
+`${P} .fg-egg-vactions{display:flex;gap:4px;padding-top:4px}${P} .fg-egg-vactions .fg-egg-subtle-btn{flex:1;padding:4px 5px!important;font-size:10px!important}`,
+`${M} .fg-egg-detail-mask{position:fixed;inset:0;z-index:2147483640;background:rgba(15,18,28,.56);display:flex;align-items:flex-end;justify-content:center;padding:0;backdrop-filter:blur(3px)}`,
+`${M} .fg-egg-detail-sheet{width:100%;max-width:100%;max-height:min(84vh,calc(var(--fg-vh,100dvh) - max(24px,var(--fg-safe-top,0px))));overflow-y:auto;background:var(--fg-card);color:var(--fg-text);border-top:1.5px solid var(--fg-brand);border-radius:16px 16px 0 0;padding:14px max(14px,var(--fg-safe-right,0px)) max(18px,var(--fg-safe-bottom,0px)) max(14px,var(--fg-safe-left,0px));box-shadow:0 20px 45px rgba(0,0,0,.32);display:flex;flex-direction:column;gap:8px;box-sizing:border-box}`,
+`${M} .fg-egg-detail-pre{padding:9px 10px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);color:var(--fg-text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;user-select:text}`,
+`${M} .fg-egg-note{padding:7px 10px;border-radius:9px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd);color:var(--fg-text);font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word}`,
+`${M} .fg-egg-wrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);flex-wrap:wrap}`,
+`${M} .fg-egg-wsub-list{display:flex;flex-direction:column;gap:5px;padding:6px 0 2px 10px;border-left:2px solid var(--fg-pin-bd);margin-left:6px}`,
+`@media(max-width:380px){${P}{padding:10px 8px 32px!important}${P} .fg-egg-grid-2{gap:6px}${P} .fg-egg-vbody{padding:6px}${P} .fg-egg-vactions .fg-egg-subtle-btn{padding:3px 4px!important;font-size:10px!important}}`,
+`@media(min-width:900px){${P}{padding:16px 18px 36px!important}${P} .fg-egg-prob-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}${P} .fg-egg-grid-2{grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}${M} .fg-egg-detail-mask{align-items:center;padding:24px}${M} .fg-egg-detail-sheet{width:min(680px,94%);max-width:680px;max-height:84vh;border:1px solid var(--fg-border);border-radius:16px;padding:18px}}`,
+`${P} .fg-egg-text-grid{display:grid;grid-template-columns:1fr;gap:8px;width:100%;align-items:start}@media(min-width:900px){${P} .fg-egg-text-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}`,
+`${P} .fg-egg-item-card{border:1px solid var(--fg-border);border-radius:12px;padding:10px 11px;background:var(--fg-card);color:var(--fg-text);width:100%;display:flex;flex-direction:column;gap:4px}`,
+`${P} .fg-egg-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;width:100%}${P} .fg-egg-tag{display:inline-block!important;font-size:10px!important;line-height:1.25!important;padding:2px 6px!important;margin:0!important;border-radius:6px!important;border:1px solid var(--fg-pin-bd)!important;background:var(--fg-pin-bg)!important;color:var(--fg-text)!important;max-width:100%!important;overflow-wrap:anywhere!important;word-break:break-word!important}`,
+`${P} .fg-egg-pager{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px;padding-top:8px;border-top:1px dashed var(--fg-border);font-size:11px;color:var(--fg-muted)}`,
+].join('');
 }
 function eggRenderWeight3Btns(curW,dataAttrs,disableNonZero) {
 const w = eggNormalizeWeight(curW,0);
@@ -18235,6 +18614,11 @@ return `
                 ` :''}
                 <div style="font-size:11.5px;font-weight:700;color:var(--fg-text);">📝 原始英文提示词（实际可用）</div>
                 <div class="fg-egg-detail-pre">${escapeHtml(dObj.tags)}${dObj.charSlots && dObj.charSlots.length ? '\n' + dObj.charSlots.map((c,i) => `char${i + 1}: ${c}`).join('\n') :''}${dObj.negative ? '\nUC: ' + dObj.negative :''}</div>
+                ${(() => {
+const curC = eggCfg.entryCarrierMap?.[String(dObj.id)] || '';
+const cats = typeof DirectorDualCore !== 'undefined' ? DirectorDualCore.EGG_CARRIER_CATALOG :[];
+return `<div class="fg-egg-wrow"><label for="fg_egg_entry_carrier" style="font-size:11.5px;font-weight:700;">🎨 此彩蛋推荐载体</label><select id="fg_egg_entry_carrier" class="fg-input" data-eid="${escapeHtml(dObj.id)}" style="flex:1;min-width:150px;max-width:220px;font-size:11.5px;padding:3px 7px;"><option value="">跟随全局彩蛋载体设置</option>${cats.map(c => `<option value="${escapeHtml(c.key)}"${curC === c.key ? ' selected' :''}>${c.icon} ${escapeHtml(c.label)}</option>`).join('')}</select></div>`;
+})()}
                 <div style="font-size:11.5px;font-weight:700;color:var(--fg-text);">📤 选中后实际注入【同人图鉴_动态绿灯】的完整发送内容</div>
                 <div class="fg-egg-payload-box" style="margin-top:0;">${escapeHtml(buildEggWorldbookContent(dObj))}</div>
                 <div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-top:2px;">
@@ -18536,6 +18920,14 @@ return;
 }
 if (img && img.src && typeof moyutaiOpenLightbox === 'function') moyutaiOpenLightbox(img.src,img.alt || '彩蛋例图');
 });
+});
+pane.querySelector('#fg_egg_entry_carrier')?.addEventListener('change',async (ev) => {
+const eid = String(ev.target.dataset.eid || ''),val = ev.target.value;
+if (!eggCfg.entryCarrierMap || typeof eggCfg.entryCarrierMap !== 'object') eggCfg.entryCarrierMap = {};
+if (val) eggCfg.entryCarrierMap[eid] = val;else delete eggCfg.entryCarrierMap[eid];
+saveEggCfg();
+if (eggCfg.enabled && eggGetActiveBundle().some(x => String(x?.id) === eid)) {try {await runSync(true,'彩蛋推荐载体');} catch {}}
+renderEggTab();
 });
 pane.querySelectorAll('.fg-egg-detail-btn').forEach((btn) => {
 btn.addEventListener('click',() => {
@@ -32254,11 +32646,23 @@ return `女角：${fText}；男角：${mText}${suffix}`;
 }
 return '';
 }
-function buildHangerTodoLine(roleName,hangerKey,genderBit = 0,extraUc = '') {
+function buildHangerTodoLine(roleName,hangerKey,genderBit = 0,extraUc = '',v23Opt = null) {
 const k = normalizeHangerKey(hangerKey);
 const ucTail = extraUc ? ` | uc:${extraUc}` :'';
 if (k === 'lingerie_peek') {
-return `【🎀待定妆内衣走光(外衣同步剪裁改短开高叉敞领+内层叠穿角色色细带镂空蕾丝与高拉腰系带腿环双层露边)】${roleName} @need_wardrobe_save=lingerie_peek${ucTail}`;
+if (genderBit === 2) {
+return `【🎀待定妆内衣走光(男角保留原外衣与配饰，衬衫/外套自然解开上方两颗扣子微敞领口，露内层黑色皮革战术胸背带边缘 subtle leather chest harness strap under open collar 与低腰内裤边，禁套女装)】${roleName} @need_wardrobe_save=lingerie_peek${ucTail}`;
+}
+const v23 = v23Opt || (typeof DirectorDualCore !== 'undefined' && DirectorDualCore.normalizeV23Pref
+? DirectorDualCore.normalizeV23Pref(typeof cfg !== 'undefined' ? cfg.directorV23 :null)
+:{lingerieFlavor:'natural50',lingerieCustomText:''});
+const customNote = v23.lingerieCustomText ? `；玩家指定内衣款式「${v23.lingerieCustomText}」(须穿在外衣里面 worn underneath)` :'';
+const flavorDesc = v23.lingerieFlavor === 'strappy'
+? '外衣领口与裙叉适度放宽禁内衣外穿，内层穿同色系镂空细带蕾丝与大腿吊带袜环(禁1.1权重，写清 worn underneath outer clothes)'
+:v23.lingerieFlavor === 'cotton'
+? '外衣仅做70cm→50cm自然微短微松(膝上短裙/松两颗扣，禁内衣外穿)，内层穿干净纯棉小蝴蝶结内衣(禁1.1权重，写清 soft cotton bra and panties worn underneath outer clothes)'
+:'外衣保持原本日常版型不暴改禁内衣外穿，仅做70cm→50cm自然微短微松(膝上短裙 above-knee short skirt / 领口松1~2颗扣)，内层贴身穿角色色精致蕾丝内衣(禁1.1权重，写清 worn underneath outer clothes)';
+return `【🎀待定妆内衣走光(${flavorDesc}${customNote})】${roleName} @need_wardrobe_save=lingerie_peek${ucTail}`;
 }
 if (k === 'erotic') {
 const gHint = genderBit === 2 ? '(男角解扣敞怀露胸腹肌与低腰人鱼线，禁套女装)' :genderBit === 1 ? '(女角全真空零打底+敞领/高叉裸侧胯微凸)' :'(女角全真空；男角敞怀露胸腹肌)';
@@ -33503,6 +33907,7 @@ if (cfg.wardrobeAutoAudition && CastingMatch.canMatch(hints) && !confirmed.has(n
 !role?.needsReselect && role?.castStatus !== 'native_bo' && role?.identityMode !== 'cos_oc' &&
 (!role?.castingPrimaryCid || role.skinSource === 'auto' && skinMismatch(role,hints))) eligibleNames.push(name);
 }
+if (presentNames.length && store?.chatKey && store.chatKey === currentKey()) lastPresent = {chatKey:store.chatKey,names:presentNames.slice()};
 return {presentNames,eligibleNames,pendingNames:eligibleNames,traits,confirmed,uncertain,taggedNames,text,card,names,descriptions};
 }
 const misses = new Set();
@@ -34295,10 +34700,26 @@ return {
 chatSummary() {
 const key = currentKey(),store = cache.get(key),roles = store?.roles || {};
 const names = lastPresent?.chatKey === key ? lastPresent.names :null;
+const presentSet = new Set(names || []);
 const totalOverrides = Object.values(roles).filter(r => r && r.outfitOverride && r.outfitOverride !== 'follow').length;
+const quickNames = unique([...(names || []),...Object.keys(roles).filter(n => roles[n]?.castingPrimaryCid || roles[n]?.boundCanonCid || (roles[n]?.outfitOverride && roles[n].outfitOverride !== 'follow'))]);
+const quickRoles = quickNames.map(n => {
+const r = roles[n] || {};
+const cid = actorCid(r);
+const idx = cid ? idToIdx.get(cid) :undefined;
+const rec = idx !== undefined ? records[idx] :null;
+return {
+name:n,present:presentSet.has(n),
+castStatus:r.castStatus || 'pending',identityMode:r.identityMode || 'auto',
+cid:cid || '',actorName:rec ? rec[0] :'',actorWork:idx !== undefined ? workAt(idx) :'',
+ctag:rec ? (rec[3] || '') :'',
+outfitOverride:r.outfitOverride || 'follow',
+};
+});
 return {present:names?.length,presentNames:names ? names.slice() :null,records:Object.keys(roles).length,
 exceptions:names?.filter(n => roles[n] && roles[n].outfitOverride !== 'follow').length,
-totalOverrides,
+totalOverrides,quickRoles,
+storyMode:store?.storyMode || 'fanwork',
 globalHangerMode:store?.globalHangerMode || '',
 globalWardrobeGender:store?.globalWardrobeGender || ''};
 },
@@ -34321,17 +34742,17 @@ const wardrobe = WardrobeCasting,esc = v => escapeHtml(String(v ?? ''));
 const hairOptions = HAIR_BITS.map(([b],i) => [b,CastingMatch.hairNames[i]]);
 const eyeOptions = EYE_BITS.map(([b],i) => [b,CastingMatch.eyeNames[i]]);
 const genders = [[1,'女'],[2,'男']];
-const quickRoleOutfits = [['follow','🔗 跟随全局'],['original','👗 正常穿'],['lingerie_peek','🎀 内衣走光'],['erotic','🔥 真空擦边'],['direct_peek','💋 真空直球']];
+const quickRoleOutfits = [['follow','🔗 跟随全局'],['original','🛡️ 锁正常穿'],['lingerie_peek','🎀 内衣走光'],['erotic','🔥 真空擦边'],['direct_peek','💋 真空直球']];
 const quickGlobalOutfits = [['','👗 正常穿'],['lingerie_peek','🎀 内衣走光'],['erotic','🔥 真空擦边'],['direct_peek','💋 真空直球']];
 const weights = [[0.8,'0.8'],[0.85,'0.85'],[0.9,'0.9'],[1,'1.0(默认)']];
 const postPresets = [[0,0,'不限'],[150,2500,'黄金 150~2500'],[20,250,'冷门 20~250'],[250,0,'热门 ≥250']];
-const identities = [['fanwork','原作本人'],['cos_oc','借原作长相换衣'],['oc','原创角色']];
+const plainIdentities = [['native','📝 按小说描写画'],['borrow','🎭 借动漫角色脸'],['fanwork','🌟 原作本人']];
 const chatKey = () => Chatu8SnsStore.getCurrentChatKey();
-const crewExpanded = new Set(),themeDrawerOpen = new Set(),plans = new Map();
+const crewExpanded = new Set(),themeDrawerOpen = new Set(),faceTuningOpen = new Set(),candWordsOpen = new Set(),plans = new Map();
 const thumbCache = new Map(),thumbPending = new Set(),thumbQueue = [];
 let thumbInflight = 0;
 let crewDlg,pickerDlg,crewStore,scene,library,pickerFocus,crewFocus,editingSlot,editName;
-let crewText = '',crewMessage = '',query = '',historyOpen = false,mutedOpen = false,addRoleOpen = false,globalThemeOpen = false;
+let crewText = '',crewMessage = '',query = '',historyOpen = false,mutedOpen = false,addRoleOpen = false,globalThemeOpen = false,rulesOpen = false,globalBarOpen = false;
 let pickerState = {},crewRequest = 0,pickerRequest = 0,pickerQuerySeq = 0,viewRequest = 0,statusStoryReq = 0,statusStoryBusy = false;
 let pickerShellKey = '',pickerAbort = null;
 const select = (id,lbl,rows,cur,empty = '未指定') => `<label>${lbl} <select id="${id}" class="fg-wd-sel">${(empty ? [['',empty],...rows] :rows).map(([v,t]) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' :''}>${esc(t)}</option>`).join('')}</select></label>`;
@@ -34473,9 +34894,9 @@ restoreFocus(pickerFocus);pickerFocus = null;
 }
 function closeCrewDrawer() {
 crewRequest++;closePickerDrawer();OverlayStack.remove('wardrobe-crew');
-editingSlot = null;addRoleOpen = false;globalThemeOpen = false;hideDlg(crewDlg);
+editingSlot = null;addRoleOpen = false;globalThemeOpen = false;rulesOpen = false;globalBarOpen = false;hideDlg(crewDlg);
 restoreFocus(crewFocus);viewRequest++;historyOpen = mutedOpen = false;
-editName = query = '';crewExpanded.clear();themeDrawerOpen.clear();
+editName = query = '';crewExpanded.clear();themeDrawerOpen.clear();faceTuningOpen.clear();candWordsOpen.clear();
 }
 function cleanup() {
 closeCrewDrawer();
@@ -34630,9 +35051,12 @@ if (h || ['base','lingerie_peek','erotic'].includes(nk)) entries.push([nk,Wardro
 return `<div class="fg-wd-slots">${entries.map(([hk,lbl,h]) => {
 const val = WardrobeSnapshots.formatThreePartOutfit(h),fixed = Boolean(role.lockedSlots?.[hk]),dirty = Boolean(h?.dirty);
 const editing = editingSlot?.name === name && editingSlot.slot === hk,act = (k,t) => button(k,t,name,hk);
-return `<div class="fg-wd-slot"><b>${esc(lbl)}${val ? ' <span class="fg-wd-collected-dot">· ✓ 已挂入衣架</span>' :''}${fixed ? ' · 已固定' :dirty ? ' · 等待重做' :''}</b>
-          ${editing ? `<textarea class="fg-wd-textarea" id="fg_wd_slot_input" placeholder="上半身; 下半身与鞋袜; 衣服小细节（分号 ; 隔开）" aria-label="${esc(lbl)}画图词">${esc(val)}</textarea>${act('save-slot','保存三段衣架')}${act('cancel-slot','取消')}` :
-`<div class="fg-wd-slot-val">${esc(val || '尚未定做此衣架，穿戴生图自动收集或手填三段。')}</div><div class="fg-wd-actions">${act('outfit','穿这件')}${act('edit-slot','手填三段')}${val ? act('lock',fixed ? '解除固定' :'固定不改') + act('clear-slot','清空') :''}${act('redraw','🔄 重做此衣架')}</div>`}</div>`;
+const partsHtml = val
+? `<div class="fg-wd-slot-parts">${h?.upper ? `<div><b>👕 上装</b><span>${esc(h.upper)}</span></div>` :''}${h?.lower ? `<div><b>🩳 下装</b><span>${esc(h.lower)}</span></div>` :''}${h?.details ? `<div><b>✨ 细节与内搭</b><span>${esc(h.details)}</span></div>` :''}</div>`
+:'<div class="fg-wd-slot-val">尚未收集此套衣服，穿戴生图自动存入或点手改填写。</div>';
+return `<div class="fg-wd-slot"><b>${esc(lbl)}${val ? ' <span class="fg-wd-collected-dot">✓ 已存</span>' :''}${fixed ? ' · 🔒已固定' :dirty ? ' · 待重做' :''}</b>
+          ${editing ? `<textarea class="fg-wd-textarea" id="fg_wd_slot_input" placeholder="上半身; 下半身与鞋袜; 衣服小细节（分号 ; 隔开）" aria-label="${esc(lbl)}画图词">${esc(val)}</textarea>${act('save-slot','保存')}${act('cancel-slot','取消')}` :
+`${partsHtml}<div class="fg-wd-actions fg-wd-slot-acts">${act('outfit','穿这套')}${val ? act('lock',fixed ? '解除固定' :'🔒 固定') :''}${act('redraw','🔄 重做')}${act('edit-slot','✏️ 手改')}${val ? act('clear-slot','🗑️') :''}</div>`}</div>`;
 }).join('')}</div>`;
 }
 function renderKeepOcSwitches(name,role) {
@@ -34659,39 +35083,63 @@ const role = roleOf(name),hints = hintsOf(name),canon = isCanon(name,role),cid =
 const idx = idToIdx.get(cid),skin = skins.get(idx),plan = wardrobe.faceFor(role,hints,skin,canon,scene.uncertain.has(name) || scene.occupied.has(CastingMatch.person(cid)));
 const pws = DirectorBridge.getWardrobeSettings();
 const choice = wardrobe.outfitChoice(role,canon,library.records[name],crewStore.globalHangerMode || pws.wardrobeMode,crewStore.globalWardrobeGender || pws.wardrobeGender,hints.genderMask || skin?.trait);
-const action = (a,t,v) => button(a,t,name,v);
-const switcher = (a,items,cur) => `<div class="fg-wd-seg">${items.map(([k,l]) => button(a,l,name,k,cur === k)).join('')}</div>`;
-const identity = canon ? '原作本人' :scene.uncertain.has(name) ? '同名，待确认身份' :role.identityMode === 'cos_oc' ? '借原作长相换衣' :'原创角色';
+const action = (a,t,v,active) => button(a,t,name,v,active);
 const storedCount = Object.values(role.hangers || {}).filter(h => h && (h.upper || h.lower || h.details)).length;
-const ref = scene.names.get(scene.card.name) === name && !role.ignoreRef && scene.card.reference;
 const status = wardrobe.dnaForm(library.records[name]?.['姓名'] || name).status;
 const formMorphed = !canon && cid && wardrobe.isRoleFormAppearanceChanged(name,role,library.records[name]);
-const reason = role.needsReselect ? '旧记录只有第二张脸，已备份，请重新挑选。' :
-formMorphed ? '⚡ 当前形态外貌已变，已自动暂停旧皮套（切回原形态自动恢复）' :
-plan.suspended ? '档案已变化或资料暂不可用，先按正文画。' :
-({manual_native:'你选择了不用借脸。',no_match:'暂时没有完全符合的脸，可查看近似或搜索全部。',retry:'资料还在准备，可重新读取。'})[role.castReason] || '';
+const reason = role.needsReselect ? '旧记录已备份，请重新挑选。' :
+formMorphed ? '⚡ 当前形态外貌已变，已自动暂停旧借脸（切回自动恢复）' :
+plan.suspended ? '档案变化，暂按小说描写画。' :'';
 const missing = [![1,2].includes(hints.genderMask) && '性别',!hints.primaryHairBit && '主发色'].filter(Boolean);
 const curLbl = choice.effectiveMode === 'direct_peek' ? '💋 真空直球' :choice.effectiveMode === 'erotic' ? '🔥 真空擦边' :WardrobeThemes.getHangerLabel(choice.hangerKey);
 const activeLocked = Boolean(role.lockedSlots?.[choice.hangerKey]);
-return `<article class="fg-wd-role-card" data-wd-card="${esc(name)}"><div class="fg-wd-role-line1"><strong>${esc(name)}${status ? ' · ' + status :''}</strong><span class="fg-wd-chip-soft">${identity}</span>${action('remove','移出列表')}</div>
-        <div class="fg-wd-traits">${esc(CastingMatch.label(hints) || '还没有外貌描述')}${missing.length ? ' · 待补' + missing.join('、') :''} ${action('traits','补充或修改特征')}</div>
-        ${role.lookParts ? `<div class="fg-wd-muted">🧬 7部位素体：${esc([role.lookParts.hairColor,role.lookParts.eyes,role.lookParts.faceMarks].filter(Boolean).join(' · ') || '已建档')}</div>` :''}
-        ${editName === name ? traitForm(name) :''}${switcher('identity',identities,role.identityMode)}${action('identity','恢复根据档案判断','auto')}
-        ${ref ? `<div>角色卡提到参考：${esc(ref)}${action('reference','只借脸型','oc')}${action('reference','用原作长相换衣','cos_oc')}${action('ignore-ref','忽略')}</div>` :''}
-        <div><b>长相 · </b>${esc(cid ? recLabelByCid(cid) + ' · ' + (skin?.wtag || '') + ' · ' + hot(idx) :'按正文描写画脸')}</div>
-        ${skin ? `<div>${esc(CastingMatch.sketch(skin))} · ${esc(plan.reasons.join('；'))}</div>` :''}
-        ${!canon && cid ? renderKeepOcSwitches(name,role) :''}
-        ${!canon && cid ? `<div class="fg-wd-weight-row"><span class="fg-wd-muted">借脸权重（满权重 1.0 直出裸标签）：</span><div class="fg-wd-seg">${weights.map(([w,l]) => button('weight',l,name,String(w),Math.abs((plan.weight || 1.0) - w) < 0.01)).join('')}</div></div>${(plan.weight || 1.0) >= 0.95 && plan.differences.length ? `<div class="fg-wd-muted">提示：高权重可能带出原角色的${esc(plan.differences.join('、'))}。</div>` :''}` :''}
-        ${reason ? `<div role="status">${esc(reason)}</div>` :''}${role.previousFace ? '档案更新，已换为同发色候选。' + action('undo-face','撤销') :''}
-        ${!records.length ? '<div>载入角色库后可挑脸。</div>' :''}
-        <div class="fg-wd-actions">${!canon ? action('match',cid ? '换一张' :'按特征配一张') :''}${action('open-picker',canon ? '选择原作人物或形态' :'自己挑脸')}${!canon && (cid || role.castReason !== 'manual_native') ? action('native','不用借脸') :''}</div>
-        ${preview(plan,name,name)}
-        <b>衣架盒 · 当前生效：${esc(curLbl)}</b>
-        ${renderTwoRowHangerSelector(name,role,choice.hangerKey,role.outfitOverride || 'follow')}
-        <div class="fg-wd-muted">${canon ? '原作服装保护只挡走光改造。全局二游主题皮肤（含泳装）全员生效，单人选「正常穿」可独立豁免。' :'只借长相不穿所借角色衣服；穿过的皮肤永久保存在衣架盒，随时秒切零重抽！'}</div>
-        ${activeLocked ? `<div>已固定「${esc(curLbl)}」，剧情换衣暂不自动重做。</div>` :''}
-        <div class="fg-wd-actions">${role.hangers?.[choice.hangerKey] ? action('lock',activeLocked ? '允许随剧情换衣' :'固定此套衣架',choice.hangerKey) :''}${action('slots',`${crewExpanded.has(name) ? '收起' :'展开'}角色衣架盒 (已收集 ${storedCount}/28)`)}</div>
-        ${crewExpanded.has(name) ? showSlots(name,role) :''}</article>`;
+const plainIdState = canon ? 'fanwork' :(cid ? 'borrow' :'native');
+const tuneOpen = faceTuningOpen.has(name);
+const ctagKey = String(skin?.ctag || '').trim().toLowerCase();
+const thumbEntry = ctagKey ? thumbCache.get(ctagKey) :null;
+const avHtml = thumbEntry?.status === 'ok' && thumbEntry.preview
+? `<img src="${esc(thumbEntry.preview)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+:esc([...name][0] || '?');
+const here = scene?.presentNames?.includes(name);
+plans.set(name,plan);
+return `<article class="fg-wd-role-card" data-wd-card="${esc(name)}">
+        <div class="fg-wd-card-hd">
+          <div class="fg-wd-card-who">
+            <div class="fg-wd-avatar-mini">${avHtml}</div>
+            <div class="fg-wd-card-who-text">
+              <div class="fg-wd-role-title"><strong>${esc(name)}${status ? ' · ' + status :''}</strong>${here ? '<span class="fg-wd-here-dot">在场</span>' :''}</div>
+              <div class="fg-wd-traits">${esc(CastingMatch.label(hints) || '暂无外貌描述')}${missing.length ? ' · 待补' + missing.join('、') :''} ${action('traits','✏️改特征')}</div>
+            </div>
+          </div>
+          <button type="button" class="fg-wd-del" data-wd-act="remove" data-wd-role="${esc(name)}">移出本聊天</button>
+        </div>
+        ${editName === name ? traitForm(name) :''}
+        <div class="fg-wd-card-grid">
+          <div class="fg-wd-subbox">
+            <div class="fg-wd-subbox-hd"><span>🎭 她长什么样（长相）</span></div>
+            <div class="fg-wd-seg">${plainIdentities.map(([k,l]) => action('identity-plain',l,k,plainIdState === k)).join('')}</div>
+            <div class="fg-wd-face-row">
+              <span class="fg-wd-face-info">${esc(cid ? recLabelByCid(cid) + ' · ' + hot(idx) :'当前按小说正文描写画脸')}</span>
+              <span class="fg-wd-actions">${action('open-picker','🔍 自己挑脸')}${!canon ? action('match','🎲 随机换一张') :''}</span>
+            </div>
+            ${reason ? `<div class="fg-wd-muted" role="status">${esc(reason)}</div>` :''}
+            ${role.previousFace ? `<div class="fg-wd-muted">档案更新已自动换脸 ${action('undo-face','撤销')}</div>` :''}
+            <button type="button" class="fg-wd-collapse-btn" data-wd-act="toggle-face-tune" data-wd-role="${esc(name)}" aria-expanded="${tuneOpen}">⚙️ 微调五官保留 & 查看英文画图词 ${tuneOpen ? '▴' :'▾'}</button>
+            ${tuneOpen ? `${!canon && cid ? renderKeepOcSwitches(name,role) :''}
+              ${!canon && cid ? `<div class="fg-wd-weight-row"><span class="fg-wd-muted">借脸相似度：</span><div class="fg-wd-seg">${weights.map(([w,l]) => button('weight',l,name,String(w),Math.abs((plan.weight || 1.0) - w) < 0.01)).join('')}</div></div>` :''}
+              ${preview(plan,name,name)}` :''}
+          </div>
+          <div class="fg-wd-subbox">
+            <div class="fg-wd-subbox-hd">
+              <span>👗 她穿什么：${esc(curLbl)}${role.outfitOverride && role.outfitOverride !== 'follow' ? '' :'（跟随全局）'}</span>
+              ${role.hangers?.[choice.hangerKey] ? action('lock',activeLocked ? '🔒 已固定' :'🔓 随剧情',choice.hangerKey,activeLocked) :''}
+            </div>
+            ${renderTwoRowHangerSelector(name,role,choice.hangerKey,role.outfitOverride || 'follow')}
+            <button type="button" class="fg-wd-collapse-btn" data-wd-act="slots" data-wd-role="${esc(name)}" aria-expanded="${crewExpanded.has(name)}">🗄️ 已收集衣架盒 (${storedCount} 套) ${crewExpanded.has(name) ? '▴' :'▾'}</button>
+            ${crewExpanded.has(name) ? showSlots(name,role) :''}
+          </div>
+        </div>
+      </article>`;
 }
 function settings() {
 const toggle = (k,t) => `<label><input type="checkbox" data-wd-cfg="${k}" ${cfg[k] ? 'checked' :''}> ${t}</label>`;
@@ -34701,19 +35149,41 @@ const pws = DirectorBridge.getWardrobeSettings();
 const curSel = crewStore.globalHangerMode || ({内衣走光:'lingerie_peek',色气暴改:'erotic',直球走光:'direct_peek',泳装:'theme:swimsuit'}[pws.wardrobeMode] || '');
 const curKey = WardrobeThemes.normalizeHangerKey(curSel || 'base') || 'base';
 const curGender = crewStore.globalWardrobeGender || pws.wardrobeGender || '仅女角';
-return `<div class="fg-wd-toolbar"><input type="search" id="fg_wd_search" value="${esc(query)}" placeholder="搜索当前和历史角色" aria-label="搜索当前和历史角色">
-        ${button('add','提前加角色')}<button type="button" id="fg_wd_refresh" data-wd-act="refresh">重新读取当前聊天</button>
-        ${unimp > 0 ? button('import-local-dna',`📥 将本地已有角色补导入 DNA 档案库 (${unimp}人)`) :''}
-        ${select('fg_wd_story','故事类型',[['fanwork','含同人角色（自动认动漫名）'],['original','纯原创故事（防撞名串戏）']],crewStore.storyMode,'')}
-        ${toggle('wardrobeAutoAudition','新角色自动配脸')}${toggle('wardrobeLockBaseWhenNoDna','新角色自动建档与记原装')}${toggle('wardrobeProtectCanonOutfit','原作角色服装保护')}${toggle('wardrobeCompact','精简说明')}
-        ${select('fg_wd_strict','匹配要求',[['strict','只看完全符合'],['near','另看近似，手动确认']],cfg.wardrobeStrictHairEye ? 'strict' :'near','')}
-        ${select('fg_wd_range','候选范围',[['balanced','优先常见，不足再找冷门'],['popular','优先热门'],['all','全部热度']],cfg.wardrobeRange,'')}
-        <div class="fg-wd-muted">开启「新角色自动建档与记原装」时有据新角色生图后一步直写 DNA；关闭后对 DNA 保持 100% 纯只读（二游皮肤与走光衣架照常可用）。</div></div>
-        <div class="fg-wd-global-hanger-card"><div class="fg-dir-top"><b>🎭 本聊天全局衣架总控</b>
+const curLbl = curSel === 'direct_peek' ? '💋 真空直球' :curSel === 'erotic' ? '🔥 真空擦边' :WardrobeThemes.getHangerLabel(curKey);
+const totalOv = Object.values(crewStore?.roles || {}).filter(r => r && r.outfitOverride && r.outfitOverride !== 'follow').length;
+return `<div class="fg-wd-topbar">
+        <input type="search" id="fg_wd_search" value="${esc(query)}" placeholder="🔍 搜索在场或历史角色名…" aria-label="搜索当前和历史角色">
+        <div class="fg-wd-actions">
+          ${button('add','➕ 加角色')}
+          <button type="button" id="fg_wd_refresh" data-wd-act="refresh">🔄 刷新</button>
+          ${button('toggle-rules',`⚙️ 配脸规则 ${rulesOpen ? '▴' :'▾'}`,'','',rulesOpen)}
+        </div>
+      </div>
+      ${rulesOpen ? `<div class="fg-wd-rules-box">
+        <div class="fg-wd-actions">
+          ${select('fg_wd_story','故事类型',[['fanwork','含动漫同人（自动认名字）'],['original','纯原创故事（防撞名串戏）']],crewStore.storyMode,'')}
+          ${select('fg_wd_strict','匹配严格度',[['strict','只看完全符合'],['near','含近似手动确认']],cfg.wardrobeStrictHairEye ? 'strict' :'near','')}
+          ${select('fg_wd_range','热度范围',[['balanced','优先常见'],['popular','优先热门'],['all','全部热度']],cfg.wardrobeRange,'')}
+          ${unimp > 0 ? button('import-local-dna',`📥 补导入本地角色到 DNA (${unimp}人)`) :''}
+        </div>
+        <div class="fg-wd-toggles">
+          ${toggle('wardrobeAutoAudition','新角色自动配脸')}
+          ${toggle('wardrobeLockBaseWhenNoDna','新角色自动存下日常原装')}
+          ${toggle('wardrobeProtectCanonOutfit','保护原作本人不被走光改造')}
+          ${toggle('wardrobeCompact','精简说明')}
+        </div>
+      </div>` :''}
+      <div class="fg-wd-global-strip">
+        <span>🌍 全员默认：<b>${esc(curLbl)}</b>${['lingerie_peek','erotic','direct_peek'].includes(curSel) ? ` · ${esc(curGender)}` :''}</span>
+        <div class="fg-wd-actions">
+          ${button('toggle-global-bar',`换全局穿衣 ${globalBarOpen ? '▴' :'▾'}`,'','',globalBarOpen)}
+          ${totalOv > 0 ? button('reset-all-follow',`🔗 全员恢复跟随全局 (${totalOv}人)`) :''}
+        </div>
+      </div>
+      ${globalBarOpen ? `<div class="fg-wd-global-hanger-card"><div class="fg-dir-top"><b>🌍 全员默认穿衣与适用性别</b>
         <div class="fg-wd-seg">${[['仅女角','只改女角'],['仅男角','只改男角'],['男女全员','男女都改']].map(([g,l]) => button('global-gender',l,'',g,curGender === g)).join('')}</div></div>
-        ${renderTwoRowHangerSelector('',null,curKey,curSel)}</div>
-        ${crewStore.storyMode === 'original' ? '<div class="fg-wd-story-banner">📝 当前为纯原创故事（仅本聊天生效）：已关闭动漫同名自动联想，防原创角色撞名串戏；手动中转、借脸、手选原作、DIY 和衣柜均照常独立生效，随时切回即可恢复。</div>' :''}
-        ${note('自动配脸仅用于性别和主发色明确的新角色；纯原创故事仅对当前聊天生效，不查找动漫同名人物，保留手动中转、借脸、手选和 DIY。')}`;
+        ${renderTwoRowHangerSelector('',null,curKey,curSel)}</div>` :''}
+      ${crewStore.storyMode === 'original' ? '<div class="fg-wd-story-banner">📝 当前为纯原创故事（仅本聊天）：已关闭动漫同名自动联想，手选借脸与衣柜照常生效。</div>' :''}`;
 }
 const crewSummaryText = (p = scene?.presentNames || []) => {
 const miss = p.filter(n => !isCanon(n,roleOf(n)) && !CastingMatch.canMatch(hintsOf(n))).length;
@@ -34748,10 +35218,11 @@ Promise.resolve().then(async () => {
 try {
 const res = await persistTask();
 if (!res?.ok) throw new Error('资料已更新，请重新挑选');
-if (res.store.chatKey !== chatKey() || !isOpen(crewDlg)) return;
+if (res.store.chatKey !== chatKey()) return;
 crewStore = res.store;
-await (res.evicted?.length ? renderCrew() :refreshSingleRoleCard(name));
+if (isOpen(crewDlg)) await (res.evicted?.length ? renderCrew() :refreshSingleRoleCard(name));
 syncStatusEntry();
+try {if (typeof directorPanel !== 'undefined') directorPanel?.refresh?.();} catch {}
 } catch (err) {error(err);if (isOpen(crewDlg)) refreshCrew().catch(() => {});}
 });
 }
@@ -34778,7 +35249,7 @@ return rows.length ? `<h4>${lbl}</h4>` + rows.map(n => !idx && local.has(n) ? `<
 }).join('') :'';
 const muted = [...Object.keys(crewStore.blockedMatches),...Object.keys(crewStore.mutedGreenlightNames).filter(n => crewStore.mutedGreenlightNames[n])];
 const prog = CastingMatch.progress,dnaOn = Boolean(WardrobeDnaBridge.getDnaApi());
-crewDlg.innerHTML = `<div class="fg-dir-dialog fg-wd-dialog-box${cfg.wardrobeCompact ? ' fg-wd-compact' :''}"><div class="fg-dir-top fg-wd-hd"><div><h2>👗 角色长相与衣柜 · 人物记录仅对当前聊天生效</h2>
+crewDlg.innerHTML = `<div class="fg-dir-dialog fg-wd-dialog-box${cfg.wardrobeCompact ? ' fg-wd-compact' :''}"><div class="fg-dir-top fg-wd-hd"><div><h2>👗 角色长相与衣柜</h2>
         <b id="fg_wd_crew_summary">${crewSummaryText(present)}</b></div>${button('close','关闭')}</div>
         <div class="fg-dir-scroll fg-wd-body"><div class="fg-wd-muted" id="fg_wd_refresh_status" role="status">${esc([crewMessage,shortChatLabel(key),(dnaOn ? 'DNA 正门直连 · DNA 档案 ' :'DNA 档案 ') + Object.keys(library.records).length + ' 人',prog.pending ? '正在整理本地资料 ' + (prog.total - prog.pending) + '/' + prog.total :''].filter(Boolean).join(' · '))}</div>
         ${cfg.wardrobeAutoAuditionPending ? '<div>原来开着自动配脸，是否继续？' + button('resume','继续开启') + button('pause','保持关闭') + '</div>' :''}${settings()}${addRoleOpen ? traitForm() :''}
@@ -34864,6 +35335,30 @@ if (act === 'import-local-dna') {
 const res = await wardrobe.importLocalRolesToDna(chatKey());
 showToast(res?.ok ? `📥 已将 ${res.imported} 名本地角色补导入 DNA 档案库` :'当前未检测到可用的 Chatu8DNA 接口',!res?.ok);
 return renderCrew();
+}
+if (act === 'toggle-rules') {rulesOpen = !rulesOpen;return renderCrew();}
+if (act === 'toggle-global-bar') {globalBarOpen = !globalBarOpen;return renderCrew();}
+if (act === 'toggle-face-tune' && name) {
+faceTuningOpen.has(name) ? faceTuningOpen.delete(name) :faceTuningOpen.add(name);
+return refreshSingleRoleCard(name);
+}
+if (act === 'identity-plain' && name) {
+const cur = roleOf(name);
+if (value === 'fanwork') return openPickerDrawer(name,'catalog',wardrobe.dnaForm(name).base,'fanwork');
+if (value === 'native') {
+return changeStore(name,r => {
+if (r.castingPrimaryCid) r.savedBorrowCid = r.castingPrimaryCid;
+Object.assign(r,{identityMode:'oc',castStatus:'native_bo',castReason:'manual_native',castingPrimaryCid:'',boundCanonCid:'',skinSource:'manual'});
+},{singleCard:true});
+}
+if (value === 'borrow') {
+const restoreCid = cur.castingPrimaryCid || cur.savedBorrowCid || cur.previousFace || '';
+if (!restoreCid) return openPickerDrawer(name,'smart','','oc');
+return changeStore(name,r => {
+Object.assign(r,{identityMode:'oc',boundCanonCid:'',castingPrimaryCid:restoreCid,castStatus:'bound',castReason:'',skinSource:'manual'});
+},{singleCard:true});
+}
+return;
 }
 if (act === 'toggle-theme-drawer') {
 if (!name) {globalThemeOpen = !globalThemeOpen;return renderCrew();}
@@ -35049,16 +35544,32 @@ if (!text) return;
 await topWin.navigator.clipboard.writeText(text);
 showToast('已复制' + (field === 'positive' ? '正面词' :'排除词'));
 }
-async function openPickerDrawer(roleName,tab = 'smart',search = '',mode = '') {
+async function openPickerDrawer(roleName,tabOrOpts = 'smart',search = '',mode = '') {
 if (!wardrobe.validName(roleName)) return;
 CastingMatch.pauseHydration(1200);
-if (!crewStore || crewStore.chatKey !== chatKey() || !isOpen(crewDlg)) await openCrewDrawer();
+const opts = (tabOrOpts && typeof tabOrOpts === 'object') ? tabOrOpts :{tab:tabOrOpts};
+const standalone = Boolean(opts.standalone) && !isOpen(crewDlg);
+const tab = opts.tab || 'smart';
+if (standalone) {
+if (!ensureDialogs()) return;
+const key = chatKey();
+crewStore = await wardrobe.loadChatStore(key,{refresh:true});
+library = wardrobe.readDnaLibrary() || {records:{},globalNames:[],localNames:[]};
+const payload = await getRecentChatPayload(2,'all',cfg.skipGreeting !== false,true);
+const floors = payload.wardrobeFloors || payload.floors;
+crewText = wardrobe.recentText(payload.rawText,floors);
+const hits = wardrobe.getCurrentHits();
+scene = {...wardrobe.detectPresentAndNewRoles(crewStore,crewText,floors,hits,library.records),hits,floors};
+scene.occupied = new Set(hits.map(h => CastingMatch.person(h.cid)));
+} else if (!crewStore || crewStore.chatKey !== chatKey() || !isOpen(crewDlg)) {
+await openCrewDrawer();
+}
 if (!crewStore || crewStore.chatKey !== chatKey()) return;
 clearTimeout(pickerState.searchTimer);
-pickerShellKey = '';
+pickerShellKey = '';candWordsOpen.clear();
 const role = roleOf(roleName);
 pickerFocus = topDoc.activeElement;
-pickerState = {roleName,tab,query:search,page:1,mode,nonce:role.rerollNonce,keep:role.keepSkinTraits,
+pickerState = {roleName,tab,query:opts.search ?? search,page:1,mode:opts.mode ?? mode,standalone,nonce:role.rerollNonce,keep:role.keepSkinTraits,
 filterOpen:false,workQuery:'',
 catalog:[],exact:[],near:[],previous:new Set(role.seenFaces),key:chatKey(),rev:role.rev,version:indexVersion,epoch:chatSessionEpoch};
 showDlg(pickerDlg);
@@ -35098,19 +35609,22 @@ const state = pickerState,name = state.roleName,hints = hintsOf(name),catalog = 
 const curRole = roleOf(name),mode = state.mode || (curRole.identityMode === 'cos_oc' ? 'cos_oc' :'oc');
 const role = {...curRole,identityMode:mode,castStatus:'bound',keepSkinTraits:state.keep,cancelledUc:item.cid === curRole.castingPrimaryCid ? curRole.cancelledUc :[]};
 const plan = wardrobe.buildFacePlan(role,hints,item);
-const btn = (a,l) => pickButton(a,l,item.cid);
-const actions = catalog ? btn('pick-primary','只借脸型') + btn('pick-cos','用原作长相换衣') + btn('pick-canon','这是原作本人')
-:btn('pick-primary','就用这张脸') + pickButton('reject-face','暂不推荐',item.cid);
+const pid = 'pick:' + item.cid;
+plans.set(pid,plan);
+const wordsOpen = candWordsOpen.has(item.cid);
+const btn = (a,l,cls = '') => `<button type="button"${cls ? ` class="${cls}"` :''} data-wp-act="${a}" data-wp-cid="${esc(item.cid)}">${esc(l)}</button>`;
+const actions = catalog
+? btn('pick-primary','✨ 就借这张脸','fg-dir-primary') + btn('pick-canon','设为原作本人') + btn('toggle-cand-words',wordsOpen ? '词 ▴' :'词 ▾')
+:btn('pick-primary','✨ 就借这张脸','fg-dir-primary') + pickButton('reject-face','暂不推荐',item.cid) + btn('toggle-cand-words',wordsOpen ? '词 ▴' :'词 ▾');
 const diff = plan.differences.join('、'),title = recLabelByCid(item.cid);
 const subCat = workByTag.get(item.wtag)?.sub || '',urls = refUrls(item.cid,item.ctag,item.wtag);
 return `<article class="fg-wd-cand"><div class="fg-wd-cand-head">${cfg.wardrobeShowThumbnails && item.ctag ? renderThumbHtml(item.ctag,title) :''}<div class="fg-wd-cand-info"><b>${esc(title)}</b>
-        <div class="fg-wd-cand-meta">${subCat ? `<span class="fg-wd-chip-soft">${esc(subCat)}</span> ` :''}${esc(item.wtag)} · ${hot(item.idx)}</div>
+        <div class="fg-wd-cand-meta">${subCat ? `<span class="fg-wd-chip-soft">${esc(subCat)}</span> ` :''}${hot(item.idx)}</div>
         <div class="fg-wd-sketch">${esc(CastingMatch.sketch(item) || CastingMatch.label(item))}</div>
         <div class="fg-wd-ref-links"><a href="${esc(urls.bing)}" target="_blank" rel="noopener noreferrer">🔎 必应看图</a>${urls.danbooru ? `<a href="${esc(urls.danbooru)}" target="_blank" rel="noopener noreferrer">Danbooru</a>` :''}</div>
         </div></div>
-        ${diff ? '<div>需要确认：' + esc(diff) + '</div>' :note(item.tier === 'B' ? '外貌符合，资料较少。' :'已识别的外貌符合。')}
-        ${item.alreadyBoundBy || item.canonInUse ? '<div>已用于 ' + esc(item.alreadyBoundBy || '原作人物') + '</div>' :''}
-        ${preview(plan,name,'pick:' + item.cid,true)}<div class="fg-wd-cand-acts">${actions}</div></article>`;
+        ${diff ? `<div class="fg-wd-warn-badge">⚠️ 需确认：${esc(diff)}</div>` :(item.alreadyBoundBy || item.canonInUse ? `<div class="fg-wd-warn-badge">已用于 ${esc(item.alreadyBoundBy || '原作人物')}</div>` :'')}
+        ${wordsOpen ? preview(plan,name,pid,true) :''}<div class="fg-wd-cand-acts">${actions}</div></article>`;
 }
 function renderWorkSuggest(q = '') {
 const works = wardrobe.searchWorksForCasting(q,8);
@@ -35173,7 +35687,7 @@ const tools = smart ? `<div class="fg-wd-actions">${pickButton('reroll','换一�
 :`<div class="fg-wd-cat-bar"><input id="fg_wd_cat_q" type="search" aria-label="搜索姓名、作品或画图词" value="${esc(state.query)}" placeholder="姓名、作品中文/英文、画图词">${pickButton('search','搜索')}</div>
         <div class="fg-wd-cat-filters">${select('fg_wd_genderFilter','性别',genders,state.gender,'全部')}${select('fg_wd_hairMask','发色',hairOptions,state.hairMask,'全部')}${select('fg_wd_eyeMask','瞳色',eyeOptions,state.eyeMask,'全部')}</div>`;
 const resultsHtml = state.loading ? '<div class="fg-picker-loading">正在读取角色资料…</div>' :buildPickerResultsHtml(state,hints);
-pickerDlg.innerHTML = `<section class="fg-dir-dialog fg-wd-dialog-box"><header class="fg-dir-top fg-wd-hd"><div><h2>为 ${esc(state.roleName)} 挑脸</h2>${esc(CastingMatch.label(hints))}</div>${pickButton('close','返回衣柜')}</header>
+pickerDlg.innerHTML = `<section class="fg-dir-dialog fg-wd-dialog-box"><header class="fg-dir-top fg-wd-hd"><div><h2>为 ${esc(state.roleName)} 挑脸</h2>${esc(CastingMatch.label(hints))}</div>${pickButton('close',state.standalone ? '关闭' :'返回衣柜')}</header>
         <div class="fg-wd-tabs">${pickButton('tab','按特征推荐','','smart',smart)}${pickButton('tab',`搜索全部角色（${records.length} 人）`,'','catalog',!smart)}</div>
         <div class="fg-dir-scroll fg-wd-body"><div class="fg-wd-toggles"><label><input id="fg_wd_keep" type="checkbox" ${state.keep ? 'checked' :''}> 保留参考角色特征</label>
         <label><input id="fg_wd_thumb_toggle" type="checkbox" ${cfg.wardrobeShowThumbnails ? 'checked' :''}> 🖼️ 显示角色参考缩略图（Danbooru 全年龄）</label></div>
@@ -35227,6 +35741,11 @@ if (detEl) state.filterOpen = detEl.open;
 const catEl = pickerDlg?.querySelector('#fg_wd_f_cat');
 if (catEl?.value) state.selectedCat = catEl.value;
 if (act === 'close' || !validPicker(state)) return closePickerDrawer();
+if (act === 'toggle-cand-words' && cid) {
+candWordsOpen.has(cid) ? candWordsOpen.delete(cid) :candWordsOpen.add(cid);
+renderPicker(true);
+return;
+}
 if (act === 'close-zoom') {pickerDlg?.querySelector('#fg_wd_thumb_zoom')?.remove();return;}
 if (act === 'zoom-thumb') {openThumbZoom(cid,value);return;}
 if (act === 'copy') return copyWords(cid,value);
@@ -36474,45 +36993,27 @@ saveBtn.classList.toggle('is-saved',Boolean(savedId));
 saveBtn.textContent = savedId ? '⭐ 已藏' :'☆ 收藏';
 };
 saveBtn.addEventListener('click',async (e) => {
-e.stopPropagation();
-if (saving) return;
-saving = true;
+e.stopPropagation();if (saving) return;saving = true;
 try {
 if (savedId) {
-await Chatu8BoundVault.removeCard(savedId);
-setSavedUi('');
+await Chatu8BoundVault.removeCard(savedId);setSavedUi('');
 if (typeof showToast === 'function') showToast('已从图文相册移除');
 } else {
 const liveUrl = resolveImgSrc();
-if (!liveUrl) {
-if (typeof showToast === 'function') showToast('图片尚未加载完成，请稍候再点收藏',true);
-return;
-}
+if (!liveUrl) {if (typeof showToast === 'function') showToast('图片尚未加载完成，请稍候再点收藏',true);return;}
 const imgNode = typeof getImgEl === 'function' ? getImgEl() :null;
 const persistUrl = Chatu8BoundVault.snapshotBlobImg ? Chatu8BoundVault.snapshotBlobImg(imgNode,liveUrl) :liveUrl;
 const ctx = stAdapter.getContext();
 const saved = await Chatu8BoundVault.saveCard({
-cardId:card.id || '',
-characterId:ctx?.characterId ?? '',
-carrierType:'sns',
-imgUrl:persistUrl,
-size:card.size || '832x1216',
-title:titleFallback || '推文收藏',
-rawFrontendXml:Chatu8SnsProtocol.serializeSnsRepliesToXml(sns),
-isBonusEgg:Boolean(card.isBonusEgg),
+cardId:card.id || '',characterId:ctx?.characterId ?? '',carrierType:'sns',
+imgUrl:persistUrl,size:card.size || '832x1216',title:titleFallback || '推文收藏',
+rawFrontendXml:Chatu8SnsProtocol.serializeSnsRepliesToXml(sns),isBonusEgg:Boolean(card.isBonusEgg),
 });
-if (saved) {
-setSavedUi(saved.id);
-if (typeof showToast === 'function') showToast('⭐ 已收藏推文图文至相册');
-} else if (typeof showToast === 'function') {
-showToast('收藏失败：未获取到有效图片地址',true);
+if (saved) {setSavedUi(saved.id);if (typeof showToast === 'function') showToast('⭐ 已收藏推文图文至相册');}
+else if (typeof showToast === 'function') showToast('收藏失败：未获取到有效图片地址',true);
 }
-}
-} catch (err) {
-if (typeof showToast === 'function') showToast('收藏失败：' + (err?.message || err),true);
-} finally {
-saving = false;
-}
+} catch (err) {if (typeof showToast === 'function') showToast('收藏失败：' + (err?.message || err),true);}
+finally {saving = false;}
 });
 const initUrl = resolveImgSrc();
 if (initUrl || card.id) {
@@ -36520,40 +37021,27 @@ Chatu8BoundVault.findByUrl(initUrl,'sns',card.id || '').then(hit => {
 if (hit && host.isConnected) setSavedUi(hit.id);
 }).catch(() => {});
 }
+const albBtn = typeof Chatu8FolioRuntime !== 'undefined' ? elText(doc,'button','sns-toolbtn','📖 相册') :null;
 right.appendChild(saveBtn);
-if (typeof Chatu8FolioRuntime !== 'undefined') {
-const albBtn = elText(doc,'button','sns-toolbtn','📖 相册');
-albBtn.type = 'button';
-albBtn.title = '打开图文绑定相册';
+if (albBtn) {
+albBtn.type = 'button';albBtn.title = '打开图文绑定相册';
 albBtn.addEventListener('click',(e) => {e.stopPropagation();Chatu8FolioRuntime.openBoundAlbumModal();});
 right.appendChild(albBtn);
 }
 };
-if (sns.poster) {
-const p = sns.poster;
-const metaBar = elText(doc,'div','sns-meta');
-const left = elText(doc,'span','sns-poster');
+if (sns.poster || (!inAlbum && (card.isBonusEgg || sns.replies?.length))) {
+const p = sns.poster,metaBar = elText(doc,'div','sns-meta'),left = elText(doc,'span','sns-poster'),right = elText(doc,'span','sns-poster');
 if (card.isBonusEgg) left.appendChild(elText(doc,'span','sns-bonus-pill','🎲 番外特典'));
+if (p) {
 left.appendChild(elText(doc,'span','sns-name',p.name));
 if (p.verified) left.appendChild(createBlueVIcon(doc));
 if (p.handle) left.appendChild(elText(doc,'span','sns-handle',p.handle));
 left.appendChild(elText(doc,'span','sns-dot','·'));
 left.appendChild(elText(doc,'span','sns-time',p.time));
-metaBar.appendChild(left);
-const right = elText(doc,'span','sns-poster');
 right.appendChild(elText(doc,'span','',p.stats));
-mountTools(right,p.name || '推文收藏');
-metaBar.appendChild(right);
-root.appendChild(metaBar);
-} else if (!inAlbum && (card.isBonusEgg || (sns.replies && sns.replies.length))) {
-const metaBar = elText(doc,'div','sns-meta');
-const left = elText(doc,'span','sns-poster');
-if (card.isBonusEgg) left.appendChild(elText(doc,'span','sns-bonus-pill','🎲 番外特典'));
-metaBar.appendChild(left);
-const right = elText(doc,'span','sns-poster');
-mountTools(right,card.isBonusEgg ? '番外推文' :'推文收藏');
-metaBar.appendChild(right);
-root.appendChild(metaBar);
+}
+mountTools(right,p?.name || (card.isBonusEgg ? '番外推文' :'推文收藏'));
+metaBar.appendChild(left);metaBar.appendChild(right);root.appendChild(metaBar);
 }
 const replies = sns.replies || [];
 if (replies.length > 0) {
@@ -36669,41 +37157,26 @@ return box;
 }
 function mountCardOnContainer(img,container,card,ctx,mesId) {
 if (!img || !container || !card) return false;
-if (card.folio && typeof Chatu8FolioRuntime !== 'undefined') {
+const mountFolio = card.folio && typeof Chatu8FolioRuntime !== 'undefined';
+if (mountFolio) {
 const ok = Chatu8FolioRuntime.mountFolioOnContainer(img,container,card,ctx,mesId);
-if (ok) {
-container.setAttribute('data-fg-card-id',card.id);
-watchBoundSpan(container.closest?.('.st-chatu8-image-span'));
-stats.mounts++;
-}
+if (ok) {container.setAttribute('data-fg-card-id',card.id);watchBoundSpan(container.closest?.('.st-chatu8-image-span'));stats.mounts++;}
 return ok;
 }
 if (!card.sns) return false;
-const doc = container.ownerDocument || topDoc;
-ensureHostStyle(doc);
-const imgSrc = img.currentSrc || img.src || '';
-const existing = boundContainers.get(container);
+const doc = container.ownerDocument || topDoc;ensureHostStyle(doc);
+const imgSrc = img.currentSrc || img.src || '',existing = boundContainers.get(container);
 if (existing && existing.cardId === card.id && existing.threadEl?.isConnected && existing.threadEl.parentNode === container) {
-if (existing.boundSrc !== imgSrc || existing.imgEl !== img) {
-existing.boundSrc = imgSrc;
-existing.imgEl = img;
-applyVisualCalibration(img,container,card,ctx,mesId);
-}
+if (existing.boundSrc !== imgSrc || existing.imgEl !== img) {existing.boundSrc = imgSrc;existing.imgEl = img;applyVisualCalibration(img,container,card,ctx,mesId);}
 return true;
 }
-const staleThreads = container.querySelectorAll?.('.fg-sns-thread, .fg-folio-host') || [];
-for (const st of staleThreads) st.remove();
-const initOrient = (img.naturalWidth && img.naturalHeight)
-? (img.naturalWidth > img.naturalHeight ? 'landscape' :'portrait')
-:Chatu8SnsProtocol.parseOrientFromSize(card.size);
+for (const st of (container.querySelectorAll?.('.fg-sns-thread, .fg-folio-host') || [])) st.remove();
+const initOrient = (img.naturalWidth && img.naturalHeight) ? (img.naturalWidth > img.naturalHeight ? 'landscape' :'portrait') :Chatu8SnsProtocol.parseOrientFromSize(card.size);
 const initTheme = card.theme === 'dark' ? 'dark' :'light';
-container.classList.add('fg-sns-bound','st-chatu8-sns-card');
-container.setAttribute('data-fg-card-id',card.id);
-container.classList.toggle('theme-dark',initTheme === 'dark');
-container.classList.toggle('theme-light',initTheme !== 'dark');
+container.classList.add('fg-sns-bound','st-chatu8-sns-card');container.setAttribute('data-fg-card-id',card.id);
+container.classList.toggle('theme-dark',initTheme === 'dark');container.classList.toggle('theme-light',initTheme !== 'dark');
 container.setAttribute('data-orient',initOrient);
-const collapseWrap = container.closest?.('.st-chatu8-collapse-wrapper');
-if (collapseWrap) collapseWrap.classList.add('fg-sns-collapse');
+container.closest?.('.st-chatu8-collapse-wrapper')?.classList?.add('fg-sns-collapse');
 const threadEl = buildThreadElement(doc,card,{
 imgSrc,
 getImgEl:() => container.querySelector?.(':scope > img') || img,
@@ -36805,33 +37278,29 @@ const hit = (mesEl || doc)?.querySelector?.(`button.image-tag-button[data-reques
 if (hit && isImgTagButton(hit)) btn = hit;
 }
 if (!btn && span) {
-const sibs = span.parentNode?.children ? Array.from(span.parentNode.children) :[];
-const idx = sibs.indexOf(span),cands = [];
-const passRe = /^(?:BR|SPAN|EM|STRONG|I|B|SMALL)$/;
-let cur = idx > 0 ? sibs[idx - 1] :span.previousElementSibling;
-for (let i = idx - 1,steps = 0;cur && steps < 12;steps++,cur = idx > 0 ? sibs[--i] :cur.previousElementSibling) {
-if (isImgTagButton(cur)) {
-if ((!reqId || !cur.dataset?.requestId || cur.dataset.requestId === reqId) && !isButtonClaimedByOther(cur,span,mesEl)) cands.push(cur);
+const anchor = span.parentNode?.classList?.contains?.('st-chatu8-collapse-wrapper') ? span.parentNode :span;
+const sibs = anchor.parentNode?.children ? Array.from(anchor.parentNode.children) :[];
+const idx = sibs.indexOf(anchor),clusterBtns = [],passRe = /^(?:BR|SPAN|EM|STRONG|I|B|SMALL)$/;
+let spansBefore = 0,sawBtn = false,cur = idx > 0 ? sibs[idx - 1] :anchor.previousElementSibling;
+for (let i = idx - 1,steps = 0;cur && steps < 16;steps++,cur = idx > 0 ? sibs[--i] :cur.previousElementSibling) {
+if (isImgTagButton(cur)) {sawBtn = true;clusterBtns.unshift(cur);continue;}
+if (cur?.classList?.contains?.('st-chatu8-image-span') || cur?.classList?.contains?.('st-chatu8-collapse-wrapper')) {
+if (sawBtn) break;
+spansBefore++;
 continue;
 }
-if (!cur?.classList?.contains?.('st-chatu8-image-span') && !cur?.classList?.contains?.('st-chatu8-collapse-wrapper') && !passRe.test(String(cur?.tagName || '').toUpperCase())) break;
+if (!passRe.test(String(cur?.tagName || '').toUpperCase())) break;
 }
-if (cands.length) btn = cands[cands.length - 1];
+const picked = spansBefore < clusterBtns.length ? clusterBtns[spansBefore] :null;
+if (picked && (!reqId || !picked.dataset?.requestId || picked.dataset.requestId === reqId) && !isButtonClaimedByOther(picked,span,mesEl)) btn = picked;
 }
 if (!btn && span && mesEl) {
 const allBtns = Array.from(mesEl.querySelectorAll?.('button.image-tag-button') || []);
-const spanIdx = Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-span') || []).indexOf(span);
-const persisted = (ctx?.chat && mesId >= 0) ? Chatu8SnsStore.readMessageCards(ctx.chat[mesId]) :[];
-const okBtn = b => {
-if (!b || isButtonClaimedByOther(b,span,mesEl) || (reqId && b.dataset?.requestId && b.dataset.requestId !== reqId)) return false;
-const d = b.dataset?.link ? Chatu8SnsProtocol.digestChatu8ButtonLink(b.dataset.link) :null;
-if (!d || (!d.normDigest && !d.looseDigest && !d.tagDigest)) return false;
-if (matchCardInList(persisted,d)) return true;
-const m = matchPendingBlock(d,chatKey,snsEpoch);
-return Boolean(m.block && (m.block.folio || m.block.sns));
-};
-if (spanIdx >= 0 && spanIdx < allBtns.length && okBtn(allBtns[spanIdx])) btn = allBtns[spanIdx];
-if (!btn) {const free = allBtns.filter(okBtn);if (free.length === 1) btn = free[0];}
+const allSpans = Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-span') || []);
+const spanIdx = allSpans.indexOf(span);
+const canClaim = b => Boolean(b && !isButtonClaimedByOther(b,span,mesEl) && (!reqId || !b.dataset?.requestId || b.dataset.requestId === reqId));
+if (allBtns.length === allSpans.length && spanIdx >= 0 && canClaim(allBtns[spanIdx])) btn = allBtns[spanIdx];
+else if (allBtns.length === 1 && allSpans.length === 1 && canClaim(allBtns[0])) btn = allBtns[0];
 }
 if (btn && span) claimedBtnBySpan.set(span,btn);
 return {span,btn,mesEl,mesId,rawLink:btn?.dataset?.link || ''};
@@ -36884,16 +37353,28 @@ acc = (cur.textContent || '') + acc;
 if (hit(acc)) return true;
 return totalBtns <= 1 && (hit(btn?.parentNode?.textContent) || hit(mesEl?.textContent));
 }
+function isCardMountedOnOtherContainer(cardId,selfC,mesEl) {
+if (!cardId || !mesEl) return false;
+for (const el of (mesEl.querySelectorAll?.('.st-chatu8-image-container[data-fg-card-id]') || [])) {
+if (el !== selfC && el.isConnected !== false && el.getAttribute?.('data-fg-card-id') === cardId) return true;
+}
+return false;
+}
 function matchCardInList(cards,d,fb = null) {
 if (!Array.isArray(cards) || !cards.length) return null;
 const exact = cards.find(c => exactDigestHit(c,d));
 if (exact) return exact;
-if (d.sceneDigest) {const h = cards.filter(c => c.sceneDigest === d.sceneDigest);if (h.length === 1) return h[0];}
+const selfC = fb?.container || null,mesEl = fb?.mesEl || null;
+const freeCards = cards.filter(c => !isCardMountedOnOtherContainer(c.id,selfC,mesEl));
+if (d.sceneDigest) {const h = freeCards.filter(c => c.sceneDigest === d.sceneDigest);if (h.length === 1) return h[0];}
 if (fb) {
-const {btnIndex = -1,totalBtns = 0,btn = null,mesEl = null} = fb;
-if (btnIndex >= 0 && totalBtns > 0) {const h = cards.filter(c => c.sourceIndex === btnIndex && (c.folio || c.sns));if (h.length === 1) return h[0];}
+const {btnIndex = -1,totalBtns = 0,btn = null} = fb;
+if (btnIndex >= 0 && totalBtns > 0) {
+const h = freeCards.filter(c => c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns) && (c.folio || c.sns));
+if (h.length === 1) return h[0];
+}
 if (btn || mesEl) {
-const h = cards.filter(c => c.anchorText && (c.folio || c.sns) && !(c.sourceIndex >= 0 && btnIndex >= 0 && c.sourceIndex !== btnIndex) && btnMatchesAnchorText(btn,mesEl,c.anchorText,totalBtns));
+const h = freeCards.filter(c => c.anchorText && (c.folio || c.sns) && !(c.sourceIndex >= 0 && btnIndex >= 0 && c.sourceIndex !== btnIndex) && btnMatchesAnchorText(btn,mesEl,c.anchorText,totalBtns));
 if (h.length === 1) return h[0];
 }
 }
@@ -36936,11 +37417,12 @@ if (ord) return {block:ord,batch,ambiguous:false};
 }
 return {block:null,ambiguous:false};
 }
-const createCardFromBlock = (b,bd = null) => ({
+const createCardFromBlock = (b,bd = null,totalBlocks = 0) => ({
 id:(b.folio ? 'f_' :'c_') + (b.looseDigest || b.normDigest || b.tagDigest || String(b.sourceIndex ?? '0')).slice(0,12),
 tagDigest:b.tagDigest,normDigest:b.normDigest,rawTagDigest:b.rawTagDigest || '',rawNormDigest:b.rawNormDigest || '',
 looseDigest:b.looseDigest || '',boundLinkDigest:bd?.looseDigest || bd?.normDigest || '',sceneDigest:b.sceneDigest || '',
 anchorDigest:b.anchorDigest,anchorText:b.anchorText || '',sourceIndex:Number.isInteger(b.sourceIndex) ? b.sourceIndex :-1,
+totalBlocks:Number.isInteger(totalBlocks) && totalBlocks > 0 ? totalBlocks :0,
 size:b.size,isBonusEgg:Boolean(b.isBonusEgg),theme:'',skinOverride:'',timeOverride:'',
 folio:b.folio || null,sns:b.folio ? null :(b.sns || null),
 });
@@ -36963,7 +37445,7 @@ if (matchCardInList(persisted,digests,fallbackCtx)) continue;
 const matched = matchPendingBlock(digests,chatKey,snsEpoch,fallbackCtx);
 if (matched.ambiguous) {stats.ignoredAmbiguous++;continue;}
 if (matched.block && (matched.block.folio || matched.block.sns)) {
-const card = createCardFromBlock(matched.block,digests);
+const card = createCardFromBlock(matched.block,digests,matched.batch?.blocks?.length || 0);
 matched.block.bound = true;
 Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
 boundNow++;
@@ -37002,11 +37484,11 @@ const msg = (ctx?.chat && mesId >= 0) ? ctx.chat[mesId] :null;
 const allBtns = mesEl ? Array.from(mesEl.querySelectorAll?.('button.image-tag-button, .image-tag-button') || []) :[];
 const btnIndex = btn ? allBtns.indexOf(btn) :(mesEl ? Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-container') || []).indexOf(container) :-1);
 const totalBtns = allBtns.length || (mesEl ? (mesEl.querySelectorAll?.('.st-chatu8-image-container') || []).length :0);
-const fallbackCtx = {btn,btnIndex,totalBtns,mesEl};
+const fallbackCtx = {btn,btnIndex,totalBtns,mesEl,container};
 if (!rawLink) {
 const byOrder = matchPendingBlock(null,chatKey,snsEpoch,fallbackCtx);
 if (byOrder.block && (byOrder.block.folio || byOrder.block.sns)) {
-const card = createCardFromBlock(byOrder.block);
+const card = createCardFromBlock(byOrder.block,null,byOrder.batch?.blocks?.length || 0);
 byOrder.block.bound = true;
 if (msg && mesId >= 0) Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
 pruneStaleBatches();
@@ -37041,7 +37523,7 @@ stats.ignoredAmbiguous++;
 return false;
 }
 if (matched.block && (matched.block.folio || matched.block.sns)) {
-const card = createCardFromBlock(matched.block,digests);
+const card = createCardFromBlock(matched.block,digests,matched.batch?.blocks?.length || 0);
 matched.block.bound = true;
 if (msg && mesId >= 0) {
 Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
@@ -37079,41 +37561,26 @@ rafHandle = raf(flushPendingImgQueue);
 function scanFloorElement(mesEl) {
 if (!mesEl || !active || !isEnabled()) return;
 stats.domScans++;
-const imgs = mesEl.querySelectorAll?.(IMG_SEL) || [];
-for (const img of imgs) {
-if (img.complete && img.naturalWidth > 0) resolveAndMountImg(img);
-else resolveAndMountImg(img);
-}
-const iframes = mesEl.querySelectorAll?.('iframe') || [];
-for (const fr of iframes) {
+for (const img of (mesEl.querySelectorAll?.(IMG_SEL) || [])) resolveAndMountImg(img);
+for (const fr of (mesEl.querySelectorAll?.('iframe') || [])) {
 try {
 const idoc = fr.contentDocument;
 if (!idoc) continue;
 ensureDocListeners(idoc);
-const fImgs = idoc.querySelectorAll?.(IMG_SEL) || [];
-for (const fImg of fImgs) resolveAndMountImg(fImg);
+for (const fImg of (idoc.querySelectorAll?.(IMG_SEL) || [])) resolveAndMountImg(fImg);
 } catch {}
 }
 }
 function sweepKnownSnsFloors() {
 if (!active || !isEnabled()) return {pendingFloors:0};
-const ctx = stAdapter.getContext();
-const chat = ctx?.chat;
+const ctx = stAdapter.getContext(),chat = ctx?.chat;
 if (!Array.isArray(chat) || !topDoc?.querySelector) return {pendingFloors:0};
-const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx);
-const targetMesIds = new Set();
-for (let i = 0;i < chat.length;i++) {
-if (Chatu8SnsStore.readMessageCards(chat[i]).length > 0) targetMesIds.add(i);
-}
+const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx),targetMesIds = new Set();
+for (let i = 0;i < chat.length;i++) if (Chatu8SnsStore.readMessageCards(chat[i]).length > 0) targetMesIds.add(i);
 if (pendingBatches.size > 0) {
-const chatRoot = topDoc.getElementById?.('chat') || topDoc;
-const visibleMes = chatRoot.querySelectorAll?.('.mes') || [];
-for (const el of visibleMes) {
+for (const el of ((topDoc.getElementById?.('chat') || topDoc).querySelectorAll?.('.mes') || [])) {
 const id = Number(el?.getAttribute?.('mesid'));
-if (Number.isInteger(id) && id >= 0) {
-prebindButtonsInElement(el,id,ctx,chatKey);
-targetMesIds.add(id);
-}
+if (Number.isInteger(id) && id >= 0) {prebindButtonsInElement(el,id,ctx,chatKey);targetMesIds.add(id);}
 }
 }
 if (!targetMesIds.size) return {pendingFloors:0};
@@ -37124,7 +37591,7 @@ if (!mesEl) continue;
 if (pendingBatches.size > 0) prebindButtonsInElement(mesEl,mesId,ctx,chatKey);
 scanFloorElement(mesEl);
 const expected = Chatu8SnsStore.readMessageCards(chat[mesId]).length;
-const mounted = (mesEl.querySelectorAll?.('.fg-sns-thread') || []).length + (mesEl.querySelectorAll?.('.fg-folio-host') || []).length;
+const mounted = (mesEl.querySelectorAll?.('.fg-sns-thread, .fg-folio-host') || []).length;
 if (expected > mounted) unmountedExpected += (expected - mounted);
 }
 return {pendingFloors:unmountedExpected};
@@ -38885,6 +39352,8 @@ eggGetEffectiveWeight,
 eggComputePoolDistribution,
 eggPickWeightedItem,
 eggResetRecommendedWeights,
+buildEggWorldbookContent,
+buildEggWorldbookBundleContent,
 getEggCfg:() => eggCfg,
 moyutaiParseCharPrompt,
 moyutaiParseOutfitPrompt,
