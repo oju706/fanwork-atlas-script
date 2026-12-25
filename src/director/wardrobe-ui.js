@@ -9,11 +9,11 @@
     const postPresets = [[0, 0, '不限'], [150, 2500, '黄金 150~2500'], [20, 250, '冷门 20~250'], [250, 0, '热门 ≥250']];
     const plainIdentities = [['native', '📝 按小说描写画'], ['borrow', '🎭 借动漫角色脸'], ['fanwork', '🌟 原作本人']];
     const chatKey = () => Chatu8SnsStore.getCurrentChatKey();
-    const crewExpanded = new Set(), themeDrawerOpen = new Set(), faceTuningOpen = new Set(), candWordsOpen = new Set(), plans = new Map();
+    const crewExpanded = new Set(), themeDrawerOpen = new Set(), faceTuningOpen = new Set(), candWordsOpen = new Set(), ledgerDiffOpen = new Set(), plans = new Map();
     const thumbCache = new Map(), thumbPending = new Set(), thumbQueue = [];
     let thumbInflight = 0;
     let crewDlg, pickerDlg, crewStore, scene, library, pickerFocus, crewFocus, editingSlot, editName;
-    let crewText = '', crewMessage = '', query = '', historyOpen = false, mutedOpen = false, addRoleOpen = false, globalThemeOpen = false, rulesOpen = false, globalBarOpen = false;
+    let crewText = '', crewMessage = '', query = '', historyOpen = false, mutedOpen = false, addRoleOpen = false, globalThemeOpen = false, rulesOpen = false, globalBarOpen = false, ledgerOpen = false, ledgerFilter = 'all';
     let pickerState = {}, crewRequest = 0, pickerRequest = 0, pickerQuerySeq = 0, viewRequest = 0, statusStoryReq = 0, statusStoryBusy = false;
     let pickerShellKey = '', pickerAbort = null;
     const select = (id, lbl, rows, cur, empty = '未指定') => `<label>${lbl} <select id="${id}" class="fg-wd-sel">${(empty ? [['', empty], ...rows] : rows).map(([v, t]) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
@@ -374,18 +374,34 @@
         ? `<img src="${esc(thumbEntry.preview)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
         : esc([...name][0] || '?');
       const here = scene?.presentNames?.includes(name);
+      const baseName = wardrobe.dnaForm(name).base || name;
+      const aliasStr = WardrobeDnaBridge.mergeAliasText(baseName, role.aliasText, library.records[name]?.['别称']);
+      const triggers = [baseName, ...(aliasStr ? aliasStr.split('、') : [])].filter(Boolean);
+      const floorTxt = String(scene?.text || crewText || '');
+      const hitWord = triggers.find(w => floorTxt && floorTxt.includes(w)) || '';
+      const given2 = /^[\u4e00-\u9fa5]{3,4}$/.test(baseName) && !triggers.includes(baseName.slice(-2)) ? baseName.slice(-2) : '';
+      const latestLog = (crewStore?.updateLog || []).find(x => x.roleName === name);
+      const logBadge = latestLog
+        ? `<button type="button" class="fg-wd-log-pill" data-wd-act="open-role-ledger" data-wd-role="${esc(name)}" data-wd-val="${esc(latestLog.id)}">${esc(latestLog.category === 'new_role'
+          ? `🆕 ${latestLog.floor != null ? '第' + latestLog.floor + '楼' : ''}新入库`
+          : `📝 ${latestLog.floor != null ? '第' + latestLog.floor + '楼' : ''}改过：${(latestLog.diffs || []).map(d => d.field).slice(0, 2).join('/') || '档案'}`)}</button>`
+        : '';
+      const trigHtml = here || hitWord
+        ? `<div class="fg-wd-trig-line is-ok"><span>🟢 本楼已触发${hitWord ? `（正文命中「${esc(hitWord)}」）` : ''}｜触发词：${esc(triggers.join('、'))}</span>${button('add-alias', '+ 加别称', name)}</div>`
+        : `<div class="fg-wd-trig-line is-warn"><span>🟡 本楼未提及该名字（正文须出现「${esc(baseName)}」或别称才会触发）</span>${given2 ? button('quick-alias', `+ 一键把「${given2}」加为触发别称`, name, given2) : ''}${button('add-alias', '+ 加别称', name)}</div>`;
       plans.set(name, plan);
       return `<article class="fg-wd-role-card" data-wd-card="${esc(name)}">
         <div class="fg-wd-card-hd">
           <div class="fg-wd-card-who">
             <div class="fg-wd-avatar-mini">${avHtml}</div>
             <div class="fg-wd-card-who-text">
-              <div class="fg-wd-role-title"><strong>${esc(name)}${status ? ' · ' + status : ''}</strong>${here ? '<span class="fg-wd-here-dot">在场</span>' : ''}</div>
+              <div class="fg-wd-role-title"><strong>${esc(name)}${status ? ' · ' + status : ''}</strong>${here ? '<span class="fg-wd-here-dot">在场</span>' : ''}${logBadge}</div>
               <div class="fg-wd-traits">${esc(CastingMatch.label(hints) || '暂无外貌描述')}${missing.length ? ' · 待补' + missing.join('、') : ''} ${action('traits', '✏️改特征')}</div>
             </div>
           </div>
-          <button type="button" class="fg-wd-del" data-wd-act="remove" data-wd-role="${esc(name)}">移出本聊天</button>
+          <div class="fg-wd-card-hd-acts">${action('rename-role', '✏️ 改名')}<button type="button" class="fg-wd-del" data-wd-act="remove" data-wd-role="${esc(name)}">移出本聊天</button></div>
         </div>
+        ${trigHtml}
         ${editName === name ? traitForm(name) : ''}
         <div class="fg-wd-card-grid">
           <div class="fg-wd-subbox">
@@ -413,6 +429,38 @@
           </div>
         </div>
       </article>`;
+    }
+
+    function renderLedgerPanel() {
+      const log = crewStore?.updateLog || [];
+      const unread = log.filter(x => (x.ts || 0) > (crewStore?.ledgerReadTs || 0)).length;
+      const cnt = k => log.filter(x => x.category === k).length;
+      const headSummary = log.length
+        ? `最近变动：${cnt('new_role') ? `新增角色 ${cnt('new_role')} · ` : ''}${cnt('outfit') ? `修改衣服 ${cnt('outfit')} · ` : ''}${cnt('dna') ? `档案修改 ${cnt('dna')}` : ''}`.replace(/ · $/, '')
+        : '暂无变动记录（后台建档、换衣与 DNA 扫描更新都会静默记在这里）';
+      const tabs = [['all', `全部 (${log.length})`], ['new_role', `👤 新增角色 (${cnt('new_role')})`], ['dna', `🧬 档案库修改 (${cnt('dna')})`], ['outfit', `👗 衣服修改 (${cnt('outfit')})`]];
+      const rows = ledgerOpen ? log.filter(x => ledgerFilter === 'all' || x.category === ledgerFilter).map(item => {
+        const icon = item.category === 'new_role' ? '👤' : item.category === 'outfit' ? '👗' : '🧬';
+        const fl = item.floor != null ? `第 ${item.floor} 楼 · ` : '';
+        const diffOn = ledgerDiffOpen.has(item.id);
+        const diffsHtml = diffOn && item.diffs?.length
+          ? `<div class="fg-wd-ledger-diffs">${item.diffs.map(d => `<div><b>${esc(d.field)}</b><span class="fg-wd-diff-old">${esc(d.before || '（空）')}</span><span>→</span><span class="fg-wd-diff-new">${esc(d.after || '（空）')}</span></div>`).join('')}</div>`
+          : '';
+        return `<div class="fg-wd-ledger-item">
+          <div class="fg-wd-ledger-row"><span>${icon} ${esc(fl + item.summary)}</span>
+            <span class="fg-wd-actions">${item.diffs?.length ? button('toggle-ledger-diff', diffOn ? '收起对比' : '查看前后对比', '', item.id) : ''}${item.undo && !item.undone ? button('undo-ledger', '↩ 撤回此次修改', '', item.id) : item.undone ? '<span class="fg-wd-muted">已撤回</span>' : ''}</span>
+          </div>${diffsHtml}</div>`;
+      }).join('') : '';
+      return `<div class="fg-wd-ledger-bar">
+        <div class="fg-wd-ledger-hd">
+          <span>📋 <b>档案与衣柜变动记录</b>${unread > 0 ? `<span class="fg-wd-unread-dot">未读 ${unread}</span>` : ''} <span class="fg-wd-muted">${esc(headSummary)}</span></span>
+          ${button('toggle-ledger', ledgerOpen ? '收起明细 ▴' : '展开查看明细 ▾', '', '', ledgerOpen)}
+        </div>
+        ${ledgerOpen ? `<div class="fg-wd-ledger-body">
+          <div class="fg-wd-seg">${tabs.map(([k, l]) => button('ledger-filter', l, '', k, ledgerFilter === k)).join('')}</div>
+          ${rows || '<div class="fg-wd-muted">该分类下暂无变动记录。</div>'}
+        </div>` : ''}
+      </div>`;
     }
 
     function settings() {
@@ -505,6 +553,7 @@
       const request = ++viewRequest, key = chatKey(), scroll = crewDlg.querySelector('.fg-wd-body')?.scrollTop || 0;
       const focusSearch = topDoc.activeElement?.id === 'fg_wd_search', cursor = topDoc.activeElement?.selectionStart;
       library = wardrobe.readDnaLibrary() || { records: {}, globalNames: [], localNames: [] };
+      crewStore = await wardrobe.syncDnaLedger(key, library.records);
       const hits = wardrobe.getCurrentHits(), floors = scene?.floors || [];
       scene = { ...wardrobe.detectPresentAndNewRoles(crewStore, crewText, floors, hits, library.records), hits, floors };
       scene.occupied = new Set(hits.map(h => CastingMatch.person(h.cid)));
@@ -526,7 +575,7 @@
       crewDlg.innerHTML = `<div class="fg-dir-dialog fg-wd-dialog-box${cfg.wardrobeCompact ? ' fg-wd-compact' : ''}"><div class="fg-dir-top fg-wd-hd"><div><h2>👗 角色长相与衣柜</h2>
         <b id="fg_wd_crew_summary">${crewSummaryText(present)}</b></div>${button('close', '关闭')}</div>
         <div class="fg-dir-scroll fg-wd-body"><div class="fg-wd-muted" id="fg_wd_refresh_status" role="status">${esc([crewMessage, shortChatLabel(key), (dnaOn ? 'DNA 正门直连 · DNA 档案 ' : 'DNA 档案 ') + Object.keys(library.records).length + ' 人', prog.pending ? '正在整理本地资料 ' + (prog.total - prog.pending) + '/' + prog.total : ''].filter(Boolean).join(' · '))}</div>
-        ${cfg.wardrobeAutoAuditionPending ? '<div>原来开着自动配脸，是否继续？' + button('resume', '继续开启') + button('pause', '保持关闭') + '</div>' : ''}${settings()}${addRoleOpen ? traitForm() : ''}
+        ${cfg.wardrobeAutoAuditionPending ? '<div>原来开着自动配脸，是否继续？' + button('resume', '继续开启') + button('pause', '保持关闭') + '</div>' : ''}${renderLedgerPanel()}${settings()}${addRoleOpen ? traitForm() : ''}
         <h3>📍 当前出场角色</h3>${cards(visible) || '<div class="fg-wd-muted">没有符合的出场角色。可提前加角色，或搜索历史档案。</div>'}
         ${button('history', `🗂️ 未出场与历史档案 ${archive.length} 人 · ${expanded ? '收起' : '搜索或展开'}`)}${sections}
         ${button('muted', `🔇 已拦下的重名角色 ${muted.length} 人 · 查看或恢复`)}${mutedOpen ? muted.map(item => {
@@ -614,6 +663,51 @@
       }
       if (act === 'toggle-rules') { rulesOpen = !rulesOpen; return renderCrew(); }
       if (act === 'toggle-global-bar') { globalBarOpen = !globalBarOpen; return renderCrew(); }
+      if (act === 'toggle-ledger') {
+        ledgerOpen = !ledgerOpen;
+        if (ledgerOpen) crewStore = await wardrobe.markLedgerRead(chatKey());
+        return renderCrew();
+      }
+      if (act === 'ledger-filter') { ledgerFilter = value || 'all'; return renderCrew(); }
+      if (act === 'toggle-ledger-diff' && value) {
+        ledgerDiffOpen.has(value) ? ledgerDiffOpen.delete(value) : ledgerDiffOpen.add(value);
+        return renderCrew();
+      }
+      if (act === 'open-role-ledger' && value) {
+        ledgerOpen = true; ledgerFilter = 'all'; ledgerDiffOpen.add(value);
+        crewStore = await wardrobe.markLedgerRead(chatKey());
+        return renderCrew();
+      }
+      if (act === 'undo-ledger' && value) {
+        const res = await wardrobe.undoLedgerOutfit(value, chatKey());
+        if (res?.store) crewStore = res.store;
+        if (!res?.ok) error('该条记录已撤回或无法还原');
+        return renderCrew();
+      }
+      if (act === 'quick-alias' && name && value) {
+        const res = await wardrobe.addRoleAlias(name, value, chatKey());
+        if (res?.store) crewStore = res.store;
+        return refreshSingleRoleCard(name);
+      }
+      if (act === 'add-alias' && name) {
+        const input = topWin.prompt?.(`为「${name}」添加触发别称（多个用顿号隔开，至少 2 字）：`, roleOf(name).aliasText || '');
+        if (!input || !input.trim()) return;
+        const res = await wardrobe.addRoleAlias(name, input, chatKey());
+        if (!res?.ok) return error('请输入有效的别称（至少 2 字且不能是泛称）');
+        crewStore = res.store;
+        return refreshSingleRoleCard(name);
+      }
+      if (act === 'rename-role' && name) {
+        const input = topWin.prompt?.(`将「${name}」改名为（全部衣架与借脸会自动迁移）：`, name);
+        const nextName = String(input || '').trim();
+        if (!nextName || nextName === name) return;
+        const res = await wardrobe.renameRole(name, nextName, chatKey());
+        if (!res?.ok) return error('改名失败：请检查新名字是否有效');
+        crewStore = res.store;
+        syncStatusEntry();
+        try { if (typeof directorPanel !== 'undefined') directorPanel?.refresh?.(); } catch {}
+        return renderCrew();
+      }
       if (act === 'toggle-face-tune' && name) {
         faceTuningOpen.has(name) ? faceTuningOpen.delete(name) : faceTuningOpen.add(name);
         return refreshSingleRoleCard(name);

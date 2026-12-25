@@ -77,6 +77,7 @@
         inferredGenderBit: patch.inferredGenderBit === 1 || patch.inferredGenderBit === 2 ? patch.inferredGenderBit : 0,
         ...(snap ? { skinMetaSnap: snap } : {}),
         basePrompt: '', eroticPrompt: '', eroticBaseHash: '', eroticDirty: false, swimsuitPrompt: '', swimsuitDirty: false,
+        aliasText: String(patch.aliasText || ''),
         lastSeenFloor: 0, genderHint: '', hairHint: '', eyeHint: '', rev: 0, ...fields, lockedSlots,
         faceWeight: CastingMatch.clampWeight(patch.faceWeight, 0),
         cancelledUc: strList(patch.cancelledUc),
@@ -99,6 +100,10 @@
         floorSnapshots: WardrobeSnapshots.normalizeFloorSnapshots(raw.floorSnapshots),
         blockedMatches: { ...raw.blockedMatches }, restoredMatches: { ...raw.restoredMatches },
         activeCandidateMap: { ...raw.activeCandidateMap }, activeCandidateRules: { ...raw.activeCandidateRules },
+        activeRequestedNames: strList(raw.activeRequestedNames),
+        updateLog: Array.isArray(raw.updateLog) ? raw.updateLog.slice(0, 40) : [],
+        lastSeenDnaTs: raw.lastSeenDnaTs && typeof raw.lastSeenDnaTs === 'object' ? { ...raw.lastSeenDnaTs } : {},
+        ledgerReadTs: Number(raw.ledgerReadTs) || 0,
         mutedGreenlightNames: { ...raw.mutedGreenlightNames },
         castingFilter: normalizeCastingFilter(raw.castingFilter),
         rejectedFaces: normalizeRejectedFaces(raw.rejectedFaces),
@@ -317,6 +322,7 @@
       return {
         chatKey, indexVersion, diyRevision, chatSessionEpoch, targetFloorId: validFl,
         candidates: { ...store.activeCandidateMap }, rules: { ...store.activeCandidateRules },
+        requestedNames: (store.activeRequestedNames || []).slice(),
         meta, roleRevisions,
       };
     }
@@ -331,7 +337,7 @@
 
     const {
       HAIR_MASK, EYE_MASK, genderMaskOf, hairMaskOf, eyeMaskOf, hairLengthOf, resolveRoleHairLength, dnaHasFanworkIp, dnaTraits, getRoleTraitHints, currentCard, collectDescriptions,
-      dnaForm, dnaNameIndex, readDnaLibrary, readChatu8DnaRecords, mentionedDnaNames, computeCoarseGarmentHash, auditionHints,
+      dnaForm, dnaNameIndex, readDnaLibrary, readChatu8DnaRecords, mentionedDnaNames, computeCoarseGarmentHash, auditionHints, diffDnaLibraryChanges,
     } = createChatu8DnaReader({ own, safeKey, unique, fnv1a32 });
     const { workAt, postsAt, traitAt, identityTags, readSkins, buildFacePlan, person } = CastingMatch;
 
@@ -714,7 +720,13 @@
       const opening = !recentFloors?.length && !scanText || recentFloors?.length === 1 && Number(recentFloors[0]?.id) === 0;
       const text = recentText(scanText || (opening && ctx?.chat?.length === 1 ? ctx.chat[0].mes : ''), recentFloors);
       const register = name => { if (validName(name) && !names.has(name)) names.set(name, name); };
-      for (const name of Object.keys(roles)) register(name);
+      for (const [name, r] of Object.entries(roles)) {
+        register(name);
+        if (r?.aliasText) for (const a of r.aliasText.split(/[,，、;/|\s]+/)) {
+          const w = a.trim();
+          if (w && [...w].length >= 2 && validName(w) && !names.has(w)) names.set(w, name);
+        }
+      }
       for (const hit of greenlightHits) {
         const name = hitName(hit, store, names);
         if (!original(roles[name]) && (isPinned(hit) || customHit(hit) || roles[name]?.identityMode === 'fanwork')) confirmed.add(name);
@@ -980,7 +992,7 @@
       return Boolean(curHash && curHash !== role.castingBoundHeadHash);
     }
 
-    function buildStandaloneOutfitRelayDirective(roleName, role, choice, planRole, dnaActiveForRole, planNegative = '', grounding = null, hasExistingBase = false, allowLegacyBaseTodo = false) {
+    function buildStandaloneOutfitRelayDirective(roleName, role, choice, planRole, dnaActiveForRole, planNegative = '', grounding = null, hasExistingBase = false, allowLegacyBaseTodo = false, dnaRec = null) {
       const { hangerKey, slot, effectiveMode, protect, genderBit } = choice;
       const st = getRoleHangerPromptAndState(role, hangerKey, slot);
       const lockedHanger = planRole?.lockedHanger || (st.hanger && (st.locked || !st.dirty) ? st.hanger : null);
@@ -989,11 +1001,16 @@
         : effectiveMode === 'erotic' ? '[🔥档1·真空擦边走光]'
         : effectiveMode === 'lingerie_peek' ? '[🎀内衣走光]' : '';
       const autoArchiveOn = cfg.wardrobeLockBaseWhenNoDna !== false;
+      const baseStr = hangerKey !== 'base' && (!formattedLocked || st.dirty)
+        ? (WardrobeSnapshots.formatThreePartOutfit(role?.hangers?.base) ||
+          [dnaRec?.['上半身服装'], dnaRec?.['下半身服装'], dnaRec?.['当前衣着/装扮']].map(s => String(s || '').trim()).filter(Boolean).join('; '))
+        : '';
+      const baseRef = baseStr ? ` 【📌原衣底档参考(须100%继承其主副色、面料及衣身标志印花/涂鸦图案/格纹刺绣与头颈配饰)：${baseStr}】` : '';
 
       if (dnaActiveForRole) {
         const dnaFlags = [protect ? '🛡️锁原装' : '', tierFlag].filter(Boolean);
         if (hangerKey !== 'base' && (!formattedLocked || st.dirty)) {
-          dnaFlags.push(WardrobeThemes.buildHangerTodoLine(roleName, hangerKey, genderBit, planNegative));
+          dnaFlags.push(WardrobeThemes.buildHangerTodoLine(roleName, hangerKey, genderBit, planNegative) + baseRef);
           return dnaFlags.join(' ');
         }
         if (planNegative) dnaFlags.push('uc:' + planNegative);
@@ -1011,9 +1028,9 @@
         const slotLbl = hangerKey === 'theme:swimsuit' && !lockedHanger?.lower && !lockedHanger?.details ? 'swimsuit' : hangerKey;
         flags.push(`[👗衣柜已锁定(${slotLbl})] ${formattedLocked}`);
       } else if (hangerKey !== 'base') {
-        if (hangerKey === 'theme:swimsuit') flags.push(`[👙待定妆泳装] ${WardrobeThemes.buildHangerTodoLine(roleName, hangerKey, genderBit)}`);
-        else if (hangerKey === 'erotic') flags.push(`[${effectiveMode === 'direct_peek' ? '💋待定妆直球走光' : '🔥待定妆暴改'}] ${WardrobeThemes.buildHangerTodoLine(roleName, 'erotic', genderBit)}`);
-        else flags.push(WardrobeThemes.buildHangerTodoLine(roleName, hangerKey, genderBit));
+        if (hangerKey === 'theme:swimsuit') flags.push(`[👙待定妆泳装] ${WardrobeThemes.buildHangerTodoLine(roleName, hangerKey, genderBit)}${baseRef}`);
+        else if (hangerKey === 'erotic') flags.push(`[${effectiveMode === 'direct_peek' ? '💋待定妆直球走光' : '🔥待定妆暴改'}] ${WardrobeThemes.buildHangerTodoLine(roleName, 'erotic', genderBit)}${baseRef}`);
+        else flags.push(WardrobeThemes.buildHangerTodoLine(roleName, hangerKey, genderBit) + baseRef);
       } else if (!needNewLook && (st.dirty || (!choice.isCanon && !hasExistingBase && autoArchiveOn && (grounding?.grounded || allowLegacyBaseTodo)))) {
         flags.push('[📌待锁首套原装] @need_wardrobe_save=base');
       }
@@ -1136,7 +1153,7 @@
           if (lookPrompt) parts.push(`【🧬外貌已锁定】${lookPrompt}`);
         }
         if (hit && !canon && !original(role)) parts.push('[🔍同名同人待验身] ' + hit.name + '（本尊回传 @canon|' + name + '|' + hit.cid + '）');
-        const outfit = buildStandaloneOutfitRelayDirective(name, role, choice, planRole, dnaRoleActive, dnaRoleActive && !canon && !formMorphed && !emittedIdentityUc ? plan.negative : '', groundingMap.get(name), hasExistingBase, allowLegacyBaseTodo);
+        const outfit = buildStandaloneOutfitRelayDirective(name, role, choice, planRole, dnaRoleActive, dnaRoleActive && !canon && !formMorphed && !emittedIdentityUc ? plan.negative : '', groundingMap.get(name), hasExistingBase, allowLegacyBaseTodo, dnaRec);
         if (outfit) parts.push(outfit);
         if (!dnaRoleActive && planRole?.propPrompt && planRole.propPrompt !== 'none') parts.push(`【🎒道具场记】${planRole.propPrompt}`);
         if (parts.length) lines.push('- ' + name + '：' + parts.join('｜'));
@@ -1168,6 +1185,7 @@
       lines.push(...auditions);
       store.activeCandidateMap = candidates;
       store.activeCandidateRules = rules;
+      store.activeRequestedNames = activeNames.slice();
       return serial(async () => {
         if (isDestroyed || epoch !== chatSessionEpoch || indexVersion !== version || revision !== diyRevision || auto !== cfg.wardrobeAutoAudition ||
             cache.has(chatKey) && cache.get(chatKey).updatedAt !== store.updatedAt) throw new Error('人物记录或图鉴已更新，请重新读取');
@@ -1196,6 +1214,51 @@
       return found.size === 1 ? [...found][0] : '';
     }
 
+    function canonicalizeReturnedRoleName(rawName, { requestedNames = [], rules = {}, store = null, dnaNames = null, stCtx = null } = {}) {
+      let s = String(rawName || '').trim().replace(/^@+/, '').replace(/^[【《「『"'\[]+|[】》」』"'\]]+$/g, '').trim();
+      let extraAlias = '';
+      if (/^(?:\{\{user\}\}|user|玩家)$/i.test(s)) {
+        const u = String(stCtx?.name1 || stCtx?.userName || '').trim();
+        if (u) s = u;
+      }
+      if (s.includes('/')) {
+        const segs = s.split('/').map(x => x.trim()).filter(Boolean);
+        s = segs[0] || s;
+        extraAlias = segs.slice(1).join('、');
+      }
+      const f = dnaForm(s);
+      let core = f.name, base = f.base;
+      const pm = core.match(/^(.+?)\s*[（(【\[]([^）)】\]]+)[）)】\]]$/);
+      if (pm && !f.form) {
+        core = pm[1].trim();
+        extraAlias = [extraAlias, pm[2].trim()].filter(Boolean).join('、');
+        base = dnaForm(core).base;
+      }
+      const req = Array.isArray(requestedNames) ? requestedNames.filter(Boolean) : [];
+      const exact = c => !c ? '' : own(rules, c) ? c : own(store?.roles, c) ? c : req.includes(c) ? c : (dnaNames?.get(c) || '');
+      const hit = exact(f.name) || exact(core) || exact(base);
+      if (hit) return { name: hit, extraAlias };
+      if ([...core].length >= 2 && req.length) {
+        const matches = req.filter(r => [...r].length >= 2 && (r.includes(core) || core.includes(r)));
+        if (matches.length === 1) return { name: matches[0], extraAlias };
+      }
+      return { name: core || f.name, extraAlias };
+    }
+
+    function pushLedger(store, entry) {
+      if (!store) return;
+      const list = Array.isArray(store.updateLog) ? store.updateLog : [];
+      const ts = entry.ts || Date.now();
+      const id = entry.id || `w:${ts}:${list.length}:${Math.random().toString(36).slice(2, 6)}`;
+      if (list.some(x => x.id === id)) return;
+      store.updateLog = [{ ...entry, id, ts, source: entry.source || 'wardrobe' }, ...list].slice(0, 40);
+    }
+
+    function diffThreePart(prevH, nextH) {
+      const pairs = [['上装', prevH?.upper || '', nextH?.upper || ''], ['下装', prevH?.lower || '', nextH?.lower || ''], ['小细节', prevH?.details || '', nextH?.details || '']];
+      return pairs.filter(([, b, a]) => b !== a).map(([field, before, after]) => ({ field, before, after }));
+    }
+
     function parseAndApplyWardrobeSave(rawText, chatKey = currentKey(), requestCandidates = null, requestRules = null, requestSnapshot = null, options = {}) {
       const lines = [];
       const answer = String(rawText || '').replace(/<(think|thinking|reasoning|director_thinking)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
@@ -1205,7 +1268,7 @@
           if (!trimmed) continue;
           const sm = trimmed.match(/^@scene\s*\|(.+)$/i);
           if (sm) { lines.push({ kind: 'scene', name: '', value: sm[1].trim() }); continue; }
-          const m = trimmed.match(/^@(canon|cast|look|save|prop)\s*\|([^|]+)\|(.+)$/i);
+          const m = trimmed.match(/^@(canon|cast|look|save|prop|alias)\s*\|([^|]+)\|(.+)$/i);
           if (m && safeKey(m[2].trim())) lines.push({ kind: m[1].toLowerCase(), name: m[2].trim(), value: m[3].trim() });
         }
       }
@@ -1222,11 +1285,13 @@
         const hits = recentHits(chatKey);
         const candidates = requestSnapshot?.candidates || requestCandidates || store.activeCandidateMap;
         const rules = requestSnapshot?.rules || requestRules || store.activeCandidateRules;
+        const requestedNames = requestSnapshot?.requestedNames || store.activeRequestedNames || [];
         const candidateMeta = requestSnapshot?.meta || candidateMetaCache.get(chatKey) || null;
         const roleRevisions = requestSnapshot?.roleRevisions || null;
         const existingNames = new Set(Object.keys(store.roles));
 
         const ctx = stAdapter.getContext();
+        const resolveName = raw => canonicalizeReturnedRoleName(raw, { requestedNames, rules, store, dnaNames: names, stCtx: ctx });
         const latestAiFloorId = Math.max(
           WardrobeSnapshots.detectLatestAiFloorId(ctx),
           Number.isInteger(store.latestSceneFloorId) ? store.latestSceneFloorId : 0,
@@ -1253,7 +1318,7 @@
         const saveKindsByRole = new Map(), propReportedRoles = new Set(), batchLookGender = new Map();
         for (const item of lines) {
           if (!item.name) continue;
-          const k = dnaForm(item.name).name, bk = dnaForm(item.name).base, rn = own(rules, k) ? k : own(store.roles, k) ? k : own(store.roles, bk) ? bk : names.get(k) ?? k;
+          const rn = resolveName(item.name).name;
           if (item.kind === 'save') {
             const hk = WardrobeThemes.normalizeHangerKey(item.value.split('|')[0]);
             if (hk) { if (!saveKindsByRole.has(rn)) saveKindsByRole.set(rn, new Set()); saveKindsByRole.get(rn).add(hk); }
@@ -1266,7 +1331,7 @@
         }
 
         const { rawMode: effGlobalMode, gender: effGlobalGender } = resolveEffectiveGlobalMode(store);
-        const events = [], needDnaUpsert = new Set(), baseOnlyRoles = new Set();
+        const events = [], needDnaUpsert = new Set(), baseOnlyRoles = new Set(), aliasSyncRoles = new Set();
         const snapEntry = store.floorSnapshots[String(targetFloorId)] || { ts: Date.now(), scene: store.latestScenePrompt || '', activeDnaForms: {}, roles: {} };
         let snapTouched = false;
 
@@ -1288,7 +1353,7 @@
             continue;
           }
 
-          const k = dnaForm(rawName).name, bk = dnaForm(rawName).base, name = own(rules, k) ? k : own(store.roles, k) ? k : own(store.roles, bk) ? bk : names.get(k) ?? k;
+          const { name, extraAlias } = resolveName(rawName);
           if (!safeKey(name)) continue;
 
           if (isHistoricalReroll) {
@@ -1309,6 +1374,13 @@
           }
 
           const role = store.roles[name] || createRole();
+          if (extraAlias) {
+            const mergedExtra = WardrobeDnaBridge.deriveSafeAliases(name, rawName, WardrobeDnaBridge.mergeAliasText(name, role.aliasText, extraAlias));
+            if (mergedExtra && mergedExtra !== (role.aliasText || '')) {
+              role.aliasText = mergedExtra;
+              aliasSyncRoles.add(name);
+            }
+          }
           const saved = roleRevisions?.[name];
           if (roleRevisions && !!saved !== existingNames.has(name)) continue;
           if ((kind === 'canon' || kind === 'cast') && saved && saved.rev !== role.rev) continue;
@@ -1350,14 +1422,35 @@
             if (cid) { captureRoleBoundFormAndHeadHash(name, role, dna?.[name]); rememberCast(cid); }
             store.roles[name] = role;
             events.push({ kind, name, cid, status });
+          } else if (kind === 'alias') {
+            const prevAlias = role.aliasText || '';
+            const nextAlias = WardrobeDnaBridge.deriveSafeAliases(name, rawName, WardrobeDnaBridge.mergeAliasText(name, prevAlias, value));
+            if (!nextAlias || nextAlias === prevAlias) continue;
+            role.aliasText = nextAlias;
+            role.rev = (role.rev || 0) + 1;
+            store.roles[name] = role;
+            aliasSyncRoles.add(name);
+            pushLedger(store, {
+              category: 'dna', floor: targetFloorId, roleName: name,
+              summary: `「${name}」新增触发别称：${nextAlias}`,
+              diffs: [{ field: '别称', before: prevAlias, after: nextAlias }],
+            });
+            events.push({ kind: 'alias', name, alias: nextAlias });
           } else if (kind === 'look') {
             if (!autoArchiveOn || WardrobeDnaBridge.getDnaRole(name, dnaApi)) continue;
             const parsedLook = WardrobeSnapshots.parseSevenPartLook(value, targetFloorId, 'auto_grounded');
             if (!parsedLook) continue;
             role.lookParts = parsedLook;
+            const autoAlias = WardrobeDnaBridge.deriveSafeAliases(name, rawName, role.aliasText);
+            if (autoAlias) role.aliasText = autoAlias;
             role.rev = (role.rev || 0) + 1;
             store.roles[name] = role;
             needDnaUpsert.add(name);
+            pushLedger(store, {
+              category: 'new_role', floor: targetFloorId, roleName: name,
+              summary: `新收录角色「${name}」（已建 7 部位外貌档${dnaApi ? '并同步至 DNA 档案库' : ''}${autoAlias ? ' · 别称：' + autoAlias : ''}）`,
+              diffs: [],
+            });
             events.push({ kind: 'look', name, lookParts: parsedLook });
           } else if (kind === 'save') {
             const m = value.match(/^([^|]+)\|(.+)$/);
@@ -1431,6 +1524,17 @@
                 snapTouched = true;
               }
             }
+            const prevSnapHanger = oldHanger ? { upper: oldHanger.upper || '', lower: oldHanger.lower || '', details: oldHanger.details || '' } : null;
+            const outfitDiffs = diffThreePart(prevSnapHanger, parsedHanger);
+            if (outfitDiffs.length) {
+              const hkLabel = hk === 'base' ? '日常原装' : WardrobeThemes.getHangerLabel(hk);
+              pushLedger(store, {
+                category: 'outfit', floor: targetFloorId, roleName: name, hangerKey: hk,
+                summary: `「${name}」${prevSnapHanger ? '更新了' : '新定做了'}【${hkLabel}】${hk === 'base' && dnaApi ? '（已同步至 DNA 服装栏）' : ''}`,
+                diffs: outfitDiffs,
+                undo: { roleName: name, hangerKey: hk, prevHanger: prevSnapHanger, syncedDna: Boolean(hk === 'base' && dnaApi) },
+              });
+            }
             events.push({ kind: 'save', name, slot: legacySlot, hangerKey: hk });
           } else if (kind === 'prop') {
             const cp = WardrobeSnapshots.cleanPropPrompt(value);
@@ -1464,6 +1568,9 @@
                 if (WardrobeDnaBridge.getDnaRole(rn, dnaApi)) WardrobeDnaBridge.syncExistingRoleBaseToDna(rn, r.hangers.base, dnaApi);
                 else if (r.lookParts) WardrobeDnaBridge.autoUpsertRoleToDna(rn, r, dnaApi);
               }
+            }
+            for (const rn of aliasSyncRoles) {
+              if (!needDnaUpsert.has(rn) && store.roles[rn]?.aliasText) WardrobeDnaBridge.syncRoleAliasesToDna(rn, store.roles[rn].aliasText, dnaApi);
             }
           }
           if (hasExplicitFloor) {
@@ -1597,6 +1704,112 @@
       });
     }
 
+    function addRoleAlias(roleName, rawAlias, chatKey = currentKey()) {
+      if (!safeKey(roleName)) return Promise.resolve({ ok: false, reason: 'invalid_name' });
+      return serial(async () => {
+        const store = await load(chatKey), role = store.roles[roleName] || createRole();
+        const prev = role.aliasText || '';
+        const merged = WardrobeDnaBridge.mergeAliasText(roleName, prev, rawAlias);
+        if (!merged) return { ok: false, reason: 'invalid_alias' };
+        role.aliasText = merged;
+        role.rev = (role.rev || 0) + 1;
+        store.roles[roleName] = role;
+        const dnaApi = chatKey === currentKey() ? WardrobeDnaBridge.getDnaApi() : null;
+        if (dnaApi) WardrobeDnaBridge.syncRoleAliasesToDna(roleName, merged, dnaApi);
+        if (merged !== prev) {
+          pushLedger(store, { category: 'dna', floor: null, roleName, summary: `「${roleName}」新增触发别称：${merged}`, diffs: [{ field: '别称', before: prev, after: merged }] });
+        }
+        await save(store);
+        if (!isDestroyed && chatKey === currentKey()) scheduleSync(80, '更新角色别称', false);
+        return { ok: true, aliasText: merged, store: createChatStore(chatKey, store) };
+      });
+    }
+
+    function renameRole(oldName, rawNewName, chatKey = currentKey()) {
+      const newName = String(rawNewName || '').trim();
+      if (!safeKey(oldName) || !validName(newName) || oldName === newName) return Promise.resolve({ ok: false, reason: 'invalid_name' });
+      return serial(async () => {
+        const store = await load(chatKey);
+        const src = store.roles[oldName];
+        if (!src) return { ok: false, reason: 'not_found' };
+        const dst = store.roles[newName];
+        let nextRole;
+        if (dst) {
+          nextRole = createRole({
+            ...dst,
+            hangers: { ...src.hangers, ...dst.hangers },
+            lockedSlots: { ...src.lockedSlots, ...dst.lockedSlots },
+            aliasText: WardrobeDnaBridge.mergeAliasText(newName, dst.aliasText, src.aliasText),
+            castingPrimaryCid: dst.castingPrimaryCid || src.castingPrimaryCid,
+            boundCanonCid: dst.boundCanonCid || src.boundCanonCid,
+            lookParts: dst.lookParts || src.lookParts,
+            rev: (dst.rev || 0) + 1,
+          });
+        } else {
+          nextRole = createRole({ ...src, aliasText: WardrobeDnaBridge.mergeAliasText(newName, src.aliasText), rev: (src.rev || 0) + 1 });
+        }
+        store.roles[newName] = nextRole;
+        delete store.roles[oldName];
+        if (store.mutedGreenlightNames?.[oldName]) { store.mutedGreenlightNames[newName] = store.mutedGreenlightNames[oldName]; delete store.mutedGreenlightNames[oldName]; }
+        if (store.rejectedFaces?.[oldName]) { store.rejectedFaces[newName] = unique([...(store.rejectedFaces[newName] || []), ...store.rejectedFaces[oldName]]); delete store.rejectedFaces[oldName]; }
+        const dnaApi = chatKey === currentKey() ? WardrobeDnaBridge.getDnaApi() : null;
+        if (dnaApi && nextRole.aliasText) WardrobeDnaBridge.syncRoleAliasesToDna(newName, nextRole.aliasText, dnaApi);
+        pushLedger(store, { category: 'dna', floor: null, roleName: newName, summary: `将角色「${oldName}」改名迁移为「${newName}」（全部衣架与借脸已保留）`, diffs: [{ field: '姓名', before: oldName, after: newName }] });
+        await save(store);
+        if (!isDestroyed && chatKey === currentKey()) scheduleSync(80, '角色改名迁移', false);
+        return { ok: true, merged: Boolean(dst), store: createChatStore(chatKey, store) };
+      });
+    }
+
+    function syncDnaLedger(chatKey = currentKey(), dnaRecords = null) {
+      return serial(async () => {
+        const store = await load(chatKey);
+        const recs = dnaRecords || (chatKey === currentKey() ? readChatu8DnaRecords() : null);
+        if (!recs) return createChatStore(chatKey, store);
+        const { entries, latestTsMap } = diffDnaLibraryChanges(recs, store.lastSeenDnaTs);
+        if (!entries.length && JSON.stringify(latestTsMap) === JSON.stringify(store.lastSeenDnaTs)) return createChatStore(chatKey, store);
+        store.lastSeenDnaTs = latestTsMap;
+        for (const e of entries) pushLedger(store, e);
+        store.updateLog.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+        await save(store);
+        return createChatStore(chatKey, store);
+      });
+    }
+
+    function markLedgerRead(chatKey = currentKey()) {
+      return serial(async () => {
+        const store = await load(chatKey);
+        const latest = Math.max(Date.now(), store.updateLog?.[0]?.ts || 0);
+        if ((store.ledgerReadTs || 0) >= latest) return createChatStore(chatKey, store);
+        store.ledgerReadTs = latest;
+        await save(store);
+        return createChatStore(chatKey, store);
+      });
+    }
+
+    function undoLedgerOutfit(logId, chatKey = currentKey()) {
+      return serial(async () => {
+        const store = await load(chatKey);
+        const item = (store.updateLog || []).find(x => x.id === logId);
+        if (!item?.undo || item.undone) return { ok: false, reason: 'not_undoable' };
+        const { roleName, hangerKey, prevHanger, syncedDna } = item.undo;
+        const role = store.roles[roleName];
+        if (!role) return { ok: false, reason: 'role_missing' };
+        if (prevHanger) role.hangers[hangerKey] = { ...prevHanger, dirty: false };
+        else delete role.hangers[hangerKey];
+        WardrobeSnapshots.syncLegacyPromptsFromHangers(role);
+        role.rev = (role.rev || 0) + 1;
+        item.undone = true;
+        if (syncedDna && hangerKey === 'base' && prevHanger && chatKey === currentKey()) {
+          const dnaApi = WardrobeDnaBridge.getDnaApi();
+          if (dnaApi) WardrobeDnaBridge.syncExistingRoleBaseToDna(roleName, prevHanger, dnaApi);
+        }
+        await save(store);
+        if (!isDestroyed && chatKey === currentKey()) scheduleSync(80, '撤回衣服修改', false);
+        return { ok: true, store: createChatStore(chatKey, store) };
+      });
+    }
+
     function onChatChanged(chatKey = currentKey()) {
       WardrobeDnaBridge.setActiveGenContext({ chatKey, targetFloorId: null });
       WardrobeDnaBridge.getDnaApi();
@@ -1640,6 +1853,7 @@
       readChatu8DnaRecords, computeCoarseGarmentHash, computeRoleStoryGarmentHash,
       buildFacePlan, readSkins, faceFor, actorCid, currentCard, hairMaskOf, dnaNameIndex, outfitChoice, recommendFaces, validName,
       resolveFloorContinuityPlan, isRoleFormAppearanceChanged, importLocalRolesToDna,
+      canonicalizeReturnedRoleName, addRoleAlias, renameRole, syncDnaLedger, markLedgerRead, undoLedgerOutfit,
       getCurrentHits: () => hitHistory.get(currentKey())?.hits || [],
       detectPresentAndNewRoles, buildWardrobeRelayPayloadAsync, parseAndApplyWardrobeSave,
     };

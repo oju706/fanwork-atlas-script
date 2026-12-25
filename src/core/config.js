@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.11.0';
+  const SCRIPT_VERSION = '6.11.1';
   const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
   const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
   const topWin = (() => {

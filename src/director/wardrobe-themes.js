@@ -190,7 +190,7 @@
     function selectThemeRecipeByGender(hangerKey, genderBit = 0) {
       const k = normalizeHangerKey(hangerKey);
       const g = genderBit === 1 ? 1 : (genderBit === 2 ? 2 : 0);
-      const suffix = '；继承原衣色并100%保留招牌配饰';
+      const suffix = '；继承原衣主副色、面料与衣身标志图案/涂鸦印花/刺绣纹样（用 1.1::... print/motif:: 顺移保留在显眼衣面，禁洗成纯色素布）并100%保留头颈耳腕招牌配饰';
       if (Object.prototype.hasOwnProperty.call(THEME_RECIPES, k)) {
         const rec = THEME_RECIPES[k];
         if (g === 1) return rec.female + suffix;

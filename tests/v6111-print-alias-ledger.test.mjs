@@ -1,0 +1,197 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { mounted } from './helpers/v690-director.mjs';
+
+test('v6111-1. #19 跨楼层补喂原衣底档参考与衣身印花涂鸦 1.1:: 焊死顺移', async t => {
+  const { atlas } = await mounted(t, 24);
+  const W = atlas.WardrobeCasting, D = atlas.DirectorDualCore, T = atlas.WardrobeThemes;
+  const key = atlas.Chatu8SnsStore.getCurrentChatKey();
+
+  // 第 1 楼：正常穿锁入带白色粉笔眼睛图案的原衣 base
+  const save1 = '<wardrobe_save>\n@save|苏清寒|base|black oversized shirt with 1.1::white chalk-drawn eye graphic print:: on front; pleated dark skirt, black stockings; 1.1::white chalk-drawn eye graphic print:: on shirt front, silver hairpin\n</wardrobe_save>';
+  const res1 = await W.parseAndApplyWardrobeSave(save1, key, null, null, null, { floorId: 1 });
+  assert.equal(res1.applied, true);
+
+  // 第 3 楼：正文不提衣服细节，切到 🎀 内衣走光 / 🔥 真空擦边 / 🐰 兔女郎，验证待定妆自动附带【📌原衣底档参考】
+  for (const [mode, globalHanger] of [['内衣走光', 'lingerie_peek'], ['色气暴改', 'erotic'], ['', 'theme:bunny']]) {
+    const st = await W.loadChatStore(key);
+    st.globalHangerMode = globalHanger;
+    await W.saveChatStore(st);
+    const relay = await W.buildWardrobeRelayPayloadAsync({
+      chatKey: key,
+      scanText: '苏清寒轻轻推开木门，微微抬头望向窗外。',
+      recentFloors: [{ id: 3, mes: '苏清寒轻轻推开木门，微微抬头望向窗外。' }],
+      globalWardrobeMode: mode,
+      globalWardrobeGender: '男女全员',
+      targetFloorId: 3,
+    });
+    assert.ok(relay.entryText.includes('【📌原衣底档参考'), `${globalHanger} 应附带原衣底档参考`);
+    assert.ok(relay.entryText.includes('white chalk-drawn eye graphic print'), `${globalHanger} 底档应保留白色粉笔眼睛印花`);
+  }
+
+  // 全局专规与主题配方均包含 1.1:: 印花保活顺移与禁洗纯色素布条款
+  for (const m of ['内衣走光', '色气暴改', '直球走光', '泳装']) {
+    const vars = D.buildWardrobeGlobalVars(m, '仅女角', 7);
+    assert.ok(vars['服装演出全局专规'].includes('1.1::'), `${m} 全局专规应要求 1.1:: 焊死印花`);
+    assert.ok(vars['服装演出全局专规'].includes('严禁洗成纯色素布'), `${m} 全局专规应禁止洗成纯色素布`);
+  }
+  const recipe = T.selectThemeRecipeByGender('theme:bunny', 1);
+  assert.ok(recipe.includes('1.1::') && recipe.includes('禁洗成纯色素布'), '主题配方应包含印花顺移保活条款');
+});
+
+test('v6111-2. #20 回传防歪归并、@alias 与自动别称同步 DNA + 触发状态灯与一键改名迁移', async t => {
+  const { atlas, doc } = await mounted(t, 24);
+  const W = atlas.WardrobeCasting, B = atlas.WardrobeDnaBridge;
+  const key = atlas.Chatu8SnsStore.getCurrentChatKey();
+
+  // Mock window.Chatu8DNA v4.2.10 接口
+  const dnaStore = new Map();
+  globalThis.window.Chatu8DNA = {
+    apiVersion: 1,
+    isSendEnabled: () => true,
+    registerBeforeSend: () => {},
+    unregisterBeforeSend: () => {},
+    listRoles: () => [...dnaStore.values()],
+    getRole: name => dnaStore.get(name) || null,
+    patchRoleParts: (baseName, patch, opts = {}) => {
+      const cur = dnaStore.get(baseName) || (opts.createIfAbsent ? { baseName, formName: '', fields: { 姓名: baseName }, parts: { head: {}, body: {}, outfit: {} } } : null);
+      if (!cur) return { ok: false };
+      if (patch.alias !== undefined) cur.fields['别称'] = patch.alias;
+      if (patch.outfit?.upper !== undefined) cur.fields['上半身服装'] = patch.outfit.upper;
+      if (patch.outfit?.lower !== undefined) cur.fields['下半身服装'] = patch.outfit.lower;
+      dnaStore.set(baseName, cur);
+      return { ok: true };
+    },
+  };
+
+  t.after(() => { delete globalThis.window.Chatu8DNA; });
+
+  // 先下发苏清寒，模拟 AI 违规回传【苏清寒（师尊）】→ 必须归并回苏清寒，绝不新建幽灵角色
+  const st0 = await W.loadChatStore(key);
+  st0.activeRequestedNames = ['苏清寒'];
+  st0.roles['苏清寒'] = W.createRole();
+  await W.saveChatStore(st0);
+  const snap = W.captureCandidateSnapshot(key, 5);
+  assert.deepEqual(snap.requestedNames, ['苏清寒']);
+
+  await W.parseAndApplyWardrobeSave(
+    '<wardrobe_save>\n@save|【苏清寒（师尊）】|base|white hanfu robe; pleated skirt; jade hairpin\n</wardrobe_save>',
+    key, null, null, snap, { floorId: 5 }
+  );
+  const st1 = await W.loadChatStore(key);
+  assert.ok(st1.roles['苏清寒']?.hangers?.base?.upper.includes('white hanfu robe'), '应归并回苏清寒');
+  assert.equal(st1.roles['苏清寒（师尊）'], undefined, '不得新建带括号幽灵角色');
+  assert.equal(st1.roles['【苏清寒（师尊）】'], undefined, '不得新建带书名号幽灵角色');
+
+  // 中圆点译名 + @alias 自动建档并同步写入 DNA 别称栏
+  await W.parseAndApplyWardrobeSave([
+    '<wardrobe_save>',
+    '@look|阿尔托莉雅·潘德拉贡|blonde hair; bun with ahoge; green eyes; none; none; 1girl, slender; fair legs',
+    '@save|阿尔托莉雅·潘德拉贡|base|blue dress with armor; boots; blue ribbon',
+    '@look|林晚|black hair; ponytail; brown eyes; none; none; 1girl, petite; slender legs',
+    '@alias|林晚|小晚、少女、老板',
+    '@save|林晚|base|cream sweater; denim skirt; scarf',
+    '</wardrobe_save>',
+  ].join('\n'), key, null, null, null, { floorId: 6 });
+
+  assert.equal(dnaStore.get('阿尔托莉雅·潘德拉贡')?.fields?.['别称'], '阿尔托莉雅', '中圆点译名应自动拆首节填入 DNA 别称');
+  assert.equal(dnaStore.get('林晚')?.fields?.['别称'], '小晚', '@alias 应写入小晚并过滤泛称少女/老板');
+
+  // 下一楼正文只写「小晚」也能 100% 触发林晚
+  const st2 = await W.loadChatStore(key);
+  const det = W.detectPresentAndNewRoles(st2, '小晚推门进来坐到窗边。', [{ id: 7, mes: '小晚推门进来坐到窗边。' }], [], null);
+  assert.ok(det.presentNames.includes('林晚'), '仅出现别称「小晚」应触发林晚');
+
+  // 一键改名迁移：把录歪角色的所有衣架完整迁到新名
+  const st3 = await W.loadChatStore(key);
+  st3.roles['苏清寒主任'] = W.createRole({ hangers: { base: { upper: 'white shirt', lower: 'black skirt', details: 'pin' } }, aliasText: '清寒' });
+  await W.saveChatStore(st3);
+  const ren = await W.renameRole('苏清寒主任', '苏清寒', key);
+  assert.equal(ren.ok, true);
+  assert.equal(ren.store.roles['苏清寒主任'], undefined);
+  assert.ok(ren.store.roles['苏清寒'].aliasText.includes('清寒'), '合并改名后别称应保留');
+
+  // UI 触发状态灯 + 一键把「清寒」加为触发别称
+  const st4 = await W.loadChatStore(key);
+  st4.roles['白明月'] = W.createRole();
+  await W.saveChatStore(st4);
+  await atlas.WardrobeUI.openCrewDrawer({ chatKey: key, scanText: '走廊里空无一人。', recentFloors: [{ id: 8, mes: '走廊里空无一人。' }] });
+  const crewDlg = doc.getElementById('fg_wardrobe_crew_dlg');
+  assert.ok(crewDlg.innerHTML.includes('本楼未提及该名字') || crewDlg.innerHTML.includes('未出场与历史档案'), '衣柜应正常渲染');
+  assert.equal(B.deriveSafeAliases('阿尔托莉雅·潘德拉贡'), '阿尔托莉雅');
+});
+
+test('v6111-3. #21 零 Toast 静默变动账本、DNA _hist 差异对账与一键撤回衣服修改', async t => {
+  const { atlas, doc } = await mounted(t, 24);
+  const W = atlas.WardrobeCasting;
+  const key = atlas.Chatu8SnsStore.getCurrentChatKey();
+
+  let toastCount = 0;
+  const prevToastr = globalThis.window.toastr;
+  globalThis.window.toastr = {
+    info: () => { toastCount++; },
+    success: () => { toastCount++; },
+    warning: () => { toastCount++; },
+    error: () => { toastCount++; },
+  };
+  t.after(() => { globalThis.window.toastr = prevToastr; });
+
+  // 第 10 楼存首套衣服，第 11 楼改衣服，断言全程 0 Toast
+  await W.parseAndApplyWardrobeSave('<wardrobe_save>\n@save|林晚|base|white shirt; blue skirt; ribbon\n</wardrobe_save>', key, null, null, null, { floorId: 10 });
+  await W.parseAndApplyWardrobeSave('<wardrobe_save>\n@save|林晚|base|red hoodie; black jeans; silver chain\n</wardrobe_save>', key, null, null, null, { floorId: 11 });
+  assert.equal(toastCount, 0, '后台 <wardrobe_save> 落盘严禁弹 Toast 气泡');
+
+  const st1 = await W.loadChatStore(key);
+  const outfitLog = st1.updateLog.find(x => x.category === 'outfit' && x.roleName === '林晚' && x.floor === 11);
+  assert.ok(outfitLog, '应记录第 11 楼衣服变动');
+  assert.ok(outfitLog.diffs.some(d => d.field === '上装' && d.before === 'white shirt' && d.after === 'red hoodie'), '应记录前后差异');
+
+  // DNA 档案库自身 _hist 差异对账
+  const dnaRecs = {
+    '苏清寒': {
+      姓名: '苏清寒',
+      _updated: Date.now() + 1000,
+      _floor: 12,
+      上半身服装: 'silk coat',
+      头部DNA: 'long ponytail',
+      _hist: [{ 上半身服装: 'cotton shirt', 头部DNA: 'short bob' }],
+    },
+  };
+  const synced = await W.syncDnaLedger(key, dnaRecs);
+  const dnaLog = synced.updateLog.find(x => x.source === 'dna' && x.roleName === '苏清寒');
+  assert.ok(dnaLog, '应自动识别 DNA _hist 字段变动');
+  assert.ok(dnaLog.summary.includes('上半身服装') && dnaLog.summary.includes('头部DNA'));
+  assert.equal(toastCount, 0, 'DNA 变动对账也不得弹 Toast 气泡');
+
+  // 打开衣柜核验顶部固定变动账本入口
+  await atlas.WardrobeUI.openCrewDrawer({ chatKey: key, scanText: '林晚微笑着坐下。', recentFloors: [{ id: 12, mes: '林晚微笑着坐下。' }] });
+  const crewDlg = doc.getElementById('fg_wardrobe_crew_dlg');
+  assert.ok(crewDlg.innerHTML.includes('档案与衣柜变动记录'), '衣柜顶部应显示变动记录栏');
+  assert.ok(crewDlg.innerHTML.includes('未读'), '未展开前应显示静态未读角标');
+  assert.equal(toastCount, 0, '打开衣柜对账全程零 Toast 弹窗');
+
+  // 一键撤回第 11 楼衣服修改 → 还原为第 10 楼 white shirt
+  const undone = await W.undoLedgerOutfit(outfitLog.id, key);
+  assert.equal(undone.ok, true);
+  assert.equal(undone.store.roles['林晚'].hangers.base.upper, 'white shirt');
+  assert.equal(undone.store.updateLog.find(x => x.id === outfitLog.id).undone, true);
+});
+
+test('v6111-4. 真实 pri双核全体验24.json 预设完整校验（gen=24）', async t => {
+  const realPath = 'C:/Users/18825/.gemini/antigravity/brain/b021d0e7-5504-48a1-999b-fb2b8180a6bb/.user_uploaded/media_1798174739015_6f107136.json';
+  if (!fs.existsSync(realPath)) return t.skip('未找到本地 pri双核全体验24.json 附件');
+  const raw = JSON.parse(fs.readFileSync(realPath, 'utf8'));
+  const container = raw['pri双核全体验24'] || raw;
+  const entries = container.entries || Object.values(raw).find(v => v?.entries?.length > 50)?.entries;
+  assert.ok(Array.isArray(entries) && entries.length === 113, 'pri双核全体验24 应含 113 条目');
+  const { atlas } = await mounted(t, 24);
+  const D = atlas.DirectorDualCore, P = atlas.DirectorProfiles;
+  const res = D.inspect(entries, null);
+  assert.equal(res.error, undefined, 'inspect pri双核全体验24 不得报错: ' + res.error);
+  assert.equal(res.state.gen, 24, '应精准识别 gen = 24');
+  assert.equal(res.state.activeEntries, 46);
+  assert.equal(res.state.repairs, 0);
+  const prof = P.validate({ schemaVersion: 1, name: '双核24测试', adapter: 'dual-core', sourceGen: 24, payload: { mode: '单格_轮换', count: 7, wardrobeMode: '内衣走光' } });
+  assert.equal(prof.sourceGen, 24);
+});

@@ -9,9 +9,14 @@
 
     const APPEARANCE_EVIDENCE_RE = /(?:[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩亚麻乌墨银白粉红橘](?:色|系)?(?:的)?(?:长|短|中长|及腰|齐肩|披肩|卷|直|盘|碎|双马尾|马尾|丸子头|麻花辫|辫|刘海)?[发髮]|黑长直|(?:蓝|红|紫|金|绿|黑|棕|琥珀|灰|银|粉|异色|双色|竖|猫|狐|圆|丹凤|桃花)(?:色)?(?:瞳|眸|眼)|(?:少女|少年|女子|男子|女人|男人|女孩|男孩|青年|妇人|老者|大叔|萝莉|御姐|高挑|娇小|纤细|修长|丰满|魁梧|消瘦|白皙|小麦色|古铜色|冷白皮)|(?:身穿|穿着|披着|换上|一袭|一身|戴着|系着|套着|西装|衬衫|连衣裙|长裙|短裙|校服|制服|长袍|风衣|外套|夹克|卫衣|毛衣|旗袍|和服|铠甲|盔甲|长裤|短裤|牛仔裤|丝袜|长靴|高跟鞋|眼镜|发卡|发带|耳环|项链|领带)|\b(?:hair|eyes|tall|petite|slender|curvy|shirt|dress|skirt|jacket|coat|uniform|glasses)\b)/i;
 
+    const FORM_TAIL_RE = /^(?:日常|默认|普通|常服|白天|夜间|夜晚|战斗|觉醒|幼年|成年|人形|兽形|本体|原初|变身|黑化|睡衣|泳装)$|形态$/;
     const splitRoleForm = n => {
       const s = String(n || '').replace(/\[(当前|非当前|永久封印)\]$/g, '').trim(), i = s.indexOf('·');
-      return i > 0 ? { base: s.slice(0, i).trim(), form: s.slice(i + 1).trim() } : { base: s, form: '' };
+      if (i > 0) {
+        const tail = s.slice(i + 1).trim();
+        if (FORM_TAIL_RE.test(tail)) return { base: s.slice(0, i).trim(), form: tail.replace(/形态$/, '') };
+      }
+      return { base: s, form: '' };
     };
 
     function getDnaApi() {
@@ -172,16 +177,53 @@
       registeredApi = null;
     }
 
+    const GENERIC_ALIAS_RE = /^(?:少女|少年|女人|男人|女生|男生|女孩|男孩|女子|男子|老板|妈妈|母亲|爸爸|父亲|主人|老师|医生|护士|学生|女仆|管家|小姐|少爷|师尊|师父|师兄|师姐|师弟|师妹|前辈|后辈|大人|殿下|陛下|公主|王子|骑士|勇者|魔王|玩家|主角|路人|服务员|店员|经理|主任|部长|局长|校长|班长|同学|朋友|闺蜜|女友|男友|妻子|丈夫|老公|老婆|姐姐|妹妹|哥哥|弟弟|阿姨|大叔|老头|老婆婆|大妈|她|他|它|我|你|您)$/;
+
+    function mergeAliasText(baseName, ...parts) {
+      const seen = new Set(), out = [], b = String(baseName || '').trim();
+      for (const p of parts) {
+        for (const raw of String(p || '').split(/[,，、;/|\s]+/)) {
+          const w = cleanSlotVal(raw).replace(/^[【《「『（(\[]+|[】》」』）)\]]+$/g, '').trim();
+          if (!w || [...w].length < 2 || w === b || GENERIC_ALIAS_RE.test(w) || seen.has(w)) continue;
+          seen.add(w);
+          out.push(w);
+        }
+      }
+      return out.join('、');
+    }
+
+    function deriveSafeAliases(baseName, rawName = '', existingAliasText = '', excerpt = '') {
+      const b = splitRoleForm(baseName).base || String(baseName || '').trim();
+      const extra = [];
+      if (b.includes('·')) {
+        const first = b.split('·')[0].trim();
+        if ([...first].length >= 2 && !GENERIC_ALIAS_RE.test(first)) extra.push(first);
+      }
+      const rn = String(rawName || '').trim();
+      const paren = rn.match(/[（(【\[]([^）)】\]]+)[）)】\]]/);
+      if (paren && !FORM_TAIL_RE.test(paren[1].trim())) extra.push(paren[1].trim());
+      if (rn.includes('/')) extra.push(...rn.split('/').slice(1));
+      if (/^[\u4e00-\u9fa5]{3,4}$/.test(b) && excerpt) {
+        const given = b.slice(-2);
+        if (excerpt.includes(given) && !GENERIC_ALIAS_RE.test(given)) extra.push(given);
+      }
+      return mergeAliasText(b, existingAliasText, ...extra);
+    }
+
     function autoUpsertRoleToDna(roleName, role, api = getDnaApi()) {
       if (cfg.wardrobeLockBaseWhenNoDna === false) return { ok: false, reason: 'auto_archive_disabled' };
       if (!api?.patchRoleParts || !role?.lookParts) return { ok: false, reason: 'no_api_or_look' };
       const lp = role.lookParts, b = role.hangers?.base || {}, { base } = splitRoleForm(roleName);
+      const target = base || roleName;
+      const prevAlias = api.getRole?.(target)?.fields?.['别称'] || '';
+      const mergedAlias = deriveSafeAliases(target, roleName, mergeAliasText(target, prevAlias, role.aliasText));
+      if (mergedAlias) role.aliasText = mergedAlias;
       try {
-        return api.patchRoleParts(base || roleName, {
+        return api.patchRoleParts(target, {
           fanwork: role.identityMode === 'fanwork' && role.canonTag ? role.canonTag : '无',
           species: inferSpeciesFromLook(lp),
           genderAge: inferChineseGenderAge(lp.upperBody, role.genderHint),
-          ...(role.aliasText ? { alias: cleanSlotVal(role.aliasText) } : {}),
+          ...(mergedAlias ? { alias: mergedAlias } : {}),
           head: {
             hairColor: cleanSlotVal(lp.hairColor),
             slots: { '主发型': cleanSlotVal(lp.hairStyle) },
@@ -195,6 +237,18 @@
           ...(role.lastPropPrompt && role.lastPropPrompt !== 'none' ? { roleProps: role.lastPropPrompt } : {}),
         }, { createIfAbsent: true });
       } catch (err) { return { ok: false, reason: String(err?.message || err) }; }
+    }
+
+    function syncRoleAliasesToDna(roleName, aliasText, api = getDnaApi()) {
+      if (cfg.wardrobeLockBaseWhenNoDna === false || !api?.patchRoleParts) return { ok: false };
+      const hit = getDnaRole(roleName, api);
+      if (!hit) return { ok: false, reason: 'not_found' };
+      const base = hit.baseName || splitRoleForm(roleName).base || roleName;
+      const oldAlias = hit.fields?.['别称'] || '';
+      const merged = mergeAliasText(base, oldAlias, aliasText);
+      if (!merged || merged === mergeAliasText(base, oldAlias)) return { ok: true, unchanged: true, alias: merged };
+      try { return api.patchRoleParts(base, { alias: merged }, { formName: hit.formName || '', createIfAbsent: false }); }
+      catch (err) { return { ok: false, reason: String(err?.message || err) }; }
     }
 
     function patchExistingDna(roleName, patch, api = getDnaApi()) {
@@ -294,6 +348,7 @@
       setActiveGenContext, getActiveGenContext, setContinuityPlanResolver,
       computeHeadAppearanceHash, inferSpeciesFromLook, inferChineseGenderAge,
       autoUpsertRoleToDna, syncExistingRoleBaseToDna, syncRolePropToDna, syncCanonFanworkToDna, syncSceneToDna,
+      mergeAliasText, deriveSafeAliases, syncRoleAliasesToDna,
       collectBoundLoreExcerpt, inspectNewRoleGrounding,
     };
   })();

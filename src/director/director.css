@@ -439,6 +439,21 @@
 #__MODAL_ID__ .fg-wd-slot-parts {display:flex;flex-direction:column;gap:3px;font-size:12px;line-height:1.45}
 #__MODAL_ID__ .fg-wd-slot-parts>div {display:flex;gap:6px;align-items:flex-start}
 #__MODAL_ID__ .fg-wd-slot-parts b {flex:none;color:var(--fg-pin-tx);font-weight:600}
+#__MODAL_ID__ .fg-wd-card-hd-acts {display:flex;align-items:center;gap:5px;flex:none}
+#__MODAL_ID__ .fg-wd-trig-line {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;border-radius:8px;font-size:11.5px;line-height:1.4;background:var(--fg-card-soft);border:1px solid var(--fg-border)}
+#__MODAL_ID__ .fg-wd-trig-line.is-warn {background:var(--fg-warn-bg);color:var(--fg-warn-tx)}
+#__MODAL_ID__ .fg-wd-trig-line button {min-height:24px!important;padding:2px 7px!important;font-size:11px!important}
+#__MODAL_ID__ .fg-wd-log-pill {min-height:22px!important;padding:1px 7px!important;font-size:11px!important;border-radius:99px!important;background:var(--fg-pin-bg)!important;color:var(--fg-pin-tx)!important;font-weight:500}
+#__MODAL_ID__ .fg-wd-ledger-bar {display:flex;flex-direction:column;gap:8px;padding:8px 11px;border-radius:12px;background:var(--fg-card);border:1px solid var(--fg-border);font-size:12.5px}
+#__MODAL_ID__ .fg-wd-ledger-hd {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+#__MODAL_ID__ .fg-wd-unread-dot {display:inline-block;margin-left:5px;padding:1px 6px;border-radius:99px;background:var(--fg-pin-bg);color:var(--fg-pin-tx);font-size:11px;font-weight:600}
+#__MODAL_ID__ .fg-wd-ledger-body {display:flex;flex-direction:column;gap:7px;padding-top:6px;border-top:1px solid var(--fg-border)}
+#__MODAL_ID__ .fg-wd-ledger-item {display:flex;flex-direction:column;gap:5px;padding:6px 8px;border-radius:8px;background:var(--fg-card-soft);border:1px solid var(--fg-border)}
+#__MODAL_ID__ .fg-wd-ledger-row {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:12px}
+#__MODAL_ID__ .fg-wd-ledger-diffs {display:flex;flex-direction:column;gap:4px;font-size:11.5px;padding-top:4px;border-top:1px dashed var(--fg-border)}
+#__MODAL_ID__ .fg-wd-ledger-diffs>div {display:flex;flex-wrap:wrap;gap:5px;align-items:baseline}
+#__MODAL_ID__ .fg-wd-diff-old {color:var(--fg-muted);text-decoration:line-through;word-break:break-word}
+#__MODAL_ID__ .fg-wd-diff-new {color:var(--fg-text);font-weight:600;word-break:break-word}
 @media(max-width:520px) {
   #__MODAL_ID__ .fg-dir-flow {gap:8px}
   #__MODAL_ID__ .fg-dir-chips-bar {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:2px}

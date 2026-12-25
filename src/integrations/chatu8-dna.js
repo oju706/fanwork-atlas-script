@@ -387,8 +387,40 @@
       return result;
     }
 
+    const DNA_DIFF_FIELDS = ['别称', '同人标签', '物种', '性别/年龄', '头部DNA', '上半身DNA', '下半身DNA', '上半身服装', '下半身服装', '当前衣着/装扮'];
+    const DNA_OUTFIT_SET = new Set(['上半身服装', '下半身服装', '当前衣着/装扮']);
+    function diffDnaLibraryChanges(records, lastSeenTs = {}) {
+      const entries = [], latestTsMap = { ...(lastSeenTs || {}) };
+      const strVal = v => v == null ? '' : typeof v === 'string' ? v.trim() : JSON.stringify(v);
+      for (const [name, rec] of Object.entries(records || {})) {
+        const ts = Number(rec?._updated) || 0;
+        if (!ts || ts <= (Number(lastSeenTs?.[name]) || 0)) continue;
+        latestTsMap[name] = ts;
+        const floor = Number.isInteger(rec._floor) ? rec._floor : null;
+        const prev = Array.isArray(rec._hist) && rec._hist.length ? rec._hist[0] : null;
+        if (!prev) {
+          entries.push({ id: `dna:${name}:${ts}`, source: 'dna', category: 'new_role', ts, floor, roleName: name, summary: `DNA 档案库新建了角色「${name}」`, diffs: [] });
+          continue;
+        }
+        const diffs = [];
+        for (const f of DNA_DIFF_FIELDS) {
+          const b = strVal(prev[f]), a = strVal(rec[f]);
+          if (b !== a) diffs.push({ field: f, before: b, after: a });
+        }
+        if (!diffs.length) continue;
+        const allOutfit = diffs.every(d => DNA_OUTFIT_SET.has(d.field));
+        entries.push({
+          id: `dna:${name}:${ts}`, source: 'dna', category: allOutfit ? 'outfit' : 'dna', ts, floor, roleName: name,
+          summary: `DNA 档案库更新了「${name}」：修改了${diffs.map(d => '【' + d.field + '】').join('')}`,
+          diffs,
+        });
+      }
+      return { entries, latestTsMap };
+    }
+
     return {
       HAIR_MASK, EYE_MASK, genderMaskOf, hairMaskOf, eyeMaskOf, hairLengthOf, resolveRoleHairLength, dnaHasFanworkIp, dnaTraits, getRoleTraitHints,
       dnaForm, dnaNameIndex, readDnaLibrary, readChatu8DnaRecords, mentionedDnaNames, computeCoarseGarmentHash, auditionHints, currentCard, collectDescriptions,
+      diffDnaLibraryChanges,
     };
   }
