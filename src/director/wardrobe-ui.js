@@ -9,7 +9,7 @@
     const postPresets = [[0, 0, '不限'], [150, 2500, '黄金 150~2500'], [20, 250, '冷门 20~250'], [250, 0, '热门 ≥250']];
     const plainIdentities = [['native', '📝 按小说描写画'], ['borrow', '🎭 借动漫角色脸'], ['fanwork', '🌟 原作本人']];
     const chatKey = () => Chatu8SnsStore.getCurrentChatKey();
-    const crewExpanded = new Set(), themeDrawerOpen = new Set(), faceTuningOpen = new Set(), candWordsOpen = new Set(), ledgerDiffOpen = new Set(), plans = new Map();
+    const crewExpanded = new Set(), themeDrawerOpen = new Set(), faceTuningOpen = new Set(), sendPreviewOpen = new Set(), candWordsOpen = new Set(), ledgerDiffOpen = new Set(), plans = new Map();
     const thumbCache = new Map(), thumbPending = new Set(), thumbQueue = [];
     let thumbInflight = 0;
     let crewDlg, pickerDlg, crewStore, scene, library, pickerFocus, crewFocus, editingSlot, editName;
@@ -336,24 +336,67 @@
         <div class="fg-wd-muted">固定底线：原创角色上下半身身段、虎牙/泪痣等面部印记与当前衣架配饰 100% 保留。</div></div>`;
     }
 
-    function preview(plan, name, id, picker = false) {
-      plans.set(id, plan);
-      const words = (f, l) => `<div class="fg-wd-words"><b>${l}</b><code>${esc(plan[f] || (f === 'positive' ? '按正文描写画脸' : '无'))}</code>${plan[f] ? (picker ? pickButton('copy', '复制' + l, id, f) : button('copy', '复制' + l, name, f)) : ''}</div>`;
-      const fields = { genderMask: '性别', hairMask: '发色', eyeMask: '瞳色', hairLength: '发长', hairStyle: '发型', ears: '兽耳', glasses: '眼镜', accentHairMask: '挑染' };
-      const why = Object.entries(plan.source.fields).filter(([k]) => fields[k]).map(([k, s]) => fields[k] + '来自' + s);
+    function translatePromptBrief(text) {
+      const s = String(text || '').trim();
+      if (!s || !/[a-zA-Z]{2,}/.test(s)) return '';
+      const clean = s.replace(/【[^】]*】|（[^）]*）/g, '').replace(/(?:上装|下装|细节):/g, ',');
+      const out = [], seen = new Set();
+      for (const raw of clean.split(/[,;；/\n]+/)) {
+        const tok = raw.trim().replace(/^\d+(?:\.\d+)?::|::$/g, '').trim();
+        if (!tok || !/[a-zA-Z]{2,}/.test(tok)) continue;
+        let zh = '';
+        if (typeof CastingMatch !== 'undefined' && CastingMatch.translateAtom) zh = CastingMatch.translateAtom(tok);
+        else if (typeof tagZhLookup === 'function') {
+          const hit = tagZhLookup(tok) || tagZhLookup(tok.replace(/ /g, '_'));
+          zh = typeof hit === 'string' ? hit : (hit?.zh || hit?.cn || hit?.t || '');
+        }
+        if (zh && zh !== tok && !seen.has(zh)) {
+          seen.add(zh);
+          out.push(zh);
+          if (out.length >= 10) break;
+        }
+      }
+      return out.join('、');
+    }
+
+    function preview(plan, name, id, picker = false, ctxInfo = null) {
+      if (picker) {
+        plans.set(id, plan);
+        const words = (f, l) => `<div class="fg-wd-words"><b>${l}</b><code>${esc(plan[f] || (f === 'positive' ? '按正文描写画脸' : '无'))}</code>${plan[f] ? pickButton('copy', '复制' + l, id, f) : ''}</div>`;
+        return `<div class="fg-wd-preview"><strong>本次角色画图词</strong>${words('positive', '正面词')}${words('negative', '排除词')}</div>`;
+      }
+      const sp = WardrobeDnaBridge.buildEffectiveSendPreview({
+        roleName: name, role: ctxInfo?.role || roleOf(name),
+        dnaApiRole: WardrobeDnaBridge.getDnaRole(name), dnaRec: library?.records?.[name] || null,
+        plan, choice: ctxInfo?.choice || {}, actorLabel: ctxInfo?.actorLabel || '', hints: ctxInfo?.hints || null,
+      });
+      plans.set(id, { ...plan, full: sp.copyText });
       const cancelled = Array.isArray(plan.cancelledRemoved) ? plan.cancelledRemoved : [];
-      const ucChips = !picker && (plan.removed.length || cancelled.length) ? `<div class="fg-wd-uc-bar"><span class="fg-wd-muted">排除项（点击可单项取消或恢复）：</span>${
-        plan.removed.map(t => `<button type="button" class="fg-wd-uc-chip" data-wd-act="cancel-uc" data-wd-role="${esc(name)}" data-wd-val="${esc(t)}" title="点击取消此项排除">${esc(t)} ×</button>`).join('')
+      const ucHtml = (plan.removed.length || cancelled.length) ? `<div class="fg-wd-uc-bar"><span class="fg-wd-muted">🚫 排除项（点 × 取消）：</span>${
+        plan.removed.map(t => `<button type="button" class="fg-wd-uc-chip" data-wd-act="cancel-uc" data-wd-role="${esc(name)}" data-wd-val="${esc(t)}">${esc(t)} ×</button>`).join('')
       }${
-        cancelled.map(t => `<button type="button" class="fg-wd-uc-chip is-restorable" data-wd-act="restore-uc" data-wd-role="${esc(name)}" data-wd-val="${esc(t)}" title="点击重新启用此项排除">+ 恢复 ${esc(t)}</button>`).join('')
-      }${cancelled.length > 1 ? button('reset-uc', '恢复全部排除', name) : ''}</div>` : '';
-      return `<div class="fg-wd-preview"><strong>本次角色画图词</strong>${words('positive', '正面词')}${words('negative', '排除词')}${ucChips}
-        <details><summary>为什么这样配</summary>${esc([...plan.reasons, ...why].join('；'))}<br>保留：${esc(plan.kept.join(', ') || '无额外要求')}<br>去除：${esc(plan.removed.join(', ') || '无')}${cancelled.length ? '<br>已手动取消排除：' + esc(cancelled.join(', ')) : ''}<br>差异：${esc(plan.differences.join('、') || '未发现明确冲突')}</details></div>`;
+        cancelled.map(t => `<button type="button" class="fg-wd-uc-chip is-restorable" data-wd-act="restore-uc" data-wd-role="${esc(name)}" data-wd-val="${esc(t)}">+ 恢复 ${esc(t)}</button>`).join('')
+      }${cancelled.length > 1 ? button('reset-uc', '恢复全部', name) : ''}</div>` : '';
+      const rowsHtml = sp.rows.map(r => {
+        const zhBefore = r.state === 'replaced' ? translatePromptBrief(r.before) : '';
+        const zhAfter = translatePromptBrief(r.after);
+        return `<div class="fg-wd-sp-row is-${r.state}">
+          <div class="fg-wd-sp-lbl">${esc(r.label)}</div>
+          <div class="fg-wd-sp-val">
+            ${r.state === 'replaced' ? `<div class="fg-wd-sp-before">原档案：<span>${esc(r.before)}</span>${zhBefore ? `<em>（译：${esc(zhBefore)}）</em>` : ''}</div>` : ''}
+            <div class="fg-wd-sp-after"><b>${r.state === 'same' ? '原样发送：' : '最终发送：'}</b>${esc(r.after)}${zhAfter ? `<span class="fg-wd-sp-zh">译：${esc(zhAfter)}</span>` : ''}</div>
+          </div>
+        </div>`;
+      }).join('');
+      return `<div class="fg-wd-send-preview">
+        <div class="fg-wd-sp-hd"><strong>📤 最终发给 AI 预览（替换前 ➔ 替换后）</strong>${button('copy', '📋 复制全文', name, 'full')}</div>
+        <div class="fg-wd-sp-list">${rowsHtml}</div>${ucHtml}
+      </div>`;
     }
 
     function roleCard(name, skins) {
       const role = roleOf(name), hints = hintsOf(name), canon = isCanon(name, role), cid = faceId(name, role);
-      const idx = idToIdx.get(cid), skin = skins.get(idx), plan = wardrobe.faceFor(role, hints, skin, canon, scene.uncertain.has(name) || scene.occupied.has(CastingMatch.person(cid)));
+      const idx = idToIdx.get(cid), skin = skins.get(idx) || (role.skinMetaSnap?.cid === cid ? role.skinMetaSnap : undefined), plan = wardrobe.faceFor(role, hints, skin, canon, scene.uncertain.has(name) || scene.occupied.has(CastingMatch.person(cid)));
       const pws = DirectorBridge.getWardrobeSettings();
       const choice = wardrobe.outfitChoice(role, canon, library.records[name], crewStore.globalHangerMode || pws.wardrobeMode, crewStore.globalWardrobeGender || pws.wardrobeGender, hints.genderMask || skin?.trait);
       const action = (a, t, v, active) => button(a, t, name, v, active);
@@ -367,7 +410,7 @@
       const curLbl = choice.effectiveMode === 'direct_peek' ? '💋 真空直球' : choice.effectiveMode === 'erotic' ? '🔥 真空擦边' : WardrobeThemes.getHangerLabel(choice.hangerKey);
       const activeLocked = Boolean(role.lockedSlots?.[choice.hangerKey]);
       const plainIdState = canon ? 'fanwork' : (cid ? 'borrow' : 'native');
-      const tuneOpen = faceTuningOpen.has(name);
+      const tuneOpen = faceTuningOpen.has(name), spOpen = sendPreviewOpen.has(name);
       const ctagKey = String(skin?.ctag || '').trim().toLowerCase();
       const thumbEntry = ctagKey ? thumbCache.get(ctagKey) : null;
       const avHtml = thumbEntry?.status === 'ok' && thumbEntry.preview
@@ -413,10 +456,11 @@
             </div>
             ${reason ? `<div class="fg-wd-muted" role="status">${esc(reason)}</div>` : ''}
             ${role.previousFace ? `<div class="fg-wd-muted">档案更新已自动换脸 ${action('undo-face', '撤销')}</div>` : ''}
-            <button type="button" class="fg-wd-collapse-btn" data-wd-act="toggle-face-tune" data-wd-role="${esc(name)}" aria-expanded="${tuneOpen}">⚙️ 微调五官保留 & 查看英文画图词 ${tuneOpen ? '▴' : '▾'}</button>
-            ${tuneOpen ? `${!canon && cid ? renderKeepOcSwitches(name, role) : ''}
-              ${!canon && cid ? `<div class="fg-wd-weight-row"><span class="fg-wd-muted">借脸相似度：</span><div class="fg-wd-seg">${weights.map(([w, l]) => button('weight', l, name, String(w), Math.abs((plan.weight || 1.0) - w) < 0.01)).join('')}</div></div>` : ''}
-              ${preview(plan, name, name)}` : ''}
+            ${!canon && cid ? `<button type="button" class="fg-wd-collapse-btn" data-wd-act="toggle-face-tune" data-wd-role="${esc(name)}" aria-expanded="${tuneOpen}">⚙️ 微调五官保留 & 借脸相似度 ${tuneOpen ? '▴' : '▾'}</button>` : ''}
+            ${tuneOpen && !canon && cid ? `${renderKeepOcSwitches(name, role)}
+              <div class="fg-wd-weight-row"><span class="fg-wd-muted">借脸相似度：</span><div class="fg-wd-seg fg-wd-seg-4">${weights.map(([w, l]) => button('weight', l, name, String(w), Math.abs((plan.weight || 1.0) - w) < 0.01)).join('')}</div></div>` : ''}
+            <button type="button" class="fg-wd-collapse-btn" data-wd-act="toggle-send-preview" data-wd-role="${esc(name)}" aria-expanded="${spOpen}">📤 查看发给 AI 预览（替换前/后 · 含翻译） ${spOpen ? '▴' : '▾'}</button>
+            ${spOpen ? preview(plan, name, name, false, { role, choice: { ...choice, isCanon: canon }, actorLabel: cid ? recLabelByCid(cid).replace(/（.*）$/, '') : '', hints }) : ''}
           </div>
           <div class="fg-wd-subbox">
             <div class="fg-wd-subbox-hd">
@@ -712,6 +756,14 @@
         faceTuningOpen.has(name) ? faceTuningOpen.delete(name) : faceTuningOpen.add(name);
         return refreshSingleRoleCard(name);
       }
+      if (act === 'toggle-send-preview' && name) {
+        const opening = !sendPreviewOpen.has(name);
+        opening ? sendPreviewOpen.add(name) : sendPreviewOpen.delete(name);
+        if (opening && typeof tagZhEnsureLoaded === 'function') {
+          tagZhEnsureLoaded(false).then(() => { if (sendPreviewOpen.has(name)) refreshSingleRoleCard(name); }).catch(() => {});
+        }
+        return refreshSingleRoleCard(name);
+      }
       if (act === 'identity-plain' && name) {
         const cur = roleOf(name);
         if (value === 'fanwork') return openPickerDrawer(name, 'catalog', wardrobe.dnaForm(name).base, 'fanwork');
@@ -912,7 +964,7 @@
       const text = plans.get(id)?.[field];
       if (!text) return;
       await topWin.navigator.clipboard.writeText(text);
-      showToast('已复制' + (field === 'positive' ? '正面词' : '排除词'));
+      showToast('已复制' + (field === 'full' ? '最终发送预览' : field === 'positive' ? '正面词' : '排除词'));
     }
     async function openPickerDrawer(roleName, tabOrOpts = 'smart', search = '', mode = '') {
       if (!wardrobe.validName(roleName)) return;

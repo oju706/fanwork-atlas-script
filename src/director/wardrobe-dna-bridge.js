@@ -354,6 +354,72 @@
       return { grounded: false, excerpt: '', via: 'passerby_blocked' };
     }
 
+    function buildEffectiveSendPreview({ roleName = '', role = {}, dnaApiRole = null, dnaRec = null, plan = {}, choice = {}, actorLabel = '', hints = null } = {}) {
+      const f = dnaApiRole?.fields || dnaRec || {};
+      const h = dnaApiRole?.parts?.head || {}, lp = role?.lookParts || {};
+      const rawHead = String(f['头部DNA'] || '');
+      const pickH = (pv, keys, fb = '') => {
+        if (cleanSlotVal(pv)) return cleanSlotVal(pv);
+        for (const k of keys) {
+          const v = cleanSlotVal(rawHead.match(new RegExp(k + '\\s*\\{([^{}]*)\\}'))?.[1] || f[k]);
+          if (v && !/^(?:none|无|-)$/i.test(v)) return v;
+        }
+        return cleanSlotVal(fb);
+      };
+      const isCanon = Boolean(choice.isCanon || role.identityMode === 'fanwork' || role.castStatus === 'canon');
+      const hasBorrow = Boolean(!isCanon && role.castingPrimaryCid && !plan.suspended && plan.positive);
+      const who = actorLabel || '借来角色';
+      const origFan = cleanSlotVal(f['同人标签']) || '无';
+      const cleanFanPos = String(plan.positive || '').split(/,\s*/).filter(t => !/^1\.2::.+\b(?:eyes|hair)::$/.test(t.trim())).join(', ');
+      const finalFan = (isCanon || hasBorrow) ? (cleanFanPos || origFan) : origFan;
+      const origEyes = pickH(h.eyes, ['瞳色', '眼睛'], lp.eyes || CastingMatch.maskToEyeTag(hints?.eyeMask || 0));
+      const origHairColor = pickH(h.hairColor, ['发色'], lp.hairColor || CastingMatch.maskToHairTag(hints?.primaryHairBit || hints?.hairMask || 0, hints?.hairTone));
+      const origHairStyle = pickH(h.hairStyle, ['主发型', '当前发型', '发型'], lp.hairStyle || CastingMatch.maskToStyleTag(hints?.hairLength || '', hints?.hairStyle || 0));
+      const origFace = pickH(h.face, ['脸型', '眼型', '唇型'], lp.faceBone);
+      const origMarks = pickH(h.marks, ['永久面部标记及位置', '面部标记'], lp.faceMarks);
+      const origUpperBody = cleanSlotVal(dnaApiRole?.parts?.body?.upper || f['上半身DNA'] || lp.upperBody);
+      const origLowerBody = cleanSlotVal(dnaApiRole?.parts?.body?.lower || f['下半身DNA'] || lp.lowerBody);
+      const hk = choice.hangerKey || 'base';
+      const baseH = role.hangers?.base || {};
+      const origUp = cleanSlotVal(f['上半身服装'] || baseH.upper);
+      const origLow = cleanSlotVal(f['下半身服装'] || baseH.lower);
+      const origDet = cleanSlotVal(f['衣服小细节'] || f['当前衣着/装扮'] || baseH.details);
+      const curH = role.hangers?.[hk] || null;
+      const hasCur = Boolean(curH && (curH.upper || curH.lower || curH.details));
+      const curDirty = Boolean(curH?.dirty);
+      const hkLbl = hk === 'base' ? '日常原装' : WardrobeThemes.getHangerLabel(hk);
+      const fmt3 = (u, l, d) => [u && `上装:${u}`, l && `下装:${l}`, d && `细节:${d}`].filter(Boolean).join('；') || '（暂无记录）';
+      const headRow = (label, orig, keep, wrapIt, partWord) => {
+        if (!hasBorrow) return { label, before: orig || '未填', after: orig || '按正文画', state: 'same' };
+        if (keep) {
+          const val = orig ? (wrapIt ? wrap12(orig) : orig) : '';
+          return { label, before: orig || '未填', after: val || '档案未填（点上方「✏️改特征」可补）', state: val ? 'keep' : 'warn' };
+        }
+        return { label, before: orig || '未填', after: `使用「${who}」原本的${partWord}（原档案暂不发送）`, state: 'replaced' };
+      };
+      const outfitChanged = hk !== 'base' || (hasCur && (cleanSlotVal(curH.upper) !== origUp || cleanSlotVal(curH.lower) !== origLow || cleanSlotVal(curH.details) !== origDet));
+      const outfitBefore = fmt3(origUp, origLow, origDet);
+      const outfitAfter = hk !== 'base' && (!hasCur || curDirty)
+        ? `【${hkLbl}】下轮生图首次定妆（附带原衣底档参考）`
+        : (hasCur ? `【${hkLbl}】${fmt3(curH.upper, curH.lower, curH.details)}` : `原样发档案库服装：${outfitBefore}`);
+      const rows = [
+        { label: '🎭 身份/同人标签', before: origFan, after: finalFan, state: finalFan !== origFan ? 'replaced' : 'same' },
+        headRow('👁️ 眼睛', origEyes, role.keepOcEyes, true, '眼睛'),
+        headRow('💇‍♀️ 发型', origHairStyle, role.keepOcHairStyle, false, '发型'),
+        headRow('🎨 发色', origHairColor, role.keepOcHairColor, true, '发色'),
+        ...(hasBorrow ? [{ label: '🙂 脸型/五官', before: origFace || '未填', after: `使用「${who}」原本的脸型（原档案暂不发送）`, state: 'replaced' }] : []),
+        ...(origMarks ? [{ label: '✨ 面部印记', before: origMarks, after: origMarks, state: 'same' }] : []),
+        ...((origUpperBody || origLowerBody) ? [{ label: '🧍 身材（上半身DNA / 下半身DNA）', before: [origUpperBody, origLowerBody].filter(Boolean).join(' / '), after: [origUpperBody, origLowerBody].filter(Boolean).join(' / '), state: 'same' }] : []),
+        { label: '👗 服装', before: outfitBefore, after: outfitAfter, state: outfitChanged ? 'replaced' : 'same' },
+      ];
+      const copyText = [
+        `【${roleName} 最终发给 AI 摘要】`,
+        ...rows.map(r => `${r.label}：${r.after}`),
+        ...(plan.negative ? [`🚫 排除词：${plan.negative}`] : []),
+      ].join('\n');
+      return { rows, copyText, hasBorrow, isCanon };
+    }
+
     return {
       HOOK_ID, cleanSlotVal, toFloor, splitRoleForm, APPEARANCE_EVIDENCE_RE,
       getDnaApi, getDnaRole, isDnaSendEnabled, ensureHookRegistered, unregisterHook,
@@ -361,6 +427,6 @@
       computeHeadAppearanceHash, inferSpeciesFromLook, inferChineseGenderAge,
       autoUpsertRoleToDna, syncExistingRoleBaseToDna, syncRolePropToDna, syncCanonFanworkToDna, syncSceneToDna,
       mergeAliasText, deriveSafeAliases, syncRoleAliasesToDna,
-      collectBoundLoreExcerpt, inspectNewRoleGrounding,
+      collectBoundLoreExcerpt, inspectNewRoleGrounding, buildEffectiveSendPreview,
     };
   })();

@@ -903,7 +903,7 @@ test('11. 红队复审回归：真实 LLM payload 正常穿误标主题强纠回
       '下半身服装': 'navy skirt',
     },
   });
-  await W.bindRoleSkin('林月', { primaryCid: p.records[1][8], identityMode: 'oc' }, key);
+  await W.bindRoleSkin('林月', { primaryCid: p.records[1][8], identityMode: 'oc', keepOcHairStyle: true }, key);
   const relayUc = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '{林月}「今天穿日常服」', globalWardrobeMode: '原装' });
   assert.match(relayUc.entryText, /林月：[^\n]*uc:[^\n]*(?:hat|twintails|long hair)/, 'DNA 套皮角色穿日常 base 时应保留极简 uc 排异提示');
 });

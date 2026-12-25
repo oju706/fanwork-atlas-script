@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.11.4';
+const SCRIPT_VERSION = '6.11.5';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -32188,7 +32188,7 @@ out.set(idx,meta);
 }
 return out;
 }
-const SKETCH_FALLBACK_ZH = Object.fromEntries('tsurime:吊眼|tareme:垂眼|jitome:半睁眼|sharp eyes:锐利眼型|narrow eyes:细长眼|wide eyes:圆大眼|blunt bangs:齐刘海|parted bangs:中分/偏分刘海|swept bangs:斜刘海|sidelocks:鬓发|ahoge:呆毛|mole under eye:泪痣|mole under mouth:唇边痣|freckles:雀斑|fang:小虎牙|fangs:小虎牙|slit pupils:竖瞳|heart-shaped pupils:爱心瞳|cat ears:猫耳|fox ears:狐耳|rabbit ears:兔耳|bunny ears:兔耳|wolf ears:狼耳|dog ears:犬耳|animal ears:兽耳|glasses:眼镜|eyewear:眼镜|monocle:单片眼镜|halo:光环|wings:翅膀|horns:角|tail:尾巴|maid headdress:女仆头饰|school uniform:校服|sailor collar:水手服|kimono:和服|dress:连衣裙|maid:女仆装|armor:盔甲|military uniform:军装|hoodie:卫衣|blazer:西装外套'.split('|').map(s => s.split(':')));
+const SKETCH_FALLBACK_ZH = Object.fromEntries('black hair:黑发|brown hair:棕发|blonde hair:金发|silver hair:银发|white hair:白发|grey hair:灰发|blue hair:蓝发|pink hair:粉发|red hair:红发|purple hair:紫发|green hair:绿发|orange hair:橙发|blue eyes:蓝瞳|brown eyes:棕瞳|red eyes:红瞳|green eyes:绿瞳|purple eyes:紫瞳|gold eyes:金瞳|golden eyes:金瞳|yellow eyes:金瞳|black eyes:黑瞳|pink eyes:粉瞳|grey eyes:灰瞳|orange eyes:橙瞳|long hair:长发|short hair:短发|medium hair:中长发|ponytail:马尾|twintails:双马尾|double bun:双丸子头|hair bun:丸子头|braid:编发|alternate costume:换装|tsurime:吊眼|tareme:垂眼|jitome:半睁眼|sharp eyes:锐利眼型|narrow eyes:细长眼|wide eyes:圆大眼|blunt bangs:齐刘海|parted bangs:中分/偏分刘海|swept bangs:斜刘海|sidelocks:鬓发|ahoge:呆毛|mole under eye:泪痣|mole under mouth:唇边痣|freckles:雀斑|fang:小虎牙|fangs:小虎牙|slit pupils:竖瞳|heart-shaped pupils:爱心瞳|cat ears:猫耳|fox ears:狐耳|rabbit ears:兔耳|bunny ears:兔耳|wolf ears:狼耳|dog ears:犬耳|animal ears:兽耳|glasses:眼镜|eyewear:眼镜|monocle:单片眼镜|halo:光环|wings:翅膀|horns:角|tail:尾巴|maid headdress:女仆头饰|school uniform:校服|sailor collar:水手服|kimono:和服|dress:连衣裙|maid:女仆装|armor:盔甲|military uniform:军装|hoodie:卫衣|blazer:西装外套|slender:纤细|fair skin:白皙皮肤|long legs:长腿|oval face:鹅蛋脸|round face:圆脸|white sailor shirt:白色水手服|navy pleated skirt:藏青百褶裙|red ribbon:红丝带'.split('|').map(s => s.split(':')));
 function translateAtom(tag) {
 const clean = plain(tag);
 if (!clean) return '';
@@ -32298,7 +32298,8 @@ feature('ears',beast,'human ears','animal ears');
 feature('glasses',glasses,'no eyewear','glasses');
 feature('headwear',headwear,'no headwear','headwear');
 for (const field of ['halo','wings','horns','tail']) feature(field,new RegExp('^' + field.replace(/s$/,'') + 's?$'),'',field);
-const wanted = target.hairStyle | (target.hairStyle & (STYLE.single|STYLE.double) ? STYLE.bun :0);
+const applyOcHairStyle = role.keepOcHairStyle === true || role.identityMode === 'cos_oc';
+const wanted = applyOcHairStyle ? (target.hairStyle | (target.hairStyle & (STYLE.single|STYLE.double) ? STYLE.bun :0)) :0;
 if (wanted) {
 const families = [STYLE.bun|STYLE.pony|STYLE.twin,STYLE.double|STYLE.single,STYLE.straight|STYLE.curl|STYLE.wave,STYLE.bob|STYLE.hime];
 for (const [key,,tag,pattern] of styles) {
@@ -32313,7 +32314,7 @@ if (bit === STYLE.twin) removed.push('twintails');
 }
 }
 }
-if (target.hairLength && target.hairLength !== source.hairLength) {
+if (applyOcHairStyle && target.hairLength && target.hairLength !== source.hairLength) {
 kept.push(target.hairLength + ' hair');
 for (const tag of tags) {
 const length = tag.match(/^(?:(?:very|absurdly) )?(long|short|medium) hair$/)?.[1];
@@ -32505,7 +32506,7 @@ return false;
 for (const [name] of [...choices].sort((left,right) => left[1].length - right[1].length)) place(name,new Set());
 return result;
 }
-return {CASTING_SCHEMA_VERSION,STYLE,FLAGS,lengths,styles,hairNames,eyeNames,encode,hairBits,toneOf,primary,label,sketch,matchesWorkFilter,clampWeight,
+return {CASTING_SCHEMA_VERSION,STYLE,FLAGS,lengths,styles,hairNames,eyeNames,encode,hairBits,toneOf,primary,label,sketch,translateAtom,matchesWorkFilter,clampWeight,
 maskToEyeTag,maskToHairTag,maskToStyleTag,
 rebuild,rebuildAsync,hydrate,pauseHydration,person,indices,traitAt,workAt,postsAt,identityTags,readSkins,grade,canMatch,candidate,
 buildFacePlan,recommend,assign,get castingHair() {return castingHair;},get castingFlags() {return castingFlags;},
@@ -33303,6 +33304,71 @@ return {grounded:true,excerpt:'',via:'floor'};
 }
 return {grounded:false,excerpt:'',via:'passerby_blocked'};
 }
+function buildEffectiveSendPreview({roleName = '',role = {},dnaApiRole = null,dnaRec = null,plan = {},choice = {},actorLabel = '',hints = null} = {}) {
+const f = dnaApiRole?.fields || dnaRec || {};
+const h = dnaApiRole?.parts?.head || {},lp = role?.lookParts || {};
+const rawHead = String(f['头部DNA'] || '');
+const pickH = (pv,keys,fb = '') => {
+if (cleanSlotVal(pv)) return cleanSlotVal(pv);
+for (const k of keys) {
+const v = cleanSlotVal(rawHead.match(new RegExp(k + '\\s*\\{([^{}]*)\\}'))?.[1] || f[k]);
+if (v && !/^(?:none|无|-)$/i.test(v)) return v;
+}
+return cleanSlotVal(fb);
+};
+const isCanon = Boolean(choice.isCanon || role.identityMode === 'fanwork' || role.castStatus === 'canon');
+const hasBorrow = Boolean(!isCanon && role.castingPrimaryCid && !plan.suspended && plan.positive);
+const who = actorLabel || '借来角色';
+const origFan = cleanSlotVal(f['同人标签']) || '无';
+const cleanFanPos = String(plan.positive || '').split(/,\s*/).filter(t => !/^1\.2::.+\b(?:eyes|hair)::$/.test(t.trim())).join(', ');
+const finalFan = (isCanon || hasBorrow) ? (cleanFanPos || origFan) :origFan;
+const origEyes = pickH(h.eyes,['瞳色','眼睛'],lp.eyes || CastingMatch.maskToEyeTag(hints?.eyeMask || 0));
+const origHairColor = pickH(h.hairColor,['发色'],lp.hairColor || CastingMatch.maskToHairTag(hints?.primaryHairBit || hints?.hairMask || 0,hints?.hairTone));
+const origHairStyle = pickH(h.hairStyle,['主发型','当前发型','发型'],lp.hairStyle || CastingMatch.maskToStyleTag(hints?.hairLength || '',hints?.hairStyle || 0));
+const origFace = pickH(h.face,['脸型','眼型','唇型'],lp.faceBone);
+const origMarks = pickH(h.marks,['永久面部标记及位置','面部标记'],lp.faceMarks);
+const origUpperBody = cleanSlotVal(dnaApiRole?.parts?.body?.upper || f['上半身DNA'] || lp.upperBody);
+const origLowerBody = cleanSlotVal(dnaApiRole?.parts?.body?.lower || f['下半身DNA'] || lp.lowerBody);
+const hk = choice.hangerKey || 'base';
+const baseH = role.hangers?.base || {};
+const origUp = cleanSlotVal(f['上半身服装'] || baseH.upper);
+const origLow = cleanSlotVal(f['下半身服装'] || baseH.lower);
+const origDet = cleanSlotVal(f['衣服小细节'] || f['当前衣着/装扮'] || baseH.details);
+const curH = role.hangers?.[hk] || null;
+const hasCur = Boolean(curH && (curH.upper || curH.lower || curH.details));
+const curDirty = Boolean(curH?.dirty);
+const hkLbl = hk === 'base' ? '日常原装' :WardrobeThemes.getHangerLabel(hk);
+const fmt3 = (u,l,d) => [u && `上装:${u}`,l && `下装:${l}`,d && `细节:${d}`].filter(Boolean).join('；') || '（暂无记录）';
+const headRow = (label,orig,keep,wrapIt,partWord) => {
+if (!hasBorrow) return {label,before:orig || '未填',after:orig || '按正文画',state:'same'};
+if (keep) {
+const val = orig ? (wrapIt ? wrap12(orig) :orig) :'';
+return {label,before:orig || '未填',after:val || '档案未填（点上方「✏️改特征」可补）',state:val ? 'keep' :'warn'};
+}
+return {label,before:orig || '未填',after:`使用「${who}」原本的${partWord}（原档案暂不发送）`,state:'replaced'};
+};
+const outfitChanged = hk !== 'base' || (hasCur && (cleanSlotVal(curH.upper) !== origUp || cleanSlotVal(curH.lower) !== origLow || cleanSlotVal(curH.details) !== origDet));
+const outfitBefore = fmt3(origUp,origLow,origDet);
+const outfitAfter = hk !== 'base' && (!hasCur || curDirty)
+? `【${hkLbl}】下轮生图首次定妆（附带原衣底档参考）`
+:(hasCur ? `【${hkLbl}】${fmt3(curH.upper,curH.lower,curH.details)}` :`原样发档案库服装：${outfitBefore}`);
+const rows = [
+{label:'🎭 身份/同人标签',before:origFan,after:finalFan,state:finalFan !== origFan ? 'replaced' :'same'},
+headRow('👁️ 眼睛',origEyes,role.keepOcEyes,true,'眼睛'),
+headRow('💇‍♀️ 发型',origHairStyle,role.keepOcHairStyle,false,'发型'),
+headRow('🎨 发色',origHairColor,role.keepOcHairColor,true,'发色'),
+...(hasBorrow ? [{label:'🙂 脸型/五官',before:origFace || '未填',after:`使用「${who}」原本的脸型（原档案暂不发送）`,state:'replaced'}] :[]),
+...(origMarks ? [{label:'✨ 面部印记',before:origMarks,after:origMarks,state:'same'}] :[]),
+...((origUpperBody || origLowerBody) ? [{label:'🧍 身材（上半身DNA / 下半身DNA）',before:[origUpperBody,origLowerBody].filter(Boolean).join(' / '),after:[origUpperBody,origLowerBody].filter(Boolean).join(' / '),state:'same'}] :[]),
+{label:'👗 服装',before:outfitBefore,after:outfitAfter,state:outfitChanged ? 'replaced' :'same'},
+];
+const copyText = [
+`【${roleName} 最终发给 AI 摘要】`,
+...rows.map(r => `${r.label}：${r.after}`),
+...(plan.negative ? [`🚫 排除词：${plan.negative}`] :[]),
+].join('\n');
+return {rows,copyText,hasBorrow,isCanon};
+}
 return {
 HOOK_ID,cleanSlotVal,toFloor,splitRoleForm,APPEARANCE_EVIDENCE_RE,
 getDnaApi,getDnaRole,isDnaSendEnabled,ensureHookRegistered,unregisterHook,
@@ -33310,7 +33376,7 @@ setActiveGenContext,getActiveGenContext,setContinuityPlanResolver,
 computeHeadAppearanceHash,inferSpeciesFromLook,inferChineseGenderAge,
 autoUpsertRoleToDna,syncExistingRoleBaseToDna,syncRolePropToDna,syncCanonFanworkToDna,syncSceneToDna,
 mergeAliasText,deriveSafeAliases,syncRoleAliasesToDna,
-collectBoundLoreExcerpt,inspectNewRoleGrounding,
+collectBoundLoreExcerpt,inspectNewRoleGrounding,buildEffectiveSendPreview,
 };
 })();
 const WardrobeCasting = (() => {
@@ -35097,7 +35163,7 @@ const weights = [[0.8,'0.8'],[0.85,'0.85'],[0.9,'0.9'],[1,'1.0(默认)']];
 const postPresets = [[0,0,'不限'],[150,2500,'黄金 150~2500'],[20,250,'冷门 20~250'],[250,0,'热门 ≥250']];
 const plainIdentities = [['native','📝 按小说描写画'],['borrow','🎭 借动漫角色脸'],['fanwork','🌟 原作本人']];
 const chatKey = () => Chatu8SnsStore.getCurrentChatKey();
-const crewExpanded = new Set(),themeDrawerOpen = new Set(),faceTuningOpen = new Set(),candWordsOpen = new Set(),ledgerDiffOpen = new Set(),plans = new Map();
+const crewExpanded = new Set(),themeDrawerOpen = new Set(),faceTuningOpen = new Set(),sendPreviewOpen = new Set(),candWordsOpen = new Set(),ledgerDiffOpen = new Set(),plans = new Map();
 const thumbCache = new Map(),thumbPending = new Set(),thumbQueue = [];
 let thumbInflight = 0;
 let crewDlg,pickerDlg,crewStore,scene,library,pickerFocus,crewFocus,editingSlot,editName;
@@ -35413,23 +35479,65 @@ const sw = (f,lbl,keep) => `<div class="fg-wd-oc-keep-item"><span>${lbl}：</spa
 return `<div class="fg-wd-oc-keep-box">${sw('keepOcEyes','👁️ 眼睛',role.keepOcEyes)}${sw('keepOcHairStyle','💇‍♀️ 发型',role.keepOcHairStyle)}${sw('keepOcHairColor','🎨 发色',role.keepOcHairColor)}
         <div class="fg-wd-muted">固定底线：原创角色上下半身身段、虎牙/泪痣等面部印记与当前衣架配饰 100% 保留。</div></div>`;
 }
-function preview(plan,name,id,picker = false) {
+function translatePromptBrief(text) {
+const s = String(text || '').trim();
+if (!s || !/[a-zA-Z]{2,}/.test(s)) return '';
+const clean = s.replace(/【[^】]*】|（[^）]*）/g,'').replace(/(?:上装|下装|细节):/g,',');
+const out = [],seen = new Set();
+for (const raw of clean.split(/[,;；/\n]+/)) {
+const tok = raw.trim().replace(/^\d+(?:\.\d+)?::|::$/g,'').trim();
+if (!tok || !/[a-zA-Z]{2,}/.test(tok)) continue;
+let zh = '';
+if (typeof CastingMatch !== 'undefined' && CastingMatch.translateAtom) zh = CastingMatch.translateAtom(tok);
+else if (typeof tagZhLookup === 'function') {
+const hit = tagZhLookup(tok) || tagZhLookup(tok.replace(/ /g,'_'));
+zh = typeof hit === 'string' ? hit :(hit?.zh || hit?.cn || hit?.t || '');
+}
+if (zh && zh !== tok && !seen.has(zh)) {
+seen.add(zh);
+out.push(zh);
+if (out.length >= 10) break;
+}
+}
+return out.join('、');
+}
+function preview(plan,name,id,picker = false,ctxInfo = null) {
+if (picker) {
 plans.set(id,plan);
-const words = (f,l) => `<div class="fg-wd-words"><b>${l}</b><code>${esc(plan[f] || (f === 'positive' ? '按正文描写画脸' :'无'))}</code>${plan[f] ? (picker ? pickButton('copy','复制' + l,id,f) :button('copy','复制' + l,name,f)) :''}</div>`;
-const fields = {genderMask:'性别',hairMask:'发色',eyeMask:'瞳色',hairLength:'发长',hairStyle:'发型',ears:'兽耳',glasses:'眼镜',accentHairMask:'挑染'};
-const why = Object.entries(plan.source.fields).filter(([k]) => fields[k]).map(([k,s]) => fields[k] + '来自' + s);
+const words = (f,l) => `<div class="fg-wd-words"><b>${l}</b><code>${esc(plan[f] || (f === 'positive' ? '按正文描写画脸' :'无'))}</code>${plan[f] ? pickButton('copy','复制' + l,id,f) :''}</div>`;
+return `<div class="fg-wd-preview"><strong>本次角色画图词</strong>${words('positive','正面词')}${words('negative','排除词')}</div>`;
+}
+const sp = WardrobeDnaBridge.buildEffectiveSendPreview({
+roleName:name,role:ctxInfo?.role || roleOf(name),
+dnaApiRole:WardrobeDnaBridge.getDnaRole(name),dnaRec:library?.records?.[name] || null,
+plan,choice:ctxInfo?.choice || {},actorLabel:ctxInfo?.actorLabel || '',hints:ctxInfo?.hints || null,
+});
+plans.set(id,{...plan,full:sp.copyText});
 const cancelled = Array.isArray(plan.cancelledRemoved) ? plan.cancelledRemoved :[];
-const ucChips = !picker && (plan.removed.length || cancelled.length) ? `<div class="fg-wd-uc-bar"><span class="fg-wd-muted">排除项（点击可单项取消或恢复）：</span>${
-plan.removed.map(t => `<button type="button" class="fg-wd-uc-chip" data-wd-act="cancel-uc" data-wd-role="${esc(name)}" data-wd-val="${esc(t)}" title="点击取消此项排除">${esc(t)} ×</button>`).join('')
+const ucHtml = (plan.removed.length || cancelled.length) ? `<div class="fg-wd-uc-bar"><span class="fg-wd-muted">🚫 排除项（点 × 取消）：</span>${
+plan.removed.map(t => `<button type="button" class="fg-wd-uc-chip" data-wd-act="cancel-uc" data-wd-role="${esc(name)}" data-wd-val="${esc(t)}">${esc(t)} ×</button>`).join('')
 }${
-cancelled.map(t => `<button type="button" class="fg-wd-uc-chip is-restorable" data-wd-act="restore-uc" data-wd-role="${esc(name)}" data-wd-val="${esc(t)}" title="点击重新启用此项排除">+ 恢复 ${esc(t)}</button>`).join('')
-}${cancelled.length > 1 ? button('reset-uc','恢复全部排除',name) :''}</div>` :'';
-return `<div class="fg-wd-preview"><strong>本次角色画图词</strong>${words('positive','正面词')}${words('negative','排除词')}${ucChips}
-        <details><summary>为什么这样配</summary>${esc([...plan.reasons,...why].join('；'))}<br>保留：${esc(plan.kept.join(', ') || '无额外要求')}<br>去除：${esc(plan.removed.join(', ') || '无')}${cancelled.length ? '<br>已手动取消排除：' + esc(cancelled.join(', ')) :''}<br>差异：${esc(plan.differences.join('、') || '未发现明确冲突')}</details></div>`;
+cancelled.map(t => `<button type="button" class="fg-wd-uc-chip is-restorable" data-wd-act="restore-uc" data-wd-role="${esc(name)}" data-wd-val="${esc(t)}">+ 恢复 ${esc(t)}</button>`).join('')
+}${cancelled.length > 1 ? button('reset-uc','恢复全部',name) :''}</div>` :'';
+const rowsHtml = sp.rows.map(r => {
+const zhBefore = r.state === 'replaced' ? translatePromptBrief(r.before) :'';
+const zhAfter = translatePromptBrief(r.after);
+return `<div class="fg-wd-sp-row is-${r.state}">
+          <div class="fg-wd-sp-lbl">${esc(r.label)}</div>
+          <div class="fg-wd-sp-val">
+            ${r.state === 'replaced' ? `<div class="fg-wd-sp-before">原档案：<span>${esc(r.before)}</span>${zhBefore ? `<em>（译：${esc(zhBefore)}）</em>` :''}</div>` :''}
+            <div class="fg-wd-sp-after"><b>${r.state === 'same' ? '原样发送：' :'最终发送：'}</b>${esc(r.after)}${zhAfter ? `<span class="fg-wd-sp-zh">译：${esc(zhAfter)}</span>` :''}</div>
+          </div>
+        </div>`;
+}).join('');
+return `<div class="fg-wd-send-preview">
+        <div class="fg-wd-sp-hd"><strong>📤 最终发给 AI 预览（替换前 ➔ 替换后）</strong>${button('copy','📋 复制全文',name,'full')}</div>
+        <div class="fg-wd-sp-list">${rowsHtml}</div>${ucHtml}
+      </div>`;
 }
 function roleCard(name,skins) {
 const role = roleOf(name),hints = hintsOf(name),canon = isCanon(name,role),cid = faceId(name,role);
-const idx = idToIdx.get(cid),skin = skins.get(idx),plan = wardrobe.faceFor(role,hints,skin,canon,scene.uncertain.has(name) || scene.occupied.has(CastingMatch.person(cid)));
+const idx = idToIdx.get(cid),skin = skins.get(idx) || (role.skinMetaSnap?.cid === cid ? role.skinMetaSnap :undefined),plan = wardrobe.faceFor(role,hints,skin,canon,scene.uncertain.has(name) || scene.occupied.has(CastingMatch.person(cid)));
 const pws = DirectorBridge.getWardrobeSettings();
 const choice = wardrobe.outfitChoice(role,canon,library.records[name],crewStore.globalHangerMode || pws.wardrobeMode,crewStore.globalWardrobeGender || pws.wardrobeGender,hints.genderMask || skin?.trait);
 const action = (a,t,v,active) => button(a,t,name,v,active);
@@ -35443,7 +35551,7 @@ const missing = [![1,2].includes(hints.genderMask) && '性别',!hints.primaryHai
 const curLbl = choice.effectiveMode === 'direct_peek' ? '💋 真空直球' :choice.effectiveMode === 'erotic' ? '🔥 真空擦边' :WardrobeThemes.getHangerLabel(choice.hangerKey);
 const activeLocked = Boolean(role.lockedSlots?.[choice.hangerKey]);
 const plainIdState = canon ? 'fanwork' :(cid ? 'borrow' :'native');
-const tuneOpen = faceTuningOpen.has(name);
+const tuneOpen = faceTuningOpen.has(name),spOpen = sendPreviewOpen.has(name);
 const ctagKey = String(skin?.ctag || '').trim().toLowerCase();
 const thumbEntry = ctagKey ? thumbCache.get(ctagKey) :null;
 const avHtml = thumbEntry?.status === 'ok' && thumbEntry.preview
@@ -35489,10 +35597,11 @@ return `<article class="fg-wd-role-card" data-wd-card="${esc(name)}">
             </div>
             ${reason ? `<div class="fg-wd-muted" role="status">${esc(reason)}</div>` :''}
             ${role.previousFace ? `<div class="fg-wd-muted">档案更新已自动换脸 ${action('undo-face','撤销')}</div>` :''}
-            <button type="button" class="fg-wd-collapse-btn" data-wd-act="toggle-face-tune" data-wd-role="${esc(name)}" aria-expanded="${tuneOpen}">⚙️ 微调五官保留 & 查看英文画图词 ${tuneOpen ? '▴' :'▾'}</button>
-            ${tuneOpen ? `${!canon && cid ? renderKeepOcSwitches(name,role) :''}
-              ${!canon && cid ? `<div class="fg-wd-weight-row"><span class="fg-wd-muted">借脸相似度：</span><div class="fg-wd-seg">${weights.map(([w,l]) => button('weight',l,name,String(w),Math.abs((plan.weight || 1.0) - w) < 0.01)).join('')}</div></div>` :''}
-              ${preview(plan,name,name)}` :''}
+            ${!canon && cid ? `<button type="button" class="fg-wd-collapse-btn" data-wd-act="toggle-face-tune" data-wd-role="${esc(name)}" aria-expanded="${tuneOpen}">⚙️ 微调五官保留 & 借脸相似度 ${tuneOpen ? '▴' :'▾'}</button>` :''}
+            ${tuneOpen && !canon && cid ? `${renderKeepOcSwitches(name,role)}
+              <div class="fg-wd-weight-row"><span class="fg-wd-muted">借脸相似度：</span><div class="fg-wd-seg fg-wd-seg-4">${weights.map(([w,l]) => button('weight',l,name,String(w),Math.abs((plan.weight || 1.0) - w) < 0.01)).join('')}</div></div>` :''}
+            <button type="button" class="fg-wd-collapse-btn" data-wd-act="toggle-send-preview" data-wd-role="${esc(name)}" aria-expanded="${spOpen}">📤 查看发给 AI 预览（替换前/后 · 含翻译） ${spOpen ? '▴' :'▾'}</button>
+            ${spOpen ? preview(plan,name,name,false,{role,choice:{...choice,isCanon:canon},actorLabel:cid ? recLabelByCid(cid).replace(/（.*）$/,'') :'',hints}) :''}
           </div>
           <div class="fg-wd-subbox">
             <div class="fg-wd-subbox-hd">
@@ -35784,6 +35893,14 @@ if (act === 'toggle-face-tune' && name) {
 faceTuningOpen.has(name) ? faceTuningOpen.delete(name) :faceTuningOpen.add(name);
 return refreshSingleRoleCard(name);
 }
+if (act === 'toggle-send-preview' && name) {
+const opening = !sendPreviewOpen.has(name);
+opening ? sendPreviewOpen.add(name) :sendPreviewOpen.delete(name);
+if (opening && typeof tagZhEnsureLoaded === 'function') {
+tagZhEnsureLoaded(false).then(() => {if (sendPreviewOpen.has(name)) refreshSingleRoleCard(name);}).catch(() => {});
+}
+return refreshSingleRoleCard(name);
+}
 if (act === 'identity-plain' && name) {
 const cur = roleOf(name);
 if (value === 'fanwork') return openPickerDrawer(name,'catalog',wardrobe.dnaForm(name).base,'fanwork');
@@ -35984,7 +36101,7 @@ async function copyWords(id,field) {
 const text = plans.get(id)?.[field];
 if (!text) return;
 await topWin.navigator.clipboard.writeText(text);
-showToast('已复制' + (field === 'positive' ? '正面词' :'排除词'));
+showToast('已复制' + (field === 'full' ? '最终发送预览' :field === 'positive' ? '正面词' :'排除词'));
 }
 async function openPickerDrawer(roleName,tabOrOpts = 'smart',search = '',mode = '') {
 if (!wardrobe.validName(roleName)) return;

@@ -329,7 +329,7 @@
       }
       return out;
     }
-    const SKETCH_FALLBACK_ZH = Object.fromEntries('tsurime:吊眼|tareme:垂眼|jitome:半睁眼|sharp eyes:锐利眼型|narrow eyes:细长眼|wide eyes:圆大眼|blunt bangs:齐刘海|parted bangs:中分/偏分刘海|swept bangs:斜刘海|sidelocks:鬓发|ahoge:呆毛|mole under eye:泪痣|mole under mouth:唇边痣|freckles:雀斑|fang:小虎牙|fangs:小虎牙|slit pupils:竖瞳|heart-shaped pupils:爱心瞳|cat ears:猫耳|fox ears:狐耳|rabbit ears:兔耳|bunny ears:兔耳|wolf ears:狼耳|dog ears:犬耳|animal ears:兽耳|glasses:眼镜|eyewear:眼镜|monocle:单片眼镜|halo:光环|wings:翅膀|horns:角|tail:尾巴|maid headdress:女仆头饰|school uniform:校服|sailor collar:水手服|kimono:和服|dress:连衣裙|maid:女仆装|armor:盔甲|military uniform:军装|hoodie:卫衣|blazer:西装外套'.split('|').map(s => s.split(':')));
+    const SKETCH_FALLBACK_ZH = Object.fromEntries('black hair:黑发|brown hair:棕发|blonde hair:金发|silver hair:银发|white hair:白发|grey hair:灰发|blue hair:蓝发|pink hair:粉发|red hair:红发|purple hair:紫发|green hair:绿发|orange hair:橙发|blue eyes:蓝瞳|brown eyes:棕瞳|red eyes:红瞳|green eyes:绿瞳|purple eyes:紫瞳|gold eyes:金瞳|golden eyes:金瞳|yellow eyes:金瞳|black eyes:黑瞳|pink eyes:粉瞳|grey eyes:灰瞳|orange eyes:橙瞳|long hair:长发|short hair:短发|medium hair:中长发|ponytail:马尾|twintails:双马尾|double bun:双丸子头|hair bun:丸子头|braid:编发|alternate costume:换装|tsurime:吊眼|tareme:垂眼|jitome:半睁眼|sharp eyes:锐利眼型|narrow eyes:细长眼|wide eyes:圆大眼|blunt bangs:齐刘海|parted bangs:中分/偏分刘海|swept bangs:斜刘海|sidelocks:鬓发|ahoge:呆毛|mole under eye:泪痣|mole under mouth:唇边痣|freckles:雀斑|fang:小虎牙|fangs:小虎牙|slit pupils:竖瞳|heart-shaped pupils:爱心瞳|cat ears:猫耳|fox ears:狐耳|rabbit ears:兔耳|bunny ears:兔耳|wolf ears:狼耳|dog ears:犬耳|animal ears:兽耳|glasses:眼镜|eyewear:眼镜|monocle:单片眼镜|halo:光环|wings:翅膀|horns:角|tail:尾巴|maid headdress:女仆头饰|school uniform:校服|sailor collar:水手服|kimono:和服|dress:连衣裙|maid:女仆装|armor:盔甲|military uniform:军装|hoodie:卫衣|blazer:西装外套|slender:纤细|fair skin:白皙皮肤|long legs:长腿|oval face:鹅蛋脸|round face:圆脸|white sailor shirt:白色水手服|navy pleated skirt:藏青百褶裙|red ribbon:红丝带'.split('|').map(s => s.split(':')));
     function translateAtom(tag) {
       const clean = plain(tag);
       if (!clean) return '';
@@ -439,7 +439,8 @@
         feature('glasses', glasses, 'no eyewear', 'glasses');
         feature('headwear', headwear, 'no headwear', 'headwear');
         for (const field of ['halo','wings','horns','tail']) feature(field, new RegExp('^' + field.replace(/s$/, '') + 's?$'), '', field);
-        const wanted = target.hairStyle | (target.hairStyle & (STYLE.single|STYLE.double) ? STYLE.bun : 0);
+        const applyOcHairStyle = role.keepOcHairStyle === true || role.identityMode === 'cos_oc';
+        const wanted = applyOcHairStyle ? (target.hairStyle | (target.hairStyle & (STYLE.single|STYLE.double) ? STYLE.bun : 0)) : 0;
         if (wanted) {
           const families = [STYLE.bun|STYLE.pony|STYLE.twin, STYLE.double|STYLE.single, STYLE.straight|STYLE.curl|STYLE.wave, STYLE.bob|STYLE.hime];
           for (const [key,,tag,pattern] of styles) {
@@ -454,7 +455,7 @@
             }
           }
         }
-        if (target.hairLength && target.hairLength !== source.hairLength) {
+        if (applyOcHairStyle && target.hairLength && target.hairLength !== source.hairLength) {
           kept.push(target.hairLength + ' hair');
           for (const tag of tags) {
             const length = tag.match(/^(?:(?:very|absurdly) )?(long|short|medium) hair$/)?.[1];
@@ -646,7 +647,7 @@
       for (const [name] of [...choices].sort((left,right) => left[1].length - right[1].length)) place(name,new Set());
       return result;
     }
-    return { CASTING_SCHEMA_VERSION, STYLE, FLAGS, lengths, styles, hairNames, eyeNames, encode, hairBits, toneOf, primary, label, sketch, matchesWorkFilter, clampWeight,
+    return { CASTING_SCHEMA_VERSION, STYLE, FLAGS, lengths, styles, hairNames, eyeNames, encode, hairBits, toneOf, primary, label, sketch, translateAtom, matchesWorkFilter, clampWeight,
       maskToEyeTag, maskToHairTag, maskToStyleTag,
       rebuild, rebuildAsync, hydrate, pauseHydration, person, indices, traitAt, workAt, postsAt, identityTags, readSkins, grade, canMatch, candidate,
       buildFacePlan, recommend, assign, get castingHair() { return castingHair; }, get castingFlags() { return castingFlags; },

@@ -270,3 +270,39 @@ test('v6114-6. 单格彩蛋载体遇多格漫画素材自动让路铁律（绿�
     assert.match(vars['彩蛋形式与前端互动专规'], /【彩蛋主体让路铁律】/);
   }
 });
+
+test('v6115-7. 发型跟同人不强塞原发型/不排long hair + 档案库最终发送预览（替换前→最终发送）', async t => {
+  const { atlas } = await mounted(t, 24);
+  const CM = atlas.CastingMatch, B = atlas.WardrobeDnaBridge;
+  const srcSkin = { cid: 'cid_yoshino', ctag: 'himekawa_yoshino', wtag: 'date_a_live', primaryHairBit: 1 << 6, eyeMask: 1 << 14, hairLength: 'long', tags: ['blue hair', 'blue eyes', 'long hair'] };
+  const targetHints = { genderMask: 1, primaryHairBit: 1 << 6, eyeMask: 1 << 19, hairLength: 'short', hairStyle: CM.STYLE.double | CM.STYLE.bangs };
+
+  // 1) 发型：跟同人（keepOcHairStyle=false）→ 不强塞 short hair / double bun，且不排 long hair
+  const pFollow = CM.buildFacePlan({ identityMode: 'oc', keepOcHairStyle: false, keepOcEyes: false }, targetHints, srcSkin);
+  assert.doesNotMatch(pFollow.positive, /short hair|double bun|blunt bangs/);
+  assert.doesNotMatch(pFollow.negative, /long hair/);
+
+  // 2) 发型：留原创（keepOcHairStyle=true）→ 保留原发型并排除冲突的 long hair
+  const pKeep = CM.buildFacePlan({ identityMode: 'oc', keepOcHairStyle: true, keepOcEyes: true }, targetHints, srcSkin);
+  assert.match(pKeep.positive, /short hair/);
+  assert.match(pKeep.positive, /1\.2::gold eyes::/);
+  assert.match(pKeep.negative, /long hair/);
+
+  // 3) buildEffectiveSendPreview 展示原档案（替换前）与最终发给 AI（替换后），零「已清空」黑话
+  const prev = B.buildEffectiveSendPreview({
+    roleName: '白璃',
+    role: { castingPrimaryCid: 'cid_yoshino', keepOcEyes: false, keepOcHairStyle: false, keepOcHairColor: false, hangers: { base: { upper: 'white shirt', lower: 'blue skirt', details: 'ribbon' }, erotic: { upper: 'open shirt', lower: 'micro skirt', details: 'choker' } } },
+    dnaRec: { '同人标签': '无', '头部DNA': '发色{silver hair}; 主发型{short hair, double bun}; 瞳色{golden eyes}; 脸型{oval face}', '上半身DNA': '1girl, slender', '上半身服装': 'white shirt', '下半身服装': 'blue skirt' },
+    plan: pFollow,
+    choice: { hangerKey: 'erotic' },
+    actorLabel: '四糸乃',
+    hints: targetHints,
+  });
+  const eyeRow = prev.rows.find(r => r.label.includes('眼睛'));
+  const clothRow = prev.rows.find(r => r.label.includes('服装'));
+  assert.equal(eyeRow.before, 'golden eyes');
+  assert.match(eyeRow.after, /使用「四糸乃」原本的眼睛/);
+  assert.doesNotMatch(prev.copyText, /已清空|剥离/);
+  assert.match(clothRow.before, /white shirt/);
+  assert.match(clothRow.after, /open shirt/);
+});
