@@ -216,8 +216,11 @@
         const row = await readRow('chats', chatKey) || {};
         await migrate(row);
         store = createChatStore(chatKey, row);
+        const dnaRecs = chatKey === currentKey() ? readChatu8DnaRecords() : null;
+        const pruned = prunePollutedGhostRoles(store.roles, dnaRecs);
         if (Array.isArray(row.wildNames)) rememberHits(chatKey, { wild: new Set(row.wildNames.slice(-WILD_NAME_LIMIT)), hits: [], muted: [] });
         cache.set(chatKey, store);
+        if (pruned > 0) await save(store);
       }
       if (store && chatLru[0] !== chatKey) {
         chatLru = [chatKey, ...chatLru.filter(k => k !== chatKey)];
@@ -243,7 +246,10 @@
           const row = await readRow('chats', chatKey);
           if (row?.chatKey === chatKey && row.updatedAt >= (cache.get(chatKey)?.updatedAt || 0)) {
             await migrate(row);
-            cache.set(chatKey, createChatStore(chatKey, row));
+            const refreshed = createChatStore(chatKey, row);
+            const pruned = prunePollutedGhostRoles(refreshed.roles, chatKey === currentKey() ? readChatu8DnaRecords() : null);
+            cache.set(chatKey, refreshed);
+            if (pruned > 0) await save(refreshed);
           }
         }
         return load(chatKey);
@@ -721,6 +727,32 @@
       return cleanTavernText(raw.replace(/<wardrobe_save>[\s\S]*?<\/wardrobe_save>/gi, ' '));
     }
 
+    const UNSAFE_SPEAKER_WORD_RE = /(?:不知|知道|说道|问道|笑道|答道|喊道|暗道|心道|心想|思忖|思索|寻思|摇头|点头|转身|抬头|低头|回头|侧头|皱眉|挑眉|叹气|叹息|叹了|冷笑|苦笑|轻笑|微笑|大笑|倒吸|深吸|屏住|看着|望着|盯着|瞥了|听见|听到|觉得|感到|以为|发现|明白|意识|自己|对方|两人|众人|大家|有人|没人|少女|少年|男人|女人|女子|男子|女孩|男孩|身影|声音|目光|眼神|脸色|神色|嘴角|眉宇|语气|心头|心中|心里|脑海|耳边|眼前|身后|身旁|突然|忽然|不由|不禁|似乎|仿佛|好像|果然|竟然|居然|顿时|立刻|连忙|急忙|缓缓|慢慢|轻轻|微微|默默|静静|一边|一面|如此|这样|那样|什么|怎么|为何|多少)/;
+    const UNSAFE_SPEAKER_PARTICLE_RE = /[的得地着了过把被向往从在给对朝却便就才又也都还只正再更很太真并已曾将要会能可]/;
+    const isPlausibleUntaggedSpeaker = raw => {
+      const s = String(raw || '').trim();
+      if (!validName(s)) return false;
+      const len = [...s].length;
+      if (s.includes('·') ? (len < 2 || len > 9) : (len < 2 || len > 5)) return false;
+      return !UNSAFE_SPEAKER_WORD_RE.test(s) && !UNSAFE_SPEAKER_PARTICLE_RE.test(s);
+    };
+    function prunePollutedGhostRoles(roles, dnaRecords = null) {
+      if (!roles || typeof roles !== 'object') return 0;
+      const ctx = stAdapter.getContext(), card = currentCard(ctx);
+      const uName = String(ctx?.name1 || ctx?.userName || '').trim();
+      const dnaNames = dnaNameIndex(dnaRecords);
+      let pruned = 0;
+      for (const [name, r] of Object.entries(roles)) {
+        if (!r || isPlausibleUntaggedSpeaker(name)) continue;
+        if (dnaRecords?.[name] || dnaNames.has(name) || (card?.name && name === card.name) || (uName && name === uName)) continue;
+        if (r.castingPrimaryCid || r.boundCanonCid || r.skinSource === 'manual' || r.identityMode !== 'auto' || r.castStatus === 'canon' || r.castStatus === 'native_bo') continue;
+        if (r.lookParts || r.basePrompt || r.eroticPrompt || r.swimsuitPrompt || Object.keys(r.hangers || {}).length > 0) continue;
+        if (r.aliasText || r.genderHint || r.hairHint || r.eyeHint || (r.outfitOverride && r.outfitOverride !== 'follow') || r.lastGenAt > 0) continue;
+        delete roles[name];
+        pruned++;
+      }
+      return pruned;
+    }
     const validName = name => safeKey(name) && !/^(?:系统.*|任务.*|状态栏|提示|时间|日期|地点|场景|心声|旁白|天气.*|环境|描述|章节|众人|所有人|群聊|消息|内容|对话|他|她|我|你|角色|user|char|system|assistant|narrator|\d+)$/i.test(name);
     const original = role => ['oc', 'cos_oc'].includes(role?.identityMode);
     function detectPresentAndNewRoles(store, scanText, recentFloors, greenlightHits = [], dnaRecords = null) {
@@ -747,7 +779,9 @@
         const mapped = names.get(n) || n;
         if (validName(mapped)) taggedNames.add(mapped);
       }
-      for (const m of text.matchAll(/(?:^|[\n。！？；，」』”「『“])\s*([\u3400-\u9fff·]{2,9}?)(?:(?:低声|轻声|小声|大声|笑着|缓缓|忽然|轻轻|冷冷|开口|转身|轻笑着|微笑着|低头|推门进来|走进来|跑进来|走过来))*?(?:说(?:道)?|问(?:道)?|答道|喊(?:道|了一声)?|笑道|低语|道|回答)\s*[:：]?\s*(?=[「『“"。！？])/g)) register(m[1]);
+      for (const m of text.matchAll(/(?:^|[\n。！？；，」』”「『“])\s*([\u3400-\u9fff·]{2,9}?)(?:(?:低声|轻声|小声|大声|笑着|缓缓|忽然|轻轻|冷冷|开口|转身|轻笑着|微笑着|低头|推门进来|走进来|跑进来|走过来)+道|(?:低声|轻声|小声|大声|笑着|缓缓|忽然|轻轻|冷冷|开口|转身|轻笑着|微笑着|低头|推门进来|走进来|跑进来|走过来)*?(?:说道|问道|答道|喊道|喊了一声|笑道|低语|回答|说|问)|道(?=\s*[:：]\s*[「『“"]))\s*[:：]?\s*(?=[「『“"])/g)) {
+        if (isPlausibleUntaggedSpeaker(m[1])) register(m[1]);
+      }
       if (validName(card.name)) register(card.name);
       const wideText = scanText && String(scanText) !== text ? `${text}\n${cleanTavernText(String(scanText).replace(/<wardrobe_save>[\s\S]*?<\/wardrobe_save>/gi, ' '))}` : text;
       const present = mentionedDnaNames(text, dnaRecords, names);
@@ -1080,12 +1114,14 @@
       globalWardrobeMode = '', globalWardrobeGender = '', fallbackWardrobeMode = '', fallbackWardrobeGender = '',
       targetFloorId: explicitFloorId = null, dnaRecords = readChatu8DnaRecords() } = {}) {
       const version = indexVersion, epoch = chatSessionEpoch, revision = diyRevision, auto = cfg.wardrobeAutoAudition;
-      const store = await loadChatStore(chatKey), before = JSON.stringify(store);
+      const store = await loadChatStore(chatKey);
+      let storeDirty = false;
       const effGlobal = resolveEffectiveGlobalMode(store, globalWardrobeMode || fallbackWardrobeMode, globalWardrobeGender || fallbackWardrobeGender);
       const effMode = globalWardrobeMode || effGlobal.rawMode, effGender = globalWardrobeGender || effGlobal.gender;
 
       let found = detectPresentAndNewRoles(store, scanText, recentFloors, greenlightHits, dnaRecords);
       const { hits, mutedHits, changed } = classifyHits(store, greenlightHits, dnaRecords, found.traits);
+      if (changed) storeDirty = true;
       const hitByName = new Map();
       for (const hit of hits) if (!hitByName.has(hit.roleName)) hitByName.set(hit.roleName, hit);
       if (changed || mutedHits.length) found = detectPresentAndNewRoles(store, scanText, recentFloors, hits, dnaRecords);
@@ -1097,25 +1133,41 @@
       const stCtx = stAdapter.getContext();
       const dnaApi = WardrobeDnaBridge.getDnaApi(), dnaSendOn = Boolean(dnaApi && WardrobeDnaBridge.isDnaSendEnabled(stCtx));
       const hasStoryLore = Boolean(dnaApi || (dnaRecords && Object.keys(dnaRecords).length) || card?.description || stCtx?.worldInfo || stCtx?.world_info_data || stCtx?.lorebooks);
+      const uName = String(stCtx?.name1 || stCtx?.userName || '').trim();
+      const mappedUser = uName ? (found.names?.get(uName) || (own(store.roles, uName) ? uName : '')) : '';
       WardrobeDnaBridge.setActiveGenContext({ chatKey, targetFloorId: parsedExplicit });
 
       const occupied = new Set(hits.map(hit => person(hit.cid)));
       const lookup = name => confirmed.has(name) ? store.roles[name]?.boundCanonCid || hitByName.get(name)?.cid : store.roles[name]?.castingPrimaryCid;
       const groundingMap = new Map();
+      let coldLoreLookups = 0;
       for (const name of presentNames) {
         const existing = store.roles[name];
         const inDna = Boolean(dnaRecords?.[name] || WardrobeDnaBridge.getDnaRole(name, dnaApi));
         const hasHit = confirmed.has(name) || uncertain.has(name) || hitByName.has(name);
+        const isCardOrUser = Boolean((card?.name && name === card.name) || (mappedUser && name === mappedUser));
         const hints = traits.get(name);
-        const grounding = (!inDna && !existing?.lookParts && !existing?.hangers?.base && !hasHit)
-          ? WardrobeDnaBridge.inspectNewRoleGrounding(name, { descriptions, hints, floorText: cleanedFloorText, stCtx })
-          : { grounded: true, excerpt: '', via: 'existing' };
+        let grounding = { grounded: true, excerpt: '', via: 'existing' };
+        if (!inDna && !existing?.lookParts && !existing?.hangers?.base && !hasHit) {
+          const cached = WardrobeDnaBridge.hasCachedLoreExcerpt?.(name, stCtx, chatKey);
+          const skipLore = !isCardOrUser && !cached && coldLoreLookups >= 4;
+          if (!cached && !skipLore) coldLoreLookups++;
+          grounding = WardrobeDnaBridge.inspectNewRoleGrounding(name, { descriptions, hints, floorText: cleanedFloorText, stCtx, chatKey, skipLore });
+        }
         groundingMap.set(name, grounding);
-        const role = store.roles[name] ||= createRole();
-        if (hints?.genderMask === 1 || hints?.genderMask === 2) role.inferredGenderBit = hints.genderMask;
-        if (floorForSeen !== null && floorForSeen >= (role.lastSeenFloor || 0)) role.lastSeenFloor = floorForSeen;
-        refreshStoryLinkedDirtyIfNeeded(role, dnaRecords?.[name] || WardrobeDnaBridge.getDnaRole(name, dnaApi)?.fields);
-        if (!confirmed.has(name) && !actorCid(role) && !CastingMatch.canMatch(hints) && role.castStatus !== 'native_bo') role.castReason = 'defer_traits';
+        if (!existing && !inDna && !hasHit && !isCardOrUser && !taggedNames.has(name) && !grounding.grounded) continue;
+        let role = existing;
+        if (!role) { role = store.roles[name] = createRole(); storeDirty = true; }
+        if ((hints?.genderMask === 1 || hints?.genderMask === 2) && role.inferredGenderBit !== hints.genderMask) {
+          role.inferredGenderBit = hints.genderMask;
+          storeDirty = true;
+        }
+        if (floorForSeen !== null && floorForSeen > (role.lastSeenFloor || 0)) role.lastSeenFloor = floorForSeen;
+        if (refreshStoryLinkedDirtyIfNeeded(role, dnaRecords?.[name] || WardrobeDnaBridge.getDnaRole(name, dnaApi)?.fields)) storeDirty = true;
+        if (!confirmed.has(name) && !actorCid(role) && !CastingMatch.canMatch(hints) && role.castStatus !== 'native_bo' && role.castReason !== 'defer_traits') {
+          role.castReason = 'defer_traits';
+          storeDirty = true;
+        }
       }
 
       const activeNames = presentNames.filter(n => own(store.roles, n));
@@ -1127,9 +1179,10 @@
         if (confirmed.has(name) || uncertain.has(name) || role.skinSource === 'manual') continue;
         const skin = details.get(idToIdx.get(cid));
         if (occupied.has(person(cid)) || faceFor(role, hints, skin, false).suspended) {
-          role.castReason = !skin || skin.unverified ? 'retry' : 'conflict';
+          const nextReason = !skin || skin.unverified ? 'retry' : 'conflict';
+          if (role.castReason !== nextReason) { role.castReason = nextReason; storeDirty = true; }
           if (auto && role.skinSource === 'auto' && skin && !skin.unverified && CastingMatch.canMatch(hints)) pendingNames.push(name);
-        } else role.castReason = '';
+        } else if (role.castReason) { role.castReason = ''; storeDirty = true; }
       }
 
       const lines = [], auditions = [];
@@ -1214,6 +1267,9 @@
         }
       }
       lines.push(...auditions);
+      if (pendingNames.length || Object.keys(candidates).length !== Object.keys(store.activeCandidateMap || {}).length || Object.keys(rules).length !== Object.keys(store.activeCandidateRules || {}).length) {
+        storeDirty = true;
+      }
       store.activeCandidateMap = candidates;
       store.activeCandidateRules = rules;
       store.activeRequestedNames = activeNames.slice();
@@ -1221,7 +1277,8 @@
         if (isDestroyed || epoch !== chatSessionEpoch || indexVersion !== version || revision !== diyRevision || auto !== cfg.wardrobeAutoAudition ||
             cache.has(chatKey) && cache.get(chatKey).updatedAt !== store.updatedAt) throw new Error('人物记录或图鉴已更新，请重新读取');
         for (const name of pendingNames) if (store.roles[name]?.castingPrimaryCid && !store.roles[name].castReason) rememberCast(store.roles[name].castingPrimaryCid);
-        if (JSON.stringify(store) !== before) await save(store);
+        if (storeDirty) await save(store);
+        else if (cache.has(chatKey)) cache.set(chatKey, store);
         candidateMetaCache.set(chatKey, meta);
         const entryText = lines.length ? '【剧组造型与衣柜锁定令（优先级高于末尾原始DNA）】\n' + lines.join('\n') : '';
         const sig = entryText ? fnv1a32(entryText + JSON.stringify(candidates)).toString(16) : '';
@@ -1851,6 +1908,7 @@
     }
 
     function onChatChanged(chatKey = currentKey()) {
+      WardrobeDnaBridge.clearLoreCache?.();
       WardrobeDnaBridge.setActiveGenContext({ chatKey, targetFloorId: null });
       WardrobeDnaBridge.getDnaApi();
       return loadChatStore(chatKey);

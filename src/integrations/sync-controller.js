@@ -1,6 +1,23 @@
   // ==================== 主同步编排 runSync 与酒馆事件监听 (integrations/sync-controller.js) ====================
   // -------------------- 主同步流程 --------------------
-  let previousWindow;
+  const cleanedFloorCache = new Map();
+  let previousWindow, blockedScanCache = null, outfitScanCache = null;
+  function fastTextHash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+    return (h >>> 0).toString(36) + ':' + str.length;
+  }
+  async function cleanSingleFloorCached(floor) {
+    const raw = String(floor?.text || '');
+    const key = `${cfg.useChatu8Regex ? 1 : 0}:${cfg.cleanText ? 1 : 0}:${floor?.id ?? -1}:${fastTextHash(raw)}`;
+    if (cleanedFloorCache.has(key)) return cleanedFloorCache.get(key);
+    const rxRes = await cleanViaChatu8Regex(raw);
+    const base = rxRes.used ? String(rxRes.text || '') : raw;
+    const val = { text: cfg.cleanText ? cleanTavernText(base) : base, rawRx: base, used: Boolean(rxRes.used) };
+    if (cleanedFloorCache.size >= 24) cleanedFloorCache.delete(cleanedFloorCache.keys().next().value);
+    cleanedFloorCache.set(key, val);
+    return val;
+  }
   async function scanWindow(text, { chatKey, floors = [], storyMode, force, ctx, totalFloors } = {}) {
     const key = JSON.stringify([chatKey,chatSessionEpoch,indexVersion,diyRevision,storyMode,totalFloors,
       floors.map(row => [row.id,row.role,row.swipe_id ?? ctx?.chat?.[row.id]?.swipe_id,row.branch_id ?? ctx?.chat?.[row.id]?.extra?.branch]),
@@ -74,57 +91,34 @@
         floorIds = Array.isArray(payload.floorIds) ? payload.floorIds : [];
         skippedGreeting = Boolean(payload.skippedGreeting);
         rawLen = payload.rawText.length;
-        const FLOOR_SEP = '\n\x1e\n';
         const fmtFloor = (id, role, txt) => {
           const tag = role === 'assistant' ? 'AI输出' : (role === 'user' ? '玩家输入' : '系统');
           const floorHint = id === 0 ? '第0楼·开场白' : `第${id}楼`;
           return `[${floorHint} · ${tag}]\n${txt}`;
         };
-        let rxRaw = payload.rawText;
-        let rxLabeled = payload.labeledText || payload.rawText;
         let rxUsed = false;
+        let fullLabeled = '';
         if (Array.isArray(payload.floors) && payload.floors.length > 0) {
-          const joinedInput = payload.floors.map((f) => String(f.text || '')).join(FLOOR_SEP);
-          const rxRes = await cleanViaChatu8Regex(joinedInput);
-          rxUsed = Boolean(rxRes.used);
+          const cleanedList = [];
+          for (const f of payload.floors) {
+            const c = await cleanSingleFloorCached(f);
+            if (c.used) rxUsed = true;
+            cleanedList.push(c);
+          }
+          scanTarget = cleanedList.map(c => c.text).join('\n\n');
+          fullLabeled = payload.floors.map((f, i) => fmtFloor(f.id, f.role, cleanedList[i].text)).join('\n\n');
           if (rxUsed) {
-            const parts = String(rxRes.text || '').split('\x1e');
-            if (parts.length === payload.floors.length) {
-              const cleanedFloors = parts.map((p, idx) => {
-                let s = p;
-                if (idx > 0 && s.startsWith('\n')) s = s.slice(1);
-                if (idx < parts.length - 1 && s.endsWith('\n')) s = s.slice(0, -1);
-                return s;
-              });
-              rxRaw = cleanedFloors.join('\n\n');
-              recentFloors = recentFloors.map(f => {
-                const at = payload.floors.findIndex(row => row.id === f.id);
-                return at < 0 ? f : { ...f, text: cleanedFloors[at] };
-              });
-              rxLabeled = payload.floors.map((f, idx) => fmtFloor(f.id, f.role, cleanedFloors[idx])).join('\n\n');
-            } else {
-              rxRaw = String(rxRes.text || '').replace(/\x1e/g, '\n');
-              rxLabeled = `[${formatFloorLabel(floorIds)}]\n${rxRaw}`;
-            }
+            recentFloors = recentFloors.map(f => {
+              const at = payload.floors.findIndex(row => row.id === f.id);
+              return at < 0 ? f : { ...f, text: cleanedList[at].rawRx };
+            });
           }
         } else {
-          const hasDistinctLabeled = Boolean(payload.labeledText && payload.labeledText !== payload.rawText);
-          const combinedIn = hasDistinctLabeled ? `${payload.rawText}${FLOOR_SEP}${payload.labeledText}` : payload.rawText;
-          const rxRes = await cleanViaChatu8Regex(combinedIn);
-          rxUsed = Boolean(rxRes.used);
-          if (rxUsed) {
-            if (hasDistinctLabeled) {
-              const parts = String(rxRes.text || '').split('\x1e');
-              rxRaw = (parts[0] || '').replace(/\n$/, '');
-              rxLabeled = parts.length > 1 ? parts.slice(1).join('\n').replace(/^\n/, '') : rxRaw;
-            } else {
-              rxRaw = rxRes.text;
-              rxLabeled = rxRes.text;
-            }
-          }
+          const c = await cleanSingleFloorCached({ id: -1, text: payload.rawText });
+          rxUsed = c.used;
+          scanTarget = c.text;
+          fullLabeled = c.text;
         }
-        scanTarget = cfg.cleanText ? cleanTavernText(rxRaw) : rxRaw;
-        const fullLabeled = cfg.cleanText ? cleanTavernText(rxLabeled) : rxLabeled;
         var regexModeTag = rxUsed ? (cfg.cleanText ? '智绘姬正则 + 本地清洗' : '纯智绘姬正则') : (cfg.cleanText ? '本地清洗' : '原文未洗');
         cleanLen = scanTarget.length;
         preview = fullLabeled;
@@ -133,7 +127,16 @@
         const storyMode = await WardrobeCasting.loadChatStore(chatKey).then(store => store.storyMode, () => 'fanwork');
         let autoHits = await scanWindow(scanTarget,{ chatKey,ctx,force,storyMode,floors:payload.floors,totalFloors:payload.totalFloors });
         if (isDestroyed || myChatEpoch !== chatSessionEpoch || version !== indexVersion) return;
-        lastBlockedFloorHits = storyMode === 'original' ? [] : scanBlockedHitsInText(scanTarget);
+        if (storyMode === 'original') {
+          lastBlockedFloorHits = [];
+        } else {
+          const blkKey = `${indexVersion}:${(cfg.blockedIds || []).join(',')}:${fastTextHash(scanTarget)}`;
+          if (!force && blockedScanCache?.key === blkKey) lastBlockedFloorHits = blockedScanCache.hits;
+          else {
+            lastBlockedFloorHits = scanBlockedHitsInText(scanTarget);
+            blockedScanCache = { key: blkKey, hits: lastBlockedFloorHits };
+          }
+        }
         const dnaRecords = WardrobeCasting.readChatu8DnaRecords(ctx);
         // 先过滤再计入 maxEntries。衣柜存储故障时照常写入原有绿灯。
         let boundCanonHits = [];
@@ -191,7 +194,8 @@
           }
         }
         if (cfg.enabled && cfg.outfitAutoTrigger && scanTarget) {
-          const oHits = scanTextForOutfits(scanTarget);
+          const oKey = `${outfitIndexVersion}:${fastTextHash(scanTarget)}`;
+          const oHits = (!force && outfitScanCache?.key === oKey) ? outfitScanCache.hits : (outfitScanCache = { key: oKey, hits: scanTextForOutfits(scanTarget) }).hits;
           let oAuto = 0;
           for (const oh of oHits) {
             if (seenOIdx.has(oh.idx)) continue;
@@ -283,13 +287,7 @@
           eggRecordSendHistory(sentEggSnap, sentEggPayload, reason);
         }
       } catch {}
-      let realEntries = entries;
-      try {
-        const fetched = await stAdapter.getWorldbook(RELAY_BOOK_NAME);
-        if (Array.isArray(fetched) && fetched.length > 0) realEntries = fetched;
-      } catch {}
-      if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
-      const chatu8Msg = syncChatu8Whitelist(realEntries);
+      const chatu8Msg = syncChatu8Whitelist(entries);
       const costMs = Date.now() - t0;
 
       lastSyncSig = sig;
@@ -374,39 +372,36 @@
         }
       };
       listen(events.MESSAGE_RECEIVED, (id) => {
-        if (shouldFastSyncForBaiBai()) {
-          if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
-          runSync(false, '收到AI回复');
+        const bbOn = shouldFastSyncForBaiBai();
+        if (bbOn && typeof eggCfg !== 'undefined' && eggCfg.enabled && eggCfg.autoRotateOnImage && !eggLocked && typeof eggRollBatch === 'function') {
+          Promise.resolve(eggRollBatch(eggResolveDesiredCount(), '拜拜轮换')).catch(() => {}).finally(() => {
+            if (!isDestroyed) scheduleSync(60, '收到AI回复');
+          });
         } else {
-          scheduleSync(200, '收到AI回复');
+          scheduleSync(bbOn ? 60 : 200, '收到AI回复');
         }
         if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
       });
       listen(events.MESSAGE_SENT, () => {
         if (cfg.scanRole === 'all') scheduleSync(200, '发送消息');
-        if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('发送消息');
       });
       listen(events.MESSAGE_EDITED, (id) => {
         scheduleSync(250, '编辑消息');
         if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
       });
       listen(events.MESSAGE_SWIPED, (id) => {
-        if (shouldFastSyncForBaiBai()) {
-          if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
-          runSync(false, '切换回复');
-        } else {
-          scheduleSync(250, '切换回复');
-        }
-        if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('切换回复');
+        scheduleSync(shouldFastSyncForBaiBai() ? 60 : 250, '切换回复');
         if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
       });
-      listen(events.GENERATION_STARTED, () => { if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('开始生成'); });
       listen(events.MESSAGE_DELETED, () => {
         scheduleSync(250, '删除消息');
         if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageDeleted();
       });
       listen(events.CHAT_CHANGED, () => {
         chatSessionEpoch++;
+        cleanedFloorCache.clear();
+        blockedScanCache = null;
+        outfitScanCache = null;
         DirectorProfiles.onChatChanged();
         lastSyncSig = '';
         lastMutedGreenlightHits = [];

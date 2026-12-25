@@ -352,11 +352,11 @@ test('integrations/baibai: 三档零消耗挂载(off/outlet/inject)、自动全�
     assert.deepEqual(exRes.matchedPatterns, ['\\[服饰\\]']);
     assert.equal(exRes.chatExcluded, true);
 
-    // 7. 静态门禁：收到 AI 回复时检测柏宝绘启用即 0ms 抢先同步 + 提供一键复制宏
+    // 7. 静态门禁：收到 AI 回复时检测柏宝绘启用即 60ms 让帧快速同步 + 提供一键复制宏
     const syncSrc = fs.readFileSync(path.join(ROOT, 'src', 'integrations', 'sync-controller.js'), 'utf8');
     const modalSrc = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'modal-mount.js'), 'utf8');
-    assert.ok(syncSrc.includes('shouldFastSyncForBaiBai') && syncSrc.includes("runSync(false, '收到AI回复')"),
-      'sync-controller.js 检测到柏宝绘挂载启用时必须在 MESSAGE_RECEIVED 上 0ms 抢先同步');
+    assert.ok(syncSrc.includes('shouldFastSyncForBaiBai') && syncSrc.includes("scheduleSync(60, '收到AI回复')"),
+      'sync-controller.js 检测到柏宝绘挂载启用时必须在 MESSAGE_RECEIVED 上 60ms 让帧快速同步');
     assert.ok(modalSrc.includes('fg_baibai_relay_mode') && modalSrc.includes('fg_baibai_copy_macro') && modalSrc.includes('unbindRelayWorldbookGlobal'),
       'modal-mount.js 必须具备三档下拉选择、一键复制宏与关闭解绑能力');
   } finally {

@@ -39,7 +39,27 @@
     const shouldSkipZero = Boolean(skipGreeting && lastId > 0);
     let skippedGreeting = false;
 
-    // 尝试 1：分页读取楼层，严格按 message_id 升序排列后再取末尾。
+    // 优先直读内存 ctx.chat（<0.1ms 零深拷贝）；仅当 ctx.chat 为空或滞后于 apiLastId 时再回退分页接口
+    try {
+      if (ctxChat && ctxChat.length > 0 && ctxLastId >= apiLastId) {
+        const collected = [], wardrobeFloors = [];
+        for (let i = ctxChat.length - 1; i >= 0 && (collected.length < scanDepth || includeWardrobeFloors && wardrobeFloors.length < 2); i--) {
+          const m = ctxChat[i];
+          if (!m || m.is_system || typeof m.mes !== 'string' || !m.mes.trim()) continue;
+          const role = m.is_user ? 'user' : 'assistant';
+          if (includeWardrobeFloors && wardrobeFloors.length < 2 && (!shouldSkipZero || i > 0 || !wardrobeFloors.some(r => r.id > 0 && r.role === 'assistant'))) {
+            wardrobeFloors.unshift({ id: i, role, text: m.mes });
+          }
+          if (shouldSkipZero && i === 0) { skippedGreeting = true; continue; }
+          if (wantRole === 'assistant' && role !== 'assistant') continue;
+          collected.unshift({ id: i, role, text: m.mes });
+        }
+        const picked = collected.slice(-scanDepth);
+        if (picked.length || wardrobeFloors.length) return makePayload(picked, ctxChat.length, wardrobeFloors);
+      }
+    } catch {}
+
+    // 回退：分页读取楼层接口（兼容无 ctx.chat 的沙盒或外部宿主）
     try {
       if (lastId >= 0 || !isNativeBuild) {
         let msgs = [];
@@ -85,42 +105,10 @@
           const norm = shouldSkipZero ? all.filter(r => r.id !== 0) : all;
           const picked = norm.filter(r => wantRole === 'all' || r.role === 'assistant').slice(-scanDepth);
           const wdPicked = (norm.length < 2 || !norm.some(r => r.id > 0 && r.role === 'assistant') ? all : norm).slice(-2);
-          const maxPickedId = picked.length ? picked[picked.length - 1].id : -1;
-          let ctxHasNewer = false;
-          if (ctxChat && ctxLastId > maxPickedId) {
-            for (let i = ctxLastId; i > Math.max(maxPickedId, shouldSkipZero ? 0 : -1); i--) {
-              const cm = ctxChat[i];
-              if (!cm || cm.is_system || typeof cm.mes !== 'string' || !cm.mes.trim()) continue;
-              if (wantRole === 'assistant' && cm.is_user && (!includeWardrobeFloors || i <= norm.at(-1)?.id)) continue;
-              ctxHasNewer = true; break;
-            }
-          }
-          if ((picked.length || includeWardrobeFloors && wdPicked.length) && !ctxHasNewer) {
+          if (picked.length || includeWardrobeFloors && wdPicked.length) {
             return makePayload(picked, lastId >= 0 ? lastId + 1 : picked.length, wdPicked);
           }
         }
-      }
-    } catch {
-      // fallback below
-    }
-
-    // 尝试 2：直接从 ctx.chat 末尾倒序扫描最新楼层
-    try {
-      if (ctxChat && ctxChat.length > 0) {
-        const collected = [], wardrobeFloors = [];
-        for (let i = ctxChat.length - 1; i >= 0 && (collected.length < scanDepth || includeWardrobeFloors && wardrobeFloors.length < 2); i--) {
-          const m = ctxChat[i];
-          if (!m || m.is_system || typeof m.mes !== 'string' || !m.mes.trim()) continue;
-          const role = m.is_user ? 'user' : 'assistant';
-          if (includeWardrobeFloors && wardrobeFloors.length < 2 && (!shouldSkipZero || i > 0 || !wardrobeFloors.some(r => r.id > 0 && r.role === 'assistant'))) {
-            wardrobeFloors.unshift({ id: i, role, text: m.mes });
-          }
-          if (shouldSkipZero && i === 0) { skippedGreeting = true; continue; }
-          if (wantRole === 'assistant' && role !== 'assistant') continue;
-          collected.unshift({ id: i, role, text: m.mes });
-        }
-        const picked = collected.slice(-scanDepth);
-        if (picked.length || wardrobeFloors.length) return makePayload(picked, ctxChat.length, wardrobeFloors);
       }
     } catch {}
     return { msgCount: 0, floorIds: [], totalFloors: lastId >= 0 ? lastId + 1 : 0, skippedGreeting, floors: [], rawText: '', labeledText: '' };

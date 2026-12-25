@@ -6,6 +6,8 @@
     const toFloor = v => (v !== null && v !== undefined && v !== '' && Number.isInteger(+v) && +v >= 0) ? +v : null;
     let registeredApi = null, planResolver = null;
     let activeGenContext = { chatKey: '', targetFloorId: null };
+    const loreExcerptCache = new Map();
+    const clearLoreCache = () => loreExcerptCache.clear();
 
     const APPEARANCE_EVIDENCE_RE = /(?:[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩亚麻乌墨银白粉红橘](?:色|系)?(?:的)?(?:长|短|中长|及腰|齐肩|披肩|卷|直|盘|碎|双马尾|马尾|丸子头|麻花辫|辫|刘海)?[发髮]|黑长直|(?:蓝|红|紫|金|绿|黑|棕|琥珀|灰|银|粉|异色|双色|竖|猫|狐|圆|丹凤|桃花)(?:色)?(?:瞳|眸|眼)|(?:少女|少年|女子|男子|女人|男人|女孩|男孩|青年|妇人|老者|大叔|萝莉|御姐|高挑|娇小|纤细|修长|丰满|魁梧|消瘦|白皙|小麦色|古铜色|冷白皮)|(?:身穿|穿着|披着|换上|一袭|一身|戴着|系着|套着|西装|衬衫|连衣裙|长裙|短裙|校服|制服|长袍|风衣|外套|夹克|卫衣|毛衣|旗袍|和服|铠甲|盔甲|长裤|短裤|牛仔裤|丝袜|长靴|高跟鞋|眼镜|发卡|发带|耳环|项链|领带)|\b(?:hair|eyes|tall|petite|slender|curvy|shirt|dress|skirt|jacket|coat|uniform|glasses)\b)/i;
 
@@ -300,9 +302,13 @@
       return out.join(' ').replace(/[\r\n|<>]+/g, ' ').replace(/\s+/g, ' ').slice(0, maxLen).trim();
     }
 
-    function collectBoundLoreExcerpt(name, stCtx = stAdapter.getContext()) {
-      const chunks = [];
+    function collectBoundLoreExcerpt(name, stCtx = stAdapter.getContext(), chatKey = activeGenContext.chatKey || '') {
       if (!name || !stCtx) return '';
+      const books = stCtx.worldInfo || stCtx.world_info_data || stCtx.lorebooks;
+      const bCnt = books && typeof books === 'object' ? Object.keys(books).length : 0;
+      const cKey = `${chatKey}\0${bCnt}\0${name}`;
+      if (loreExcerptCache.has(cKey)) return loreExcerptCache.get(cKey);
+      const chunks = [];
       try {
         const card = stCtx.characters?.[stCtx.characterId] || stCtx.character;
         const scan = entries => {
@@ -329,7 +335,6 @@
           const s = uName === name ? persona.replace(/[\r\n|<>]+/g, ' ').replace(/\s+/g, ' ').slice(0, 220) : extractExcerpt(persona, name, 180);
           if (s) chunks.push(s);
         }
-        const books = stCtx.worldInfo || stCtx.world_info_data || stCtx.lorebooks;
         if (books && typeof books === 'object') {
           for (const [bn, bd] of Object.entries(books)) {
             if (bn !== RELAY_BOOK_NAME && bd) scan(bd.entries);
@@ -342,12 +347,24 @@
           if (gs && APPEARANCE_EVIDENCE_RE.test(gs)) chunks.push(gs);
         }
       } catch {}
-      return [...[...new Set(chunks.filter(Boolean))].join('；').replace(/\s+/g, ' ').trim()].slice(0, 350).join('');
+      const out = [...[...new Set(chunks.filter(Boolean))].join('；').replace(/\s+/g, ' ').trim()].slice(0, 350).join('');
+      if (loreExcerptCache.size >= 256) loreExcerptCache.delete(loreExcerptCache.keys().next().value);
+      loreExcerptCache.set(cKey, out);
+      return out;
     }
 
-    function inspectNewRoleGrounding(name, { descriptions = null, hints = null, floorText = '', stCtx = stAdapter.getContext() } = {}) {
-      const ex = collectBoundLoreExcerpt(name, stCtx);
-      if (ex) return { grounded: true, excerpt: ex, via: 'lore' };
+    function hasCachedLoreExcerpt(name, stCtx = stAdapter.getContext(), chatKey = activeGenContext.chatKey || '') {
+      if (!name || !stCtx) return false;
+      const books = stCtx.worldInfo || stCtx.world_info_data || stCtx.lorebooks;
+      const bCnt = books && typeof books === 'object' ? Object.keys(books).length : 0;
+      return loreExcerptCache.has(`${chatKey}\0${bCnt}\0${name}`);
+    }
+
+    function inspectNewRoleGrounding(name, { descriptions = null, hints = null, floorText = '', stCtx = stAdapter.getContext(), chatKey = activeGenContext.chatKey || '', skipLore = false } = {}) {
+      if (!skipLore) {
+        const ex = collectBoundLoreExcerpt(name, stCtx, chatKey);
+        if (ex) return { grounded: true, excerpt: ex, via: 'lore' };
+      }
       const cl = descriptions?.get?.(name) || [];
       const sc = cl.length ? cl.join('，') : extractExcerpt(floorText, name, 200);
       if ((hints && (hints.hairMask || hints.eyeMask || hints.hairLength || hints.hairStyle)) || (sc && APPEARANCE_EVIDENCE_RE.test(sc))) {
@@ -442,6 +459,6 @@
       computeHeadAppearanceHash, inferSpeciesFromLook, inferChineseGenderAge,
       autoUpsertRoleToDna, syncExistingRoleBaseToDna, syncRolePropToDna, syncCanonFanworkToDna, syncSceneToDna,
       mergeAliasText, deriveSafeAliases, syncRoleAliasesToDna,
-      collectBoundLoreExcerpt, inspectNewRoleGrounding, buildEffectiveSendPreview,
+      collectBoundLoreExcerpt, hasCachedLoreExcerpt, clearLoreCache, inspectNewRoleGrounding, buildEffectiveSendPreview,
     };
   })();

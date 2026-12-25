@@ -1,3 +1,21 @@
+# v6.11.10 纯聊正文性能优化与衣柜存档防污染（P0/P1 四连治理）
+
+- **P0-1：收紧正文说话人提取 + 未核实路人零入库 + 显式脏标免写盘 + 历史幽灵自动瘦身**（`src/director/wardrobe-casting.js` / `wardrobe-dna-bridge.js`）：
+  - 说话人正则强制要求紧接冒号/左引号，彻底拦截「她摇了摇头说不知道。」「心中暗自思忖道」「看着眼前的少女说道」等中文叙事短语误入角色表；`{角色}`、`【角色】`、DNA 档案、角色卡、绿灯角色 100% 原样识别；
+  - `grounded: false` 的未核实路人与残句不再写入 `store.roles`，消除跨楼滚雪球与全量世界书误扫；为世界书原设摘录新增 `loreExcerptCache` 会话级缓存（上限 256）及单楼冷扫描封顶 4 次；
+  - 用精确 `storeDirty` 脏标记替代每楼双次整库 `JSON.stringify(store)`，稳定聊天楼层实现 0 次 IndexedDB 写盘；
+  - 加载旧存档时静默自动清除空壳非人名幽灵角色（0 Toast），100% 保护 DNA、已借脸、有外貌/底妆/衣架、手动设置及生过图的真实角色。
+- **P0-2：解绑纯文本聊天/划卡上的伪生图彩蛋轮换**（`src/integrations/sync-controller.js`）：
+  - 移除 `MESSAGE_SENT`、`MESSAGE_SWIPED`、`GENERATION_STARTED` 上对 `onEggGenerationTriggered` 的绑定，彩蛋轮换严格仅由真实生图链路触发（拜拜联动激活时于 `MESSAGE_RECEIVED` 延后 60ms 顺带完成并合并同步）。
+- **P1-3：移除冗余世界书回读 + 智绘姬白名单幂等免刷 `settings.json` + 单楼正则清洗 LRU 缓存**（`src/integrations/sync-controller.js` / `chatu8.js`）：
+  - 写完绿灯中继书后直接复用内存 `entries` 同步白名单，砍掉冗余的 `stAdapter.getWorldbook` 往返；
+  - `syncChatu8Whitelist` 对比同步前后白名单签名，UID 与勾选状态未变化时跳过 `stAdapter.saveSettings(ctx)`；
+  - 单楼正则清洗结果按指纹做 24 楼 LRU 缓存，多楼滑窗每楼仅清洗最新一楼，不再拼双倍文本重复清洗。
+- **P1-4：零拷贝直读内存 `ctx.chat` + 拜拜 60ms 渲染让帧 + 违禁词/穿搭扫描指纹缓存**（`src/integrations/tavern-worldbook.js` / `sync-controller.js`）：
+  - 楼层读取在 `ctx.chat` 非空且最新时优先直读内存，避免 `getChatMessages` 深拷贝往返；
+  - 拜拜模式下 `MESSAGE_RECEIVED` / `MESSAGE_SWIPED` 改为 `scheduleSync(60, ...)` 让出酒馆渲染帧；
+  - `scanBlockedHitsInText` 与 `scanTextForOutfits` 按文本哈希缓存复用。
+
 # v6.11.9 借脸「跟同人」精准写入同人原生瞳色/发色 Tag 与旧档发型迁移（`#22`）
 
 - **同人原生瞳色/发色精准替换原创（彻底杜绝瞳色留空串色）**（`src/director/casting-match.js` / `wardrobe-casting.js` / `wardrobe-dna-bridge.js`）：

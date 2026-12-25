@@ -314,6 +314,21 @@
       }
     };
 
+    const dnaFound = findChatu8DnaConfig(ctx);
+    const dnaCardKey = dnaFound ? computeChatu8DnaCardKey(ctx, dnaFound.conf) : '';
+    const snapWhitelist = () => {
+      try {
+        const w = found?.conf?.worldBookConfig, k = found?.conf?.knowledgeBaseConfig;
+        return JSON.stringify([
+          found?.conf?.worldbookEntryStates,
+          w?.worldBookSelections, w?.worldEntrySelections?.[RELAY_BOOK_NAME], w?.savedEntrySelections?.[RELAY_BOOK_NAME], w?.worldbookEntryStates?.[RELAY_BOOK_NAME],
+          k?.worldBookSelections, k?.worldEntrySelections?.[RELAY_BOOK_NAME], k?.savedEntrySelections?.[RELAY_BOOK_NAME], k?.worldbookEntryStates?.[RELAY_BOOK_NAME],
+          dnaFound?.conf?.sendSel?.[dnaCardKey],
+        ]);
+      } catch { return ''; }
+    };
+    const beforeWhitelistSig = snapWhitelist();
+
     const msgs = [];
     if (found) {
       const targets = [];
@@ -355,10 +370,13 @@
     }
 
     if (!msgs.length) return '未检测到智绘姬或 DNA 扩展配置（若已安装，请先打开一次扩展设置）';
-    if (typeof moyutaiRuntime !== 'undefined' && moyutaiRuntime && moyutaiRuntime.sandboxBorrowed) {
-      moyutaiRuntime.deferredSaveSettings = true;
-    } else {
-      try { stAdapter.saveSettings(ctx); } catch {}
+    const afterWhitelistSig = snapWhitelist();
+    if (!beforeWhitelistSig || afterWhitelistSig !== beforeWhitelistSig) {
+      if (typeof moyutaiRuntime !== 'undefined' && moyutaiRuntime && moyutaiRuntime.sandboxBorrowed) {
+        moyutaiRuntime.deferredSaveSettings = true;
+      } else {
+        try { stAdapter.saveSettings(ctx); } catch {}
+      }
     }
     return msgs.join(' + ');
   }

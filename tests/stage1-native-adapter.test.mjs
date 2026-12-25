@@ -456,8 +456,8 @@ test('原生产物从原有 IndexedDB 读取角色，收到回复后保存出口
   await ready.shift()();
   assert.equal(globalThis.FanworkAtlasAPI.getStats().chars, 1);
   ctx.eventSource.emit('receive');
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls, [['save', relay, true], ['load', relay], 'settings']);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(calls, [['save', relay, true], 'settings']);
   assert.equal(written.entries[0].disable, true);
   const entry = written.entries[1];
   assert.deepEqual([entry.comment, entry.content, entry.disable, entry.constant, entry.position, entry.outletName],

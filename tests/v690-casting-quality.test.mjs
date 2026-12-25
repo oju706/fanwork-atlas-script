@@ -57,7 +57,7 @@ test('中点全名、别称冲突、当前形态、开场卡名与立绘参考�
 test('无档案关自动仍出场；旧开关先确认；无主色、性别混合均不抽', async context => {
   const { W,atlas,key,env } = fixture(context,{ config:{ wardrobeAutoAudition:true } });
   atlas.buildIndex(pack());
-  const scanText = '【系统】：夜晚。小堇轻声道：“走吧。”{阿春}（女，紫发）「好」【天气】：晴';
+  const scanText = '【系统】：夜晚。{小堇}（轻声）：“走吧。”{阿春}（女，紫发）「好」【天气】：晴';
   assert.equal(W.getConfig().wardrobeAutoAuditionPending,true);
   const payload = await W.buildWardrobeRelayPayloadAsync({ scanText });
   assert.deepEqual(payload.presentNames,['小堇','阿春']);

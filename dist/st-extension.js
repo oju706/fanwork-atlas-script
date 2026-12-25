@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.11.9';
+const SCRIPT_VERSION = '6.11.10';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -28025,6 +28025,20 @@ delete v[sk];
 }
 }
 };
+const dnaFound = findChatu8DnaConfig(ctx);
+const dnaCardKey = dnaFound ? computeChatu8DnaCardKey(ctx,dnaFound.conf) :'';
+const snapWhitelist = () => {
+try {
+const w = found?.conf?.worldBookConfig,k = found?.conf?.knowledgeBaseConfig;
+return JSON.stringify([
+found?.conf?.worldbookEntryStates,
+w?.worldBookSelections,w?.worldEntrySelections?.[RELAY_BOOK_NAME],w?.savedEntrySelections?.[RELAY_BOOK_NAME],w?.worldbookEntryStates?.[RELAY_BOOK_NAME],
+k?.worldBookSelections,k?.worldEntrySelections?.[RELAY_BOOK_NAME],k?.savedEntrySelections?.[RELAY_BOOK_NAME],k?.worldbookEntryStates?.[RELAY_BOOK_NAME],
+dnaFound?.conf?.sendSel?.[dnaCardKey],
+]);
+} catch {return '';}
+};
+const beforeWhitelistSig = snapWhitelist();
 const msgs = [];
 if (found) {
 const targets = [];
@@ -28064,10 +28078,13 @@ msgs.push(`已联动 [${dnaRes.key}]（发送数据 · ${dnaRes.count} 条）`);
 }
 }
 if (!msgs.length) return '未检测到智绘姬或 DNA 扩展配置（若已安装，请先打开一次扩展设置）';
+const afterWhitelistSig = snapWhitelist();
+if (!beforeWhitelistSig || afterWhitelistSig !== beforeWhitelistSig) {
 if (typeof moyutaiRuntime !== 'undefined' && moyutaiRuntime && moyutaiRuntime.sandboxBorrowed) {
 moyutaiRuntime.deferredSaveSettings = true;
 } else {
 try {stAdapter.saveSettings(ctx);} catch {}
+}
 }
 return msgs.join(' + ');
 }
@@ -32989,6 +33006,8 @@ const wrap12 = s => {const c = cleanSlotVal(s);return !c ? '' :/^\d+(?:\.\d+)?::
 const toFloor = v => (v !== null && v !== undefined && v !== '' && Number.isInteger(+v) && +v >= 0) ? +v :null;
 let registeredApi = null,planResolver = null;
 let activeGenContext = {chatKey:'',targetFloorId:null};
+const loreExcerptCache = new Map();
+const clearLoreCache = () => loreExcerptCache.clear();
 const APPEARANCE_EVIDENCE_RE = /(?:[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩亚麻乌墨银白粉红橘](?:色|系)?(?:的)?(?:长|短|中长|及腰|齐肩|披肩|卷|直|盘|碎|双马尾|马尾|丸子头|麻花辫|辫|刘海)?[发髮]|黑长直|(?:蓝|红|紫|金|绿|黑|棕|琥珀|灰|银|粉|异色|双色|竖|猫|狐|圆|丹凤|桃花)(?:色)?(?:瞳|眸|眼)|(?:少女|少年|女子|男子|女人|男人|女孩|男孩|青年|妇人|老者|大叔|萝莉|御姐|高挑|娇小|纤细|修长|丰满|魁梧|消瘦|白皙|小麦色|古铜色|冷白皮)|(?:身穿|穿着|披着|换上|一袭|一身|戴着|系着|套着|西装|衬衫|连衣裙|长裙|短裙|校服|制服|长袍|风衣|外套|夹克|卫衣|毛衣|旗袍|和服|铠甲|盔甲|长裤|短裤|牛仔裤|丝袜|长靴|高跟鞋|眼镜|发卡|发带|耳环|项链|领带)|\b(?:hair|eyes|tall|petite|slender|curvy|shirt|dress|skirt|jacket|coat|uniform|glasses)\b)/i;
 const FORM_TAIL_RE = /^(?:日常|默认|普通|常服|白天|夜间|夜晚|战斗|觉醒|幼年|成年|人形|兽形|本体|原初|变身|黑化|睡衣|泳装)$|形态$/;
 const splitRoleForm = n => {
@@ -33262,9 +33281,13 @@ if (out.join(' ').length >= maxLen) break;
 }
 return out.join(' ').replace(/[\r\n|<>]+/g,' ').replace(/\s+/g,' ').slice(0,maxLen).trim();
 }
-function collectBoundLoreExcerpt(name,stCtx = stAdapter.getContext()) {
-const chunks = [];
+function collectBoundLoreExcerpt(name,stCtx = stAdapter.getContext(),chatKey = activeGenContext.chatKey || '') {
 if (!name || !stCtx) return '';
+const books = stCtx.worldInfo || stCtx.world_info_data || stCtx.lorebooks;
+const bCnt = books && typeof books === 'object' ? Object.keys(books).length :0;
+const cKey = `${chatKey}\0${bCnt}\0${name}`;
+if (loreExcerptCache.has(cKey)) return loreExcerptCache.get(cKey);
+const chunks = [];
 try {
 const card = stCtx.characters?.[stCtx.characterId] || stCtx.character;
 const scan = entries => {
@@ -33291,7 +33314,6 @@ if (persona) {
 const s = uName === name ? persona.replace(/[\r\n|<>]+/g,' ').replace(/\s+/g,' ').slice(0,220) :extractExcerpt(persona,name,180);
 if (s) chunks.push(s);
 }
-const books = stCtx.worldInfo || stCtx.world_info_data || stCtx.lorebooks;
 if (books && typeof books === 'object') {
 for (const [bn,bd] of Object.entries(books)) {
 if (bn !== RELAY_BOOK_NAME && bd) scan(bd.entries);
@@ -33304,11 +33326,22 @@ const gs = extractExcerpt(g0.mes,name,180);
 if (gs && APPEARANCE_EVIDENCE_RE.test(gs)) chunks.push(gs);
 }
 } catch {}
-return [...[...new Set(chunks.filter(Boolean))].join('；').replace(/\s+/g,' ').trim()].slice(0,350).join('');
+const out = [...[...new Set(chunks.filter(Boolean))].join('；').replace(/\s+/g,' ').trim()].slice(0,350).join('');
+if (loreExcerptCache.size >= 256) loreExcerptCache.delete(loreExcerptCache.keys().next().value);
+loreExcerptCache.set(cKey,out);
+return out;
 }
-function inspectNewRoleGrounding(name,{descriptions = null,hints = null,floorText = '',stCtx = stAdapter.getContext()} = {}) {
-const ex = collectBoundLoreExcerpt(name,stCtx);
+function hasCachedLoreExcerpt(name,stCtx = stAdapter.getContext(),chatKey = activeGenContext.chatKey || '') {
+if (!name || !stCtx) return false;
+const books = stCtx.worldInfo || stCtx.world_info_data || stCtx.lorebooks;
+const bCnt = books && typeof books === 'object' ? Object.keys(books).length :0;
+return loreExcerptCache.has(`${chatKey}\0${bCnt}\0${name}`);
+}
+function inspectNewRoleGrounding(name,{descriptions = null,hints = null,floorText = '',stCtx = stAdapter.getContext(),chatKey = activeGenContext.chatKey || '',skipLore = false} = {}) {
+if (!skipLore) {
+const ex = collectBoundLoreExcerpt(name,stCtx,chatKey);
 if (ex) return {grounded:true,excerpt:ex,via:'lore'};
+}
 const cl = descriptions?.get?.(name) || [];
 const sc = cl.length ? cl.join('，') :extractExcerpt(floorText,name,200);
 if ((hints && (hints.hairMask || hints.eyeMask || hints.hairLength || hints.hairStyle)) || (sc && APPEARANCE_EVIDENCE_RE.test(sc))) {
@@ -33401,7 +33434,7 @@ setActiveGenContext,getActiveGenContext,setContinuityPlanResolver,
 computeHeadAppearanceHash,inferSpeciesFromLook,inferChineseGenderAge,
 autoUpsertRoleToDna,syncExistingRoleBaseToDna,syncRolePropToDna,syncCanonFanworkToDna,syncSceneToDna,
 mergeAliasText,deriveSafeAliases,syncRoleAliasesToDna,
-collectBoundLoreExcerpt,inspectNewRoleGrounding,buildEffectiveSendPreview,
+collectBoundLoreExcerpt,hasCachedLoreExcerpt,clearLoreCache,inspectNewRoleGrounding,buildEffectiveSendPreview,
 };
 })();
 const WardrobeCasting = (() => {
@@ -33609,8 +33642,11 @@ if (!store && chatLru.includes(chatKey)) {
 const row = await readRow('chats',chatKey) || {};
 await migrate(row);
 store = createChatStore(chatKey,row);
+const dnaRecs = chatKey === currentKey() ? readChatu8DnaRecords() :null;
+const pruned = prunePollutedGhostRoles(store.roles,dnaRecs);
 if (Array.isArray(row.wildNames)) rememberHits(chatKey,{wild:new Set(row.wildNames.slice(-WILD_NAME_LIMIT)),hits:[],muted:[]});
 cache.set(chatKey,store);
+if (pruned > 0) await save(store);
 }
 if (store && chatLru[0] !== chatKey) {
 chatLru = [chatKey,...chatLru.filter(k => k !== chatKey)];
@@ -33634,7 +33670,10 @@ await ensureReady();
 const row = await readRow('chats',chatKey);
 if (row?.chatKey === chatKey && row.updatedAt >= (cache.get(chatKey)?.updatedAt || 0)) {
 await migrate(row);
-cache.set(chatKey,createChatStore(chatKey,row));
+const refreshed = createChatStore(chatKey,row);
+const pruned = prunePollutedGhostRoles(refreshed.roles,chatKey === currentKey() ? readChatu8DnaRecords() :null);
+cache.set(chatKey,refreshed);
+if (pruned > 0) await save(refreshed);
 }
 }
 return load(chatKey);
@@ -34086,6 +34125,32 @@ const lines = last.map(f => typeof f === 'string' ? f :f?.text ?? f?.mes ?? f?.m
 const raw = lines.some(l => typeof l === 'string') ? lines.join('\n') :String(scanText || '');
 return cleanTavernText(raw.replace(/<wardrobe_save>[\s\S]*?<\/wardrobe_save>/gi,' '));
 }
+const UNSAFE_SPEAKER_WORD_RE = /(?:不知|知道|说道|问道|笑道|答道|喊道|暗道|心道|心想|思忖|思索|寻思|摇头|点头|转身|抬头|低头|回头|侧头|皱眉|挑眉|叹气|叹息|叹了|冷笑|苦笑|轻笑|微笑|大笑|倒吸|深吸|屏住|看着|望着|盯着|瞥了|听见|听到|觉得|感到|以为|发现|明白|意识|自己|对方|两人|众人|大家|有人|没人|少女|少年|男人|女人|女子|男子|女孩|男孩|身影|声音|目光|眼神|脸色|神色|嘴角|眉宇|语气|心头|心中|心里|脑海|耳边|眼前|身后|身旁|突然|忽然|不由|不禁|似乎|仿佛|好像|果然|竟然|居然|顿时|立刻|连忙|急忙|缓缓|慢慢|轻轻|微微|默默|静静|一边|一面|如此|这样|那样|什么|怎么|为何|多少)/;
+const UNSAFE_SPEAKER_PARTICLE_RE = /[的得地着了过把被向往从在给对朝却便就才又也都还只正再更很太真并已曾将要会能可]/;
+const isPlausibleUntaggedSpeaker = raw => {
+const s = String(raw || '').trim();
+if (!validName(s)) return false;
+const len = [...s].length;
+if (s.includes('·') ? (len < 2 || len > 9) :(len < 2 || len > 5)) return false;
+return !UNSAFE_SPEAKER_WORD_RE.test(s) && !UNSAFE_SPEAKER_PARTICLE_RE.test(s);
+};
+function prunePollutedGhostRoles(roles,dnaRecords = null) {
+if (!roles || typeof roles !== 'object') return 0;
+const ctx = stAdapter.getContext(),card = currentCard(ctx);
+const uName = String(ctx?.name1 || ctx?.userName || '').trim();
+const dnaNames = dnaNameIndex(dnaRecords);
+let pruned = 0;
+for (const [name,r] of Object.entries(roles)) {
+if (!r || isPlausibleUntaggedSpeaker(name)) continue;
+if (dnaRecords?.[name] || dnaNames.has(name) || (card?.name && name === card.name) || (uName && name === uName)) continue;
+if (r.castingPrimaryCid || r.boundCanonCid || r.skinSource === 'manual' || r.identityMode !== 'auto' || r.castStatus === 'canon' || r.castStatus === 'native_bo') continue;
+if (r.lookParts || r.basePrompt || r.eroticPrompt || r.swimsuitPrompt || Object.keys(r.hangers || {}).length > 0) continue;
+if (r.aliasText || r.genderHint || r.hairHint || r.eyeHint || (r.outfitOverride && r.outfitOverride !== 'follow') || r.lastGenAt > 0) continue;
+delete roles[name];
+pruned++;
+}
+return pruned;
+}
 const validName = name => safeKey(name) && !/^(?:系统.*|任务.*|状态栏|提示|时间|日期|地点|场景|心声|旁白|天气.*|环境|描述|章节|众人|所有人|群聊|消息|内容|对话|他|她|我|你|角色|user|char|system|assistant|narrator|\d+)$/i.test(name);
 const original = role => ['oc','cos_oc'].includes(role?.identityMode);
 function detectPresentAndNewRoles(store,scanText,recentFloors,greenlightHits = [],dnaRecords = null) {
@@ -34112,7 +34177,9 @@ register(n);
 const mapped = names.get(n) || n;
 if (validName(mapped)) taggedNames.add(mapped);
 }
-for (const m of text.matchAll(/(?:^|[\n。！？；，」』”「『“])\s*([\u3400-\u9fff·]{2,9}?)(?:(?:低声|轻声|小声|大声|笑着|缓缓|忽然|轻轻|冷冷|开口|转身|轻笑着|微笑着|低头|推门进来|走进来|跑进来|走过来))*?(?:说(?:道)?|问(?:道)?|答道|喊(?:道|了一声)?|笑道|低语|道|回答)\s*[:：]?\s*(?=[「『“"。！？])/g)) register(m[1]);
+for (const m of text.matchAll(/(?:^|[\n。！？；，」』”「『“])\s*([\u3400-\u9fff·]{2,9}?)(?:(?:低声|轻声|小声|大声|笑着|缓缓|忽然|轻轻|冷冷|开口|转身|轻笑着|微笑着|低头|推门进来|走进来|跑进来|走过来)+道|(?:低声|轻声|小声|大声|笑着|缓缓|忽然|轻轻|冷冷|开口|转身|轻笑着|微笑着|低头|推门进来|走进来|跑进来|走过来)*?(?:说道|问道|答道|喊道|喊了一声|笑道|低语|回答|说|问)|道(?=\s*[:：]\s*[「『“"]))\s*[:：]?\s*(?=[「『“"])/g)) {
+if (isPlausibleUntaggedSpeaker(m[1])) register(m[1]);
+}
 if (validName(card.name)) register(card.name);
 const wideText = scanText && String(scanText) !== text ? `${text}\n${cleanTavernText(String(scanText).replace(/<wardrobe_save>[\s\S]*?<\/wardrobe_save>/gi,' '))}` :text;
 const present = mentionedDnaNames(text,dnaRecords,names);
@@ -34425,11 +34492,13 @@ async function buildWardrobeRelayPayloadAsync({chatKey = currentKey(),scanText =
 globalWardrobeMode = '',globalWardrobeGender = '',fallbackWardrobeMode = '',fallbackWardrobeGender = '',
 targetFloorId:explicitFloorId = null,dnaRecords = readChatu8DnaRecords()} = {}) {
 const version = indexVersion,epoch = chatSessionEpoch,revision = diyRevision,auto = cfg.wardrobeAutoAudition;
-const store = await loadChatStore(chatKey),before = JSON.stringify(store);
+const store = await loadChatStore(chatKey);
+let storeDirty = false;
 const effGlobal = resolveEffectiveGlobalMode(store,globalWardrobeMode || fallbackWardrobeMode,globalWardrobeGender || fallbackWardrobeGender);
 const effMode = globalWardrobeMode || effGlobal.rawMode,effGender = globalWardrobeGender || effGlobal.gender;
 let found = detectPresentAndNewRoles(store,scanText,recentFloors,greenlightHits,dnaRecords);
 const {hits,mutedHits,changed} = classifyHits(store,greenlightHits,dnaRecords,found.traits);
+if (changed) storeDirty = true;
 const hitByName = new Map();
 for (const hit of hits) if (!hitByName.has(hit.roleName)) hitByName.set(hit.roleName,hit);
 if (changed || mutedHits.length) found = detectPresentAndNewRoles(store,scanText,recentFloors,hits,dnaRecords);
@@ -34440,24 +34509,40 @@ const floorForSeen = parsedExplicit ?? inferredFloor;
 const stCtx = stAdapter.getContext();
 const dnaApi = WardrobeDnaBridge.getDnaApi(),dnaSendOn = Boolean(dnaApi && WardrobeDnaBridge.isDnaSendEnabled(stCtx));
 const hasStoryLore = Boolean(dnaApi || (dnaRecords && Object.keys(dnaRecords).length) || card?.description || stCtx?.worldInfo || stCtx?.world_info_data || stCtx?.lorebooks);
+const uName = String(stCtx?.name1 || stCtx?.userName || '').trim();
+const mappedUser = uName ? (found.names?.get(uName) || (own(store.roles,uName) ? uName :'')) :'';
 WardrobeDnaBridge.setActiveGenContext({chatKey,targetFloorId:parsedExplicit});
 const occupied = new Set(hits.map(hit => person(hit.cid)));
 const lookup = name => confirmed.has(name) ? store.roles[name]?.boundCanonCid || hitByName.get(name)?.cid :store.roles[name]?.castingPrimaryCid;
 const groundingMap = new Map();
+let coldLoreLookups = 0;
 for (const name of presentNames) {
 const existing = store.roles[name];
 const inDna = Boolean(dnaRecords?.[name] || WardrobeDnaBridge.getDnaRole(name,dnaApi));
 const hasHit = confirmed.has(name) || uncertain.has(name) || hitByName.has(name);
+const isCardOrUser = Boolean((card?.name && name === card.name) || (mappedUser && name === mappedUser));
 const hints = traits.get(name);
-const grounding = (!inDna && !existing?.lookParts && !existing?.hangers?.base && !hasHit)
-? WardrobeDnaBridge.inspectNewRoleGrounding(name,{descriptions,hints,floorText:cleanedFloorText,stCtx})
-:{grounded:true,excerpt:'',via:'existing'};
+let grounding = {grounded:true,excerpt:'',via:'existing'};
+if (!inDna && !existing?.lookParts && !existing?.hangers?.base && !hasHit) {
+const cached = WardrobeDnaBridge.hasCachedLoreExcerpt?.(name,stCtx,chatKey);
+const skipLore = !isCardOrUser && !cached && coldLoreLookups >= 4;
+if (!cached && !skipLore) coldLoreLookups++;
+grounding = WardrobeDnaBridge.inspectNewRoleGrounding(name,{descriptions,hints,floorText:cleanedFloorText,stCtx,chatKey,skipLore});
+}
 groundingMap.set(name,grounding);
-const role = store.roles[name] ||= createRole();
-if (hints?.genderMask === 1 || hints?.genderMask === 2) role.inferredGenderBit = hints.genderMask;
-if (floorForSeen !== null && floorForSeen >= (role.lastSeenFloor || 0)) role.lastSeenFloor = floorForSeen;
-refreshStoryLinkedDirtyIfNeeded(role,dnaRecords?.[name] || WardrobeDnaBridge.getDnaRole(name,dnaApi)?.fields);
-if (!confirmed.has(name) && !actorCid(role) && !CastingMatch.canMatch(hints) && role.castStatus !== 'native_bo') role.castReason = 'defer_traits';
+if (!existing && !inDna && !hasHit && !isCardOrUser && !taggedNames.has(name) && !grounding.grounded) continue;
+let role = existing;
+if (!role) {role = store.roles[name] = createRole();storeDirty = true;}
+if ((hints?.genderMask === 1 || hints?.genderMask === 2) && role.inferredGenderBit !== hints.genderMask) {
+role.inferredGenderBit = hints.genderMask;
+storeDirty = true;
+}
+if (floorForSeen !== null && floorForSeen > (role.lastSeenFloor || 0)) role.lastSeenFloor = floorForSeen;
+if (refreshStoryLinkedDirtyIfNeeded(role,dnaRecords?.[name] || WardrobeDnaBridge.getDnaRole(name,dnaApi)?.fields)) storeDirty = true;
+if (!confirmed.has(name) && !actorCid(role) && !CastingMatch.canMatch(hints) && role.castStatus !== 'native_bo' && role.castReason !== 'defer_traits') {
+role.castReason = 'defer_traits';
+storeDirty = true;
+}
 }
 const activeNames = presentNames.filter(n => own(store.roles,n));
 const details = await readSkins(activeNames.map(name => idToIdx.get(lookup(name))));
@@ -34468,9 +34553,10 @@ if (!cid) {if (eligibleNames.includes(name)) pendingNames.push(name);continue;}
 if (confirmed.has(name) || uncertain.has(name) || role.skinSource === 'manual') continue;
 const skin = details.get(idToIdx.get(cid));
 if (occupied.has(person(cid)) || faceFor(role,hints,skin,false).suspended) {
-role.castReason = !skin || skin.unverified ? 'retry' :'conflict';
+const nextReason = !skin || skin.unverified ? 'retry' :'conflict';
+if (role.castReason !== nextReason) {role.castReason = nextReason;storeDirty = true;}
 if (auto && role.skinSource === 'auto' && skin && !skin.unverified && CastingMatch.canMatch(hints)) pendingNames.push(name);
-} else role.castReason = '';
+} else if (role.castReason) {role.castReason = '';storeDirty = true;}
 }
 const lines = [],auditions = [];
 const {candidates,rules,meta} = await auditionGroups(store,pendingNames,traits,greenlightHits,auditions);
@@ -34551,6 +34637,9 @@ lines.push('【📌本聊天手动绑脸角色备查（仅当本楼 <待编译�
 }
 }
 lines.push(...auditions);
+if (pendingNames.length || Object.keys(candidates).length !== Object.keys(store.activeCandidateMap || {}).length || Object.keys(rules).length !== Object.keys(store.activeCandidateRules || {}).length) {
+storeDirty = true;
+}
 store.activeCandidateMap = candidates;
 store.activeCandidateRules = rules;
 store.activeRequestedNames = activeNames.slice();
@@ -34558,7 +34647,8 @@ return serial(async () => {
 if (isDestroyed || epoch !== chatSessionEpoch || indexVersion !== version || revision !== diyRevision || auto !== cfg.wardrobeAutoAudition ||
 cache.has(chatKey) && cache.get(chatKey).updatedAt !== store.updatedAt) throw new Error('人物记录或图鉴已更新，请重新读取');
 for (const name of pendingNames) if (store.roles[name]?.castingPrimaryCid && !store.roles[name].castReason) rememberCast(store.roles[name].castingPrimaryCid);
-if (JSON.stringify(store) !== before) await save(store);
+if (storeDirty) await save(store);
+else if (cache.has(chatKey)) cache.set(chatKey,store);
 candidateMetaCache.set(chatKey,meta);
 const entryText = lines.length ? '【剧组造型与衣柜锁定令（优先级高于末尾原始DNA）】\n' + lines.join('\n') :'';
 const sig = entryText ? fnv1a32(entryText + JSON.stringify(candidates)).toString(16) :'';
@@ -35154,6 +35244,7 @@ return {ok:true,store:createChatStore(chatKey,store)};
 });
 }
 function onChatChanged(chatKey = currentKey()) {
+WardrobeDnaBridge.clearLoreCache?.();
 WardrobeDnaBridge.setActiveGenContext({chatKey,targetFloorId:null});
 WardrobeDnaBridge.getDnaApi();
 return loadChatStore(chatKey);
@@ -36475,6 +36566,24 @@ const lastId = Math.max(apiLastId,ctxLastId);
 const shouldSkipZero = Boolean(skipGreeting && lastId > 0);
 let skippedGreeting = false;
 try {
+if (ctxChat && ctxChat.length > 0 && ctxLastId >= apiLastId) {
+const collected = [],wardrobeFloors = [];
+for (let i = ctxChat.length - 1;i >= 0 && (collected.length < scanDepth || includeWardrobeFloors && wardrobeFloors.length < 2);i--) {
+const m = ctxChat[i];
+if (!m || m.is_system || typeof m.mes !== 'string' || !m.mes.trim()) continue;
+const role = m.is_user ? 'user' :'assistant';
+if (includeWardrobeFloors && wardrobeFloors.length < 2 && (!shouldSkipZero || i > 0 || !wardrobeFloors.some(r => r.id > 0 && r.role === 'assistant'))) {
+wardrobeFloors.unshift({id:i,role,text:m.mes});
+}
+if (shouldSkipZero && i === 0) {skippedGreeting = true;continue;}
+if (wantRole === 'assistant' && role !== 'assistant') continue;
+collected.unshift({id:i,role,text:m.mes});
+}
+const picked = collected.slice(-scanDepth);
+if (picked.length || wardrobeFloors.length) return makePayload(picked,ctxChat.length,wardrobeFloors);
+}
+} catch {}
+try {
 if (lastId >= 0 || !isNativeBuild) {
 let msgs = [];
 if (lastId >= 0) {
@@ -36518,39 +36627,10 @@ all.sort((a,b) => a.id - b.id);
 const norm = shouldSkipZero ? all.filter(r => r.id !== 0) :all;
 const picked = norm.filter(r => wantRole === 'all' || r.role === 'assistant').slice(-scanDepth);
 const wdPicked = (norm.length < 2 || !norm.some(r => r.id > 0 && r.role === 'assistant') ? all :norm).slice(-2);
-const maxPickedId = picked.length ? picked[picked.length - 1].id :-1;
-let ctxHasNewer = false;
-if (ctxChat && ctxLastId > maxPickedId) {
-for (let i = ctxLastId;i > Math.max(maxPickedId,shouldSkipZero ? 0 :-1);i--) {
-const cm = ctxChat[i];
-if (!cm || cm.is_system || typeof cm.mes !== 'string' || !cm.mes.trim()) continue;
-if (wantRole === 'assistant' && cm.is_user && (!includeWardrobeFloors || i <= norm.at(-1)?.id)) continue;
-ctxHasNewer = true;break;
-}
-}
-if ((picked.length || includeWardrobeFloors && wdPicked.length) && !ctxHasNewer) {
+if (picked.length || includeWardrobeFloors && wdPicked.length) {
 return makePayload(picked,lastId >= 0 ? lastId + 1 :picked.length,wdPicked);
 }
 }
-}
-} catch {
-}
-try {
-if (ctxChat && ctxChat.length > 0) {
-const collected = [],wardrobeFloors = [];
-for (let i = ctxChat.length - 1;i >= 0 && (collected.length < scanDepth || includeWardrobeFloors && wardrobeFloors.length < 2);i--) {
-const m = ctxChat[i];
-if (!m || m.is_system || typeof m.mes !== 'string' || !m.mes.trim()) continue;
-const role = m.is_user ? 'user' :'assistant';
-if (includeWardrobeFloors && wardrobeFloors.length < 2 && (!shouldSkipZero || i > 0 || !wardrobeFloors.some(r => r.id > 0 && r.role === 'assistant'))) {
-wardrobeFloors.unshift({id:i,role,text:m.mes});
-}
-if (shouldSkipZero && i === 0) {skippedGreeting = true;continue;}
-if (wantRole === 'assistant' && role !== 'assistant') continue;
-collected.unshift({id:i,role,text:m.mes});
-}
-const picked = collected.slice(-scanDepth);
-if (picked.length || wardrobeFloors.length) return makePayload(picked,ctxChat.length,wardrobeFloors);
 }
 } catch {}
 return {msgCount:0,floorIds:[],totalFloors:lastId >= 0 ? lastId + 1 :0,skippedGreeting,floors:[],rawText:'',labeledText:''};
@@ -38854,7 +38934,24 @@ listEl.appendChild(boxItem);
 }
 }
 }
-let previousWindow;
+const cleanedFloorCache = new Map();
+let previousWindow,blockedScanCache = null,outfitScanCache = null;
+function fastTextHash(str) {
+let h = 2166136261;
+for (let i = 0;i < str.length;i++) h = Math.imul(h ^ str.charCodeAt(i),16777619);
+return (h >>> 0).toString(36) + ':' + str.length;
+}
+async function cleanSingleFloorCached(floor) {
+const raw = String(floor?.text || '');
+const key = `${cfg.useChatu8Regex ? 1 :0}:${cfg.cleanText ? 1 :0}:${floor?.id ?? -1}:${fastTextHash(raw)}`;
+if (cleanedFloorCache.has(key)) return cleanedFloorCache.get(key);
+const rxRes = await cleanViaChatu8Regex(raw);
+const base = rxRes.used ? String(rxRes.text || '') :raw;
+const val = {text:cfg.cleanText ? cleanTavernText(base) :base,rawRx:base,used:Boolean(rxRes.used)};
+if (cleanedFloorCache.size >= 24) cleanedFloorCache.delete(cleanedFloorCache.keys().next().value);
+cleanedFloorCache.set(key,val);
+return val;
+}
 async function scanWindow(text,{chatKey,floors = [],storyMode,force,ctx,totalFloors} = {}) {
 const key = JSON.stringify([chatKey,chatSessionEpoch,indexVersion,diyRevision,storyMode,totalFloors,
 floors.map(row => [row.id,row.role,row.swipe_id ?? ctx?.chat?.[row.id]?.swipe_id,row.branch_id ?? ctx?.chat?.[row.id]?.extra?.branch]),
@@ -38924,57 +39021,34 @@ msgCount = payload.msgCount;
 floorIds = Array.isArray(payload.floorIds) ? payload.floorIds :[];
 skippedGreeting = Boolean(payload.skippedGreeting);
 rawLen = payload.rawText.length;
-const FLOOR_SEP = '\n\x1e\n';
 const fmtFloor = (id,role,txt) => {
 const tag = role === 'assistant' ? 'AI输出' :(role === 'user' ? '玩家输入' :'系统');
 const floorHint = id === 0 ? '第0楼·开场白' :`第${id}楼`;
 return `[${floorHint} · ${tag}]\n${txt}`;
 };
-let rxRaw = payload.rawText;
-let rxLabeled = payload.labeledText || payload.rawText;
 let rxUsed = false;
+let fullLabeled = '';
 if (Array.isArray(payload.floors) && payload.floors.length > 0) {
-const joinedInput = payload.floors.map((f) => String(f.text || '')).join(FLOOR_SEP);
-const rxRes = await cleanViaChatu8Regex(joinedInput);
-rxUsed = Boolean(rxRes.used);
+const cleanedList = [];
+for (const f of payload.floors) {
+const c = await cleanSingleFloorCached(f);
+if (c.used) rxUsed = true;
+cleanedList.push(c);
+}
+scanTarget = cleanedList.map(c => c.text).join('\n\n');
+fullLabeled = payload.floors.map((f,i) => fmtFloor(f.id,f.role,cleanedList[i].text)).join('\n\n');
 if (rxUsed) {
-const parts = String(rxRes.text || '').split('\x1e');
-if (parts.length === payload.floors.length) {
-const cleanedFloors = parts.map((p,idx) => {
-let s = p;
-if (idx > 0 && s.startsWith('\n')) s = s.slice(1);
-if (idx < parts.length - 1 && s.endsWith('\n')) s = s.slice(0,-1);
-return s;
-});
-rxRaw = cleanedFloors.join('\n\n');
 recentFloors = recentFloors.map(f => {
 const at = payload.floors.findIndex(row => row.id === f.id);
-return at < 0 ? f :{...f,text:cleanedFloors[at]};
+return at < 0 ? f :{...f,text:cleanedList[at].rawRx};
 });
-rxLabeled = payload.floors.map((f,idx) => fmtFloor(f.id,f.role,cleanedFloors[idx])).join('\n\n');
-} else {
-rxRaw = String(rxRes.text || '').replace(/\x1e/g,'\n');
-rxLabeled = `[${formatFloorLabel(floorIds)}]\n${rxRaw}`;
-}
 }
 } else {
-const hasDistinctLabeled = Boolean(payload.labeledText && payload.labeledText !== payload.rawText);
-const combinedIn = hasDistinctLabeled ? `${payload.rawText}${FLOOR_SEP}${payload.labeledText}` :payload.rawText;
-const rxRes = await cleanViaChatu8Regex(combinedIn);
-rxUsed = Boolean(rxRes.used);
-if (rxUsed) {
-if (hasDistinctLabeled) {
-const parts = String(rxRes.text || '').split('\x1e');
-rxRaw = (parts[0] || '').replace(/\n$/,'');
-rxLabeled = parts.length > 1 ? parts.slice(1).join('\n').replace(/^\n/,'') :rxRaw;
-} else {
-rxRaw = rxRes.text;
-rxLabeled = rxRes.text;
+const c = await cleanSingleFloorCached({id:-1,text:payload.rawText});
+rxUsed = c.used;
+scanTarget = c.text;
+fullLabeled = c.text;
 }
-}
-}
-scanTarget = cfg.cleanText ? cleanTavernText(rxRaw) :rxRaw;
-const fullLabeled = cfg.cleanText ? cleanTavernText(rxLabeled) :rxLabeled;
 var regexModeTag = rxUsed ? (cfg.cleanText ? '智绘姬正则 + 本地清洗' :'纯智绘姬正则') :(cfg.cleanText ? '本地清洗' :'原文未洗');
 cleanLen = scanTarget.length;
 preview = fullLabeled;
@@ -38982,7 +39056,16 @@ const version = indexVersion;
 const storyMode = await WardrobeCasting.loadChatStore(chatKey).then(store => store.storyMode,() => 'fanwork');
 let autoHits = await scanWindow(scanTarget,{chatKey,ctx,force,storyMode,floors:payload.floors,totalFloors:payload.totalFloors});
 if (isDestroyed || myChatEpoch !== chatSessionEpoch || version !== indexVersion) return;
-lastBlockedFloorHits = storyMode === 'original' ? [] :scanBlockedHitsInText(scanTarget);
+if (storyMode === 'original') {
+lastBlockedFloorHits = [];
+} else {
+const blkKey = `${indexVersion}:${(cfg.blockedIds || []).join(',')}:${fastTextHash(scanTarget)}`;
+if (!force && blockedScanCache?.key === blkKey) lastBlockedFloorHits = blockedScanCache.hits;
+else {
+lastBlockedFloorHits = scanBlockedHitsInText(scanTarget);
+blockedScanCache = {key:blkKey,hits:lastBlockedFloorHits};
+}
+}
 const dnaRecords = WardrobeCasting.readChatu8DnaRecords(ctx);
 let boundCanonHits = [];
 try {
@@ -39038,7 +39121,8 @@ pinned:true,
 }
 }
 if (cfg.enabled && cfg.outfitAutoTrigger && scanTarget) {
-const oHits = scanTextForOutfits(scanTarget);
+const oKey = `${outfitIndexVersion}:${fastTextHash(scanTarget)}`;
+const oHits = (!force && outfitScanCache?.key === oKey) ? outfitScanCache.hits :(outfitScanCache = {key:oKey,hits:scanTextForOutfits(scanTarget)}).hits;
 let oAuto = 0;
 for (const oh of oHits) {
 if (seenOIdx.has(oh.idx)) continue;
@@ -39126,13 +39210,7 @@ if (sentEggSnap && sentEggPayload && typeof eggRecordSendHistory === 'function')
 eggRecordSendHistory(sentEggSnap,sentEggPayload,reason);
 }
 } catch {}
-let realEntries = entries;
-try {
-const fetched = await stAdapter.getWorldbook(RELAY_BOOK_NAME);
-if (Array.isArray(fetched) && fetched.length > 0) realEntries = fetched;
-} catch {}
-if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
-const chatu8Msg = syncChatu8Whitelist(realEntries);
+const chatu8Msg = syncChatu8Whitelist(entries);
 const costMs = Date.now() - t0;
 lastSyncSig = sig;
 lastSyncedEnabled = Boolean(cfg.enabled);
@@ -39213,39 +39291,36 @@ return false;
 }
 };
 listen(events.MESSAGE_RECEIVED,(id) => {
-if (shouldFastSyncForBaiBai()) {
-if (debounceTimer) {clearTimeout(debounceTimer);debounceTimer = null;scheduledForce = false;}
-runSync(false,'收到AI回复');
+const bbOn = shouldFastSyncForBaiBai();
+if (bbOn && typeof eggCfg !== 'undefined' && eggCfg.enabled && eggCfg.autoRotateOnImage && !eggLocked && typeof eggRollBatch === 'function') {
+Promise.resolve(eggRollBatch(eggResolveDesiredCount(),'拜拜轮换')).catch(() => {}).finally(() => {
+if (!isDestroyed) scheduleSync(60,'收到AI回复');
+});
 } else {
-scheduleSync(200,'收到AI回复');
+scheduleSync(bbOn ? 60 :200,'收到AI回复');
 }
 if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
 });
 listen(events.MESSAGE_SENT,() => {
 if (cfg.scanRole === 'all') scheduleSync(200,'发送消息');
-if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('发送消息');
 });
 listen(events.MESSAGE_EDITED,(id) => {
 scheduleSync(250,'编辑消息');
 if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
 });
 listen(events.MESSAGE_SWIPED,(id) => {
-if (shouldFastSyncForBaiBai()) {
-if (debounceTimer) {clearTimeout(debounceTimer);debounceTimer = null;scheduledForce = false;}
-runSync(false,'切换回复');
-} else {
-scheduleSync(250,'切换回复');
-}
-if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('切换回复');
+scheduleSync(shouldFastSyncForBaiBai() ? 60 :250,'切换回复');
 if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
 });
-listen(events.GENERATION_STARTED,() => {if (typeof onEggGenerationTriggered === 'function') onEggGenerationTriggered('开始生成');});
 listen(events.MESSAGE_DELETED,() => {
 scheduleSync(250,'删除消息');
 if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageDeleted();
 });
 listen(events.CHAT_CHANGED,() => {
 chatSessionEpoch++;
+cleanedFloorCache.clear();
+blockedScanCache = null;
+outfitScanCache = null;
 DirectorProfiles.onChatChanged();
 lastSyncSig = '';
 lastMutedGreenlightHits = [];
