@@ -297,11 +297,16 @@ test('v6115-7. 发型跟同人不强塞原发型/不排long hair + 档案库最�
     choice: { hangerKey: 'erotic' },
     actorLabel: '四糸乃',
     hints: targetHints,
+    skin: srcSkin,
   });
   const eyeRow = prev.rows.find(r => r.label.includes('眼睛'));
+  const hairRow = prev.rows.find(r => r.label.includes('发型'));
+  const colorRow = prev.rows.find(r => r.label.includes('发色'));
   const clothRow = prev.rows.find(r => r.label.includes('服装'));
   assert.equal(eyeRow.before, 'golden eyes');
-  assert.match(eyeRow.after, /使用「四糸乃」原本的眼睛/);
+  assert.match(eyeRow.after, /使用「四糸乃」原本的眼睛（蓝瞳/);
+  assert.match(hairRow.after, /使用「四糸乃」原本的发型（长发/);
+  assert.match(colorRow.after, /使用「四糸乃」原本的发色（蓝发/);
   assert.doesNotMatch(prev.copyText, /已清空|剥离/);
   assert.match(clothRow.before, /white shirt/);
   assert.match(clothRow.after, /open shirt/);

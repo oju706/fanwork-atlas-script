@@ -368,7 +368,7 @@
       const sp = WardrobeDnaBridge.buildEffectiveSendPreview({
         roleName: name, role: ctxInfo?.role || roleOf(name),
         dnaApiRole: WardrobeDnaBridge.getDnaRole(name), dnaRec: library?.records?.[name] || null,
-        plan, choice: ctxInfo?.choice || {}, actorLabel: ctxInfo?.actorLabel || '', hints: ctxInfo?.hints || null,
+        plan, choice: ctxInfo?.choice || {}, actorLabel: ctxInfo?.actorLabel || '', hints: ctxInfo?.hints || null, skin: ctxInfo?.skin || null,
       });
       plans.set(id, { ...plan, full: sp.copyText });
       const cancelled = Array.isArray(plan.cancelledRemoved) ? plan.cancelledRemoved : [];
@@ -460,7 +460,7 @@
             ${tuneOpen && !canon && cid ? `${renderKeepOcSwitches(name, role)}
               <div class="fg-wd-weight-row"><span class="fg-wd-muted">借脸相似度：</span><div class="fg-wd-seg fg-wd-seg-4">${weights.map(([w, l]) => button('weight', l, name, String(w), Math.abs((plan.weight || 1.0) - w) < 0.01)).join('')}</div></div>` : ''}
             <button type="button" class="fg-wd-collapse-btn" data-wd-act="toggle-send-preview" data-wd-role="${esc(name)}" aria-expanded="${spOpen}">📤 查看发给 AI 预览（替换前/后 · 含翻译） ${spOpen ? '▴' : '▾'}</button>
-            ${spOpen ? preview(plan, name, name, false, { role, choice: { ...choice, isCanon: canon }, actorLabel: cid ? recLabelByCid(cid).replace(/（.*）$/, '') : '', hints }) : ''}
+            ${spOpen ? preview(plan, name, name, false, { role, choice: { ...choice, isCanon: canon }, actorLabel: cid ? recLabelByCid(cid).replace(/（.*）$/, '') : '', hints, skin }) : ''}
           </div>
           <div class="fg-wd-subbox">
             <div class="fg-wd-subbox-hd">
