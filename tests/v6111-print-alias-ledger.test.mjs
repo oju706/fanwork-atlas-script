@@ -249,3 +249,24 @@ test('v6113-5. 瞳色/发色/发型留原创 4 级兜底读取（parts为空时�
   assert.ok(plan.positive.includes('1.2::silver hair::') && plan.positive.includes('1.2::gold eyes::'));
   assert.doesNotMatch(plan.negative, /eyes|hair/);
 });
+
+test('v6114-6. 单格彩蛋载体遇多格漫画素材自动让路铁律（绿灯自动标分格小漫 + 专规让路）', async t => {
+  const { atlas } = await mounted(t, 24);
+  const D = atlas.DirectorDualCore;
+  // 1) 未手动绑定载体的 4koma 漫画彩蛋，绿灯自动标为 🗯️ 分格小漫让路
+  const comicEggOut = atlas.buildEggWorldbookContent({
+    id: 'egg_4koma_01', title: '日常四格小剧场', tags: '4koma, comic, funny reaction', slot: 0,
+  });
+  assert.match(comicEggOut, /【推荐专属载体：🗯️ 分格小漫/);
+  assert.match(comicEggOut, /UC 禁排斥 comic/);
+  // 普通单幅彩蛋不误标
+  const normalEggOut = atlas.buildEggWorldbookContent({
+    id: 'egg_single_01', title: '午后红茶', tags: 'teacup, afternoon sunlight, smile', slot: 0,
+  });
+  assert.doesNotMatch(normalEggOut, /推荐专属载体/);
+  // 2) 单格载体（如拍立得 / 番外推文）专规均包含【彩蛋主体让路铁律】
+  for (const mode of ['拍立得', '番外推文', '双格手札']) {
+    const vars = D.buildEggFrontendVars(mode, '开', 1);
+    assert.match(vars['彩蛋形式与前端互动专规'], /【彩蛋主体让路铁律】/);
+  }
+});

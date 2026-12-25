@@ -471,6 +471,7 @@
         ? resolveEggSlotCarriers(M, v23Raw, rotIdx)
         : Array(M).fill(EGG_CARRIER_MAP.has(concreteEggMode) ? concreteEggMode : '纯画作');
       const allSame = slotCarriers.every(c => c === slotCarriers[0]);
+      const comicYield = '【彩蛋主体让路铁律】若某条彩蛋素材本身是 2koma/4koma/comic 多格漫画，拍立得/明信片/电影黑边/ADV/杂志封面/番外推文等单格相框须主动让路切为 🗯️分格小漫（UC 禁排斥 comic）绝不挤爆小框；双格手札/整页笔记画内保留原多格漫画、画外翻页卡照常输出。';
 
       if (allSame) {
         const mode = slotCarriers[0];
@@ -487,7 +488,7 @@
           '彩蛋互动形态': mode,
           '彩蛋形式与前端互动专规':
             `【当前彩蛋锁定：${meta.icon} ${meta.label}（仅作用于最末位彩蛋 <image> 块，严禁反向改动前面正片槽位！若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】` +
-            describeSingleEggCarrierSpec(mode, isBubOn, polStyle),
+            describeSingleEggCarrierSpec(mode, isBubOn, polStyle) + (mode === '分格小漫' ? '' : '\n' + comicYield),
         };
       }
 
@@ -505,6 +506,7 @@
       iso.push(snsSlots.length ? `仅 ${snsSlots.join('、')} 拆左上Q版头像槽并输出 <sns_replies>` : '本轮无推文彩蛋，全部彩蛋禁出 <sns_replies>');
       iso.push(folioSlots.length ? `仅 ${folioSlots.join('、')} 输出 <folio_note>` : '本轮无手札/笔记彩蛋，全部彩蛋禁出 <folio_note>');
       lines.push(`【前端块严格隔离】${iso.join('；')}；其余彩蛋直接闭合 </image> 严禁串出前端块。`);
+      lines.push(comicYield);
       return {
         '彩蛋互动形态': '逐张独立载体',
         '彩蛋形式与前端互动专规': lines.join('\n'),

@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.11.3';
+const SCRIPT_VERSION = '6.11.4';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -6223,6 +6223,7 @@ const slotCarriers = v23Raw
 ? resolveEggSlotCarriers(M,v23Raw,rotIdx)
 :Array(M).fill(EGG_CARRIER_MAP.has(concreteEggMode) ? concreteEggMode :'纯画作');
 const allSame = slotCarriers.every(c => c === slotCarriers[0]);
+const comicYield = '【彩蛋主体让路铁律】若某条彩蛋素材本身是 2koma/4koma/comic 多格漫画，拍立得/明信片/电影黑边/ADV/杂志封面/番外推文等单格相框须主动让路切为 🗯️分格小漫（UC 禁排斥 comic）绝不挤爆小框；双格手札/整页笔记画内保留原多格漫画、画外翻页卡照常输出。';
 if (allSame) {
 const mode = slotCarriers[0];
 if (mode === '纯画作') {
@@ -6238,7 +6239,7 @@ return {
 '彩蛋互动形态':mode,
 '彩蛋形式与前端互动专规':
 `【当前彩蛋锁定：${meta.icon} ${meta.label}（仅作用于最末位彩蛋 <image> 块，严禁反向改动前面正片槽位！若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】` +
-describeSingleEggCarrierSpec(mode,isBubOn,polStyle),
+describeSingleEggCarrierSpec(mode,isBubOn,polStyle) + (mode === '分格小漫' ? '' :'\n' + comicYield),
 };
 }
 const snsSlots = [],folioSlots = [];
@@ -6255,6 +6256,7 @@ const iso = [];
 iso.push(snsSlots.length ? `仅 ${snsSlots.join('、')} 拆左上Q版头像槽并输出 <sns_replies>` :'本轮无推文彩蛋，全部彩蛋禁出 <sns_replies>');
 iso.push(folioSlots.length ? `仅 ${folioSlots.join('、')} 输出 <folio_note>` :'本轮无手札/笔记彩蛋，全部彩蛋禁出 <folio_note>');
 lines.push(`【前端块严格隔离】${iso.join('；')}；其余彩蛋直接闭合 </image> 严禁串出前端块。`);
+lines.push(comicYield);
 return {
 '彩蛋互动形态':'逐张独立载体',
 '彩蛋形式与前端互动专规':lines.join('\n'),
@@ -16955,7 +16957,9 @@ const lines = [
 ];
 const cKey = egg && egg.id != null ? eggCfg.entryCarrierMap?.[String(egg.id)] :'';
 const cMeta = cKey && typeof DirectorDualCore !== 'undefined' ? DirectorDualCore.EGG_CARRIER_CATALOG.find(c => c.key === cKey) :null;
+const isComicEgg = !cMeta && /\b(?:2koma|3koma|4koma|6koma|2cut|3cut|4cut|comic|manga[\s_-]page|multi-panel)\b|四格|双格漫|多格漫|连续漫画|分格漫画/i.test(`${egg?.title || ''} ${egg?.tags || ''} ${egg?.path || ''}`);
 if (cMeta) lines.push(`【推荐专属载体：${cMeta.icon} ${cMeta.label}】`);
+else if (isComicEgg) lines.push('【推荐专属载体：🗯️ 分格小漫（彩蛋主体为多格漫画，单格相框自动让路且 UC 禁排斥 comic）】');
 if (!egg.skipContent && egg.tags) {
 const mainPrompt = eggFormatPromptForSend(egg.tags,egg.slot);
 if (mainPrompt) lines.push(`【主题内容】${egg.title}：${mainPrompt}`);
