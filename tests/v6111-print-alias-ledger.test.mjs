@@ -304,9 +304,9 @@ test('v6115-7. 发型跟同人不强塞原发型/不排long hair + 档案库最�
   const colorRow = prev.rows.find(r => r.label.includes('发色'));
   const clothRow = prev.rows.find(r => r.label.includes('服装'));
   assert.equal(eyeRow.before, 'golden eyes');
-  assert.match(eyeRow.after, /使用「四糸乃」原本的眼睛（蓝瞳/);
+  assert.match(eyeRow.after, /blue eyes（使用「四糸乃」原本的蓝瞳替换）/);
   assert.match(hairRow.after, /使用「四糸乃」原本的发型（长发/);
-  assert.match(colorRow.after, /使用「四糸乃」原本的发色（蓝发/);
+  assert.match(colorRow.after, /blue hair（使用「四糸乃」原本的蓝发替换）/);
   assert.doesNotMatch(prev.copyText, /已清空|剥离/);
   assert.match(clothRow.before, /white shirt/);
   assert.match(clothRow.after, /open shirt/);
@@ -326,4 +326,71 @@ test('v6118-8. 上次生图与历史触发过的角色自动置顶排序（快�
   const order = sum.quickRoles.map(r => r.name);
   assert.equal(order[0], '丙刚画', '上次生图触发过的角色应排第一位');
   assert.ok(order.indexOf('乙旧角') > 0, '历史上触发过的角色应排在其次');
+});
+
+test('v6119-9. #22 借脸跟同人精准写入同人原生瞳色/发色替换原创 + 切留原创秒还原 + 旧档发型自动迁移', async t => {
+  const { atlas } = await mounted(t, 24);
+  const W = atlas.WardrobeCasting, S = atlas.WardrobeSnapshots, CM = atlas.CastingMatch;
+  const key = atlas.Chatu8SnsStore.getCurrentChatKey();
+
+  // 1) 同人原生精确瞳色/发色提取（含异色瞳与特殊瞳孔，排除 closed/narrow eyes 与 long hair）
+  const exHetero = CM.extractActorEyeAndHairTags({
+    tags: ['pink hair', 'long hair', 'closed eyes', 'narrow eyes', 'heterochromia', 'red eyes', 'blue eyes', 'star-shaped pupils'],
+  });
+  assert.equal(exHetero.actorEyes, 'heterochromia, red eyes, blue eyes, star-shaped pupils');
+  assert.equal(exHetero.actorHairColor, 'pink hair');
+
+  // 2) DNA 正门桥：原创角色 gold eyes 借脸绑定桃山未来(pink eyes, pink hair)，默认跟同人精准替换瞳色/发色，绝不写空
+  let hookedFn = null;
+  globalThis.window.Chatu8DNA = {
+    apiVersion: 1,
+    isSendEnabled: () => true,
+    registerBeforeSend: (_, fn) => { hookedFn = fn; },
+    unregisterBeforeSend: () => {},
+    listRoles: () => [],
+    getRole: () => null,
+    patchRoleParts: () => ({ ok: true }),
+  };
+  t.after(() => { delete globalThis.window.Chatu8DNA; });
+  atlas.WardrobeDnaBridge.getDnaApi();
+
+  atlas.buildIndex({
+    version: '2026.12.25-test',
+    workMeta: { prichan: { cnLabel: '美妙频道', sub: '动画' } },
+    records: [['桃山未来', 'momoyama_mirai', 'prichan', '角色的tag是momoyama_mirai，作品名是prichan。外貌tag是1girl, pink_hair, pink_eyes, long_hair。', '', '', 'momoyama_mirai', 'prichan', 'cid_mirai', '', '', 900]],
+  });
+  await W.bindRoleSkin('林晚', { primaryCid: 'cid_mirai', identityMode: 'oc', keepOcEyes: false, keepOcHairColor: false }, key);
+
+  const dnaEntry = {
+    baseName: '林晚', fullKey: '林晚', formName: '',
+    parts: { head: { eyes: 'gold eyes', hairColor: 'black hair', hairStyle: 'double bun, short hair' } },
+    fields: { '头部DNA': '发色{black hair}; 主发型{double bun, short hair}; 瞳色{gold eyes}' },
+    patch: {},
+  };
+  hookedFn({ floorId: 1, entries: [dnaEntry] });
+  assert.equal(dnaEntry.patch.head.eyes, 'pink eyes', '默认跟同人必须用桃山未来原生 pink eyes 替换原创金瞳');
+  assert.equal(dnaEntry.patch.head.hairColor, 'pink hair', '默认跟同人必须用桃山未来原生 pink hair 替换原创黑发');
+
+  // 无 DNA 模式 buildFacePlan 同样包含 pink eyes 且不含 gold eyes
+  const planNoDna = CM.buildFacePlan(
+    { identityMode: 'oc', keepOcEyes: false, keepOcHairColor: false },
+    { genderMask: 1, eyeMask: 1 << 19, primaryHairBit: 1 << 2 },
+    { cid: 'cid_mirai', ctag: 'momoyama_mirai', wtag: 'prichan', tags: ['pink hair', 'pink eyes', 'long hair'] },
+  );
+  assert.match(planNoDna.positive, /\bpink eyes\b/);
+  assert.doesNotMatch(planNoDna.positive, /\bgold eyes\b/);
+
+  // 3) 切回留原创秒还原 1.2::gold eyes::
+  await W.bindRoleSkin('林晚', { primaryCid: 'cid_mirai', identityMode: 'oc', keepOcEyes: true }, key);
+  const dnaEntry2 = { ...dnaEntry, patch: {} };
+  hookedFn({ floorId: 2, entries: [dnaEntry2] });
+  assert.equal(dnaEntry2.patch.head.eyes, '1.2::gold eyes::');
+
+  // 4) 旧存档（v6.11.7 前已落盘 _v692Migrated: true, keepOcHairStyle: false, 无 keepOcTouched）自动迁移为留原创 true
+  const legacyOld = S.migrateLegacyRole({ _v692Migrated: true, keepOcHairStyle: false, keepOcEyes: false, hangers: {} });
+  assert.equal(legacyOld.keepOcHairStyle, true, '旧存档未手动切换过的发型应自动迁回留原创');
+  assert.equal(legacyOld._v6119HairMigrated, true);
+  // 玩家手动点击过跟同人（keepOcTouched: true）的老档严禁被覆盖
+  const userTouched = S.migrateLegacyRole({ _v692Migrated: true, keepOcTouched: true, keepOcHairStyle: false, hangers: {} });
+  assert.equal(userTouched.keepOcHairStyle, false, '玩家手动选过的跟同人不得被覆盖');
 });

@@ -909,6 +909,8 @@
             const [f, fl] = String(value || '').split(':');
             if (!['keepOcEyes', 'keepOcHairStyle', 'keepOcHairColor'].includes(f)) return false;
             role[f] = fl === '1';
+            role.keepOcTouched = true;
+            role._v6119HairMigrated = true;
           } else if (act === 'cancel-uc' || act === 'restore-uc' || act === 'reset-uc') {
             const t = String(value || '').trim();
             if (act === 'cancel-uc' && !t) return false;

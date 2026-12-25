@@ -459,13 +459,13 @@ test('5. 套皮留身换头 3 开关 + 满权重禁 1.0:: :: 包裹：仅开🎨
   const castDefaultPlan = W.buildFacePlan({ identityMode: 'oc', faceWeight: 0 }, {}, {
     cid: 'cid_1', ctag: 'actor_1', wtag: 'work_0', tags: 'purple_hair, blue_eyes, kimono',
   });
-  assert.equal(castDefaultPlan.positive, 'actor_1, work_0, alternate costume');
+  assert.equal(castDefaultPlan.positive, 'actor_1, work_0, alternate costume, blue eyes, purple hair');
   assert.doesNotMatch(castDefaultPlan.positive, /1\.0::/);
 
   const cast085Plan = W.buildFacePlan({ identityMode: 'oc', faceWeight: 0.85 }, {}, {
     cid: 'cid_1', ctag: 'actor_1', wtag: 'work_0', tags: 'purple_hair, blue_eyes, kimono',
   });
-  assert.equal(cast085Plan.positive, '0.85::actor_1, work_0::, alternate costume');
+  assert.equal(cast085Plan.positive, '0.85::actor_1, work_0::, alternate costume, blue eyes, purple hair');
 
   const canonPlan = W.buildFacePlan({ identityMode: 'fanwork' }, {}, {
     cid: 'cid_0', ctag: 'actor_0', wtag: 'work_0', tags: 'purple_hair, blue_eyes',

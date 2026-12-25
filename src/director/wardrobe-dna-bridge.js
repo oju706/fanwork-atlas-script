@@ -144,17 +144,19 @@
             const keepHairColor = rp.keepOcHairColor && srcHairColor ? wrap12(srcHairColor) : '';
             const keepHairStyle = rp.keepOcHairStyle && srcHairStyle ? cleanSlotVal(srcHairStyle) : '';
             const keepEyes = rp.keepOcEyes && srcEyes ? wrap12(srcEyes) : '';
+            const effHairColor = rp.keepOcHairColor ? keepHairColor : cleanSlotVal(rp.actorHairColor);
+            const effEyes = rp.keepOcEyes ? keepEyes : cleanSlotVal(rp.actorEyes);
             patch.fanwork = rp.skinFanworkPrompt;
             patch.head = {
               face: '',
-              ...(rp.keepOcHairColor ? (keepHairColor ? { hairColor: keepHairColor } : {}) : { hairColor: '' }),
+              ...(rp.keepOcHairColor ? (keepHairColor ? { hairColor: keepHairColor } : {}) : { hairColor: effHairColor }),
               ...(rp.keepOcHairStyle ? (keepHairStyle ? { hairStyle: keepHairStyle } : {}) : { hairStyle: '' }),
-              ...(rp.keepOcEyes ? (keepEyes ? { eyes: keepEyes } : {}) : { eyes: '' }),
+              ...(rp.keepOcEyes ? (keepEyes ? { eyes: keepEyes } : {}) : { eyes: effEyes }),
               ...(legacyPlainHead ? {
                 slots: {
-                  '发色': keepHairColor || 'none',
+                  '发色': effHairColor || 'none',
                   '主发型': keepHairStyle || 'none',
-                  '瞳色': keepEyes || 'none',
+                  '瞳色': effEyes || 'none',
                   '脸型': 'none',
                 },
               } : {}),
@@ -399,12 +401,14 @@
         ...CastingMatch.styles.filter(([k]) => (skin?.hairStyle || CastingMatch.hairBits?.((skin?.tags || []).join(', ')) || 0) & CastingMatch.STYLE[k]).map(([, cn]) => cn),
       ].filter(Boolean);
       const sStyleZh = [...new Set(sStyleParts)].join('、');
-      const headRow = (label, orig, keep, wrapIt, partWord, actorTraitZh = '') => {
+      const { actorEyes, actorHairColor } = hasBorrow ? CastingMatch.extractActorEyeAndHairTags(skin, sTrait) : { actorEyes: '', actorHairColor: '' };
+      const headRow = (label, orig, keep, wrapIt, partWord, actorTraitZh = '', actorTag = '') => {
         if (!hasBorrow) return { label, before: orig || '未填', after: orig || '按正文画', state: 'same' };
         if (keep) {
           const val = orig ? (wrapIt ? wrap12(orig) : orig) : '';
           return { label, before: orig || '未填', after: val || '档案未填（点上方「✏️改特征」可补）', state: val ? 'keep' : 'warn' };
         }
+        if (actorTag) return { label, before: orig || '未填', after: `${actorTag}（使用「${who}」原本的${actorTraitZh || partWord}替换）`, state: 'replaced' };
         const traitNote = actorTraitZh ? `${actorTraitZh} · ` : '';
         return { label, before: orig || '未填', after: `使用「${who}」原本的${partWord}（${traitNote}原档案暂不发送）`, state: 'replaced' };
       };
@@ -415,9 +419,9 @@
         : (hasCur ? `【${hkLbl}】${fmt3(curH.upper, curH.lower, curH.details)}` : `原样发档案库服装：${outfitBefore}`);
       const rows = [
         { label: '🎭 身份/同人标签', before: origFan, after: finalFan, state: finalFan !== origFan ? 'replaced' : 'same' },
-        headRow('👁️ 眼睛', origEyes, role.keepOcEyes, true, '眼睛', sEyeZh),
+        headRow('👁️ 眼睛', origEyes, role.keepOcEyes, true, '眼睛', sEyeZh, actorEyes),
         headRow('💇‍♀️ 发型', origHairStyle, role.keepOcHairStyle !== false, false, '发型', sStyleZh),
-        headRow('🎨 发色', origHairColor, role.keepOcHairColor, true, '发色', sHairZh),
+        headRow('🎨 发色', origHairColor, role.keepOcHairColor, true, '发色', sHairZh, actorHairColor),
         ...(hasBorrow ? [{ label: '🙂 脸型/五官', before: origFace || '未填', after: `使用「${who}」原本的脸型（原档案暂不发送）`, state: 'replaced' }] : []),
         ...(origMarks ? [{ label: '✨ 面部印记', before: origMarks, after: origMarks, state: 'same' }] : []),
         ...((origUpperBody || origLowerBody) ? [{ label: '🧍 身材（上半身DNA / 下半身DNA）', before: [origUpperBody, origLowerBody].filter(Boolean).join(' / '), after: [origUpperBody, origLowerBody].filter(Boolean).join(' / '), state: 'same' }] : []),

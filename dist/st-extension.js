@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.11.8';
+const SCRIPT_VERSION = '6.11.9';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -31886,6 +31886,18 @@ if (len && ['short','medium','long'].includes(len)) out.push(len + ' hair');
 if (styleMask) for (const [k,,tag] of styles) if (styleMask & STYLE[k]) out.push(tag);
 return [...new Set(out)].join(', ');
 };
+const ACTOR_EYE_TAG_RE = /^(?:(?:light|dark|pale|bright|deep|vivid) )?(?:blue|aqua|cyan|brown|amber|red|crimson|scarlet|green|emerald|teal|purple|violet|lavender|yellow|gold|golden|black|pink|magenta|grey|gray|white|silver|orange)(?:[- ](?:blue|aqua|cyan|brown|amber|red|green|purple|yellow|gold|pink|grey|gray|orange|ish))? eyes$|^heterochromia$|^(?:slit|symbol-shaped|star-shaped|heart-shaped|vertical|ringed|cross-shaped|flower-shaped|diamond-shaped) pupils$/;
+const ACTOR_HAIR_COLOR_RE = /^(?:(?:light|dark|pale|platinum|strawberry|ash|dirty|bleach|rose|pastel|bright|deep) )?(?:black|brown|chestnut|brunette|auburn|blonde|blond|golden|yellow|white|silver|grey|gray|blue|aqua|cyan|teal|pink|magenta|red|crimson|scarlet|purple|violet|lavender|green|emerald|orange|ginger)(?:[- ](?:black|brown|blonde|blond|white|silver|grey|gray|blue|pink|red|purple|green|orange|tinted|colored|ish))? hair$|^(?:multicolored|two-tone|gradient|split-color|streaked) hair$|^colored inner hair$/;
+function extractActorEyeAndHairTags(skin = null,fallbackTrait = 0,fallbackTone = '') {
+const tags = Array.isArray(skin?.tags) ? skin.tags.map(plain) :split(skin?.tags || skin?.appearance || '');
+const eyeList = [...new Set(tags.filter(t => ACTOR_EYE_TAG_RE.test(t)))];
+const hairList = [...new Set(tags.filter(t => ACTOR_HAIR_COLOR_RE.test(t)))];
+const tr = Number(skin?.trait) || Number(fallbackTrait) || 0;
+const actorEyes = eyeList.length ? eyeList.join(', ') :maskToEyeTag(skin?.eyeMask || (tr & eyeMask));
+const actorHairColor = hairList.length ? hairList.join(', ') :maskToHairTag(skin?.primaryHairBit || skin?.hairMask || (tr & hairMask),skin?.hairTone || fallbackTone);
+return {actorEyes,actorHairColor};
+}
+const getCachedSkin = cid => (cid && skinMetaCache.get(cid)) || null;
 const styles = [
 ['braid','编发','braid',/^(?:(?:single|side|twin|french|crown|long|short) )?braids?$|^braided (?:hair|bun|ponytail)$/,/编发|麻花辫|发辫|辫子/],
 ['bun','丸子头','hair bun',/^(?:(?:single|double|twin|braided) )?(?:hair )?buns?$/,/丸子头|发髻|包子头/],
@@ -32311,16 +32323,21 @@ kept.push(target.hairLength + ' hair');
 }
 }
 if (!options.forDnaFanwork) {
+const {actorEyes,actorHairColor} = extractActorEyeAndHairTags(source);
 const from = source.eyeMask ?? (source.trait & eyeMask),to = target.eyeMask;
 const eyeWord = maskToEyeTag(to);
-if (role.keepOcEyes === true && eyeWord && !tags.includes('heterochromia') && (to !== from || !from)) {
-positive.push('1.2::' + eyeWord + '::');
+if (role.keepOcEyes === true) {
+if (eyeWord && !tags.includes('heterochromia') && (to !== from || !from)) positive.push('1.2::' + eyeWord + '::');
+} else if (actorEyes) {
+positive.push(actorEyes);
 }
 const fromHair = source.primaryHairBit ?? primary(source.hairMask ?? (source.trait & hairMask));
 const toHair = target.primaryHairBit ?? primary(target.hairMask);
 const hairWord = maskToHairTag(toHair,target.hairTone);
-if (role.keepOcHairColor === true && hairWord && (toHair !== fromHair || !fromHair)) {
-positive.push('1.2::' + hairWord + '::');
+if (role.keepOcHairColor === true) {
+if (hairWord && (toHair !== fromHair || !fromHair)) positive.push('1.2::' + hairWord + '::');
+} else if (actorHairColor) {
+positive.push(actorHairColor);
 }
 }
 positive.push(...kept);
@@ -32496,7 +32513,7 @@ for (const [name] of [...choices].sort((left,right) => left[1].length - right[1]
 return result;
 }
 return {CASTING_SCHEMA_VERSION,STYLE,FLAGS,lengths,styles,hairNames,eyeNames,encode,hairBits,toneOf,primary,label,sketch,translateAtom,matchesWorkFilter,clampWeight,
-maskToEyeTag,maskToHairTag,maskToStyleTag,
+maskToEyeTag,maskToHairTag,maskToStyleTag,extractActorEyeAndHairTags,getCachedSkin,
 rebuild,rebuildAsync,hydrate,pauseHydration,person,indices,traitAt,workAt,postsAt,identityTags,readSkins,grade,canMatch,candidate,
 buildFacePlan,recommend,assign,get castingHair() {return castingHair;},get castingFlags() {return castingFlags;},
 get progress() {return {pending,total:records.length,ready};}};
@@ -32879,7 +32896,11 @@ if (p) hangers[hk] = p;
 role.hangers = pruneRoleHangers(hangers,role.outfitOverride);
 role.lookParts = role.lookParts ? parseSevenPartLook(role.lookParts,role.lookParts.updatedFloorId || 0,role.lookParts.source || 'auto_grounded') :null;
 role.keepOcEyes = role.keepOcEyes === true;
+if (role._v692Migrated && !role._v6119HairMigrated && !role.keepOcTouched && role.keepOcHairStyle === false) {
+role.keepOcHairStyle = true;
+}
 role.keepOcHairStyle = role.keepOcHairStyle !== false;
+role._v6119HairMigrated = true;
 role.keepOcHairColor = role.keepOcHairColor === true;
 role.storyDnaHash = String(role.storyDnaHash || role.eroticBaseHash || computeLocalBaseHash(role.hangers.base) || '');
 role.lastPropPrompt = typeof role.lastPropPrompt === 'string' ? role.lastPropPrompt :'';
@@ -33096,17 +33117,19 @@ const srcEyes = pickHead(h.eyes,['瞳色','眼睛'],rp.fallbackEyes);
 const keepHairColor = rp.keepOcHairColor && srcHairColor ? wrap12(srcHairColor) :'';
 const keepHairStyle = rp.keepOcHairStyle && srcHairStyle ? cleanSlotVal(srcHairStyle) :'';
 const keepEyes = rp.keepOcEyes && srcEyes ? wrap12(srcEyes) :'';
+const effHairColor = rp.keepOcHairColor ? keepHairColor :cleanSlotVal(rp.actorHairColor);
+const effEyes = rp.keepOcEyes ? keepEyes :cleanSlotVal(rp.actorEyes);
 patch.fanwork = rp.skinFanworkPrompt;
 patch.head = {
 face:'',
-...(rp.keepOcHairColor ? (keepHairColor ? {hairColor:keepHairColor} :{}) :{hairColor:''}),
+...(rp.keepOcHairColor ? (keepHairColor ? {hairColor:keepHairColor} :{}) :{hairColor:effHairColor}),
 ...(rp.keepOcHairStyle ? (keepHairStyle ? {hairStyle:keepHairStyle} :{}) :{hairStyle:''}),
-...(rp.keepOcEyes ? (keepEyes ? {eyes:keepEyes} :{}) :{eyes:''}),
+...(rp.keepOcEyes ? (keepEyes ? {eyes:keepEyes} :{}) :{eyes:effEyes}),
 ...(legacyPlainHead ? {
 slots:{
-'发色':keepHairColor || 'none',
+'发色':effHairColor || 'none',
 '主发型':keepHairStyle || 'none',
-'瞳色':keepEyes || 'none',
+'瞳色':effEyes || 'none',
 '脸型':'none',
 },
 } :{}),
@@ -33338,12 +33361,14 @@ const sStyleParts = [
 ...CastingMatch.styles.filter(([k]) => (skin?.hairStyle || CastingMatch.hairBits?.((skin?.tags || []).join(', ')) || 0) & CastingMatch.STYLE[k]).map(([,cn]) => cn),
 ].filter(Boolean);
 const sStyleZh = [...new Set(sStyleParts)].join('、');
-const headRow = (label,orig,keep,wrapIt,partWord,actorTraitZh = '') => {
+const {actorEyes,actorHairColor} = hasBorrow ? CastingMatch.extractActorEyeAndHairTags(skin,sTrait) :{actorEyes:'',actorHairColor:''};
+const headRow = (label,orig,keep,wrapIt,partWord,actorTraitZh = '',actorTag = '') => {
 if (!hasBorrow) return {label,before:orig || '未填',after:orig || '按正文画',state:'same'};
 if (keep) {
 const val = orig ? (wrapIt ? wrap12(orig) :orig) :'';
 return {label,before:orig || '未填',after:val || '档案未填（点上方「✏️改特征」可补）',state:val ? 'keep' :'warn'};
 }
+if (actorTag) return {label,before:orig || '未填',after:`${actorTag}（使用「${who}」原本的${actorTraitZh || partWord}替换）`,state:'replaced'};
 const traitNote = actorTraitZh ? `${actorTraitZh} · ` :'';
 return {label,before:orig || '未填',after:`使用「${who}」原本的${partWord}（${traitNote}原档案暂不发送）`,state:'replaced'};
 };
@@ -33354,9 +33379,9 @@ const outfitAfter = hk !== 'base' && (!hasCur || curDirty)
 :(hasCur ? `【${hkLbl}】${fmt3(curH.upper,curH.lower,curH.details)}` :`原样发档案库服装：${outfitBefore}`);
 const rows = [
 {label:'🎭 身份/同人标签',before:origFan,after:finalFan,state:finalFan !== origFan ? 'replaced' :'same'},
-headRow('👁️ 眼睛',origEyes,role.keepOcEyes,true,'眼睛',sEyeZh),
+headRow('👁️ 眼睛',origEyes,role.keepOcEyes,true,'眼睛',sEyeZh,actorEyes),
 headRow('💇‍♀️ 发型',origHairStyle,role.keepOcHairStyle !== false,false,'发型',sStyleZh),
-headRow('🎨 发色',origHairColor,role.keepOcHairColor,true,'发色',sHairZh),
+headRow('🎨 发色',origHairColor,role.keepOcHairColor,true,'发色',sHairZh,actorHairColor),
 ...(hasBorrow ? [{label:'🙂 脸型/五官',before:origFace || '未填',after:`使用「${who}」原本的脸型（原档案暂不发送）`,state:'replaced'}] :[]),
 ...(origMarks ? [{label:'✨ 面部印记',before:origMarks,after:origMarks,state:'same'}] :[]),
 ...((origUpperBody || origLowerBody) ? [{label:'🧍 身材（上半身DNA / 下半身DNA）',before:[origUpperBody,origLowerBody].filter(Boolean).join(' / '),after:[origUpperBody,origLowerBody].filter(Boolean).join(' / '),state:'same'}] :[]),
@@ -33449,6 +33474,8 @@ return WardrobeSnapshots.migrateLegacyRole({
 identityMode:'auto',castStatus:'pending',boundCanonCid:'',castingPrimaryCid:'',
 castingBoundForm:patch.castingBoundForm,castingBoundHeadHash:String(patch.castingBoundHeadHash || ''),
 keepOcEyes:patch.keepOcEyes === true,keepOcHairStyle:patch.keepOcHairStyle !== false,keepOcHairColor:patch.keepOcHairColor === true,
+keepOcTouched:patch.keepOcTouched === true,
+_v6119HairMigrated:patch._v6119HairMigrated === true || !patch._v692Migrated,
 rerollNonce:0,keepSkinTraits:false,outfitOverride:'follow',
 overrideViaGlobalRandom:patch.overrideViaGlobalRandom === true,
 inferredGenderBit:patch.inferredGenderBit === 1 || patch.inferredGenderBit === 2 ? patch.inferredGenderBit :0,
@@ -34302,13 +34329,18 @@ const roleHints = getRoleTraitHints(role,dnaRec);
 const fallbackHairColor = role.lookParts?.hairColor || CastingMatch.maskToHairTag(roleHints.hairMask,CastingMatch.toneOf(role.hairHint));
 const fallbackHairStyle = role.lookParts?.hairStyle || CastingMatch.maskToStyleTag(role.hairLengthHint || '',role.hairStyleHint && role.hairStyleHint !== 'ignore' ? Number(role.hairStyleHint) :0);
 const fallbackEyes = role.lookParts?.eyes || CastingMatch.maskToEyeTag(roleHints.eyeMask);
+const skinIdx = hasLockedSkin ? idToIdx.get(role.castingPrimaryCid) :undefined;
+const skinSnap = hasLockedSkin
+? ((role.skinMetaSnap?.cid === role.castingPrimaryCid ? role.skinMetaSnap :null) || CastingMatch.getCachedSkin?.(role.castingPrimaryCid) || (skinIdx !== undefined && records[skinIdx]?.[3] ? {tags:records[skinIdx][3],trait:traitAt(skinIdx)} :null))
+:null;
+const {actorEyes,actorHairColor} = hasLockedSkin ? CastingMatch.extractActorEyeAndHairTags(skinSnap,skinIdx !== undefined ? traitAt(skinIdx) :0) :{actorEyes:'',actorHairColor:''};
 rolesPlan[name] = {
 hangerKey:activeHangerKey,effectiveMode:choice.effectiveMode,protect:choice.protect,genderBit:choice.genderBit,
 isCanon,canonFanworkPrompt:isCanon && (role.boundCanonCid || role.canonTag) ? (role.canonTag || resolveSyncSkinPositive(role,true,dnaRec,name)) :'',
 hasLockedSkin,skinFanworkPrompt:hasLockedSkin ? resolveSyncSkinPositive(role,false,dnaRec,name) :'',
 castingBoundForm:role.castingBoundForm,castingBoundHeadHash:role.castingBoundHeadHash,
 keepOcEyes:Boolean(role.keepOcEyes),keepOcHairStyle:role.keepOcHairStyle !== false,keepOcHairColor:Boolean(role.keepOcHairColor),
-fallbackEyes,fallbackHairColor,fallbackHairStyle,
+fallbackEyes,fallbackHairColor,fallbackHairStyle,actorEyes,actorHairColor,
 lockedHanger:lockedHanger && (lockedHanger.upper || lockedHanger.lower || lockedHanger.details)
 ? {upper:lockedHanger.upper || '',lower:lockedHanger.lower || '',details:lockedHanger.details || ''} :null,
 propPrompt,clearProp,
@@ -34976,9 +35008,9 @@ role.eyeCorrection = eyeCorrection || 0;
 if (faceWeight !== undefined) role.faceWeight = CastingMatch.clampWeight(faceWeight,0);
 if (Array.isArray(cancelledUc)) role.cancelledUc = strList(cancelledUc);
 else if (changedCid) role.cancelledUc = [];
-if (typeof keepOcEyes === 'boolean') role.keepOcEyes = keepOcEyes;
-if (typeof keepOcHairStyle === 'boolean') role.keepOcHairStyle = keepOcHairStyle;
-if (typeof keepOcHairColor === 'boolean') role.keepOcHairColor = keepOcHairColor;
+if (typeof keepOcEyes === 'boolean') {role.keepOcEyes = keepOcEyes;role.keepOcTouched = true;}
+if (typeof keepOcHairStyle === 'boolean') {role.keepOcHairStyle = keepOcHairStyle;role.keepOcTouched = true;role._v6119HairMigrated = true;}
+if (typeof keepOcHairColor === 'boolean') {role.keepOcHairColor = keepOcHairColor;role.keepOcTouched = true;}
 if (typeof keepSkinTraits === 'boolean') role.keepSkinTraits = keepSkinTraits;
 Object.assign(role,{
 needsReselect:false,rev:role.rev + 1,skinSource:'manual',
@@ -36070,6 +36102,8 @@ else if (act === 'keep-oc') {
 const [f,fl] = String(value || '').split(':');
 if (!['keepOcEyes','keepOcHairStyle','keepOcHairColor'].includes(f)) return false;
 role[f] = fl === '1';
+role.keepOcTouched = true;
+role._v6119HairMigrated = true;
 } else if (act === 'cancel-uc' || act === 'restore-uc' || act === 'reset-uc') {
 const t = String(value || '').trim();
 if (act === 'cancel-uc' && !t) return false;

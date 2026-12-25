@@ -127,7 +127,11 @@
       role.hangers = pruneRoleHangers(hangers, role.outfitOverride);
       role.lookParts = role.lookParts ? parseSevenPartLook(role.lookParts, role.lookParts.updatedFloorId || 0, role.lookParts.source || 'auto_grounded') : null;
       role.keepOcEyes = role.keepOcEyes === true;
+      if (role._v692Migrated && !role._v6119HairMigrated && !role.keepOcTouched && role.keepOcHairStyle === false) {
+        role.keepOcHairStyle = true;
+      }
       role.keepOcHairStyle = role.keepOcHairStyle !== false;
+      role._v6119HairMigrated = true;
       role.keepOcHairColor = role.keepOcHairColor === true;
       role.storyDnaHash = String(role.storyDnaHash || role.eroticBaseHash || computeLocalBaseHash(role.hangers.base) || '');
       role.lastPropPrompt = typeof role.lastPropPrompt === 'string' ? role.lastPropPrompt : '';

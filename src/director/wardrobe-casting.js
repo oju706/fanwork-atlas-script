@@ -72,6 +72,8 @@
         identityMode: 'auto', castStatus: 'pending', boundCanonCid: '', castingPrimaryCid: '',
         castingBoundForm: patch.castingBoundForm, castingBoundHeadHash: String(patch.castingBoundHeadHash || ''),
         keepOcEyes: patch.keepOcEyes === true, keepOcHairStyle: patch.keepOcHairStyle !== false, keepOcHairColor: patch.keepOcHairColor === true,
+        keepOcTouched: patch.keepOcTouched === true,
+        _v6119HairMigrated: patch._v6119HairMigrated === true || !patch._v692Migrated,
         rerollNonce: 0, keepSkinTraits: false, outfitOverride: 'follow',
         overrideViaGlobalRandom: patch.overrideViaGlobalRandom === true,
         inferredGenderBit: patch.inferredGenderBit === 1 || patch.inferredGenderBit === 2 ? patch.inferredGenderBit : 0,
@@ -975,13 +977,18 @@
         const fallbackHairColor = role.lookParts?.hairColor || CastingMatch.maskToHairTag(roleHints.hairMask, CastingMatch.toneOf(role.hairHint));
         const fallbackHairStyle = role.lookParts?.hairStyle || CastingMatch.maskToStyleTag(role.hairLengthHint || '', role.hairStyleHint && role.hairStyleHint !== 'ignore' ? Number(role.hairStyleHint) : 0);
         const fallbackEyes = role.lookParts?.eyes || CastingMatch.maskToEyeTag(roleHints.eyeMask);
+        const skinIdx = hasLockedSkin ? idToIdx.get(role.castingPrimaryCid) : undefined;
+        const skinSnap = hasLockedSkin
+          ? ((role.skinMetaSnap?.cid === role.castingPrimaryCid ? role.skinMetaSnap : null) || CastingMatch.getCachedSkin?.(role.castingPrimaryCid) || (skinIdx !== undefined && records[skinIdx]?.[3] ? { tags: records[skinIdx][3], trait: traitAt(skinIdx) } : null))
+          : null;
+        const { actorEyes, actorHairColor } = hasLockedSkin ? CastingMatch.extractActorEyeAndHairTags(skinSnap, skinIdx !== undefined ? traitAt(skinIdx) : 0) : { actorEyes: '', actorHairColor: '' };
         rolesPlan[name] = {
           hangerKey: activeHangerKey, effectiveMode: choice.effectiveMode, protect: choice.protect, genderBit: choice.genderBit,
           isCanon, canonFanworkPrompt: isCanon && (role.boundCanonCid || role.canonTag) ? (role.canonTag || resolveSyncSkinPositive(role, true, dnaRec, name)) : '',
           hasLockedSkin, skinFanworkPrompt: hasLockedSkin ? resolveSyncSkinPositive(role, false, dnaRec, name) : '',
           castingBoundForm: role.castingBoundForm, castingBoundHeadHash: role.castingBoundHeadHash,
           keepOcEyes: Boolean(role.keepOcEyes), keepOcHairStyle: role.keepOcHairStyle !== false, keepOcHairColor: Boolean(role.keepOcHairColor),
-          fallbackEyes, fallbackHairColor, fallbackHairStyle,
+          fallbackEyes, fallbackHairColor, fallbackHairStyle, actorEyes, actorHairColor,
           lockedHanger: lockedHanger && (lockedHanger.upper || lockedHanger.lower || lockedHanger.details)
             ? { upper: lockedHanger.upper || '', lower: lockedHanger.lower || '', details: lockedHanger.details || '' } : null,
           propPrompt, clearProp,
@@ -1691,9 +1698,9 @@
         if (faceWeight !== undefined) role.faceWeight = CastingMatch.clampWeight(faceWeight, 0);
         if (Array.isArray(cancelledUc)) role.cancelledUc = strList(cancelledUc);
         else if (changedCid) role.cancelledUc = [];
-        if (typeof keepOcEyes === 'boolean') role.keepOcEyes = keepOcEyes;
-        if (typeof keepOcHairStyle === 'boolean') role.keepOcHairStyle = keepOcHairStyle;
-        if (typeof keepOcHairColor === 'boolean') role.keepOcHairColor = keepOcHairColor;
+        if (typeof keepOcEyes === 'boolean') { role.keepOcEyes = keepOcEyes; role.keepOcTouched = true; }
+        if (typeof keepOcHairStyle === 'boolean') { role.keepOcHairStyle = keepOcHairStyle; role.keepOcTouched = true; role._v6119HairMigrated = true; }
+        if (typeof keepOcHairColor === 'boolean') { role.keepOcHairColor = keepOcHairColor; role.keepOcTouched = true; }
         if (typeof keepSkinTraits === 'boolean') role.keepSkinTraits = keepSkinTraits;
         Object.assign(role, {
           needsReselect: false, rev: role.rev + 1, skinSource: 'manual',

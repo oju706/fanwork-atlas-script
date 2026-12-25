@@ -1,3 +1,12 @@
+# v6.11.9 借脸「跟同人」精准写入同人原生瞳色/发色 Tag 与旧档发型迁移（`#22`）
+
+- **同人原生瞳色/发色精准替换原创（彻底杜绝瞳色留空串色）**（`src/director/casting-match.js` / `wardrobe-casting.js` / `wardrobe-dna-bridge.js`）：
+  - 新增 `extractActorEyeAndHairTags`，优先从所借同人 `skin.tags`（如 `pink eyes` / `aqua eyes` / `heterochromia, red eyes, blue eyes`）提取精准原生英文瞳色与发色 Tag，未加载时再回退位掩码兜底；
+  - DNA 正门桥在 `👁️ 眼睛 / 🎨 发色` 选「跟同人」时，不再把字段清空为 `''`，而是精准填入同人原生 `actorEyes` / `actorHairColor` 替换原创瞳色与发色；无 DNA 独立模式 `buildFacePlan` 同步推入 `positive`；
+  - 「📤 最终发给 AI 预览」直显实际替换发出的英文词（如 `pink eyes（使用「桃山未来」原本的粉瞳替换）`）。
+- **旧存档发型一次性无感迁移**（`src/director/wardrobe-snapshots.js` / `wardrobe-ui.js`）：
+  - 自动将 `v6.11.7` 及以前落盘且未经手动切换的老角色 `keepOcHairStyle: false` 一次性升为 `true`（留原创），玩家手动点击切换后写入 `keepOcTouched: true` 严格尊重个人设置。
+
 # v6.11.8 借脸「💇‍♀️ 发型」默认留原创（不排头发词）+ 上次生图与已触发角色自动置顶排序
 
 - **借脸发型策略优化（不再用力过猛）**（`src/director/casting-match.js` / `wardrobe-casting.js` / `wardrobe-snapshots.js` / `wardrobe-dna-bridge.js` / `wardrobe-ui.js`）：

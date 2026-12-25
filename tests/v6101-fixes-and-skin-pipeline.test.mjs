@@ -246,12 +246,12 @@ test('v6101-8. DNA 激活态套皮双通道必达：世界书保留 [🎭皮套�
   const relay = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '{白璃}「出发」' });
   assert.match(relay.entryText, /白璃：[^\n]*\[🎭皮套已锁定\] actor_1, work_0, alternate costume/, 'DNA 激活态世界书仍须保留极简 [🎭皮套已锁定] 明确授权头标');
 
-  // 老格式非花括号头部DNA在 beforeSend 钩子中被彻底清理并转为干净花括号槽位
+  // 老格式非花括号头部DNA在 beforeSend 钩子中被彻底清理，并用所借同人原生发色/瞳色精准替换旧发瞳 (#22)
   const sendEntry = structuredClone(dnaApi.getRole('白璃'));
   dnaApi.runBeforeSend([sendEntry], 2);
   assert.equal(sendEntry.fields['头部DNA'], '', '老格式非花括号头部DNA内存快照应清空避免残留旧发色瞳色');
-  assert.equal(sendEntry.patch?.head?.slots?.['发色'], 'none');
-  assert.equal(sendEntry.patch?.head?.slots?.['瞳色'], 'none');
+  assert.equal(sendEntry.patch?.head?.slots?.['发色'], 'purple hair');
+  assert.equal(sendEntry.patch?.head?.slots?.['瞳色'], 'blue eyes');
 });
 
 // 9. 开局第 1 楼 + 主角 {{user}} + 跨旧楼重画套皮必达 (#10)

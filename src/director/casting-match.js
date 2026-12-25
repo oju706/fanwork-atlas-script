@@ -27,6 +27,18 @@
       if (styleMask) for (const [k, , tag] of styles) if (styleMask & STYLE[k]) out.push(tag);
       return [...new Set(out)].join(', ');
     };
+    const ACTOR_EYE_TAG_RE = /^(?:(?:light|dark|pale|bright|deep|vivid) )?(?:blue|aqua|cyan|brown|amber|red|crimson|scarlet|green|emerald|teal|purple|violet|lavender|yellow|gold|golden|black|pink|magenta|grey|gray|white|silver|orange)(?:[- ](?:blue|aqua|cyan|brown|amber|red|green|purple|yellow|gold|pink|grey|gray|orange|ish))? eyes$|^heterochromia$|^(?:slit|symbol-shaped|star-shaped|heart-shaped|vertical|ringed|cross-shaped|flower-shaped|diamond-shaped) pupils$/;
+    const ACTOR_HAIR_COLOR_RE = /^(?:(?:light|dark|pale|platinum|strawberry|ash|dirty|bleach|rose|pastel|bright|deep) )?(?:black|brown|chestnut|brunette|auburn|blonde|blond|golden|yellow|white|silver|grey|gray|blue|aqua|cyan|teal|pink|magenta|red|crimson|scarlet|purple|violet|lavender|green|emerald|orange|ginger)(?:[- ](?:black|brown|blonde|blond|white|silver|grey|gray|blue|pink|red|purple|green|orange|tinted|colored|ish))? hair$|^(?:multicolored|two-tone|gradient|split-color|streaked) hair$|^colored inner hair$/;
+    function extractActorEyeAndHairTags(skin = null, fallbackTrait = 0, fallbackTone = '') {
+      const tags = Array.isArray(skin?.tags) ? skin.tags.map(plain) : split(skin?.tags || skin?.appearance || '');
+      const eyeList = [...new Set(tags.filter(t => ACTOR_EYE_TAG_RE.test(t)))];
+      const hairList = [...new Set(tags.filter(t => ACTOR_HAIR_COLOR_RE.test(t)))];
+      const tr = Number(skin?.trait) || Number(fallbackTrait) || 0;
+      const actorEyes = eyeList.length ? eyeList.join(', ') : maskToEyeTag(skin?.eyeMask || (tr & eyeMask));
+      const actorHairColor = hairList.length ? hairList.join(', ') : maskToHairTag(skin?.primaryHairBit || skin?.hairMask || (tr & hairMask), skin?.hairTone || fallbackTone);
+      return { actorEyes, actorHairColor };
+    }
+    const getCachedSkin = cid => (cid && skinMetaCache.get(cid)) || null;
     const styles = [
       ['braid','编发','braid',/^(?:(?:single|side|twin|french|crown|long|short) )?braids?$|^braided (?:hair|bun|ponytail)$/,/编发|麻花辫|发辫|辫子/],
       ['bun','丸子头','hair bun',/^(?:(?:single|double|twin|braided) )?(?:hair )?buns?$/,/丸子头|发髻|包子头/],
@@ -452,16 +464,21 @@
           }
         }
         if (!options.forDnaFanwork) {
+          const { actorEyes, actorHairColor } = extractActorEyeAndHairTags(source);
           const from = source.eyeMask ?? (source.trait & eyeMask), to = target.eyeMask;
           const eyeWord = maskToEyeTag(to);
-          if (role.keepOcEyes === true && eyeWord && !tags.includes('heterochromia') && (to !== from || !from)) {
-            positive.push('1.2::' + eyeWord + '::');
+          if (role.keepOcEyes === true) {
+            if (eyeWord && !tags.includes('heterochromia') && (to !== from || !from)) positive.push('1.2::' + eyeWord + '::');
+          } else if (actorEyes) {
+            positive.push(actorEyes);
           }
           const fromHair = source.primaryHairBit ?? primary(source.hairMask ?? (source.trait & hairMask));
           const toHair = target.primaryHairBit ?? primary(target.hairMask);
           const hairWord = maskToHairTag(toHair, target.hairTone);
-          if (role.keepOcHairColor === true && hairWord && (toHair !== fromHair || !fromHair)) {
-            positive.push('1.2::' + hairWord + '::');
+          if (role.keepOcHairColor === true) {
+            if (hairWord && (toHair !== fromHair || !fromHair)) positive.push('1.2::' + hairWord + '::');
+          } else if (actorHairColor) {
+            positive.push(actorHairColor);
           }
         }
         positive.push(...kept);
@@ -637,7 +654,7 @@
       return result;
     }
     return { CASTING_SCHEMA_VERSION, STYLE, FLAGS, lengths, styles, hairNames, eyeNames, encode, hairBits, toneOf, primary, label, sketch, translateAtom, matchesWorkFilter, clampWeight,
-      maskToEyeTag, maskToHairTag, maskToStyleTag,
+      maskToEyeTag, maskToHairTag, maskToStyleTag, extractActorEyeAndHairTags, getCachedSkin,
       rebuild, rebuildAsync, hydrate, pauseHydration, person, indices, traitAt, workAt, postsAt, identityTags, readSkins, grade, canMatch, candidate,
       buildFacePlan, recommend, assign, get castingHair() { return castingHair; }, get castingFlags() { return castingFlags; },
       get progress() { return { pending, total:records.length, ready }; } };
