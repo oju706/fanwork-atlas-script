@@ -184,11 +184,12 @@
       const lp = role?.lookParts;
       if (!lp) return '';
       const cl = s => String(s || '').replace(/[{};；\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const w12 = s => { const c = cl(s); return !c ? '' : /^\d+(?:\.\d+)?::/.test(c) ? c : `1.2::${c}::`; };
       if (!hasLockedSkin) return [lp.hairColor, lp.hairStyle, lp.eyes, lp.faceBone, lp.faceMarks, lp.upperBody, lp.lowerBody].map(cl).filter(Boolean).join(', ');
       const kept = [];
-      if (role.keepOcHairColor && lp.hairColor) kept.push(`1.2::${cl(lp.hairColor)}::`);
+      if (role.keepOcHairColor && lp.hairColor) kept.push(w12(lp.hairColor));
       if (role.keepOcHairStyle && lp.hairStyle) kept.push(cl(lp.hairStyle));
-      if (role.keepOcEyes && lp.eyes) kept.push(`1.2::${cl(lp.eyes)}::`);
+      if (role.keepOcEyes && lp.eyes) kept.push(w12(lp.eyes));
       for (const p of [lp.faceMarks, lp.upperBody, lp.lowerBody]) if (p) kept.push(cl(p));
       return kept.filter(Boolean).join(', ');
     }

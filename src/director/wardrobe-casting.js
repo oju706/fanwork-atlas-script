@@ -900,7 +900,7 @@
       const tags = snap?.ctag ? { ctag: snap.ctag, wtag: snap.wtag } : (idx !== undefined ? identityTags(idx, rec?.[3] || '') : { ctag: '', wtag: '' });
       if (!tags.ctag) return isCanon ? String(cid) : '';
       const skinObj = snap?.tags?.length ? snap : { cid, ctag: tags.ctag, wtag: tags.wtag, tags: rec?.[3] || '' };
-      return buildFacePlan(isCanon ? { ...role, identityMode: 'fanwork' } : role, auditionHints(roleName, role, dnaRec), skinObj).positive || '';
+      return buildFacePlan(isCanon ? { ...role, identityMode: 'fanwork' } : role, auditionHints(roleName, role, dnaRec), skinObj, { forDnaFanwork: true }).positive || '';
     }
 
     function resolveFloorContinuityPlan(chatKey = currentKey(), rawTargetFloorId = null, modeOverride = '', genderOverride = '') {
@@ -964,12 +964,17 @@
         }
 
         const hasLockedSkin = Boolean(!isCanon && role.castingPrimaryCid && role.castStatus === 'bound');
+        const roleHints = getRoleTraitHints(role, dnaRec);
+        const fallbackHairColor = role.lookParts?.hairColor || CastingMatch.maskToHairTag(roleHints.hairMask, CastingMatch.toneOf(role.hairHint));
+        const fallbackHairStyle = role.lookParts?.hairStyle || CastingMatch.maskToStyleTag(role.hairLengthHint || '', role.hairStyleHint && role.hairStyleHint !== 'ignore' ? Number(role.hairStyleHint) : 0);
+        const fallbackEyes = role.lookParts?.eyes || CastingMatch.maskToEyeTag(roleHints.eyeMask);
         rolesPlan[name] = {
           hangerKey: activeHangerKey, effectiveMode: choice.effectiveMode, protect: choice.protect, genderBit: choice.genderBit,
           isCanon, canonFanworkPrompt: isCanon && (role.boundCanonCid || role.canonTag) ? (role.canonTag || resolveSyncSkinPositive(role, true, dnaRec, name)) : '',
           hasLockedSkin, skinFanworkPrompt: hasLockedSkin ? resolveSyncSkinPositive(role, false, dnaRec, name) : '',
           castingBoundForm: role.castingBoundForm, castingBoundHeadHash: role.castingBoundHeadHash,
           keepOcEyes: Boolean(role.keepOcEyes), keepOcHairStyle: Boolean(role.keepOcHairStyle), keepOcHairColor: Boolean(role.keepOcHairColor),
+          fallbackEyes, fallbackHairColor, fallbackHairStyle,
           lockedHanger: lockedHanger && (lockedHanger.upper || lockedHanger.lower || lockedHanger.details)
             ? { upper: lockedHanger.upper || '', lower: lockedHanger.lower || '', details: lockedHanger.details || '' } : null,
           propPrompt, clearProp,
@@ -1037,12 +1042,23 @@
       return flags.join(' ');
     }
 
-    function buildKeepOcSummary(role, dnaApiRole) {
+    function buildKeepOcSummary(role, dnaApiRole, dnaRec = null, hints = null) {
       const h = dnaApiRole?.parts?.head || {}, lp = role?.lookParts || {}, kept = [];
+      const rawHead = String(dnaApiRole?.fields?.['头部DNA'] || dnaRec?.['头部DNA'] || '');
+      const fromHead = keys => {
+        for (const k of keys) {
+          const v = WardrobeDnaBridge.cleanSlotVal(rawHead.match(new RegExp(k + '\\s*\\{([^{}]*)\\}'))?.[1] || dnaRec?.[k]);
+          if (v && !/^(?:none|无|-)$/i.test(v)) return v;
+        }
+        return '';
+      };
       const wrap = s => { const c = WardrobeDnaBridge.cleanSlotVal(s); return !c ? '' : /^\d+(?:\.\d+)?::/.test(c) ? c : `1.2::${c}::`; };
-      if (role?.keepOcHairColor && (h.hairColor || lp.hairColor)) kept.push(wrap(h.hairColor || lp.hairColor));
-      if (role?.keepOcHairStyle && (h.hairStyle || lp.hairStyle)) kept.push(WardrobeDnaBridge.cleanSlotVal(h.hairStyle || lp.hairStyle));
-      if (role?.keepOcEyes && (h.eyes || lp.eyes)) kept.push(wrap(h.eyes || lp.eyes));
+      const hc = h.hairColor || fromHead(['发色']) || lp.hairColor || CastingMatch.maskToHairTag(hints?.primaryHairBit || hints?.hairMask || hairMaskOf(role?.hairHint), hints?.hairTone);
+      const hs = h.hairStyle || fromHead(['主发型', '当前发型', '发型']) || lp.hairStyle || CastingMatch.maskToStyleTag(hints?.hairLength || role?.hairLengthHint, hints?.hairStyle || (role?.hairStyleHint !== 'ignore' ? Number(role?.hairStyleHint) : 0));
+      const ey = h.eyes || fromHead(['瞳色', '眼睛']) || lp.eyes || CastingMatch.maskToEyeTag(hints?.eyeMask || eyeMaskOf(role?.eyeHint));
+      if (role?.keepOcHairColor && hc) kept.push(wrap(hc));
+      if (role?.keepOcHairStyle && hs) kept.push(WardrobeDnaBridge.cleanSlotVal(hs));
+      if (role?.keepOcEyes && ey) kept.push(wrap(ey));
       return kept.filter(Boolean).join(', ');
     }
 
@@ -1113,7 +1129,8 @@
         if (cid && skin) {
           const plan = faceFor(role, hints, skin, canon, uncertain.has(name) || occupied.has(person(cid)));
           if (!plan.suspended && plan.positive) {
-            skinPlanCache.set(`${role.identityMode}:${role.faceWeight || 0}:${cid}:${(role.cancelledUc || []).join(',')}`, plan.positive);
+            const dnaPos = buildFacePlan(canon ? { ...role, identityMode: 'fanwork' } : role, hints, skin, { forDnaFanwork: true }).positive;
+            if (dnaPos) skinPlanCache.set(`${role.identityMode}:${role.faceWeight || 0}:${cid}:${(role.cancelledUc || []).join(',')}`, dnaPos);
           }
         }
       }
@@ -1144,7 +1161,7 @@
         } else if (!dnaRoleActive && plan.suspended) {
           parts.push('原长相与当前档案不符或暂不可用，保留原貌');
         } else if (!plan.suspended && plan.positive) {
-          const keepOc = dnaRoleActive ? buildKeepOcSummary(role, dnaApiRole) : '';
+          const keepOc = dnaRoleActive ? buildKeepOcSummary(role, dnaApiRole, dnaRec, hints) : '';
           parts.push('[🎭皮套已锁定] ' + plan.positive + (keepOc ? ' | 保留原创: ' + keepOc : '') + (plan.negative ? ' | uc:' + plan.negative : ''));
           emittedIdentityUc = Boolean(plan.negative);
         }
@@ -1174,7 +1191,7 @@
           const plan = faceFor(role, getRoleTraitHints(role, dnaRec), skin, canon, false);
           if (canon && cid) offLines.push(`- ${n}：[🌟真同人本尊] ${plan.positive || String(cid)}（保留原生特征，禁套皮或剥离）`);
           else if (!plan.suspended && plan.positive) {
-            const keepOc = buildKeepOcSummary(role, dnaApiRole);
+            const keepOc = buildKeepOcSummary(role, dnaApiRole, dnaRec, getRoleTraitHints(role, dnaRec));
             offLines.push(`- ${n}：[🎭皮套已锁定] ${plan.positive}${keepOc ? ' | 保留原创: ' + keepOc : ''}${plan.negative ? ' | uc:' + plan.negative : ''}`);
           }
         }
@@ -1676,7 +1693,7 @@
             const sk = (await readSkins([idx])).get(idx);
             if (sk) {
               role.skinMetaSnap = normalizeSkinMetaSnap({ cid: role.castingPrimaryCid, ctag: sk.ctag, wtag: sk.wtag, tags: sk.tags, trait: sk.trait });
-              const plan = buildFacePlan(role, getRoleTraitHints(role, dna?.[roleName]), sk);
+              const plan = buildFacePlan(role, getRoleTraitHints(role, dna?.[roleName]), sk, { forDnaFanwork: true });
               if (plan.positive) skinPlanCache.set(`${role.identityMode}:${role.faceWeight || 0}:${role.castingPrimaryCid}:${(role.cancelledUc || []).join(',')}`, plan.positive);
             }
           }

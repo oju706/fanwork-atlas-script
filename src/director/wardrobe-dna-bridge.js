@@ -129,14 +129,26 @@
             const h = eff.parts?.head || {};
             const rawHead = String(eff.fields?.['头部DNA'] || '');
             const legacyPlainHead = Boolean(rawHead && !rawHead.includes('{'));
-            const keepHairColor = rp.keepOcHairColor && h.hairColor ? wrap12(h.hairColor) : '';
-            const keepHairStyle = rp.keepOcHairStyle && h.hairStyle ? cleanSlotVal(h.hairStyle) : '';
-            const keepEyes = rp.keepOcEyes && h.eyes ? wrap12(h.eyes) : '';
+            const pickHead = (partVal, keys, fb) => {
+              if (cleanSlotVal(partVal)) return cleanSlotVal(partVal);
+              for (const k of keys) {
+                const m = rawHead.match(new RegExp(k + '\\s*\\{([^{}]*)\\}'));
+                const v = cleanSlotVal(m?.[1] || eff.fields?.[k]);
+                if (v && !/^(?:none|无|-)$/i.test(v)) return v;
+              }
+              return cleanSlotVal(fb);
+            };
+            const srcHairColor = pickHead(h.hairColor, ['发色'], rp.fallbackHairColor);
+            const srcHairStyle = pickHead(h.hairStyle, ['主发型', '当前发型', '发型'], rp.fallbackHairStyle);
+            const srcEyes = pickHead(h.eyes, ['瞳色', '眼睛'], rp.fallbackEyes);
+            const keepHairColor = rp.keepOcHairColor && srcHairColor ? wrap12(srcHairColor) : '';
+            const keepHairStyle = rp.keepOcHairStyle && srcHairStyle ? cleanSlotVal(srcHairStyle) : '';
+            const keepEyes = rp.keepOcEyes && srcEyes ? wrap12(srcEyes) : '';
             patch.fanwork = rp.skinFanworkPrompt;
             patch.head = {
               face: '',
               ...(rp.keepOcHairColor ? (keepHairColor ? { hairColor: keepHairColor } : {}) : { hairColor: '' }),
-              ...(rp.keepOcHairStyle ? {} : { hairStyle: '' }),
+              ...(rp.keepOcHairStyle ? (keepHairStyle ? { hairStyle: keepHairStyle } : {}) : { hairStyle: '' }),
               ...(rp.keepOcEyes ? (keepEyes ? { eyes: keepEyes } : {}) : { eyes: '' }),
               ...(legacyPlainHead ? {
                 slots: {

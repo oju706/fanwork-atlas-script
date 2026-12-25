@@ -195,3 +195,57 @@ test('v6111-4. 真实 pri双核全体验24.json 预设完整校验（gen=24）',
   const prof = P.validate({ schemaVersion: 1, name: '双核24测试', adapter: 'dual-core', sourceGen: 24, payload: { mode: '单格_轮换', count: 7, wardrobeMode: '内衣走光' } });
   assert.equal(prof.sourceGen, 24);
 });
+
+test('v6113-5. 瞳色/发色/发型留原创 4 级兜底读取（parts为空时走头部DNA槽与衣柜手选）与防重复权重包裹', async t => {
+  const { atlas } = await mounted(t, 24);
+  const W = atlas.WardrobeCasting, S = atlas.WardrobeSnapshots, CM = atlas.CastingMatch;
+  const key = atlas.Chatu8SnsStore.getCurrentChatKey();
+
+  // 1) buildStandaloneLookPrompt 防重复包裹 1.2::1.2::
+  const lpOut = S.buildStandaloneLookPrompt({
+    keepOcEyes: true, keepOcHairColor: true, keepOcHairStyle: false,
+    lookParts: { hairColor: '1.2::silver hair::', hairStyle: 'long hair', eyes: 'golden eyes', faceMarks: 'mole under eye', upperBody: '1girl', lowerBody: 'long legs' },
+  }, true);
+  assert.ok(lpOut.includes('1.2::silver hair::') && !lpOut.includes('1.2::1.2::'), '已带权重的发色不得重复包裹');
+  assert.ok(lpOut.includes('1.2::golden eyes::'));
+
+  // 2) DNA 正门桥：当 parts.head.eyes 为空，分别通过头部DNA槽与衣柜手选 eyeHint 兜底替换瞳色
+  let hookedFn = null;
+  globalThis.window.Chatu8DNA = {
+    apiVersion: 1,
+    isSendEnabled: () => true,
+    registerBeforeSend: (_, fn) => { hookedFn = fn; },
+    unregisterBeforeSend: () => {},
+    listRoles: () => [],
+    getRole: () => null,
+    patchRoleParts: () => ({ ok: true }),
+  };
+  t.after(() => { delete globalThis.window.Chatu8DNA; });
+  atlas.WardrobeDnaBridge.getDnaApi();
+  assert.equal(typeof hookedFn, 'function');
+
+  atlas.buildIndex({
+    version: '2026.12.25-test',
+    workMeta: { work_0: { cnLabel: '测试作', sub: '动画' } },
+    records: [['参考角', 'ref_char', 'work_0', '角色的tag是ref_char，作品名是work_0。外貌tag是1girl, black_hair, red_eyes, long_hair。', '', '', 'ref_char', 'work_0', 'cid_ref', '', '', 900]],
+  });
+  const st = await W.loadChatStore(key);
+  st.roles['角色A'] = W.createRole({ eyeHint: 1 << 19, hairHint: 1 << 5 });
+  st.roles['角色B'] = W.createRole({});
+  await W.saveChatStore(st);
+  await W.bindRoleSkin('角色A', { primaryCid: 'cid_ref', identityMode: 'oc', keepOcEyes: true, keepOcHairColor: true }, key);
+  await W.bindRoleSkin('角色B', { primaryCid: 'cid_ref', identityMode: 'oc', keepOcEyes: true }, key);
+
+  const entryA = { baseName: '角色A', fullKey: '角色A', formName: '', parts: { head: {} }, fields: { '头部DNA': '' }, patch: {} };
+  const entryB = { baseName: '角色B', fullKey: '角色B', formName: '', parts: { head: {} }, fields: { '头部DNA': '瞳色{emerald green eyes}; 发色{pink hair}' }, patch: {} };
+  hookedFn({ floorId: 1, entries: [entryA, entryB] });
+
+  assert.equal(entryA.patch.head.eyes, '1.2::gold eyes::', 'parts.head.eyes 为空时应兜底读取衣柜手选 eyeHint');
+  assert.equal(entryA.patch.head.hairColor, '1.2::silver hair::', 'parts.head.hairColor 为空时应兜底读取衣柜手选 hairHint');
+  assert.equal(entryB.patch.head.eyes, '1.2::emerald green eyes::', 'parts.head.eyes 为空时应兜底解析头部DNA里的瞳色槽');
+
+  // 3) buildFacePlan 开启 keepOcHairColor 补正面发色且绝不进 uc
+  const plan = CM.buildFacePlan({ keepOcHairColor: true, keepOcEyes: true }, { primaryHairBit: 1 << 5, eyeMask: 1 << 19 }, { cid: 'cid_ref', ctag: 'ref_char', wtag: 'work_0', primaryHairBit: 1 << 2, eyeMask: 1 << 16, tags: ['black hair', 'red eyes'] });
+  assert.ok(plan.positive.includes('1.2::silver hair::') && plan.positive.includes('1.2::gold eyes::'));
+  assert.doesNotMatch(plan.negative, /eyes|hair/);
+});

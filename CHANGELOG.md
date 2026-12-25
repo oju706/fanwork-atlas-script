@@ -1,3 +1,10 @@
+# v6.11.3 修复瞳色/发色/发型「留原创」全链路兜底读取与防重复权重包裹
+
+- **根治「瞳色替换有时没替换」及发色/发型同源盲区**（`src/director/wardrobe-dna-bridge.js` / `wardrobe-casting.js` / `casting-match.js` / `wardrobe-snapshots.js`）：
+  - DNA 正门桥 `runBeforeSendHook` 与中转世界书 `buildKeepOcSummary` 升级为 4 级兜底读取：`parts.head` → `头部DNA` 槽位（`瞳色{...}` / `发色{...}` / `主发型{...}` / `当前发型{...}`）→ 本地 `lookParts` → 衣柜「✏️ 改特征」手选 `eyeHint / hairHint / hairStyleHint`，彻底杜绝 `parts.head` 未拆出时静默哑火；
+  - `buildFacePlan` 同步补齐「🎨 发色：留原创」正面 `1.2::<原发色>::` 注入（与瞳色统一，绝不写入 `uc` 排除词）；
+  - `buildStandaloneLookPrompt` 防重复包裹权重（避免产生 `1.2::1.2::...::`）。
+
 # v6.11.2 彻底取消瞳色进排除项（uc）并修复正面/排除项权重去重
 
 - **彻底移除借脸瞳色排除（`uc`）**（`src/director/casting-match.js` / `wardrobe-ui.js`）：

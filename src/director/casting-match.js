@@ -6,8 +6,27 @@
     const lengths = ['', 'short', 'medium', 'long'];
     const tones = ['', 'white', 'silver', 'grey'];
     const hairNames = ['黑发','棕发','金发','白/银/灰发','蓝发','粉发','红发','紫发','绿发','橙发','多色发'];
+    const hairTags = ['black','brown','blonde','silver','blue','pink','red','purple','green','orange'];
     const eyeNames = ['蓝瞳','棕瞳','红瞳','绿瞳','紫瞳','金瞳','黑瞳','粉瞳','灰瞳','橙瞳','异色瞳'];
     const eyeTags = ['blue','brown','red','green','purple','gold','black','pink','grey','orange'];
+    const maskToEyeTag = mask => {
+      if (!single(mask) || mask >= (1 << 24)) return '';
+      const i = EYE_BITS.findIndex(([bit]) => bit === mask);
+      return i >= 0 && eyeTags[i] ? eyeTags[i] + ' eyes' : '';
+    };
+    const maskToHairTag = (mask, tone = '') => {
+      const bit = primary(mask);
+      if (!bit) return '';
+      const i = HAIR_BITS.findIndex(([b]) => b === bit);
+      if (i < 0 || !hairTags[i]) return '';
+      return (i === 3 && tone ? tone : hairTags[i]) + ' hair';
+    };
+    const maskToStyleTag = (len = '', styleMask = 0) => {
+      const out = [];
+      if (len && ['short', 'medium', 'long'].includes(len)) out.push(len + ' hair');
+      if (styleMask) for (const [k, , tag] of styles) if (styleMask & STYLE[k]) out.push(tag);
+      return [...new Set(out)].join(', ');
+    };
     const styles = [
       ['braid','编发','braid',/^(?:(?:single|side|twin|french|crown|long|short) )?braids?$|^braided (?:hair|bun|ponytail)$/,/编发|麻花辫|发辫|辫子/],
       ['bun','丸子头','hair bun',/^(?:(?:single|double|twin|braided) )?(?:hair )?buns?$/,/丸子头|发髻|包子头/],
@@ -442,11 +461,18 @@
             if (length && length !== target.hairLength) removed.push(tag, length + ' hair');
           }
         }
-        const from = source.eyeMask ?? (source.trait & eyeMask), to = target.eyeMask;
-        const ordinary = mask => single(mask) && mask < (1 << 24);
-        if (role.keepOcEyes === true && to !== from && ordinary(to) && !tags.includes('heterochromia')) {
-          const word = mask => eyeTags[EYE_BITS.findIndex(([bit]) => bit === mask)] + ' eyes';
-          positive.push('1.2::' + word(to) + '::');
+        if (!options.forDnaFanwork) {
+          const from = source.eyeMask ?? (source.trait & eyeMask), to = target.eyeMask;
+          const eyeWord = maskToEyeTag(to);
+          if (role.keepOcEyes === true && eyeWord && !tags.includes('heterochromia') && (to !== from || !from)) {
+            positive.push('1.2::' + eyeWord + '::');
+          }
+          const fromHair = source.primaryHairBit ?? primary(source.hairMask ?? (source.trait & hairMask));
+          const toHair = target.primaryHairBit ?? primary(target.hairMask);
+          const hairWord = maskToHairTag(toHair, target.hairTone);
+          if (role.keepOcHairColor === true && hairWord && (toHair !== fromHair || !fromHair)) {
+            positive.push('1.2::' + hairWord + '::');
+          }
         }
         positive.push(...kept);
         reasons.push(...(diff.length ? diff : ['已知外貌符合']), '只借长相，衣服按当前角色设置');
@@ -621,6 +647,7 @@
       return result;
     }
     return { CASTING_SCHEMA_VERSION, STYLE, FLAGS, lengths, styles, hairNames, eyeNames, encode, hairBits, toneOf, primary, label, sketch, matchesWorkFilter, clampWeight,
+      maskToEyeTag, maskToHairTag, maskToStyleTag,
       rebuild, rebuildAsync, hydrate, pauseHydration, person, indices, traitAt, workAt, postsAt, identityTags, readSkins, grade, canMatch, candidate,
       buildFacePlan, recommend, assign, get castingHair() { return castingHair; }, get castingFlags() { return castingFlags; },
       get progress() { return { pending, total:records.length, ready }; } };
