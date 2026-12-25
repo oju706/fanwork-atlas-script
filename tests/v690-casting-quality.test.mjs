@@ -132,10 +132,13 @@ test('精确池 1–3 人不丢，灰银区分，近似改瞳需确认，异色�
     assert.equal(near.eyeMask,redEye);
     assert.doesNotMatch(near.plan.positive,/blue eyes/);
     const confirmed = engine.buildFacePlan({},target,near,{ confirmed:true });
-    assert.match(confirmed.positive,/1\.25::blue eyes::/);
-    assert.match(confirmed.negative,/red eyes/);
-    const hetero = engine.buildFacePlan({},{ ...target,eyeMask:1<<24 },near,{ confirmed:true });
-    assert.doesNotMatch(hetero.positive,/1\.25/);
+    assert.doesNotMatch(confirmed.positive,/blue eyes/);
+    assert.doesNotMatch(confirmed.negative,/red eyes/);
+    const keepEyes = engine.buildFacePlan({ keepOcEyes:true },target,near,{ confirmed:true });
+    assert.match(keepEyes.positive,/1\.2::blue eyes::/);
+    assert.doesNotMatch(keepEyes.negative,/red eyes/);
+    const hetero = engine.buildFacePlan({ keepOcEyes:true },{ ...target,eyeMask:1<<24 },near,{ confirmed:true });
+    assert.doesNotMatch(hetero.positive,/1\.2::/);
     const tone = await engine.recommend({ genderMask:1,hairMask:32,hairTone:'silver',approximate:true });
     assert.equal(tone.exact.length,0);
     assert.ok(tone.near[0].plan.differences.some(reason => reason.includes('同色组')));

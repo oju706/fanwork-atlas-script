@@ -1167,7 +1167,7 @@
         if (item.flags & (CastingMatch.FLAGS.creature | CastingMatch.FLAGS.costume)) warn.push('非人形或特殊衣装');
         if (item.unverified || !item.tags) warn.push('资料不完整');
         if (warn.length && !topWin.confirm(`${warn.join('、')}。确定使用？\n正面词：${plan.positive}\n排除词：${plan.negative || '无'}`)) return;
-        const tk = state.key, tr = state.rev, kt = state.keep, ec = plan.positive.includes('1.25::') ? hints.eyeMask : 0;
+        const tk = state.key, tr = state.rev, kt = state.keep, ec = 0;
         closePickerDrawer();
         const idx = idToIdx.get(cid);
         runOptimisticBind(name, tk, opt => {

@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.11.1';
+const SCRIPT_VERSION = '6.11.2';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -32299,16 +32299,16 @@ if (length && length !== target.hairLength) removed.push(tag,length + ' hair');
 }
 const from = source.eyeMask ?? (source.trait & eyeMask),to = target.eyeMask;
 const ordinary = mask => single(mask) && mask < (1 << 24);
-if (to !== from && ordinary(to) && ordinary(from) && !tags.includes('heterochromia') && (options.confirmed || role.eyeCorrection === to)) {
+if (role.keepOcEyes === true && to !== from && ordinary(to) && !tags.includes('heterochromia')) {
 const word = mask => eyeTags[EYE_BITS.findIndex(([bit]) => bit === mask)] + ' eyes';
-positive.push('1.25::' + word(to) + '::');
-removed.push(word(from));
+positive.push('1.2::' + word(to) + '::');
 }
 positive.push(...kept);
 reasons.push(...(diff.length ? diff :['已知外貌符合']),'只借长相，衣服按当前角色设置');
 } else reasons.push(canon ? '原作本人，保留原作特征' :'按正文和档案画脸');
 const positives = [...new Set(positive.filter(Boolean))];
-const rawNegatives = [...new Set(removed)].filter(tag => !positives.includes(tag));
+const posPlainSet = new Set(positives.map(t => plain(String(t).replace(/^\d+(?:\.\d+)?::|::$/g,''))));
+const rawNegatives = [...new Set(removed)].filter(tag => !positives.includes(tag) && !posPlainSet.has(plain(tag)));
 const negatives = rawNegatives.filter(tag => !cancelledSet.has(plain(tag)));
 const cancelledRemoved = rawNegatives.filter(tag => cancelledSet.has(plain(tag)));
 return {positive:positives.join(', '),negative:negatives.join(', '),kept:[...new Set(kept)],removed:negatives,
@@ -36178,7 +36178,7 @@ if (item.canonInUse || item.alreadyBoundBy) warn.push('这张脸已有人使用'
 if (item.flags & (CastingMatch.FLAGS.creature | CastingMatch.FLAGS.costume)) warn.push('非人形或特殊衣装');
 if (item.unverified || !item.tags) warn.push('资料不完整');
 if (warn.length && !topWin.confirm(`${warn.join('、')}。确定使用？\n正面词：${plan.positive}\n排除词：${plan.negative || '无'}`)) return;
-const tk = state.key,tr = state.rev,kt = state.keep,ec = plan.positive.includes('1.25::') ? hints.eyeMask :0;
+const tk = state.key,tr = state.rev,kt = state.keep,ec = 0;
 closePickerDrawer();
 const idx = idToIdx.get(cid);
 runOptimisticBind(name,tk,opt => {

@@ -444,16 +444,16 @@
         }
         const from = source.eyeMask ?? (source.trait & eyeMask), to = target.eyeMask;
         const ordinary = mask => single(mask) && mask < (1 << 24);
-        if (to !== from && ordinary(to) && ordinary(from) && !tags.includes('heterochromia') && (options.confirmed || role.eyeCorrection === to)) {
+        if (role.keepOcEyes === true && to !== from && ordinary(to) && !tags.includes('heterochromia')) {
           const word = mask => eyeTags[EYE_BITS.findIndex(([bit]) => bit === mask)] + ' eyes';
-          positive.push('1.25::' + word(to) + '::');
-          removed.push(word(from));
+          positive.push('1.2::' + word(to) + '::');
         }
         positive.push(...kept);
         reasons.push(...(diff.length ? diff : ['已知外貌符合']), '只借长相，衣服按当前角色设置');
       } else reasons.push(canon ? '原作本人，保留原作特征' : '按正文和档案画脸');
       const positives = [...new Set(positive.filter(Boolean))];
-      const rawNegatives = [...new Set(removed)].filter(tag => !positives.includes(tag));
+      const posPlainSet = new Set(positives.map(t => plain(String(t).replace(/^\d+(?:\.\d+)?::|::$/g, ''))));
+      const rawNegatives = [...new Set(removed)].filter(tag => !positives.includes(tag) && !posPlainSet.has(plain(tag)));
       const negatives = rawNegatives.filter(tag => !cancelledSet.has(plain(tag)));
       const cancelledRemoved = rawNegatives.filter(tag => cancelledSet.has(plain(tag)));
       return { positive: positives.join(', '), negative: negatives.join(', '), kept: [...new Set(kept)], removed: negatives,
