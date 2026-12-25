@@ -298,8 +298,7 @@
       const row2 = `<div class="fg-wd-hanger-row2">${activeChip}${savedChips}
         ${button('toggle-theme-drawer', `🎭 挑二游皮肤${open ? ' ▴' : ' (20款) ▾'}`, rn, '', open)}
         ${button(isG ? 'random-global-theme' : 'random-role-theme', '🎲 随机抽皮肤', rn)}
-        ${isG ? (activeKey !== 'base' ? button('redraw-global', '🔄 重做当前衣架', '', activeKey) : '') : button('redraw', '🔄 重做当前衣架', rn, activeKey)}
-        ${isG && totalOv > 0 ? button('reset-all-follow', `🔗 全员恢复跟随全局 (${totalOv}人单独穿衣)`) : ''}</div>`;
+        ${isG ? (activeKey !== 'base' ? button('redraw-global', '🔄 重做当前衣架', '', activeKey) : '') : button('redraw', '🔄 重做当前衣架', rn, activeKey)}</div>`;
       if (!open) return `<div class="fg-wd-hanger-bar">${row1}${row2}</div>`;
       const groupsHtml = WardrobeThemes.THEME_GROUPS.map(([gid, gt]) => `<div class="fg-wd-theme-grp"><b>${esc(gt)}</b><div class="fg-wd-theme-chips">${
         WardrobeThemes.BUILTIN_THEME_KEYS.filter(k => WardrobeThemes.THEME_RECIPES[k].group === gid).map(k =>
@@ -543,7 +542,7 @@
         <span>🌍 全员默认：<b>${esc(curLbl)}</b>${['lingerie_peek', 'erotic', 'direct_peek'].includes(curSel) ? ` · ${esc(curGender)}` : ''}</span>
         <div class="fg-wd-actions">
           ${button('toggle-global-bar', `换全局穿衣 ${globalBarOpen ? '▴' : '▾'}`, '', '', globalBarOpen)}
-          ${totalOv > 0 ? button('reset-all-follow', `🔗 全员恢复跟随全局 (${totalOv}人)`) : ''}
+          ${totalOv > 0 ? `<button type="button" class="fg-wd-primary-btn" data-wd-act="reset-all-follow">🔗 全员恢复跟随全局 (${totalOv}人)</button>` : '<button type="button" class="fg-wd-muted-btn" disabled>🔗 全员已跟随全局</button>'}
         </div>
       </div>
       ${globalBarOpen ? `<div class="fg-wd-global-hanger-card"><div class="fg-dir-top"><b>🌍 全员默认穿衣与适用性别</b>

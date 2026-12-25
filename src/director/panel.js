@@ -563,7 +563,7 @@
         ${button('dir-wd-toggle-themes', '', `🎭 挑二游皮肤${dirThemeOpen ? ' ▴' : ' (20款) ▾'}`, `aria-pressed="${dirThemeOpen}"`)}
         ${button('dir-wd-random', '', '🎲 随机抽皮肤')}
         ${activeKey !== 'base' ? button('dir-wd-redraw', activeKey, '🔄 下轮重做新款') : ''}
-        ${totalOv > 0 ? button('dir-wd-reset-follow', '', `🔗 全员恢复跟随全局 (${totalOv}人单独设过)`, 'class="fg-dir-primary"') : ''}</div>`;
+        ${totalOv > 0 ? button('dir-wd-reset-follow', '', `🔗 全员恢复跟随全局 (${totalOv}人)`, 'class="fg-dir-primary"') : button('dir-wd-reset-follow', '', '🔗 全员已跟随全局', 'disabled class="fg-wd-muted-btn"')}</div>`;
       if (!dirThemeOpen) { host.innerHTML = row2; return; }
       const groupsHtml = WardrobeThemes.THEME_GROUPS.map(([gid, gt]) => `<div class="fg-wd-theme-grp"><b>${escapeHtml(gt)}</b><div class="fg-wd-theme-chips">${
         WardrobeThemes.BUILTIN_THEME_KEYS.filter(k => WardrobeThemes.THEME_RECIPES[k].group === gid).map(k =>
