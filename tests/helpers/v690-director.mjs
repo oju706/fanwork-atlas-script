@@ -15,6 +15,7 @@ export function fixture(core, gen = 21) {
     ...(gen >= 15 ? { 彩蛋数量:3, ...core.buildSingleProtocolVars(mix,'关','单格_纯插图','双格手札',gen) } : {}),
     ...(gen >= 17 ? core.buildEggFrontendVars('纯画作','关') : {}),
     ...(gen >= 19 ? core.buildWardrobeGlobalVars('原装','仅女角') : {}),
+    ...(gen >= 27 ? { 载体独立控字专规: core.CARRIER_TEXT_DEFAULT } : {}),
   };
   const content = '//* pri双核全体验'+gen+'\n'+Object.entries(vars).map(([k,v])=>'{@setvar::'+k+'::'+v+'@}').join('\n');
   const entries = [{id:'note',content:'作者文本',enabled:true},{id:'center',enabled:true,role:'system',triggerMode:'always',content}];

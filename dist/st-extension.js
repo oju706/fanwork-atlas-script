@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.11.10';
+const SCRIPT_VERSION = '6.12.0';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -5777,6 +5777,35 @@ const DirectorDualCore = (() => {
 const SV_OPEN = '{@' + 'setvar::';
 const SV_CLOSE = '@}';
 const REQUIRED_DUAL_VARS = ['引擎','创作模式','生图数量','气泡开关','彩蛋开关'];
+const CARRIER_TEXT_FIELD = '载体独立控字专规';
+const CARRIER_TEXT_DEFAULT = '当前各载体画内文字状态均跟随全局文字开关（未单独覆写单载体有字/无字；⑤风味杂志固定跟随全局文字开关）。';
+const POLAROID_CARRIER_OFF_TEXT = '⚠️当前已单独指定【①拍立得=🔇画内无字】：凡抽中拍立得相卡时 100% 严禁写 `chinese text / Text:`，且该图全员 `<uc>` 必加 `text, chinese text, english text`';
+const CARRIER_TEXT_LABELS = Object.freeze({
+s_base:'纯净无框原画底盘',
+polaroid:'①拍立得',
+postcard:'②明信片',
+movie:'③电影黑边',
+adv:'④ADV底栏',
+funframe:'⑥大头贴/雾面',
+tweet:'⑦动态推文',
+folio:'⑧秘藏手札',
+m_base:'常规黑白沟槽漫画底盘',
+m_polaroid:'①拍立得拼贴页',
+m_postcard:'②明信片集锦页',
+m_movie:'③电影黑边高潮页',
+m_folio:'④多格秘藏手札拼贴页',
+});
+const CARRIER_TEXT_KEYS = Object.freeze(Object.keys(CARRIER_TEXT_LABELS));
+const CARD_TEXT_CARRIERS = new Set(['tweet','folio','m_folio']);
+const MODE_TO_CARRIER_KEY = Object.freeze({
+单格_纯插图:'s_base',单格_拍立得:'polaroid',单格_明信片:'postcard',
+单格_剧场版:'movie',单格_ADV:'adv',单格_推文:'tweet',单格_手札:'folio',
+多格_纯漫画:'m_base',多格_拍立得:'m_polaroid',多格_明信片:'m_postcard',多格_手札:'m_folio',
+});
+const EGG_CARRIER_TO_TEXT_KEY = Object.freeze({
+纯画作:'s_base',分格小漫:'m_base',拍立得:'polaroid',明信片:'postcard',
+电影黑边:'movie',ADV游戏框:'adv',番外推文:'tweet',双格手札:'folio',整页笔记:'folio',
+});
 const POLAROID_FIELDS = ['拍立得风味档位','拍立得导演风味说明','拍立得正向风味Tag','拍立得轮换文字指令','拍立得负面追加Tag'];
 const PROTOCOL_FIELDS = ['单格轮换前端附加协议','多格轮换前端附加协议','多格手札文字指令','多格手札前端附加协议'];
 const FOLIO_LAYOUT_FIELDS = ['手札内页版式','单格手札内页规则说明','单格手札思维链提示','单格手札前端附加协议'];
@@ -5840,9 +5869,9 @@ const PEEK_QUOTA_PRESETS = [
 {key:'all',label:'张张全满',ratio:1.0,desc:'每张都优先找走光构图'},
 ];
 const LINGERIE_FLAVORS = [
-{key:'natural50',label:'✨ 自然微短',desc:'外衣保持日常款式只稍微短一点点（70→50cm 膝上短裙/松两颗扣），顺动作自然看见内衣，绝不内衣外穿。'},
-{key:'strappy',label:'🔥 心机细带露边',desc:'领口与裙叉更宽松，内层穿同色系镂空细带蕾丝与大腿吊带袜环（穿在里面防画成外穿）。'},
-{key:'cotton',label:'🤍 清纯棉质日常',desc:'外衣微短微松（70→50cm），内层穿干净清纯的纯棉小蝴蝶结内衣或清爽日常款。'},
+{key:'natural50',label:'✨ 自然微短',desc:'外衣平地站直平视完全得体（仅 70→50cm 自然微短微松），靠自然动作与摄影机纵深机位瞥见内层蕾丝，绝不内衣外穿。'},
+{key:'strappy',label:'🔥 精致细肩带蕾丝',desc:'外衣同样平地站直平视完全得体（70→50cm 自然微短微松，禁挖洞高叉），内层贴身穿同色系精致细肩带蕾丝内衣（穿在里面防外穿）。'},
+{key:'cotton',label:'🤍 清纯棉质日常',desc:'外衣平地站直平视完全得体（70→50cm 自然微短微松），内层贴身穿干净清纯的纯棉小蝴蝶结日常内衣。'},
 ];
 const EGG_CARRIER_CATALOG = [
 {key:'纯画作',icon:'🖼️',label:'纯插画',desc:'单幅干净无外框全屏番外插画，无附加卡片'},
@@ -5869,6 +5898,70 @@ function sanitizeLingerieCustom(raw) {
 const s = String(raw || '').replace(/[\r\n{@}]/g,'').trim();
 return [...s].slice(0,40).join('');
 }
+function sanitizeCarrierTextMap(raw) {
+const out = {};
+if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+for (const k of CARRIER_TEXT_KEYS) {
+const v = raw[k];
+if (v === 'on' || v === 'off') out[k] = v;
+else if (v === 'card_only' && CARD_TEXT_CARRIERS.has(k)) out[k] = v;
+}
+return out;
+}
+function resolveCarrierTextState(carrierKey,globalBubble = '开',carrierTextMap = null,polStyle = '') {
+if (!carrierKey || carrierKey === 'magazine') return globalBubble === '关' ? 'off' :'on';
+if (carrierKey === 'polaroid' && polStyle === '纯净无字') return 'off';
+const ov = carrierTextMap?.[carrierKey];
+if (ov === 'on' || ov === 'off') return ov;
+if (ov === 'card_only' && CARD_TEXT_CARRIERS.has(carrierKey)) return 'card_only';
+return globalBubble === '关' ? 'off' :'on';
+}
+function parseCarrierTextRuleText(ruleText) {
+const s = String(ruleText || '').trim();
+if (!s || s === CARRIER_TEXT_DEFAULT) return {};
+const out = {};
+for (const [k,lbl] of Object.entries(CARRIER_TEXT_LABELS)) {
+const idx = s.indexOf(lbl + '=[');
+if (idx < 0) continue;
+const start = idx + lbl.length + 2;
+const end = s.indexOf(']',start);
+if (end < 0) continue;
+const tag = s.slice(start,end);
+if (tag.startsWith('跟随全局')) continue;
+if (tag.includes('画内无字·留互动卡') && CARD_TEXT_CARRIERS.has(k)) out[k] = 'card_only';
+else if (tag.includes('无字')) out[k] = 'off';
+else if (tag.includes('有字')) out[k] = 'on';
+}
+return out;
+}
+function buildCarrierTextRuleText(st,carrierTextMap = null) {
+const clean = sanitizeCarrierTextMap(carrierTextMap);
+if (!Object.keys(clean).length || !st || st.gen < 27) return CARRIER_TEXT_DEFAULT;
+let items = [];
+if (st.mode === '单格_轮换' && st.mix) {
+items = [...(st.mix.sBase ? ['s_base'] :[]),...(st.mix.sCarriers || [])];
+} else if (st.mode === '多格_轮换' && st.mix) {
+items = [...(st.mix.mBase ? ['m_base'] :[]),...(st.mix.mCarriers || [])];
+} else if (MODE_TO_CARRIER_KEY[st.mode]) {
+items = [MODE_TO_CARRIER_KEY[st.mode]];
+} else {
+return CARRIER_TEXT_DEFAULT;
+}
+const hasActiveOverride = items.some(k => k !== 'magazine' && Object.hasOwn(clean,k));
+if (!hasActiveOverride) return CARRIER_TEXT_DEFAULT;
+const gLbl = st.bubble === '关' ? '无字' :'有字';
+const segs = items.map(k => {
+if (k === 'magazine') return `⑤风味杂志=[跟随全局:${gLbl}]`;
+const lbl = CARRIER_TEXT_LABELS[k];
+if (!lbl) return '';
+if (!Object.hasOwn(clean,k)) return `${lbl}=[跟随全局:${gLbl}]`;
+const eff = resolveCarrierTextState(k,st.bubble,clean,st.polaroidStyle);
+const isCard = CARD_TEXT_CARRIERS.has(k);
+const tag = eff === 'card_only' ? '📖画内无字·留互动卡' :eff === 'off' ? (isCard ? '🔇全无字' :'🔇画内无字') :'💬有字';
+return `${lbl}=[${tag}]`;
+}).filter(Boolean);
+return segs.length ? `${segs.join('；')}（未列载体跟随全局文字开关，⑤风味杂志固定跟随全局）。` :CARRIER_TEXT_DEFAULT;
+}
 function defaultV23Pref() {
 return {
 peekQuotaMode:'default70',
@@ -5879,6 +5972,7 @@ eggAssignMode:'unified',
 eggUnifiedCarrier:'纯画作',
 eggPoolCarriers:['拍立得','番外推文','双格手札','整页笔记','分格小漫'],
 eggPerSlotCarriers:['拍立得','番外推文','整页笔记','分格小漫','杂志封面'],
+carrierTextMap:{},
 };
 }
 function normalizeV23Pref(raw) {
@@ -5899,6 +5993,7 @@ eggAssignMode:EGG_ASSIGN_MODES.some(m => m.key === raw.eggAssignMode) ? raw.eggA
 eggUnifiedCarrier:EGG_CARRIER_MAP.has(raw.eggUnifiedCarrier) ? raw.eggUnifiedCarrier :def.eggUnifiedCarrier,
 eggPoolCarriers:validPool.length ? validPool :def.eggPoolCarriers.slice(),
 eggPerSlotCarriers:validSlots,
+carrierTextMap:sanitizeCarrierTextMap(raw.carrierTextMap),
 };
 }
 function resolvePeekQuotaCount(totalCountNum,v23Raw) {
@@ -5977,6 +6072,7 @@ v17:gen >= 17,
 wardrobe:gen >= 19,
 wardrobePeek:gen >= 22,
 v23:gen >= 23,
+perCarrierText:gen >= 27,
 };
 }
 function buildWardrobeGlobalVars(modeKey = '原装',genderKey = '仅女角',totalCountNum = 7,v23Raw = null) {
@@ -6014,22 +6110,25 @@ const customTxt = pref.lingerieCustomText;
 let ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau, sports bra';
 let flavorRule = '';
 if (pref.lingerieFlavor === 'strappy') {
-flavorRule = '外衣领口与下摆开叉适度放宽（松开领扣敞领、高开叉裙或微短摆，严禁把胸罩画在外衣表面！），内层贴身穿同色系镂空细带蕾丝内衣与大腿吊带袜环（**禁加 `1.1::` 强权重**，明确写清 `<角色代表色> strappy sheer lace bra and side-tie lace panties with garter thigh straps worn underneath outer clothes`）';
+flavorRule = '外衣严守「平地自然站直、平视看过去完全得体零走光」底线（严禁剪破挖洞、严禁高开叉露胯或内衣外穿！仅做 **70cm→50cm 程度的自然微短微松**，如膝上短裙 `above-knee short skirt`、领口自然松 1~2 颗顶扣 `top two buttons undone, slightly loose collar`），内层贴身穿同色系精致细肩带蕾丝内衣（**禁加 `1.1::` 强权重**，@save 存档写清 `<角色代表色> delicate thin-strap lace bra and matching lace panties worn underneath outer clothes`）';
 } else if (pref.lingerieFlavor === 'cotton') {
 ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau';
-flavorRule = '外衣保持原本日常版型不暴改、严禁内衣外穿（bra worn outside shirt），仅做 **70cm→50cm 程度的自然微短微松**（长裙微短至 50cm 膝上短裙 `above-knee short skirt`、长上衣微短至腰际下摆、领口自然松开 1~2 颗扣子 `top two buttons undone, slightly loose collar`），内层贴身穿干净清纯的纯棉小蝴蝶结日常内衣（**禁加 `1.1::` 强权重**，写清 `soft cotton bra and matching panties with tiny ribbon bow worn underneath outer clothes`）';
+flavorRule = '外衣严守「平地自然站直、平视看过去完全得体零走光」底线（仅做 **70cm→50cm 程度的自然微短微松**：膝上短裙 `above-knee short skirt`、领口自然松 1~2 颗顶扣，严禁内衣外穿），内层贴身穿干净清纯的纯棉小蝴蝶结日常内衣（**禁加 `1.1::` 强权重**，@save 存档写清 `soft cotton bra and matching panties with tiny ribbon bow worn underneath outer clothes`）';
 } else {
-flavorRule = '外衣保持原本日常版型不暴改、严禁暴改成超短胸衣、严禁内衣外穿（bra worn outside shirt），仅做 **70cm→50cm 程度的自然微短微松**（原本过膝 70cm 中长裙微短至 50cm 膝上短裙 `above-knee short skirt`、长上衣微短至腰际微扬下摆 `waist-length hem slightly lifting`、紧扣衣领自然松开顶上 1~2 颗扣子 `top two buttons undone, slightly loose collar`），内层贴身穿角色代表色精致蕾丝内衣（**禁加 `1.1::` 强权重**，写清 `<角色代表色> delicate lace bra and matching panties worn underneath outer clothes`）';
+flavorRule = '外衣严守「平地自然站直、平视看过去完全得体零走光」底线（严禁改成超短胸衣、严禁剪破挖洞或内衣外穿，仅做 **70cm→50cm 程度的自然微短微松**：膝上短裙 `above-knee short skirt`、腰际自然下摆、领口自然松 1~2 颗顶扣 `top two buttons undone, slightly loose collar`），内层贴身穿角色代表色精致蕾丝内衣（**禁加 `1.1::` 强权重**，@save 存档写清 `<角色代表色> delicate lace bra and matching panties worn underneath outer clothes`）';
 }
 if (customTxt) {
 flavorRule += `；**玩家特别指定内衣款式：「${customTxt}」——内层内衣须按此款式译为精准英文 Tag 并写明 worn underneath outer clothes**`;
 if (/运动|sports/i.test(customTxt)) ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau';
 }
+const lingerieQuotaLine = rest === 0
+? `【3. 本轮构图机位配额（共 ${N} 张正片均由摄影机寻找自然纵深机位，角色绝不刻意摆拍）】角色 100% 按正文剧情自然行动（严禁为露内衣故意敞衣或摆刻意姿势！），由摄影机主动围绕角色架设高低错落或带空间纵深的抓拍视角（严守 #13 禁崩脸极端顶底拍，如斜上方 \`slight high angle\` 抓拍低头俯身、低机位 \`slight low angle\` 抓拍登阶/坐姿高低落差、户外自然微风 \`wind lift\`）；物理视线铁律：顺着当前镜头角度真能看到哪一处内搭边就如实写哪一处，物理视线被外衣遮住看不到的另一半身及同框站位未拍到缝隙的同伴绝不硬写内衣词！`
+:`【3. 本轮构图机位配额（共 ${N} 张正片中挑 ${K} 张由摄影机切纵深抓拍机位，其余 ${rest} 张保持常规平视叙事）】角色全程按剧情自然行动绝不刻意摆拍！挑剧情动作最顺理成章的 ${K} 张（打散穿插禁连刷）由摄影机架设高低落差/斜俯仰/自然风动抓拍角度（严守 #13 禁崩脸极端顶底拍，如斜上方 \`slight high angle\`、低机位 \`slight low angle\` 或自然微风 \`wind lift\`），顺着当前镜头物理视线该看到哪一处内搭边才写哪一处（被外衣遮挡的另一半身与同框非焦点同伴禁写内衣词）；其余 ${rest} 张常规平视叙事图保持同一套得体外衣，物理视线看不到内衣则本张不写内衣词！`;
 rule = [
-'【当前全局服装演出：🎀 内衣走光（lingerie_peek · 自然微短 70cm→50cm 防内衣外穿 + 角色色内衣隐约露边）】' + eroticScope,
-`【1. 外衣自然微短不暴改 + 内层内衣 worn underneath 防外穿】若 \`<历史前文>\` 已下发该角色的 \`【👗衣柜已锁定(lingerie_peek)】\` 且剧情未发生换新日常衣，100% 原样照抄该锁定三段串严禁改色改款！首次定妆或剧情换新日常衣时，100% 保留头颈耳腕招牌配饰、原衣主副色材质及原衣身上的标志图案/手绘粉笔涂鸦印花/格纹刺绣（必须用 1.1::<颜色+具象图案> print/motif:: 同时焊死在母件与第三段衣服小细节中；若原胸口图案位被敞领/分体裁开，必须自然顺移锚定至前襟/胸侧/裙摆/袖面，严禁洗成纯色素布！）：${flavorRule}；靠俯身领口微敞、扣间微绷缝隙、单侧滑落细肩带、抬手下摆微扬或坐姿/微风吹起 50cm 短裙底边顺理成章看见内衣边。`,
+'【当前全局服装演出：🎀 内衣走光（lingerie_peek · 平地得体 70cm→50cm + 摄影机纵深机位与物理视线自然可见）】' + eroticScope,
+`【1. 外衣自然微短不暴改 + 内层内衣 worn underneath 防外穿】若 \`<历史前文>\` 已下发该角色的 \`【👗衣柜已锁定(lingerie_peek)】\` 且剧情未发生换新日常衣，外衣与配饰款式配色 100% 锁定照抄，但内层内衣词在编译单张 \`<image>\` 时必须按当前摄影机物理视线实事求是去留——顺着当前镜头角度与自然动作真能看到哪一处内搭才写哪一处，被外衣正常遮住看不到的内衣部位（含平视站姿及逆透视半身）本张一律不写，严禁不分机位把 bra 与 panties 同时塞进单张图逼画面破洞（绝不因单张遮挡省略内衣词而重吐缩水 @save）！首次定妆或剧情换新日常衣时，100% 保留头颈耳腕招牌配饰、原衣主副色材质及原衣身上的标志图案/手绘粉笔涂鸦印花/格纹刺绣（必须用 1.1::<颜色+具象图案> print/motif:: 同时焊死在母件与第三段衣服小细节中；若原胸口图案位被敞领/分体裁开，必须自然顺移锚定至前襟/胸侧/裙摆/袖面，严禁洗成纯色素布！）：${flavorRule}；靠剧情自然动作与摄影机高低落差/斜俯仰/自然风动顺理成章瞥见对应那一处内搭边缘。`,
 `【2. 禁反向添衣与男女精准分流】原衣本就是泳装、睡裙、浴巾或清凉装时严禁反向添外衣；女角该角 \`<uc>\` 仅压严实打底安全裤 \`${ucList}\`（绝不压 \`bra, panties\`）；男角保持原本外衣配色与头颈腕配饰，衬衫/外套自然解开上方两颗扣子微敞领口，露出内层黑色皮革战术胸背带边缘与锁骨链 \`subtle leather chest harness strap under open collar, collarbone chain\` 及微露低腰内裤边，绝不套用女装；未改造同框角色的 \`<uc>\` 排斥高露肤内衣词防串衣。`,
-`${peekQuotaLine} 凡含内衣走光露边的那 ${K} 张按 #11 保底 \`nsfw, rating:questionable\` 防保守 UC 抹平内衣细节。`,
+`${lingerieQuotaLine} 借机位自然瞥见一抹内搭边缘的画面按 #11 自然采用 \`sfw, rating:sensitive\`（严禁强抬 questionable 诱导情趣爆衣）。`,
 '【4. 三段式衣架回传与新衣双存】首次定妆或剧情换新日常衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 `@save|角色名|lingerie_peek|上半身; 下半身与鞋袜; 衣服小细节`（露出的内衣边与招牌配饰写入第三段 details）；若属新角色首秀或剧情刚换了新日常原装，同轮须一并回传未经改造的干净 `@save|角色名|base|上半身; 下半身与鞋袜; 衣服小细节` 供日常底档留存。',
 ].join('\n');
 } else if (modeKey === '泳装') {
@@ -6171,53 +6270,71 @@ xmlBlock:
 mShortHint:`@cover|底皮(${skins})|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章`,
 };
 }
-function describeSingleEggCarrierSpec(carrierKey,isBubOn,polStyle = '轻小表情') {
+function describeSingleEggCarrierSpec(carrierKey,isBubOn,polStyle = '轻小表情',carrierTextMap = null) {
 const polVars = buildPolaroidFlavorVars(polStyle);
+const mappedKey = EGG_CARRIER_TO_TEXT_KEY[carrierKey] || '';
+const effState = carrierKey === '杂志封面'
+? (isBubOn ? 'on' :'off')
+:resolveCarrierTextState(mappedKey,isBubOn ? '开' :'关',carrierTextMap,polStyle);
+const inImgText = effState === 'on';
+const emitCard = effState === 'on' || effState === 'card_only';
 const pureArtBase =
 '彩蛋图片的 `<prompts>` 保持无相框纯原画（不套画内 `scrapbook` 手账/丝绒相框，除非原内容本身含角色对白或场景固有文字，否则严禁在画内签写手札短题或彩蛋标题 `Text:`）；';
 if (carrierKey === '分格小漫') {
-return `【🗯️趣味分格小漫】采用一页 2~4 格连续番外小剧场分镜（主串写 \`manga page, comic, multi-panel comic, crisp panel borders\`，该张彩蛋 \`<uc>\` **绝不排斥 \`comic\`**；${isBubOn ? '配贴合番外剧情的精炼中文对白气泡 \`speech bubble, chinese text, text. Text: ...\`' :'当前文字为关，画无字趣味分格动作，不写 Text:'}），\`</prompts>\` 后直接闭合 \`</image>\`。`;
+return `【🗯️趣味分格小漫】采用一页 2~4 格连续番外小剧场分镜（主串写 \`manga page, comic, multi-panel comic, crisp panel borders\`，该张彩蛋 \`<uc>\` **绝不排斥 \`comic\`**；${inImgText ? '配贴合番外剧情的精炼中文对白气泡 \`speech bubble, chinese text, text. Text: ...\`' :'当前设为无字，画无字趣味分格动作，不写 Text:'}），\`</prompts>\` 后直接闭合 \`</image>\`。`;
 }
 if (carrierKey === '拍立得') {
-const txt = (isBubOn && polStyle !== '纯净无字')
+const txt = (inImgText && polStyle !== '纯净无字')
 ? `并在白底边按当前拍立得款式写手写短句（${polVars['拍立得轮换文字指令']}）`
 :'拍立得底边保持无字（不写 `Text:`）';
 return `【📸拍立得纪念相卡】三窄一宽白边拍立得装帧（主串写 \`polaroid photo, instant film, white border, uneven border, wide bottom margin, ${polVars['拍立得正向风味Tag']}\`，UC 追加 \`${polVars['拍立得负面追加Tag']}\`），${txt}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
 }
 if (carrierKey === '明信片') {
-return `【✉️特典纪念明信片】四边等宽窄白卡边框（主串写 \`postcard, clean thin four-sided white card border, commemorative stamp emblem in corner\`），${isBubOn ? '在留白区写 4~10 字醒目手写中文寄语 `Text: 寄语短句`' :'保持无字纯净明信片'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+return `【✉️特典纪念明信片】四边等宽窄白卡边框（主串写 \`postcard, clean thin four-sided white card border, commemorative stamp emblem in corner\`），${inImgText ? '在留白区写 4~10 字醒目手写中文寄语 `Text: 寄语短句`' :'保持无字纯净明信片'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
 }
 if (carrierKey === '电影黑边') {
-return `【🎬电影银幕黑边】上下电影黑遮幅构图（主串写 \`letterboxed, cinematic widescreen framing, movie still\`，禁用圆气泡），${isBubOn ? '底部黑遮幅居中白字电影字幕 `Text: 台词短句`' :'无字幕纯净剧照'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+return `【🎬电影银幕黑边】上下电影黑遮幅构图（主串写 \`letterboxed, cinematic widescreen framing, movie still\`，禁用圆气泡），${inImgText ? '底部黑遮幅居中白字电影字幕 `Text: 台词短句`' :'无字幕纯净剧照'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
 }
 if (carrierKey === 'ADV游戏框') {
-return `【🎮ADV视觉小说对话框】日系 Galgame 事件 CG 截图装帧（主串写 \`visual novel cg, fake screenshot, user interface, translucent bottom dialogue box\`，禁圆气泡），${isBubOn ? '底部半透明框内显示说话人与一句番外台词 `Text: 台词`' :'极简无字UI'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+return `【🎮ADV视觉小说对话框】日系 Galgame 事件 CG 截图装帧（主串写 \`visual novel cg, fake screenshot, user interface, translucent bottom dialogue box\`，禁圆气泡），${inImgText ? '底部半透明框内显示说话人与一句番外台词 `Text: 台词`' :'极简无字UI'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
 }
 if (carrierKey === '杂志封面') {
 return `【📰特刊杂志封面】单幅主编风味杂志封面（主串写 \`fake magazine cover, editorial cover layout, stylish typography\`，禁假条形码），${isBubOn ? '仅在 `<scene_composition>` 输出唯一 1 次撞色玩梗主打标题 `Text: 4~10字封面标题`' :'无字纯净封面大片'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
 }
 if (carrierKey === '番外推文') {
-const snsTail = isBubOn
-? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；并在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 `<sns_replies>`（严格按 6 列发帖 + 8 列回复，严禁省略评论！）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁瞎编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|围观该番外彩蛋画面的角色吐槽或起哄评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或补充吐槽|♡ 19\n</sns_replies>'
-:'当前全局文字为【关】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。';
+const snsTail = emitCard
+? (inImgText
+? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；'
+:'当前设为【📖画内无字·留互动卡】：画内严禁写 `chinese text / Text:` 且全员 `<uc>` 压 `text`，') +
+'并在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 `<sns_replies>`（严格按 6 列发帖 + 8 列回复，严禁省略评论！）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁瞎编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|围观该番外彩蛋画面的角色吐槽或起哄评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或补充吐槽|♡ 19\n</sns_replies>'
+:(!isBubOn
+? '当前全局文字为【关】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。'
+:'当前推文设为【🔇全无字】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。');
 return `【📱平行番外动态推文帖+角色评论盖楼】社交动态帖卡片装帧（主串禁写 \`solo\` 改 \`solo focus, chibi inset, fake phone screenshot, social media post, like and retweet\`；西幻古风换 \`adventurer guild crystal bulletin post card interface\`）；【拆槽铁律】仅该张彩蛋的 \`<character_1>\` 钉在左上 \`{0.130,0.085}\` 专画发帖人 Q 版圆头像（\`chibi, circular profile picture icon, head only, face focus\`，UC 压 \`1.4::torso, upper body, full body, breasts, arms, hands::, text\`），\`<character_2+>\` 钉在 \`{0.500,0.575}\` 用正比角色 100% 忠实还原彩蛋画面（UC 加 \`1.4::chibi, chibi inset::, speech bubble, text, comment section\`）；${snsTail}`;
 }
 if (carrierKey === '双格手札') {
-const folioTail = isBubOn
-? '仅在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 4 行双格反差 `<folio_note>`：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|BONUS.01|情境时点(无明确日历禁瞎编，写如 零点落幕后 或填 -)|6~16字番外手札标题|执笔署名\n@upper|番外现场速记|50~95字平行番外表面经过或嘴硬纪事(可用 **重点划线**)\n@lower|暗格夹页私语|50~95字平行番外真实心声或失控复盘(可用 ~~点击刮开涂黑真心话~~)\n@seal|简短PS(无填-)|2~4字方印(如 深夜特典)\n</folio_note>'
-:'当前全局文字为【关】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
+const folioTail = emitCard
+? (effState === 'card_only' ? '【📖画内无字·留互动卡：画内不写任何 `Text:`】' :'') +
+'仅在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 4 行双格反差 `<folio_note>`：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|BONUS.01|情境时点(无明确日历禁瞎编，写如 零点落幕后 或填 -)|6~16字番外手札标题|执笔署名\n@upper|番外现场速记|50~95字平行番外表面经过或嘴硬纪事(可用 **重点划线**)\n@lower|暗格夹页私语|50~95字平行番外真实心声或失控复盘(可用 ~~点击刮开涂黑真心话~~)\n@seal|简短PS(无填-)|2~4字方印(如 深夜特典)\n</folio_note>'
+:(!isBubOn
+? '当前全局文字为【关】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。'
+:'当前手札设为【🔇全无字】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。');
 return `【📖平行番外三页双格反差手札】${pureArtBase}${folioTail}`;
 }
 if (carrierKey === '整页笔记') {
-const letterTail = isBubOn
-? '仅在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 5 行整页连贯信笺版 `<folio_note>`（总正文严格控制在 **150~350 字**）：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|LETTER.EX|情境时点(无明确日历禁瞎编，写如 烛火微暗的深夜 或填 -)|6~18字番外信笺标题|执笔署名\n@p1|60~120字第一段（顺着彩蛋画面起笔定格私密契机与感官细节，可用 **重点划线**）\n@p2|60~120字第二段（连贯铺开平行番外里的心理拉扯或幕后隐情）\n@p3|50~110字第三段（深夜落笔余韵或藏不住的真心话，可用 ~~点击显影涂改句~~；意尽可填 @p3|-）\n@sign|页尾简短P.S.(无填-)|落款署名|2~4字方印(如 孤本特典)\n</folio_note>'
-:'当前全局文字为【关】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
+const letterTail = emitCard
+? (effState === 'card_only' ? '【📖画内无字·留互动卡：画内不写任何 `Text:`】' :'') +
+'仅在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 5 行整页连贯信笺版 `<folio_note>`（总正文严格控制在 **150~350 字**）：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|LETTER.EX|情境时点(无明确日历禁瞎编，写如 烛火微暗的深夜 或填 -)|6~18字番外信笺标题|执笔署名\n@p1|60~120字第一段（顺着彩蛋画面起笔定格私密契机与感官细节，可用 **重点划线**）\n@p2|60~120字第二段（连贯铺开平行番外里的心理拉扯或幕后隐情）\n@p3|50~110字第三段（深夜落笔余韵或藏不住的真心话，可用 ~~点击显影涂改句~~；意尽可填 @p3|-）\n@sign|页尾简短P.S.(无填-)|落款署名|2~4字方印(如 孤本特典)\n</folio_note>'
+:(!isBubOn
+? '当前全局文字为【关】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。'
+:'当前手札设为【🔇全无字】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。');
 return `【✒️平行番外 150~350 字整页连贯信笺笔记】${pureArtBase}${letterTail}`;
 }
-return '【🖼️纯插画（无附加前端块）】单幅无框完整插画（`This is a single borderless full-page panel` 或常规单图写法；若抽到的绿灯内容本身明确要求 `2koma/4koma/comic` 多格则从其构图，`<uc>` 不排斥 `comic`），除非画面含角色对白或场景固有文字否则不在画内写彩蛋标题 `Text:`；在 `</prompts>` 后直接闭合 `</image>`，不输出任何前端附加标签。';
+return `【🖼️纯插画（无附加前端块）】单幅无框完整插画（\`This is a single borderless full-page panel\` 或常规单图写法；若抽到的绿灯内容本身明确要求 \`2koma/4koma/comic\` 多格则从其构图，\`<uc>\` 不排斥 \`comic\`），${inImgText ? '除非画面含角色对白或场景固有文字否则不在画内写彩蛋标题 `Text:`' :'当前已设为无字，画内严禁写任何 `Text:`'}；在 \`</prompts>\` 后直接闭合 \`</image>\`，不输出任何前端附加标签。`;
 }
-function buildEggFrontendVars(concreteEggMode,bubbleFlag = '开',eggCountNum = 1,polStyle = '轻小表情',v23Raw = null,rotIdx = 0) {
+function buildEggFrontendVars(concreteEggMode,bubbleFlag = '开',eggCountNum = 1,polStyle = '轻小表情',v23Raw = null,rotIdx = 0,carrierTextMap = null) {
 const isBubOn = bubbleFlag !== '关';
+const cTextMap = carrierTextMap ? sanitizeCarrierTextMap(carrierTextMap) :(v23Raw?.carrierTextMap ? sanitizeCarrierTextMap(v23Raw.carrierTextMap) :null);
 const M = clampInt(eggCountNum,1,5,1);
 const slotCarriers = v23Raw
 ? resolveEggSlotCarriers(M,v23Raw,rotIdx)
@@ -6231,7 +6348,7 @@ return {
 '彩蛋互动形态':'纯画作',
 '彩蛋形式与前端互动专规':
 '【当前彩蛋互动形态：🖼️ 纯插画（无附加前端块；若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】' +
-describeSingleEggCarrierSpec('纯画作',isBubOn,polStyle),
+describeSingleEggCarrierSpec('纯画作',isBubOn,polStyle,cTextMap),
 };
 }
 const meta = EGG_CARRIER_MAP.get(mode) || {icon:'🎁',label:mode};
@@ -6239,7 +6356,7 @@ return {
 '彩蛋互动形态':mode,
 '彩蛋形式与前端互动专规':
 `【当前彩蛋锁定：${meta.icon} ${meta.label}（仅作用于最末位彩蛋 <image> 块，严禁反向改动前面正片槽位！若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】` +
-describeSingleEggCarrierSpec(mode,isBubOn,polStyle) + (mode === '分格小漫' ? '' :'\n' + comicYield),
+describeSingleEggCarrierSpec(mode,isBubOn,polStyle,cTextMap) + (mode === '分格小漫' ? '' :'\n' + comicYield),
 };
 }
 const snsSlots = [],folioSlots = [];
@@ -6250,7 +6367,7 @@ for (let i = 0;i < M;i++) {
 const ck = slotCarriers[i];
 if (ck === '番外推文') snsSlots.push(`🎲彩蛋${i + 1}`);
 if (ck === '双格手札' || ck === '整页笔记') folioSlots.push(`🎲彩蛋${i + 1}`);
-lines.push(`  · 🎲彩蛋${i + 1}（末尾第 ${i + 1} 张彩蛋）➔ ${describeSingleEggCarrierSpec(ck,isBubOn,polStyle)}`);
+lines.push(`  · 🎲彩蛋${i + 1}（末尾第 ${i + 1} 张彩蛋）➔ ${describeSingleEggCarrierSpec(ck,isBubOn,polStyle,cTextMap)}`);
 }
 const iso = [];
 iso.push(snsSlots.length ? `仅 ${snsSlots.join('、')} 拆左上Q版头像槽并输出 <sns_replies>` :'本轮无推文彩蛋，全部彩蛋禁出 <sns_replies>');
@@ -6262,8 +6379,11 @@ return {
 '彩蛋形式与前端互动专规':lines.join('\n'),
 };
 }
-function buildSingleProtocolVars(mix,bubbleFlag = '开',activeMode = '单格_轮换',folioLayoutKey = '双格手札',gen = 15) {
-const isBubOn = bubbleFlag !== '关';
+function buildSingleProtocolVars(mix,bubbleFlag = '开',activeMode = '单格_轮换',folioLayoutKey = '双格手札',gen = 15,carrierTextMap = null) {
+const cMap = gen >= 27 ? sanitizeCarrierTextMap(carrierTextMap) :null;
+const tweetEff = resolveCarrierTextState('tweet',bubbleFlag,cMap);
+const folioEff = resolveCarrierTextState('folio',bubbleFlag,cMap);
+const mFolioEff = resolveCarrierTextState('m_folio',bubbleFlag,cMap);
 const isV17 = gen >= 17;
 const tpl = isV17 ? buildFolioLayoutTemplates(folioLayoutKey) :null;
 if (activeMode === '单格_推文') {
@@ -6283,26 +6403,32 @@ return base;
 }
 const eggExempt = '（最末位彩蛋 <image> 除外，彩蛋严格按 #42 彩蛋互动专规输出对应前端块）';
 let sProto = `<!-- 本轮正片无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt} -->`;
-if (isBubOn && Array.isArray(mix?.sCarriers)) {
-if (mix.sCarriers.includes('tweet')) {
-sProto = `[单格轮换·推文混排前端与拆槽隔离必检：1. 仅当本张 <image> 抽中【⑦动态推文社交帖卡片】时，主串禁写 solo（单人改写 1girl, solo focus, chibi inset）并在末尾零引号写唯一 Text: 6~16字推文配文，char_1 钉在左上专画独立Q版圆头像(禁塞全身调用串，UC斩躯干)、char_2+ 画主照片正比角色(UC加 1.4::chibi, chibi inset::)，且必须在 </prompts> 后、</image> 前闭合输出 <sns_replies>（每条 @ 独占单行禁换行、禁加序号）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|角色围观吐槽或嘴硬互动单行评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或起哄单行评论|♡ 19\n</sns_replies>\n2. 同轮其余【无框原画】及①~⑥非推文载体图严禁拆左上Q版头像槽（char_1 直接放正比主角色，单人原画照常写 solo），并在 </prompts> 后直接闭合 </image> 严禁输出 <sns_replies>${eggExempt}]`;
-} else if (mix.sCarriers.includes('folio')) {
+if (Array.isArray(mix?.sCarriers)) {
+if (mix.sCarriers.includes('tweet') && tweetEff !== 'off') {
+const tweetTextClause = tweetEff === 'card_only'
+? '并在画内 100% 禁写 `chinese text / Text:` 且全员 `<uc>` 压 `text`（仅留画外评论卡），'
+:'并在末尾零引号写唯一 Text: 6~16字推文配文，';
+sProto = `[单格轮换·推文混排前端与拆槽隔离必检：1. 仅当本张 <image> 抽中【⑦动态推文社交帖卡片】时，主串禁写 solo（单人改写 1girl, solo focus, chibi inset）${tweetTextClause}char_1 钉在左上专画独立Q版圆头像(禁塞全身调用串，UC斩躯干)、char_2+ 画主照片正比角色(UC加 1.4::chibi, chibi inset::)，且必须在 </prompts> 后、</image> 前闭合输出 <sns_replies>（每条 @ 独占单行禁换行、禁加序号）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|角色围观吐槽或嘴硬互动单行评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或起哄单行评论|♡ 19\n</sns_replies>\n2. 同轮其余【无框原画】及①~⑥非推文载体图严禁拆左上Q版头像槽（char_1 直接放正比主角色，单人原画照常写 solo），并在 </prompts> 后直接闭合 </image> 严禁输出 <sns_replies>${eggExempt}]`;
+} else if (mix.sCarriers.includes('folio') && folioEff !== 'off') {
+const cardOnlyTag = folioEff === 'card_only' ? ' · 📖画内无字仅留翻页卡' :'';
 sProto = isV17
-? `【轮换前端附加协议（单协议隔离 · 当前版式：${tpl.layout}）】：仅当本轮文字开启且本张图选用【⑧秘藏手札/信笺贴画页】时，在 </prompts> 后、</image> 前追加以下 <folio_note>：\n${tpl.xmlBlock}\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！`
+? `【轮换前端附加协议（单协议隔离 · 当前版式：${tpl.layout}${cardOnlyTag}）】：仅当本张图选用【⑧秘藏手札/信笺贴画页】时，在 </prompts> 后、</image> 前追加以下 <folio_note>：\n${tpl.xmlBlock}\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！`
 :`【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！`;
 }
 }
-const mProto = (isBubOn && Array.isArray(mix?.mCarriers) && mix.mCarriers.includes('m_folio'))
+const mProto = (mFolioEff !== 'off' && Array.isArray(mix?.mCarriers) && mix.mCarriers.includes('m_folio'))
 ? (isV17
-? `【多格轮换前端附加协议（当前版式：${tpl.layout}）】：仅当本页选用【④整页多格秘藏手札/笔记拼贴页】时，在 </prompts> 后、</image> 前追加 <folio_note>（${tpl.mShortHint}）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！`
+? `【多格轮换前端附加协议（当前版式：${tpl.layout}${mFolioEff === 'card_only' ? ' · 📖画内无字仅留翻页卡' :''}）】：仅当本页选用【④整页多格秘藏手札/笔记拼贴页】时，在 </prompts> 后、</image> 前追加 <folio_note>（${tpl.mShortHint}）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！`
 :`【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！`)
 :`<!-- 本轮正片无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt} -->`;
-const mFolioTextRule = isBubOn
+const mFolioTextRule = mFolioEff === 'on'
 ? (isV17
 ? '当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整叙事留给第 3 页手札/信笺笔记'
 :'当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整心路历程留给第 3 页双页小作文')
-:'⛔当前全局文字已【关闭】：省去第 4 行 `chinese text, text.` 与全部 `Text:`，全员 `<uc>` 必加 `text, chinese text, english text`，输出纯净无字手账贴画拼贴';
-const mFolioProto = isBubOn
+:mFolioEff === 'card_only'
+? '📖当前多格手札已设为【画内无字·留互动卡】：省去第 4 行 `chinese text, text.` 与全部 `Text:`，全员 `<uc>` 必加 `text, chinese text, english text`，画内输出纯净无字手账贴画拼贴；但 `</prompts>` 后仍照常输出完整 `<folio_note>` 翻页笔记'
+:'⛔当前多格手札文字已【关闭】：省去第 4 行 `chinese text, text.` 与全部 `Text:`，全员 `<uc>` 必加 `text, chinese text, english text`，输出纯净无字手账贴画拼贴';
+const mFolioProto = mFolioEff !== 'off'
 ? (isV17
 ? tpl.xmlBlock
 :'<folio_note>\n@cover|题材底皮(note/wax/talisman/classified)|编号(如 NO.01)|情境时点(⚠️原文无明确日历时严禁瞎编X月X日，改写纯情境时点如 阵雨初歇的午后 或填 -)|本页手札封面标题(6~16字)|执笔人署名\n@upper|上半页小标题(如 现场观察速记)|50~95字对应上半页画面的表面经过或嘴硬纪事(可用 **重点词** 荧光划线)\n@lower|下半页小标题(如 夹页事后私语)|50~95字对应下半页反转的事后复盘或内心独白(可用 ~~涂黑真心话~~ 做点击褪墨字迹)\n@seal|页尾简短PS(或填 -)|2~6字方印词(如 私藏禁阅 / 火漆秘封 / 敕封 / SECRET)\n</folio_note>')
@@ -6424,9 +6550,25 @@ meta = {id,isGate:true,rule,tMode,tBub};
 gateRuleWeakCache.set(item,meta);
 return meta;
 }
-function effectiveBubble(st,targetMode = st?.mode) {
+function effectiveBubble(st,targetMode = st?.mode,carrierTextMap = null) {
 const style = st?.polaroidStyle ?? st?.polStyle;
-return (targetMode === '单格_拍立得' && style === '纯净无字') ? '关' :st.bubble;
+if (targetMode === '单格_拍立得' && style === '纯净无字') return '关';
+const cMap = carrierTextMap ?? st?.carrierTextMap ?? null;
+if (st?.gen >= 27 && cMap && Object.keys(cMap).length) {
+if (targetMode === '单格_杂志') return st.bubble;
+if (MODE_TO_CARRIER_KEY[targetMode]) {
+const eff = resolveCarrierTextState(MODE_TO_CARRIER_KEY[targetMode],st.bubble,cMap,style);
+return eff === 'off' ? '关' :'开';
+}
+if (targetMode === '单格_轮换' && st.mix) {
+const enabled = [...(st.mix.sBase ? ['s_base'] :[]),...(st.mix.sCarriers || [])];
+if (enabled.length) {
+const anyOn = enabled.some(k => resolveCarrierTextState(k,st.bubble,cMap,style) !== 'off');
+return anyOn ? '开' :'关';
+}
+}
+}
+return st.bubble;
 }
 function evalGateMeta(meta,currentEnabled,st) {
 if (!meta.isGate) return currentEnabled;
@@ -6481,7 +6623,7 @@ const engines = {s:'单格',m:'多格'};
 const mixKeys = scope => ['轮换配比说明','允许载体白名单','禁用载体黑名单'].map(suffix => engines[scope] + suffix);
 const MIX_FIELDS = [...mixKeys('s'),...mixKeys('m')];
 const ALL_FIELDS = [
-...REQUIRED_DUAL_VARS,'高潮页数量','彩蛋数量',
+...REQUIRED_DUAL_VARS,CARRIER_TEXT_FIELD,'高潮页数量','彩蛋数量',
 ...EGG_MODE_FIELDS,...MIX_FIELDS,...POLAROID_FIELDS,
 ...FOLIO_LAYOUT_FIELDS,...PROTOCOL_FIELDS,...WARDROBE_FIELDS,
 ];
@@ -6674,7 +6816,11 @@ if (cap.polaroidStyle) {
 polaroidStyle = value('拍立得风味档位');
 if (!POLAROID_TIER_KEYS.includes(polaroidStyle)) return {error:invalid};
 const expectedPol = buildPolaroidFlavorVars(polaroidStyle);
-polaroidCustom = POLAROID_FIELDS.some(k => value(k) !== expectedPol[k]);
+polaroidCustom = POLAROID_FIELDS.some(k => {
+const val = value(k);
+if (k === '拍立得轮换文字指令' && val === POLAROID_CARRIER_OFF_TEXT) return false;
+return val !== expectedPol[k];
+});
 }
 let folioLayout = null;
 if (cap.folioLayout) {
@@ -6686,9 +6832,13 @@ if (cap.eggInteract) {
 eggMode = value('彩蛋互动形态');
 if (!CONCRETE_EGG_MODES.includes(eggMode)) return {error:invalid};
 }
+const carrierTextMap = (cap.perCarrierText && slots.has(CARRIER_TEXT_FIELD))
+? parseCarrierTextRuleText(value(CARRIER_TEXT_FIELD))
+:{};
 const state = {
 gen,engine,mode,bubble,egg,count,climax,eggCount,activeEntries,totalEntries:entries.length,
 polaroidStyle,polaroidCustom,folioLayout,eggMode,
+...(cap.perCarrierText ? {carrierTextMap} :{}),
 ...(cap.wardrobe ? {wardrobeMode,wardrobeGender} :{}),
 ...(cap.mix ? readMix(slots,count,pref,gen) :{mix:null,custom:[]}),
 };
@@ -6764,7 +6914,7 @@ const cap = capabilities(gen);
 return MODE_MAP.has(key) && (key !== '单格_杂志' || cap.magazine) &&
 (key !== '单格_推文' || cap.tweet) && (!key.endsWith('_手札') || cap.folio);
 }
-function normalizePayload(p,gen = 24) {
+function normalizePayload(p,gen = 27) {
 const bad = () => {throw new Error('方案选项或组合无效。');};
 if (!p || typeof p !== 'object' || Array.isArray(p)) bad();
 const out = {};
@@ -6787,6 +6937,15 @@ if (mix.sCarriers && !isValidTweetMix(mix,gen)) bad();
 out.mix = mix;
 continue;
 }
+if (k === 'carrierTextMap') {
+if (gen < 27 || !v || typeof v !== 'object' || Array.isArray(v)) bad();
+for (const [ck,cv] of Object.entries(v)) {
+if (!CARRIER_TEXT_KEYS.includes(ck)) bad();
+if (cv !== 'on' && cv !== 'off' && !(cv === 'card_only' && CARD_TEXT_CARRIERS.has(ck))) bad();
+}
+out.carrierTextMap = sanitizeCarrierTextMap(v);
+continue;
+}
 if (k === 'mode') {
 if (!supportsMode(v,gen) || (p.engine !== undefined && p.engine !== MODE_MAP.get(v).engine)) bad();
 } else if (k === 'eggAutoRotate') {
@@ -6798,7 +6957,7 @@ out[k] = v;
 }
 return out;
 }
-function planBatch(target,payload,{reset,replaceStyle = false,v23 = null,forceWardrobe = false,forceEgg = false,rotIdx = 0} = {}) {
+function planBatch(target,payload,{reset,replaceStyle = false,v23 = null,forceWardrobe = false,forceEgg = false,forceCarrierText = false,rotIdx = 0} = {}) {
 const {state:st,center,slots,gates,content} = target;
 const p = normalizePayload(payload,st.gen);
 const n = {...st,...p};
@@ -6807,6 +6966,10 @@ if (p.engine && p.engine !== n.engine) throw new Error(invalid);
 const patch = {};
 const changed = k => n[k] !== st[k];
 for (const k of Object.keys(p)) {
+if (k === 'carrierTextMap') {
+if (st.gen < 27 || !slots.has(CARRIER_TEXT_FIELD)) throw new Error('当前预设不支持单载体独立控字');
+continue;
+}
 const field = k === 'eggAutoRotate' ? fields.eggMode :fields[k];
 if (k === 'mix' ? !st.mix :!slots.has(field)) throw new Error('当前预设不支持' + (field || '轮换'));
 }
@@ -6831,9 +6994,26 @@ for (const key of mixKeys(s).slice(0,touched ? 3 :changed('count') ? 1 :0)) patc
 }
 }
 }
+const effCarrierTextMap = st.gen >= 27
+? sanitizeCarrierTextMap(Object.hasOwn(p,'carrierTextMap') ? p.carrierTextMap :(v23?.carrierTextMap ?? st.carrierTextMap ?? {}))
+:null;
+if (st.gen >= 27) n.carrierTextMap = effCarrierTextMap;
+const carrierTextChanged = st.gen >= 27 && (forceCarrierText || Object.hasOwn(p,'carrierTextMap') ||
+JSON.stringify(effCarrierTextMap || {}) !== JSON.stringify(st.carrierTextMap || {}));
+if (st.gen >= 27 && slots.has(CARRIER_TEXT_FIELD) && (carrierTextChanged || mixChanged || changed('mode') || changed('bubble') || changed('polaroidStyle'))) {
+patch[CARRIER_TEXT_FIELD] = buildCarrierTextRuleText(n,effCarrierTextMap);
+}
 if (changed('polaroidStyle') || replaceStyle) {
 if (st.polaroidCustom && !replaceStyle) throw new Error('请先确认覆盖自定义拍立得款式。');
 assign(buildPolaroidFlavorVars(n.polaroidStyle));
+}
+if (st.gen >= 27 && slots.has('拍立得轮换文字指令') && !st.polaroidCustom && (carrierTextChanged || changed('polaroidStyle') || changed('bubble'))) {
+const polEff = resolveCarrierTextState('polaroid',n.bubble,effCarrierTextMap,n.polaroidStyle);
+if (polEff === 'off' && n.polaroidStyle !== '纯净无字') {
+patch['拍立得轮换文字指令'] = POLAROID_CARRIER_OFF_TEXT;
+} else {
+patch['拍立得轮换文字指令'] = buildPolaroidFlavorVars(n.polaroidStyle)['拍立得轮换文字指令'];
+}
 }
 const isPeekMode = ['内衣走光','色气暴改','直球走光'].includes(n.wardrobeMode);
 if (n.wardrobeMode && (changed('wardrobeMode') || changed('wardrobeGender') || forceWardrobe || (isPeekMode && changed('count')))) {
@@ -6841,12 +7021,12 @@ assign(buildWardrobeGlobalVars(n.wardrobeMode,n.wardrobeGender,n.count,v23));
 }
 const useV23Egg = forceEgg || (v23 && v23.eggAssignMode && v23.eggAssignMode !== 'unified');
 const polAffectsEgg = changed('polaroidStyle') && (n.eggMode === '拍立得' || useV23Egg);
-if (st.eggMode && (changed('bubble') || changed('eggMode') || forceEgg || polAffectsEgg || (useV23Egg && changed('eggCount')))) {
-assign(buildEggFrontendVars(n.eggMode,n.bubble,n.eggCount || 1,n.polaroidStyle || '轻小表情',useV23Egg ? v23 :null,rotIdx));
+if (st.eggMode && (changed('bubble') || changed('eggMode') || forceEgg || carrierTextChanged || polAffectsEgg || (useV23Egg && changed('eggCount')))) {
+assign(buildEggFrontendVars(n.eggMode,n.bubble,n.eggCount || 1,n.polaroidStyle || '轻小表情',useV23Egg ? v23 :null,rotIdx,effCarrierTextMap));
 if (patch['彩蛋互动形态']) n.eggMode = patch['彩蛋互动形态'];
 }
-if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout')))
-assign(buildSingleProtocolVars(n.mix,n.bubble,n.mode,n.folioLayout || '双格手札',n.gen));
+if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout') || carrierTextChanged))
+assign(buildSingleProtocolVars(n.mix,n.bubble,n.mode,n.folioLayout || '双格手札',n.gen,effCarrierTextMap));
 const updated = replaceValues(content,slots,patch);
 const changes = syncContainerGatesFromEntry0(gates,n);
 if (updated !== content) changes.unshift({item:center,key:'content',value:updated});
@@ -6857,28 +7037,31 @@ if (check.error || check.state.repairs) throw new Error(invalid);
 }
 return {changes,mix:mixChanged ? n.mix :null,state:n};
 }
-function plan(target,{kind,value,scope,v23,forceWardrobe,forceEgg,rotIdx}) {
+function plan(target,{kind,value,scope,v23,forceWardrobe,forceEgg,forceCarrierText,rotIdx}) {
 const s = target.state;
-if (kind === 'repair') return planBatch(target,{});
+if (kind === 'repair') return planBatch(target,{},{v23,rotIdx});
 if (kind === 'mode' && value === '单格_杂志' && s.gen < 5) throw new Error('当前预设不含杂志条目。');
 if (kind === 'mix' && s.mix && Object.hasOwn(engines,scope)) {
 const mix = {...s.mix};
 changeMix(mix,scope,value,s.gen);
 return planBatch(target,{mix:Object.fromEntries(Object.entries(mix).filter(([k]) => k[0] === scope))},
-{reset:value === 'reset' ? scope :null});
+{reset:value === 'reset' ? scope :null,v23,rotIdx});
 }
 if (kind === 'egg' || kind === 'bubble') value = s[kind] === '开' ? '关' :'开';
 if (kind === 'polaroid') return planBatch(target,{polaroidStyle:value},{replaceStyle:s.polaroidCustom,v23,rotIdx});
-if (kind === 'v23') return planBatch(target,{},{v23,forceWardrobe,forceEgg,rotIdx});
+if (kind === 'v23') return planBatch(target,{},{v23,forceWardrobe,forceEgg,forceCarrierText,rotIdx});
 if (!Object.hasOwn(fields,kind) || kind === 'engine') throw new Error(invalid);
 if (['count','climax','eggCount'].includes(kind)) {
 if (!Number.isInteger(value)) throw new Error('请输入整数。');
 value = Math.max(kind === 'climax' ? 0 :1,Math.min(kind === 'count' ? 30 :kind === 'climax' ? 15 :5,value));
 }
-return planBatch(target,{[kind]:value},{v23,forceWardrobe,forceEgg,rotIdx});
+return planBatch(target,{[kind]:value},{v23,forceWardrobe,forceEgg,forceCarrierText,rotIdx});
 }
 return {MODES,POLAROID_TIERS,FOLIO_LAYOUT_TIERS,EGG_INTERACT_TIERS,EGG_ROTATION_POOL,
 PEEK_QUOTA_PRESETS,LINGERIE_FLAVORS,EGG_CARRIER_CATALOG,EGG_ASSIGN_MODES,CONCRETE_EGG_MODES,
+CARRIER_TEXT_FIELD,CARRIER_TEXT_DEFAULT,CARRIER_TEXT_LABELS,CARRIER_TEXT_KEYS,CARD_TEXT_CARRIERS,
+MODE_TO_CARRIER_KEY,EGG_CARRIER_TO_TEXT_KEY,sanitizeCarrierTextMap,resolveCarrierTextState,
+parseCarrierTextRuleText,buildCarrierTextRuleText,
 sanitizeLingerieCustom,defaultV23Pref,normalizeV23Pref,resolvePeekQuotaCount,
 pickShuffledCarriers,resolveEggSlotCarriers,describeSingleEggCarrierSpec,
 WARDROBE_FIELDS,WARDROBE_MODE_TIERS,WARDROBE_GENDER_TIERS,buildWardrobeGlobalVars,
@@ -7817,7 +8000,7 @@ eggCarrierSummary(v)].filter(Boolean).join(' · ');
 }
 function label(key) {
 return [...catalog,...commands].find(x => x.id === key)?.label ||
-({mode:'画面',engine:'引擎',eggCount:'彩蛋数量',eggAutoRotate:'自动轮抽',wardrobeGender:'适用角色',v23:'穿衣/彩蛋细调'})[key] || key;
+({mode:'画面',engine:'引擎',eggCount:'彩蛋数量',eggAutoRotate:'自动轮抽',wardrobeGender:'适用角色',carrierTextMap:'单载体独立控字',v23:'穿衣/彩蛋细调'})[key] || key;
 }
 function actionLabel(a,v) {
 if (a.kind.startsWith('ctrl-')) return v.controls?.find(c => c.id === a.id)?.label || '预设选项';
@@ -7984,7 +8167,10 @@ p.eggMode = pool[i];
 }
 }
 const rotIdx = local.directorEggRotIdx ?? cfg.directorEggRotIdx ?? 0;
-return {...adapter.planBatch(target,p,{...options,v23,rotIdx}),local};
+if (Object.hasOwn(p,'carrierTextMap') && v23) {
+local.directorV23 = DirectorDualCore.normalizeV23Pref({...v23,carrierTextMap:p.carrierTextMap});
+}
+return {...adapter.planBatch(target,p,{...options,v23:local.directorV23 || v23,rotIdx}),local};
 }
 function preview(view,payload,options = {}) {
 const snap = snapshots.get(view);
@@ -7998,7 +8184,7 @@ const view = flushed?.view || options.view || capture();
 if (flushed && !flushed.ok) return flushed;
 const check = DirectorProfiles.compatibility(profile,view);
 if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-(options.auto && (check.skipped.length || view.repairs || view.gen > 24 || profile.id === 'builtin_spicy'))) {
+(options.auto && (check.skipped.length || view.repairs || view.gen > 27 || profile.id === 'builtin_spicy'))) {
 return {...check,ok:false,view,message:check.message || '需要手动确认'};
 }
 const result = commit(view,{kind:'batch',payload:check.payload,label:profile.name,auto:options.auto,
@@ -8069,7 +8255,8 @@ nextV23.lingerieFlavor !== curV23.lingerieFlavor || nextV23.lingerieCustomText !
 const fe = !!action.forceEgg || nextV23.eggAssignMode !== curV23.eggAssignMode || nextV23.eggUnifiedCarrier !== curV23.eggUnifiedCarrier ||
 JSON.stringify(nextV23.eggPoolCarriers) !== JSON.stringify(curV23.eggPoolCarriers) ||
 JSON.stringify(nextV23.eggPerSlotCarriers) !== JSON.stringify(curV23.eggPerSlotCarriers) || !!action.advanceRot;
-plan = after.adapter.plan(after.target,{kind:'v23',v23:nextV23,forceWardrobe:fw,forceEgg:fe,rotIdx:nextRot});
+const fct = !!action.forceCarrierText || JSON.stringify(nextV23.carrierTextMap || {}) !== JSON.stringify(curV23.carrierTextMap || {});
+plan = after.adapter.plan(after.target,{kind:'v23',v23:nextV23,forceWardrobe:fw,forceEgg:fe,forceCarrierText:fct,rotIdx:nextRot});
 plan.local = {...(plan.local || {}),directorV23:nextV23,directorEggAutoRotate:autoRot,directorEggRotIdx:nextRot};
 } else {
 const curV23 = after.adapter.id === 'dual-core' ? DirectorDualCore.normalizeV23Pref(cfg.directorV23) :null;
@@ -8204,7 +8391,7 @@ const DirectorProfiles = (() => {
 const D = DirectorDualCore,C = DirectorControls,B = DirectorBridge,F = DirectorFeatures;
 const prefix = '同人图鉴生图方案v1::',limit = 32768;
 const storageWarning = '本机设置未保存，当前只在本次打开期间有效，请复制分享码备份。';
-const defaults = {schemaVersion:1,adapter:'dual-core',sourceGen:24};
+const defaults = {schemaVersion:1,adapter:'dual-core',sourceGen:27};
 const builtin = (id,name,payload) => ({...defaults,id:'builtin_'+id,name,
 payload:{engine:payload.mode.slice(0,2),egg:'关',wardrobeMode:'原装',bubble:'开',...payload}});
 const builtins = [
@@ -8255,7 +8442,7 @@ if (input?.schemaVersion !== 1 || !['dual-core','generic','schema-v1'].includes(
 const {adapter,sourceGen} = input;
 let payload = clone(input.payload);
 if (adapter === 'dual-core') {
-if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 24 || !payload.mode) fail();
+if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 30 || !payload.mode) fail();
 for (const [old,k] of Object.entries({climaxCount:'climax',polaroidTier:'polaroidStyle',mixPref:'mix'})) {
 if (!Object.hasOwn(payload,old)) continue;
 if (Object.hasOwn(payload,k)) fail();
@@ -8265,7 +8452,7 @@ delete payload[old];
 payload = D.normalizePayload(payload,sourceGen);
 payload.engine = F.mode(payload.mode).engine;
 for (const [k,min] of Object.entries({mix:8,polaroidStyle:14,folioLayout:17,eggMode:17,eggAutoRotate:17,
-wardrobeMode:19,wardrobeGender:19})) if (sourceGen < min && k in payload) fail();
+wardrobeMode:19,wardrobeGender:19,carrierTextMap:27})) if (sourceGen < min && k in payload) fail();
 if (payload.eggAutoRotate && payload.eggMode && !D.CONCRETE_EGG_MODES.includes(payload.eggMode)) fail();
 } else {
 const a = payload.controls;
@@ -8314,6 +8501,10 @@ const p = Object.fromEntries(Object.keys(D.fields).filter(k => v[k] != null).map
 if (v.polaroidCustom) delete p.polaroidStyle;
 if (v.mix && v.custom.length < 2) p.mix = Object.fromEntries(Object.entries(v.mix).filter(([k]) => !v.custom.includes(k[0])));
 if (v.eggMode) p.eggAutoRotate = !!cfg.directorEggAutoRotate && D.EGG_ROTATION_POOL.includes(v.eggMode);
+if (v.gen >= 27) {
+const cm = D.sanitizeCarrierTextMap(v.carrierTextMap || cfg.directorV23?.carrierTextMap);
+if (Object.keys(cm).length) p.carrierTextMap = cm;
+}
 return p;
 }
 function snapshot(name,view) {
@@ -8371,7 +8562,7 @@ function exportCode(profile) {
 const p = typeof profile === 'string' ? get(profile) :profile;
 if (!p) fail();
 const {schemaVersion,name,adapter,sourceGen} = p;
-const keys = adapter === 'dual-core' ? [...Object.keys(D.fields),'mix','eggAutoRotate'] :['controls'];
+const keys = adapter === 'dual-core' ? [...Object.keys(D.fields),'mix','eggAutoRotate','carrierTextMap'] :['controls'];
 const payload = Object.fromEntries(keys.filter(k=>Object.hasOwn(p.payload,k)).map(k=>[k,p.payload[k]]));
 const safe = validate({schemaVersion,name,adapter,sourceGen,payload});
 const bytes = new TextEncoder().encode(JSON.stringify(safe));
@@ -8412,6 +8603,7 @@ C.signature(x) === C.signature(c) && JSON.stringify(x.value) === JSON.stringify(
 return fields(a,b).filter(k => {
 if (k === 'eggMode' && a.eggAutoRotate && b.eggAutoRotate) return false;
 if (k === 'mix') return fields(a.mix || {},b.mix).some(x => JSON.stringify(a.mix?.[x]) !== JSON.stringify(b.mix?.[x]));
+if (k === 'carrierTextMap') return JSON.stringify(a.carrierTextMap || {}) !== JSON.stringify(b.carrierTextMap || {});
 return a[k] !== b[k];
 }).map(F.label).concat(local);
 }
@@ -8434,6 +8626,10 @@ if (adapter !== v.adapter) fail('预设类型不同');
 if (adapter === 'dual-core') {
 if (!D.supportsMode(payload.mode,v.gen)) fail('当前版本没有主画面模式');
 for (const k of Object.keys(payload)) {
+if (k === 'carrierTextMap') {
+if (v.gen < 27) {skipped.push(F.label(k) + '不支持');delete payload[k];}
+continue;
+}
 if (v[k === 'eggAutoRotate' ? 'eggMode' :k] == null || (k === 'polaroidStyle' && v.polaroidCustom) ||
 (k === 'wardrobeMode' && payload[k] === '内衣走光' && v.gen < 22)) {
 skipped.push(F.label(k)+(v.polaroidCustom && k === 'polaroidStyle'?'为作者自定义':'不支持'));
@@ -8787,6 +8983,8 @@ function mixDrawer(scope) {
 const single = scope === 's';
 const catalog = single ? SINGLE_MIX_CATALOG :MANGA_MIX_CATALOG;
 const mixButton = (val,name) => button('mix',val,name,`data-dir-scope="${scope}"`);
+const ctextPill = (key,extraCap = '') =>
+button('v23-ctext',key,'🔗',`class="fg-dir-ctext-pill" data-dir-cap="${extraCap || 'perCarrierText'}" data-dir-ctext-key="${key}" title="单载体控字：跟随全局（点击切换）"`);
 return `<div class="fg-dir-subbox" data-dir-show="${scope}MixActive" hidden>
         <div class="fg-dir-row"><strong>🎛️ 勾选允许出现的${single ? '特殊画面' :'特殊拼贴页'} & 配比</strong>${question('mix_pool')}</div>
         <div class="fg-dir-preview" data-dir-text="${scope}Preview"></div>
@@ -8795,10 +8993,10 @@ return `<div class="fg-dir-subbox" data-dir-show="${scope}MixActive" hidden>
         </div>
         ${single ? '<p class="fg-dir-note" data-dir-cap="tweet">推文可与普通插画及其他特殊画面混排，仅与手札二选一互斥。</p>' :''}
         <div class="fg-dir-pool" data-dir-show="${scope}Pool">
-          ${mixButton('base',single ? '普通插画' :'普通漫画')}
-          ${catalog.map(c => button('mix',c.id,c.icon + ' ' + c.short,`data-dir-scope="${scope}"` +
-(c.id === 'tweet' ? ' data-dir-cap="tweet"' :c.id.endsWith('folio') ? ' data-dir-cap="folio"' :''))).join('')}
+          <span class="fg-dir-pool-item">${mixButton('base',single ? '普通插画' :'普通漫画')}${ctextPill(scope + '_base')}</span>
+          ${catalog.map(c => `<span class="fg-dir-pool-item"${c.id === 'tweet' ? ' data-dir-cap="tweet"' :c.id.endsWith('folio') ? ' data-dir-cap="folio"' :''}>${button('mix',c.id,c.icon + ' ' + c.short,`data-dir-scope="${scope}"`)}${c.id === 'magazine' ? '' :ctextPill(c.id)}</span>`).join('')}
         </div>
+        <p class="fg-dir-note" data-dir-cap="perCarrierText">💡 点载体旁小胶囊可单独设定有字/无字（推文与手札支持「📖仅互动卡」画内无字；⑤风味杂志固定随全局文字）。</p>
         <div data-dir-show="${scope}Ratio">
           <div class="fg-dir-row"><b>普通与特殊画面比例</b>${question('mix_ratio')}</div>
           <div class="fg-dir-tiers">${RATIO_TIERS.map((r,i) => mixButton(r.key,['偶尔穿插 ','均衡 ','多放特殊 '][i] + r.key)).join('')}</div>
@@ -8883,6 +9081,16 @@ pane.innerHTML = `<div class="fg-dir-flow">
           <div class="fg-dir-divider fg-dir-top">
             <span class="fg-dir-row"><b>💬 画面对白与文字</b>${question('ctrl_bubble')}</span>
             ${button('bubble','','','data-dir-text="bubble" aria-label="画面文字"')}
+          </div>
+          <div class="fg-dir-subbox" id="fg_sub_standalone_ctext" data-dir-show="standaloneCarrierTextVisible" hidden>
+            <div class="fg-dir-top"><b>🎯 当前载体独立控字</b><span class="fg-dir-muted" data-dir-text="standaloneCarrierLabel"></span></div>
+            <div class="fg-dir-pol-tiers">
+              ${button('v23-ctext-set','follow','🔗 跟随全局')}
+              ${button('v23-ctext-set','on','💬 强制有字')}
+              ${button('v23-ctext-set','card_only','📖 仅互动卡','data-dir-show="standaloneCardOnlyBtn"')}
+              ${button('v23-ctext-set','off','🔇 强制无字')}
+            </div>
+            <p class="fg-dir-note">只覆写当前这一种载体；「📖仅互动卡」画内不写字、画外仍照常输出翻页手札或评论楼。</p>
           </div>
           <p data-dir-text="textHint" class="fg-dir-note"></p>
           ${button('interaction','','','class="fg-dir-link" data-dir-text="interaction"')}
@@ -9440,6 +9648,9 @@ const isLingerie = dual && !isGlobalTheme && view.wardrobeMode === '内衣走光
 const rotating = dual && mode?.endsWith('_轮换');
 const polInPool = rotating && mix && ((multi ? mix.mCarriers.includes('m_polaroid') :mix.sCarriers.includes('polaroid')));
 const folioInPool = rotating && mix && ((multi ? mix.mCarriers.includes('m_folio') :mix.sCarriers.includes('folio')));
+const curStandaloneKey = (dual && cap.perCarrierText && !rotating && mode !== '单格_杂志') ? (D.MODE_TO_CARRIER_KEY[mode] || '') :'';
+const cTextMap = cap.perCarrierText ? D.sanitizeCarrierTextMap(v23.carrierTextMap) :{};
+const curStandaloneState = curStandaloneKey ? (cTextMap[curStandaloneKey] || 'follow') :'follow';
 const show = {
 expanded:!collapsed,dualExpanded:dual && !collapsed,genExpanded:generic && !collapsed,
 genConnected:generic,dualConnected:dual,notDual:!dual,temporary:view.temporary,
@@ -9447,6 +9658,8 @@ canUndo:view.canUndo,repair:dual && view.repairs,engPreviewDiff:engDiff,
 sMixActive:dual && !multi && rotating && !!mix,mMixActive:dual && multi && rotating && !!mix,
 polSubVisible:dual && !!view.polaroidStyle && (mode?.endsWith('_拍立得') || polInPool),
 folioSubVisible:dual && !!view.folioLayout && (mode?.endsWith('_手札') || folioInPool),
+standaloneCarrierTextVisible:Boolean(curStandaloneKey),
+standaloneCardOnlyBtn:Boolean(curStandaloneKey && D.CARD_TEXT_CARRIERS.has(curStandaloneKey)),
 climaxVisible:dual && multi && climax != null,
 eggCount:dual && view.eggCount != null,eggMode:dual && !!eggMode,
 wardrobe:cap.wardrobe,
@@ -9486,9 +9699,10 @@ description:dual ? F.mode(mode).short + ' · ' + F.mode(mode).desc :'点问号�
 bubble:view.bubble === '开' ? '开启文字 / 气泡' :'纯画面不写字',
 egg:view.egg === '开' ? '已开启' :'已关闭',
 interaction:'图鉴评论与手札翻页显示 · ' + (cfg.enableSnsReplies === false ? '已关' :'已开') + ' ›',
-textHint:view.bubble === '关' ? '关闭文字后画面不画对白、字幕、评论和手札翻页。' :
+textHint:view.bubble === '关' ? '关闭文字后画面不画对白、字幕、评论和手札翻页（双核 27 可对单个载体单独覆写有字）。' :
 cfg.enableSnsReplies === false ? '互动显示已关。请在设置开启推文评论和三页手札。' :
-D.effectiveBubble(view) === '关' ? '拍立得纯净无字已静默文字，其他画面文字仍开。' :'控制对白气泡、字幕、手写字、评论楼与翻页笔记。',
+D.effectiveBubble(view,view.mode,cTextMap) === '关' ? '当前载体已静默画内文字，全局文字开关仍开。' :'控制对白气泡、字幕、手写字、评论楼与翻页笔记。',
+standaloneCarrierLabel:curStandaloneKey ? (D.CARRIER_TEXT_LABELS[curStandaloneKey] || curStandaloneKey) :'',
 limit:`0–${max} 页（计入基准总页数，最多为总页数的一半）。`,
 peekCountVal:`${peekK} / ${peekN} 张`,
 peekPreview,
@@ -9534,7 +9748,14 @@ count:String(count),materials:eggCfg.enabled,
 'v23-peek-preset':v23.peekQuotaMode,
 'v23-lingerie-flavor':v23.lingerieFlavor,
 'v23-egg-assign':v23.eggAssignMode,
+'v23-ctext-set':curStandaloneState,
 'dir-story-mode':wdSummary.storyMode || 'fanwork',
+};
+const ctextMeta = {
+follow:['🔗','随全局（点切换）'],
+on:['💬','单独有字（点切换）'],
+card_only:['📖','画内无字·留互动卡（点切换）'],
+off:['🔇','单独无字（点恢复）'],
 };
 for (const b of buttons) {
 const d = b.dataset,kind = d.dirAction,s = d.dirScope,k = d.dirNumber;
@@ -9546,7 +9767,15 @@ if (b.textContent !== m.label) b.textContent = m.label;
 }
 const value = d.dirValue;
 let selected,disabled = !dual || !writable;
-if (kind === 'mode' || kind === 'engine') {
+if (kind === 'v23-ctext') {
+const st = cTextMap[value] || 'follow';
+const [ico,tip] = ctextMeta[st] || ctextMeta.follow;
+if (b.textContent !== ico) b.textContent = ico;
+b.title = `${D.CARRIER_TEXT_LABELS[value] || value}：${tip}`;
+b.dataset.ctextState = st;
+selected = st !== 'follow';
+disabled = !dual || !writable || !cap.perCarrierText;
+} else if (kind === 'mode' || kind === 'engine') {
 const key = d.dirMode || value;
 const state = states['mode_' + key];
 selected = !!state?.active;
@@ -9843,6 +10072,26 @@ pool.splice(idx,1);
 return apply({kind:'v23',patch:{eggPoolCarriers:pool},forceEgg:true,label:'彩蛋轮抽池'});
 }
 if (kind === 'v23-egg-roll') return apply({kind:'v23',patch:{},advanceRot:true,forceEgg:true,label:'换一签彩蛋载体'});
+if (kind === 'v23-ctext') {
+const nextMap = {...D.sanitizeCarrierTextMap(v23.carrierTextMap)};
+const isCard = D.CARD_TEXT_CARRIERS.has(value);
+const order = isCard ? ['follow','on','card_only','off'] :['follow','on','off'];
+const cur = nextMap[value] || 'follow';
+const nextSt = order[(order.indexOf(cur) + 1) % order.length];
+if (nextSt === 'follow') delete nextMap[value];
+else nextMap[value] = nextSt;
+const stLbl = {follow:'随全局',on:'有字',card_only:'仅互动卡',off:'无字'}[nextSt];
+return apply({kind:'v23',patch:{carrierTextMap:nextMap},forceCarrierText:true,label:`${D.CARRIER_TEXT_LABELS[value] || value}·${stLbl}`});
+}
+if (kind === 'v23-ctext-set') {
+const key = D.MODE_TO_CARRIER_KEY[view?.mode];
+if (!key) return;
+const nextMap = {...D.sanitizeCarrierTextMap(v23.carrierTextMap)};
+if (value === 'follow') delete nextMap[key];
+else nextMap[key] = value;
+const stLbl = {follow:'随全局',on:'有字',card_only:'仅互动卡',off:'无字'}[value] || value;
+return apply({kind:'v23',patch:{carrierTextMap:nextMap},forceCarrierText:true,label:`${D.CARRIER_TEXT_LABELS[key] || key}·${stLbl}`});
+}
 }
 modal.addEventListener('click',e => {
 if (e.target === help) {e.stopPropagation();closeHelp();return;}
@@ -32543,128 +32792,342 @@ const THEME_GROUPS = [
 ['D','D 礼服制服'],
 ['E','E 舞台奇幻'],
 ];
-const THEME_RECIPES = {
-'theme:swimsuit':{
-group:'A',
-label:'👙 专属泳装',
-female:'角色代表色定制泳装（飒爽金环细绳比基尼配半透防晒短衫 / 冷艳高叉镂空连体泳衣配薄纱腰帕 / 甜美荷叶边分体泳衣）',
-male:'角色代表色敞怀印花沙滩短衫露胸腹肌线条 + 抽绳冲浪短裤或竞技低腰泳裤 + 防水腕带太阳镜挂颈细节',
+const COLOR_PALETTE = [
+['white','白','#f8fafc','pure white','clean white trim and accents'],
+['black','黑','#1e293b','jet black','black contrast trim and straps'],
+['red','红','#dc2626','crimson red','crimson red ribbon and trim accents'],
+['blue','蓝','#2563eb','royal blue / ice blue','blue trim and ribbon accents'],
+['pink','粉','#f472b6','pastel rose-pink','soft pink frills and ribbon accents'],
+['purple','紫','#9333ea','violet-purple','lavender-purple trim and accents'],
+['yellow','黄','#eab308','pastel yellow','warm yellow ribbon and trim accents'],
+['green','绿','#16a34a','emerald / mint green','mint-green trim and accents'],
+['gold','金','#d97706','champagne gold','metallic gold embroidery and trim'],
+['silver','银','#94a3b8','moonlight silver','silver trim and metallic accents'],
+['grey','灰','#64748b','slate grey','smoke-grey contrast trim'],
+['brown','棕','#92400e','warm mocha brown','dark brown leather/ribbon trim'],
+['orange','橙','#ea580c','coral orange','warm orange accents'],
+['cyan','青','#06b6d4','aqua cyan','teal-cyan trim and accents'],
+];
+const COLOR_MAP = new Map();
+for (const c of COLOR_PALETTE) {COLOR_MAP.set(c[0],c);COLOR_MAP.set(c[1],c);}
+const sanitizeColorVal = (raw) => {
+const s = String(raw || '').replace(/[\r\n|<>{};；`@,+＋/]+/g,' ').replace(/\s+/g,' ').trim();
+if (!s) return '';
+if (s === 'none' || s === '无') return 'none';
+const hit = COLOR_MAP.get(s.toLowerCase()) || COLOR_MAP.get(s);
+return hit ? hit[0] :[...s].slice(0,8).join('');
+};
+const findColorSpec = (raw) => {
+const s = String(raw || '').trim();
+return s ? (COLOR_MAP.get(s.toLowerCase()) || COLOR_MAP.get(s) || null) :null;
+};
+const colorZh = (raw) => {
+if (!raw) return '';
+if (raw === 'none') return '纯单色';
+const hit = findColorSpec(raw);
+return hit ? hit[1] :String(raw).trim();
+};
+const normalizeSubType = (raw) => {
+const s = String(raw || '').trim().toUpperCase();
+return s === 'A' || s === 'B' || s === 'C' ? s :'';
+};
+const makeMaleVariants = (aDesc,bDesc,cDesc) => ({
+A:['敞怀外搭',aDesc],
+B:['修身长衫',bDesc],
+C:['露肌短搭',cDesc],
+});
+const PEEK_VARIANTS = {
+lingerie_peek:{
+female:{
+A:['领口微松','外衣严守平地自然站直平视完全得体零走光(仅70cm→50cm自然微短微松，领口自然松开顶上1~2颗顶扣，禁挖洞高叉禁内衣外穿)，内层贴身穿主副色精致蕾丝内衣(禁1.1强权重，存档写清 worn underneath outer clothes，单图按摄影机物理视线能见才写)'],
+B:['微宽领休闲','外衣严守平地自然站直平视完全得体零走光(微宽领休闲衬衫或针织外搭，仅70cm→50cm自然微短微松，禁挖洞高叉禁内衣外穿)，内层贴身穿同色系精致细肩带蕾丝内衣(禁1.1强权重，存档写清 worn underneath outer clothes，单图按摄影机物理视线能见才写)'],
+C:['50cm百褶裙','外衣严守平地自然站直平视完全得体零走光(上半身原衣整齐得体，长裙70cm→50cm自然微短至轻盈膝上百褶短裙，禁挖洞高叉禁内衣外穿)，内层贴身穿精致蕾丝内衣(禁1.1强权重，存档写清 worn underneath outer clothes，严禁大腿袜环，单图按摄影机物理视线能见才写)'],
 },
-'theme:pajamas':{
-group:'A',
-label:'💤 私密睡衣',
-female:'角色代表色真丝蕾丝细吊带露背短睡裙配半透明薄纱晨袍与松软床袜（或宽大松垮微敞领男友风白衬衫露腿根）',
-male:'角色代表色真丝滚边微敞怀浴袍/睡袍（腰带松系大方露出锁骨与胸腹肌）+ 同色系宽松丝质睡裤',
+male:makeMaleVariants(
+'保留原外衣与配饰，衬衫/外套自然解开上方两颗扣子微敞领口，露内层深色战术胸背带边缘 subtle leather chest harness strap under open collar，禁套女装',
+'外衣半敞挽袖露锁骨与前臂肌理，内搭修身低领打底边缘隐约外露与低腰裤边细节，禁套女装',
+'上衣下摆随动作微扬露腰腹人鱼线与低腰内裤边细节，外衣版型保持克制，禁套女装'
+),
 },
-'theme:bunny':{
-group:'B',
-label:'🐰 兔女郎/兔侍应',
-female:'禁千篇一律黑皮赌场模板！角色原衣色与面料（丝绒/亮面/工装拉链）定制高叉露背兔女郎连体礼服 + 同色兔耳发箍 + 吊带丝袜颈饰',
-male:'角色代表色绅士兔耳发箍 + 修身露背丝绒马甲叠穿半解扣大敞领白衬衫露胸膛锁骨 + 领结、袖箍腕带与修身西裤皮鞋',
+erotic:{
+female:{
+A:['薄软贴肤','贴身薄软原上衣紧贴胸腰勾勒自然轮廓 + 微敞领口零内衣肩带痕迹(no bra, no panties 全真空零打底)'],
+B:['敞襟露侧','外衣/衬衫扣子半解微敞，侧身或抬臂时从衣襟侧隙露出侧胸柔美弧线零打底(no bra, no panties 全真空)'],
+C:['高叉露胯','裙摆/下装侧边高开叉或动作微掀，露出裸侧胯与腰窝线条、零底裤系带(no bra, no panties 全真空)'],
 },
-'theme:race_queen':{
-group:'B',
-label:'🏁 赛车女郎/车手',
-female:'亮面漆皮角色双拼色超短露腰赛车夹克 + 超高叉紧身赛车连体衣或微百褶短裙 + 单/双侧长筒袜配腿环搭扣与赛车短靴',
-male:'角色双拼色重机车亮面拉链半敞赛车皮夹克（内层无打底或紧身低领背心露胸腹肌）+ 战术半指赛车手套与修身机车皮裤长靴',
-},
-'theme:maid':{
-group:'B',
-label:'🧹 女仆/执事',
-female:'按性格适配古典长裙女仆或露肩蕾丝超短裙轻女仆 + 精致荷叶边围裙、蝴蝶结颈圈、蕾丝头饰与吊带白丝/黑丝',
-male:'禁欲系角色暗色修身三件套执事燕尾服（或挽袖执事马甲衬衫）+ 银质怀表链、领巾胸针与白手套西裤',
-},
-'theme:nurse':{
-group:'B',
-label:'🩺 甜心护士/医生',
-female:'修身收腰微敞领短款粉白/纯白护士连衣裙 + 角色色十字发卡 + 听诊器挂饰与白色蕾丝吊带长筒丝袜',
-male:'禁欲系修身敞怀白大褂 + 内搭半解扣角色色修身衬衫与松垮领带 + 听诊器挂颈、金属胸牌与黑色医用/皮质手套',
-},
-'theme:qipao':{
-group:'C',
-label:'🏮 旗袍/新中式',
-female:'角色代表色丝绸暗纹织锦改良旗袍 + 精致盘扣与胸口水滴镂空/大露背剪裁 + 及胯超高双开叉露大腿金属/蕾丝腿环与细高跟',
-male:'角色代表色暗纹丝绸改良新中式立领盘扣唐装/长衫（半解上三颗盘扣敞露胸肌锁骨）+ 修身深色长裤与玉佩流苏腰饰',
-},
-'theme:kimono':{
-group:'C',
-label:'👘 和服浴衣',
-female:'印有角色代表色花卉暗纹的华丽和服或夏日浴衣 + 撞色织锦大腰封带结与流苏绳饰 + 单侧微滑肩露锁骨与发簪小细节',
-male:'角色代表色暗纹敞领男士和服浴衣外披羽织（衣襟微敞露结实胸膛锁骨）+ 织锦角带腰封、折扇或腰挂绳饰与木屐',
-},
-'theme:miko':{
-group:'C',
-label:'⛩️ 巫女/神官服',
-female:'露腋侧镂空系带白小袖上衣 + 角色色/绯红高腰开叉巫女袴裙 + 宽蝴蝶结发带、金铃铛与足袋木屐细节',
-male:'冷冽日式神官风：微敞领纯白狩衣单衣 + 角色色/绯红织纹高腰指贯袴长裤 + 金铃纸垂护符绳结与木屐细节',
-},
-'theme:dancer':{
-group:'C',
-label:'🕌 舞娘/沙漠王子',
-female:'半透明彩色雪纺露腰飞袖与轻纱 + 缀满金币宝石细链的角色色抹胸与低腰高开叉飘逸长纱裙 + 赤足金属脚链手镯腰链',
-male:'异域沙漠王子风：半透明金边角色色敞怀短坎肩（完全展露胸腹肌与人鱼线）+ 丝绸宽松灯笼长裤与宝石金属臂环、宽腰封颈链',
-},
-'theme:wedding':{
-group:'D',
-label:'👰 婚纱/新郎礼服',
-female:'甜美纯白珠光花嫁或高冷黑金/绯红暗黑花嫁自适应：半透蕾丝头纱 + 抹胸镂空鱼尾/高开叉层叠纱裙 + 蕾丝长手套、吊带丝袜捧花',
-male:'纯白金边或暗黑绯红高定修身新郎燕尾礼服西装 + 丝缎马甲领结、角色色矜贵胸花、金属肩链与礼服白手套',
-},
-'theme:evening_gown':{
-group:'D',
-label:'🥂 红毯晚礼服',
-female:'角色代表色丝缎挂脖深 V 大露背贴身鱼尾高开叉晚礼服长裙 + 肘上丝缎长手套、细钻颈链与细高跟凉鞋',
-male:'角色代表色丝绒青果领修身晚礼服西装外套 + 微解两颗顶扣的丝质礼服衬衫露锁骨、宝石袖扣胸针与修身礼服长裤',
-},
-'theme:ol':{
-group:'D',
-label:'👠 秘书OL/西装杀',
-female:'紧绷微透修身衬衫（微解顶扣隐约透出同色蕾丝边）+ 高腰包臀高开叉一步铅笔裙 + 超薄透肉黑丝与细高跟 + 无框眼镜工牌细节',
-male:'斯文败类风修身西装马甲配挽袖紧绷衬衫（微解领扣配松垮角色色领带）+ 黑色衬衫臂环/衬衫夹、无框眼镜工牌与修身西裤',
-},
-'theme:nun':{
-group:'D',
-label:'⛪ 修女/禁欲神父',
-female:'黑白金十字刺绣滚边修女头纱与立领肩披 + 紧身束腰露背及胯超高开叉修女长裙 + 金属十字吊坠与吊带黑丝/白丝腿环',
-male:'禁欲系黑白金十字刺绣立领修身神父长袍（微解领扣或步态侧高开叉下摆）+ 银十字架长链吊坠、角色色圣带与黑色皮手套长靴',
-},
-'theme:agent':{
-group:'E',
-label:'🕶️ 战术特工',
-female:'哑光贴身光学机能战斗紧身服/局部胶衣拼接 + 大腿战术绑带卡扣枪套 + 角色色半透明短款机能风衣外套与战术耳麦手套',
-male:'哑光紧身战术无袖压缩衣勾勒胸臂肌理 + 外搭半敞角色色短款机能风衣、皮革腋下战术肩带枪套、作战长裤与战术耳麦手套',
-},
-'theme:jk':{
-group:'E',
-label:'🏫 辣妹JK/学长DK',
-female:'短款收腰露腰线水手服（或微敞宽松针织开衫搭白衬衫）+ 角色色格纹超短百褶裙 + 领结、泡泡袜或大腿过膝袜与乐福鞋',
-male:'日系不良/清爽 DK 学长风：微敞领白衬衫配松垮角色色格纹领带 + 敞怀学院西装外套（或半解扣立领诘襟学兰制服）与制服长裤',
-},
-'theme:cheerleader':{
-group:'E',
-label:'📣 啦啦队/王牌球衣',
-female:'角色主副拼色露脐短款啦啦队字标背心 + 同色系超短动感百褶裙 + 运动护腕、条纹短袜与啦啦队彩球细节',
-male:'荷尔蒙王牌球员风：角色主副拼色大袖口无袖运动球衣背心（或半敞拼色棒球夹克露腹肌）+ 运动护腕发带与运动短裤球鞋',
-},
-'theme:idol':{
-group:'E',
-label:'🎤 舞台偶像',
-female:'星光亮片多层荷叶边不对称打歌短裙 + 露肩丝带蝴蝶结、腰间星链挂饰、绝对领域过膝长靴与耳麦舞台细节',
-male:'闪耀男团 C 位打歌服：角色色星光亮片金属链条短款不对称军装风舞台夹克 + 深 V 微敞丝质/网格内搭、单耳耳麦与修身皮裤长靴',
-},
-'theme:succubus':{
-group:'E',
-label:'😈 魅魔/暗夜梦魔',
-female:'爱心尾尖细尾与腰后小蝙蝠翼装饰 + 角色暗色系哥特交叉绑带紧身胸衣超短裙 + 颈圈与不对称破洞吊带丝袜',
-male:'暗夜梦魔伯爵风：角色暗色系哥特敞怀皮扣束腰马甲长礼服大衣（大敞领露胸腹肌与锁链颈环）+ 小恶魔蝠翼细尾装饰与修身皮靴长裤',
-},
-'theme:christmas':{
-group:'E',
-label:'🎅 毛绒圣诞',
-female:'角色代表色/绯红拼纯白蓬松绒毛边的抹胸露肩圣诞短礼裙 + 毛绒手袖、铃铛蝴蝶结颈圈与丝带过膝袜',
-male:'角色色/绯红拼纯白绒毛滚边的微敞领修身圣诞礼服短大衣（或驯鹿角发箍配毛绒围巾与半解扣假日针织衫长裤）、金铃胸针与皮靴',
+male:makeMaleVariants(
+'解扣敞怀露胸腹肌与锁骨，外衣松垮披肩配修身长裤低腰人鱼线，禁套女装',
+'修身微透湿润长袖衬衫大敞前襟，腰带松系露腹肌线条与腕饰细节，禁套女装',
+'无袖高领镂空或短款敞怀马甲大面积露胸肩腹肌与低腰长裤，禁套女装'
+),
 },
 };
+const THEME_RECIPES = {
+'theme:swimsuit':{
+group:'A',label:'👙 专属泳装',
+femaleVariants:{
+A:['荷叶泳裙','荷叶边蓬蓬裙型泳衣：挂脖蝴蝶结露腰泳装上衣 + 双层荷叶边A字小泳裙(frilled swim skirt，主色衣身+副色荷叶滚边，禁光板比基尼)'],
+B:['连体纱裙','修身连体+斜系雪纺纱裙：露背或侧镂空修身连体泳衣 + 腰侧斜系飘逸半透明长纱裙腰帕(one-piece swimsuit, sheer sarong wrap skirt)'],
+C:['防晒百褶','半透防晒短衫+百褶泳裙：微敞半透明轻纱连帽/立领防晒短外套 + 修身短泳衣与微百褶低腰泳裙(sheer cover-up jacket, pleated swim miniskirt)'],
+},
+maleVariants:makeMaleVariants(
+'敞怀印花度假沙滩短衫露胸腹肌线条 + 抽绳冲浪短裤 + 太阳镜挂颈与防水腕带',
+'半透轻薄防晒连帽短衫微敞 + 撞色修身冲浪短裤 + 贝壳项链与运动腕表',
+'拼色无袖露肩沙滩坎肩 + 低腰竞技泳裤与防晒披巾腰系细节'
+),
+},
+'theme:pajamas':{
+group:'A',label:'💤 私密睡衣',
+femaleVariants:{
+A:['吊带晨袍','吊带短睡裙+薄纱晨袍：真丝蕾丝细吊带露背短睡裙 + 外披半透明薄纱长袖晨袍与床袜'],
+B:['男友衬衫裙','微敞领宽大男友风衬衫裙：松垮微解扣长款丝棉衬衫裙(下摆刚过臀露腿根) + 副色滚边领口'],
+C:['荷叶分体','法式荷叶露腰分体睡衣：荷叶边蝴蝶结短款软缎睡衣上装 + 双层荷叶裙摆式短睡裤'],
+},
+maleVariants:makeMaleVariants(
+'真丝滚边微敞怀长浴袍(腰带松系露锁骨胸腹肌) + 同色系宽松丝质睡裤',
+'微解两颗顶扣的柔光丝棉宽松睡衣衬衫 + 撞色滚边居家宽松长裤',
+'轻薄居家短袖开衫微敞 + 抽绳条纹宽松居家短裤与腕饰'
+),
+},
+'theme:bunny':{
+group:'B',label:'🐰 兔女郎/兔侍应',
+femaleVariants:{
+A:['燕尾纱裙','燕尾纱裙礼服兔女郎：丝绒抹胸束腰马甲 + 撞色燕尾后摆与半透多层轻纱蓬蓬短裙 + 兔耳领结吊带袜'],
+B:['挂脖百褶','高领镂空挂脖+百褶裙兔女郎：丝缎立领胸口水滴镂空挂脖上装 + 高腰微百褶兔尾小短裙与袖口腕花'],
+C:['机能短夹克','机能短夹克+高叉裙摆兔女郎：敞怀亮面超短小夹克外搭 + 修身连体拼接侧开叉荷叶裙边与腿环'],
+},
+maleVariants:makeMaleVariants(
+'绅士兔耳发箍 + 露背丝绒马甲叠穿半解扣大敞领衬衫露胸膛锁骨 + 领结袖箍与修身西裤',
+'亮面翻领燕尾侍应短外套 + 丝缎微敞礼服衬衫与修身长裤皮鞋',
+'禁欲系修身无袖立领马甲 + 挽袖领结腕带与高腰西裤金属链'
+),
+},
+'theme:race_queen':{
+group:'B',label:'🏁 赛车女郎/车手',
+femaleVariants:{
+A:['皮夹克百褶','露腰短皮夹克+百褶赛车裙：亮面双拼色超短赛车夹克 + 低腰撞色微百褶短裙与长筒赛车靴'],
+B:['连体防风裙','斜肩镂空连体+半透防风腰裙：单肩修身赛车连体衣 + 腰侧搭扣斜系半透明拼色防风下摆'],
+C:['背心开叉裙','立领半敞拉链背心+开叉包臀裙：拉链微敞露脐紧身赛车背心 + 搭扣高开叉包臀短裙与腿环长袜'],
+},
+maleVariants:makeMaleVariants(
+'双拼色亮面拉链半敞重机赛车皮夹克(内层紧身低领露胸腹肌) + 战术半指手套与机车长裤长靴',
+'高领拉链半敞修身车手连体工装(袖口上挽配护腕) + 拼色赛道徽章腰带与赛靴',
+'拼色露臂机车马甲背心 + 绑带修身机车裤与护肘战术手套'
+),
+},
+'theme:maid':{
+group:'B',label:'🧹 女仆/执事',
+femaleVariants:{
+A:['古典长裙','古典维多利亚长裙女仆：过膝深褶长裙长袖女仆装 + 双层副色蕾丝荷叶大围裙与优雅头饰'],
+B:['露肩蓬蓬','露肩蓬蓬短裙轻女仆：露肩泡泡袖蕾丝蓬蓬超短裙 + 心形镂空小围裙、蝴蝶结颈圈与吊带丝袜'],
+C:['马甲燕尾','高领露背马甲燕尾女仆：禁欲系立领露背修身马甲背心 + 前短后长百褶燕尾女仆裙与怀表链'],
+},
+maleVariants:makeMaleVariants(
+'禁欲系暗色修身三件套执事燕尾服 + 银质怀表链、领巾胸针与白手套西裤',
+'挽袖修身执事马甲叠穿微敞领白衬衫 + 领结怀表链与西装长裤',
+'双排扣立领短款执事礼服外套 + 丝质领巾胸针与修身长裤皮靴'
+),
+},
+'theme:nurse':{
+group:'B',label:'🩺 甜心护士/医生',
+femaleVariants:{
+A:['百褶连衣','收腰排扣百褶护士连衣短裙：微敞翻领修身A字百褶护士短裙 + 角色色十字发卡与听诊器'],
+B:['披肩铅笔裙','护士小披肩+束腰高叉铅笔裙：短款圆领护士肩披外搭 + 贴身立领束腰上装与侧开叉包臀裙'],
+C:['露肩荷叶','露肩泡泡袖丝缎荷叶护士裙：露肩荷叶领泡泡袖短礼裙 + 副色蝴蝶结腰封围裙与蕾丝长筒袜'],
+},
+maleVariants:makeMaleVariants(
+'修身敞怀白大褂 + 内搭半解扣深色修身衬衫与松垮领带 + 听诊器挂颈与金属胸牌',
+'修身立领短款医师夹克 + 挽袖白衬衫与黑手套西裤',
+'微敞领修身医用刷手服短衫 + 听诊器挂颈、工作牌与修身长裤'
+),
+},
+'theme:qipao':{
+group:'C',label:'🏮 旗袍/新中式',
+femaleVariants:{
+A:['古典高叉长','古典立领高双开叉长旗袍：暗纹织锦立领盘扣水滴镂空及胯高双开叉长旗袍 + 玉佩流苏'],
+B:['云肩蓬蓬短','云肩薄纱改良蓬蓬短旗袍：半透刺绣云肩披纱 + 露肩改良盘扣收腰蓬蓬纱摆短旗袍裙'],
+C:['分体露背纱','挂脖大露背分体新中式：斜襟盘扣抹胸露腰短上装 + 高腰飘逸开叉丝绸长纱裙与发簪'],
+},
+maleVariants:makeMaleVariants(
+'暗纹丝绸立领盘扣新中式长衫外披半敞绣纹大袖外袍 + 玉佩流苏腰带与深色长裤',
+'改良立领斜襟盘扣修身唐装衬衫(半解上三颗盘扣露锁骨) + 修身长裤与折扇配饰',
+'新中式刺绣无袖盘扣马甲叠穿轻纱内搭 + 宽腰封玉佩与束脚长裤'
+),
+},
+'theme:kimono':{
+group:'C',label:'👘 和服浴衣',
+femaleVariants:{
+A:['滑肩振袖','微滑肩华丽振袖长和服：印花振袖长和服单侧微滑露锁骨 + 副色织锦大腰封带结与流苏'],
+B:['大正袴裙','大正浪漫振袖百褶袴裙：华丽印花短振袖上衣 + 高腰撞色百褶行灯袴裙与系带短靴'],
+C:['浴衣羽织','夏日印花浴衣+半透羽织纱衣：微敞领清凉浴衣外披半透明渐变薄纱羽织 + 蝴蝶结兵儿带'],
+},
+maleVariants:makeMaleVariants(
+'暗纹敞领男士和服外披刺绣长羽织(衣襟微敞露胸膛锁骨) + 织锦角带腰封与木屐',
+'大正风修身短振袖和服配高腰百褶男款行灯袴长裤 + 羽织绳结与短靴',
+'清凉印花夏日男士浴衣单衣半褪肩 + 折扇绳结腰饰与木屐'
+),
+},
+'theme:miko':{
+group:'C',label:'⛩️ 巫女/神官服',
+femaleVariants:{
+A:['露腋长袴','露腋系带小袖+高开叉长袴：传统露腋侧镂空系带小袖上衣 + 副色高腰开叉百褶长袴裙'],
+B:['羽织短裙','宽袖薄纱羽织+短款蓬蓬巫女裙：半透金纹宽袖羽织外搭 + 交领束腰短款巫女百褶蓬蓬裙与金铃'],
+C:['挂脖层叠袴','露肩挂脖交领+前短后长层叠袴：改良露肩交领巫女短上装 + 前短后长不对称层叠袴裙与绳结'],
+},
+maleVariants:makeMaleVariants(
+'冷冽日式神官微敞领狩衣单衣 + 织纹高腰指贯袴长裤 + 金铃纸垂护符绳结与木屐',
+'交领宽袖金纹神官外袍半敞 + 束腰绳带与高腰长袴长靴',
+'改良修身无袖神官短袍 + 护臂绑带、金铃绳结与束脚袴裤'
+),
+},
+'theme:dancer':{
+group:'C',label:'🕌 舞娘/沙漠王子',
+femaleVariants:{
+A:['面纱长纱裙','雪纺飞袖面纱+高开叉长纱裙：半透明面纱与露肩飞袖 + 缀宝石细链抹胸与双开叉飘逸长纱裙'],
+B:['坎肩灯笼裙','鎏金敞怀短坎肩+薄纱灯笼裤裙：金边短坎肩外搭 + 挂脖露腰上装与层叠半透灯笼纱裤裙'],
+C:['斜披荷叶裙','单肩斜披轻纱+不对称荷叶舞裙：单肩斜披渐变长纱 + 交叉系带束胸与前短后长荷叶雪纺裙'],
+},
+maleVariants:makeMaleVariants(
+'半透明金边敞怀短坎肩(展露胸腹肌与人鱼线) + 丝绸宽松灯笼长裤与宝石金属臂环',
+'大敞领垂坠真丝长袖异域长衫 + 宽织锦宝石腰封与宽松长裤长靴',
+'单肩斜披金丝轻纱与宝石胸链 + 低腰宽松异域长裤与金属腕环'
+),
+},
+'theme:wedding':{
+group:'D',label:'👰 婚纱/新郎礼服',
+femaleVariants:{
+A:['鱼尾拖尾','蕾丝长头纱+抹胸鱼尾拖尾婚纱：半透刺绣头纱 + 抹胸镂空贴身鱼尾长裙与肘上丝缎长手套'],
+B:['蓬蓬短花嫁','前短后长蓬蓬纱短款花嫁裙：露肩薄纱泡泡袖 + 层叠蓬蓬短婚纱裙配拖尾后纱与腿环丝袜'],
+C:['挂脖披肩','挂脖大露背高开叉丝缎婚纱：极简垂坠丝缎挂脖高开叉长婚纱 + 半透明轻纱披肩斗篷'],
+},
+maleVariants:makeMaleVariants(
+'高定修身新郎燕尾礼服西装 + 丝缎马甲领结、矜贵胸花与金属肩链白手套',
+'双排扣丝绒青果领礼服西装 + 微敞丝质领巾衬衫与修身礼服长裤',
+'立领金线刺绣王子风长款礼服外套 + 丝缎腰封肩章与修身长裤皮靴'
+),
+},
+'theme:evening_gown':{
+group:'D',label:'🥂 红毯晚礼服',
+femaleVariants:{
+A:['挂脖鱼尾','挂脖深V大露背高开叉鱼尾长裙：垂坠丝缎挂脖深V贴身鱼尾高开叉长礼裙 + 丝缎长手套'],
+B:['单肩星光纱','单肩不对称层叠星光轻纱礼裙：斜裁单肩束腰 + 渐变多层轻纱高腰开叉百褶晚礼裙'],
+C:['露肩丝绒摆','一字露肩丝绒束腰大摆礼裙：一字领露锁骨丝绒紧身胸衣 + 撞色丝缎高开叉大摆长裙与披帛'],
+},
+maleVariants:makeMaleVariants(
+'丝绒青果领修身晚礼服西装 + 微解两颗顶扣丝质衬衫露锁骨与宝石胸针',
+'敞怀长款暗纹提花礼服大衣 + 丝质高领垂坠衬衫与修身礼服长裤',
+'无领深V修身丝缎马甲配礼服长裤 + 宝石颈链与金属袖扣'
+),
+},
+'theme:ol':{
+group:'D',label:'👠 秘书OL/西装杀',
+femaleVariants:{
+A:['衬衫铅笔裙','微解扣修身衬衫+高开叉铅笔裙：微透紧绷修身衬衫松两颗顶扣 + 高腰包臀高开叉一步裙与黑丝'],
+B:['西装百褶裙','短款收腰小西装+低领吊带百褶裙：敞怀修身短西装外套 + 丝质低领内搭与高腰西装百褶短裙'],
+C:['马甲窄身裙','挂脖露臂西装马甲+开叉窄身裙：修身排扣挂脖西装马甲背心 + 高腰侧开叉过膝西装裙与工牌眼镜'],
+},
+maleVariants:makeMaleVariants(
+'修身西装马甲配挽袖紧绷衬衫(微解领扣配松垮领带) + 衬衫臂环、无框眼镜工牌与西裤',
+'敞怀修身双排扣西装外套 + 丝质低领衬衫与领带夹西裤皮鞋',
+'挽袖修身深色衬衫配皮革背带夹 + 工牌无框眼镜与高腰西装裤'
+),
+},
+'theme:nun':{
+group:'D',label:'⛪ 修女/禁欲神父',
+femaleVariants:{
+A:['头纱高叉长','修女头纱肩披+高双开叉长裙：十字刺绣头纱与立领肩披 + 紧身束腰及胯超高双开叉修女长裙'],
+B:['哥特短百褶','哥特露肩短款百褶修女裙：露肩挂脖十字束腰上装 + 多层百褶短裙配半透燕尾后纱摆'],
+C:['排扣风衣裙','排扣束腰大露背修女风衣裙：立领排扣修身长下摆外衣(前摆半敞露内层蕾丝短裙与吊带袜)'],
+},
+maleVariants:makeMaleVariants(
+'禁欲系十字刺绣立领修身神父长袍(微解领扣侧开叉下摆) + 银十字长链圣带与黑皮手套',
+'短款刺绣肩披叠穿高领排扣修身礼服长衣 + 金属十字挂饰与修身长裤长靴',
+'立领半敞修身哥特排扣马甲长袍 + 银链圣带与皮革护腕长裤'
+),
+},
+'theme:agent':{
+group:'E',label:'🕶️ 战术特工',
+femaleVariants:{
+A:['风衣机能裙','半透短款机能风衣+开叉战术短裙：半透明短风衣 + 哑光拉链露腰背心、开叉机能短裙与腿环枪套'],
+B:['连体腰半裙','高领露背战术连体+不对称腰封半裙：光学修身连体衣外搭单侧战术卡扣半裙下摆与战术手套'],
+C:['夹克工装裙','单肩战术短夹克+交叉绑带工装百褶裙：单肩披挂机能短夹克 + 束胸战术上装与低腰搭扣百褶短裙'],
+},
+maleVariants:makeMaleVariants(
+'哑光紧身无袖压缩衣勾勒肌理 + 外搭半敞短款机能风衣、腋下皮革枪套与战术耳麦长裤',
+'高领拉链修身战术夹克(挽袖配战术手表) + 多袋卡扣作战长裤与军靴',
+'战术肩带背心叠穿紧身黑短袖 + 半指手套、腿挂枪套与束脚作战裤'
+),
+},
+'theme:jk':{
+group:'E',label:'🏫 辣妹JK/学长DK',
+femaleVariants:{
+A:['短水手百褶','露腰短款水手服+格纹超短百褶裙：收腰短款水手领上衣 + 主副色格纹超短百褶裙、领结与泡泡袜'],
+B:['开衫格纹裙','宽松微敞针织开衫+衬衫格纹裙：慵懒微敞针织开衫 + 微解扣衬衫、松垮格纹领带与高腰短裙'],
+C:['西装褶边裙','修身双排扣学院小西装+褶边短裙：合身学院西装外套徽章 + 蝴蝶结立领衬衫与撞色格纹百褶裙'],
+},
+maleVariants:makeMaleVariants(
+'敞怀学院西装外套 + 微敞领白衬衫配松垮格纹领带与制服长裤乐福鞋',
+'慵懒微敞针织开衫叠穿挽袖白衬衫 + 耳机挂颈与修身制服长裤',
+'半解扣立领诘襟学兰制服外套(内搭简约T恤) + 银色校徽与修身长裤'
+),
+},
+'theme:cheerleader':{
+group:'E',label:'📣 啦啦队/王牌球衣',
+femaleVariants:{
+A:['字标双百褶','露脐无袖V领字标背心+双层百褶裙：主副拼色无袖露腰啦啦队短背心 + 双层撞色动感百褶短裙与彩球'],
+B:['棒球衫百褶','敞怀拼色短棒球衫+运动抹胸百褶裙：半敞短款棒球夹克 + 修身运动短上装与侧开叉百褶短裙'],
+C:['露肩条纹裙','露肩长袖超短上衣+高腰荷叶条纹短裙：露肩贴身长袖露脐上衣 + 高腰条纹荷叶边运动短裙与过膝袜'],
+},
+maleVariants:makeMaleVariants(
+'半敞拼色学院棒球夹克(内搭修身露腹运动背心) + 运动护腕与运动短裤球鞋',
+'大袖口主副拼色无袖王牌球衣背心 + 发带护腕、运动长袜与球鞋',
+'拉链半敞撞色复古运动短外套 + 束脚运动裤与哨子挂饰'
+),
+},
+'theme:idol':{
+group:'E',label:'🎤 舞台偶像',
+femaleVariants:{
+A:['荷叶打歌裙','露肩蝴蝶结+多层荷叶不对称打歌裙：亮片露肩丝带紧身上装 + 多层荷叶边不对称蓬蓬打歌短裙与星链'],
+B:['军装燕尾纱','军装肩章短夹克+抹胸百褶燕尾纱裙：帅气短款亮片肩章舞台小夹克 + 露腰抹胸与前短后长百褶纱裙'],
+C:['挂脖星光纱','挂脖大蝴蝶结丝缎上装+渐变层叠纱裙：挂脖露背亮缎打歌服 + 层叠半透星光薄纱蓬蓬裙与过膝靴'],
+},
+maleVariants:makeMaleVariants(
+'星光亮片金属链条短款不对称军装风舞台夹克 + 深V微敞丝质内搭、单耳耳麦与皮裤长靴',
+'闪耀刺绣长款燕尾打歌风衣 + 露锁骨丝缎领巾衬衫与修身舞台长裤',
+'亮片肩章无袖修身舞台马甲 + 金属臂链、耳麦与高腰紧身舞台裤'
+),
+},
+'theme:succubus':{
+group:'E',label:'😈 魅魔/暗夜梦魔',
+femaleVariants:{
+A:['束腰蕾丝蓬','交叉绑带束腰胸衣+多层蕾丝蓬蓬裙：哥特交叉系带紧身胸衣 + 不对称暗纹蕾丝荷叶蓬蓬短裙与蝠翼细尾'],
+B:['斗篷丝绒长','高领镂空小斗篷+高开叉丝绒长礼裙：半透黑纱小披肩斗篷 + 挂脖镂空及胯高开叉丝绒贴身长裙'],
+C:['泡泡纱燕尾','露肩泡泡纱袖皮扣短上装+半透燕尾裙：半透泡泡袖皮扣露腰上装 + 前短后长暗纹黑纱燕尾短裙与破洞丝袜'],
+},
+maleVariants:makeMaleVariants(
+'暗夜哥特敞怀皮扣束腰马甲长礼服大衣(大敞领露胸腹肌与锁链颈环) + 蝠翼细尾与皮靴长裤',
+'半透暗纹哥特宽袖长衫 + 交叉皮质束腰胸带、银链与修身皮裤',
+'哥特立领短款暗夜披肩斗篷 + 镂空绑带马甲与高腰金属扣长裤'
+),
+},
+'theme:christmas':{
+group:'E',label:'🎅 毛绒圣诞',
+femaleVariants:{
+A:['绒边抹胸蓬','白绒滚边抹胸露肩圣诞蓬蓬短礼裙：蓬松白绒毛边抹胸收腰蓬蓬短裙 + 毛绒手袖与金铃蝴蝶结颈圈'],
+B:['毛绒连帽裙','连帽毛绒圣诞小斗篷+挂脖百褶短裙：毛绒滚边连帽短披肩斗篷 + 丝绒挂脖短上装与百褶圣诞短裙'],
+C:['双排扣大衣','修身双排扣毛绒滚边圣诞礼服大衣裙：微敞领收腰双排扣毛绒边短大衣式礼裙 + 蝴蝶结腰封与过膝袜'],
+},
+maleVariants:makeMaleVariants(
+'白绒毛滚边微敞领修身圣诞礼服短大衣 + 金铃胸针、皮质腰带与长裤皮靴',
+'驯鹿角发箍配毛绒长围巾 + 半解扣假日厚针织开衫与修身长裤短靴',
+'丝绒毛绒滚边立领圣诞披肩短斗篷 + 衬衫马甲、金铃扣与修身长裤'
+),
+},
+};
+for (const rec of Object.values(THEME_RECIPES)) {
+rec.female = rec.femaleVariants.A[1];
+rec.male = rec.maleVariants.A[1];
+}
 const BUILTIN_THEME_KEYS = Object.freeze(Object.keys(THEME_RECIPES));
 const STORY_LINKED_HANGERS = new Set(['base','lingerie_peek','erotic']);
 function sanitizeCustomThemeWord(raw) {
@@ -32677,7 +33140,7 @@ const clean = sanitizeCustomThemeWord(raw);
 return [...clean].length >= 2 ? 'theme:custom:' + clean :'';
 }
 function normalizeHangerKey(raw) {
-const s = String(raw || '').trim();
+const s = String(raw || '').trim().replace(/#[ABCabc]$/,'');
 if (!s) return 'base';
 const low = s.toLowerCase();
 if (low === 'original' || low === 'base') return 'base';
@@ -32696,8 +33159,7 @@ return tail ? 'theme:' + tail.toLowerCase().replace(/\s+/g,'_') :'';
 return '';
 }
 function isThemeHanger(key) {
-const k = normalizeHangerKey(key);
-return k.startsWith('theme:');
+return normalizeHangerKey(key).startsWith('theme:');
 }
 function isStoryLinkedHanger(key) {
 return STORY_LINKED_HANGERS.has(normalizeHangerKey(key));
@@ -32712,53 +33174,167 @@ if (k.startsWith('theme:custom:')) return '✏️ ' + k.slice('theme:custom:'.le
 if (k.startsWith('theme:')) return '🎭 ' + k.slice('theme:'.length);
 return k || '👗 正常穿';
 }
-function selectThemeRecipeByGender(hangerKey,genderBit = 0) {
+function getVariantDict(hangerKey,genderBit = 0) {
+const k = normalizeHangerKey(hangerKey);
+const isMale = genderBit === 2;
+if (Object.prototype.hasOwnProperty.call(PEEK_VARIANTS,k)) return isMale ? PEEK_VARIANTS[k].male :PEEK_VARIANTS[k].female;
+if (Object.prototype.hasOwnProperty.call(THEME_RECIPES,k)) return isMale ? THEME_RECIPES[k].maleVariants :THEME_RECIPES[k].femaleVariants;
+if (k.startsWith('theme:')) {
+const w = k.startsWith('theme:custom:') ? k.slice('theme:custom:'.length) :k.slice('theme:'.length);
+return isMale
+? makeMaleVariants(`「${w}」男角敞怀外搭款（露锁骨与层次外搭，禁套女裙丝袜）`,`「${w}」男角修身长衫/正装款（层次剪裁，禁套女裙丝袜）`,`「${w}」男角利落短搭/背心款（展露肩臂与腰带细节，禁套女裙丝袜）`)
+:{
+A:['飘逸长裙',`「${w}」女角飘逸长裙/高叉层次款（主副色层次分明，写满上装下装细节）`],
+B:['蓬蓬短裙',`「${w}」女角蓬蓬短裙/荷叶边甜美款（主副色层次分明，写满上装下装细节）`],
+C:['短外搭裙',`「${w}」女角短外套/披肩配百褶裙款（外搭+内搭层次分明，写满上装下装细节）`],
+};
+}
+return null;
+}
+function getSubTypeOptions(hangerKey,genderBit = 0) {
+const d = getVariantDict(hangerKey,genderBit);
+return d ? ['A','B','C'].map(code => ({code,short:d[code][0],desc:d[code][1]})) :[];
+}
+function getSubTypeLabel(hangerKey,subType,genderBit = 0) {
+const c = normalizeSubType(subType);
+if (!c) return '';
+const d = getVariantDict(hangerKey,genderBit);
+return d?.[c] ? `${c} ${d[c][0]}` :c;
+}
+function pickBalancedSubType(roleName,used = null) {
+let h = 2166136261;
+const s = String(roleName || '');
+for (let i = 0;i < s.length;i++) h = Math.imul(h ^ s.charCodeAt(i),16777619);
+const start = (h >>> 0) % 3;
+const codes = ['A','B','C'];
+const countOf = c => {
+if (!used) return 0;
+if (typeof used.get === 'function') return Number(used.get(c)) || 0;
+if (typeof used.has === 'function') return used.has(c) ? 1 :0;
+return Number(used[c]) || 0;
+};
+let best = codes[start],bestCount = countOf(best);
+for (let step = 1;step < 3;step++) {
+const c = codes[(start + step) % 3];
+const cnt = countOf(c);
+if (cnt < bestCount) {best = c;bestCount = cnt;}
+}
+return {subType:best,dupCount:bestCount};
+}
+function pickDeterministicSubType(roleName,used = null) {
+return pickBalancedSubType(roleName,used).subType;
+}
+function isSaveTagSegment(raw) {
+const s = String(raw || '').trim();
+if (!s || s.length > 24 || /[;；]/.test(s)) return false;
+if (/^(?:[ABC]|base)$/i.test(s)) return true;
+if (/^(?:[ABC]|base)\s*[,，/·]\s*[^\s|]{1,16}$/i.test(s)) return true;
+if (/^[^\s|+＋]{1,8}\s*[+＋]\s*[^\s|+＋]{1,8}$/.test(s)) return true;
+return Boolean(findColorSpec(s));
+}
+function parseSaveTagSegment(raw) {
+const s = String(raw || '').trim();
+if (!s) return {subType:'',primaryColor:'',secondaryColor:''};
+const m = s.match(/^(?:([ABC]|base)\s*[,，/·]\s*)?([^+＋,，/|\s]{1,8})(?:\s*[+＋/与配]\s*([^,，/|\s]{1,8}))?$/i);
+if (!m) {
+const onlySub = normalizeSubType(s);
+return {subType:onlySub,primaryColor:'',secondaryColor:''};
+}
+const rawSub = String(m[1] || '').trim();
+const subType = /^base$/i.test(rawSub) ? '' :normalizeSubType(rawSub);
+const pRaw = String(m[2] || '').trim();
+const sRaw = String(m[3] || '').trim();
+const cleanC = v => (!v || /^(?:无|none|auto|自动|base)$/i.test(v)) ? '' :[...v].slice(0,6).join('');
+if (!rawSub && normalizeSubType(pRaw) && !sRaw) return {subType:normalizeSubType(pRaw),primaryColor:'',secondaryColor:''};
+return {subType,primaryColor:cleanC(pRaw),secondaryColor:cleanC(sRaw)};
+}
+function buildColorDirective({primary = '',secondary = '',refNote = '',avoidColors = [],prevColorLabel = '',dupSubType = false,isPeek = false} = {}) {
+const p = sanitizeColorVal(primary);
+const s = sanitizeColorVal(secondary);
+const pSpec = findColorSpec(p),sSpec = findColorSpec(s);
+const parts = [];
+if (prevColorLabel) {
+parts.push(`【🔄配色/版型已变更·强制重做：废弃旧版(${prevColorLabel})，改按新要求重新设计并必须回传新 @save 覆盖】`);
+}
+if (p || s) {
+const pTxt = p ? (pSpec ? `${pSpec[1]}(${pSpec[3]})` :p) :'由AI按角色原型自主定主色';
+const sTxt = s === 'none' ? '纯单色同色系深浅层次(无撞色副色)' :(s ? (sSpec ? `${sSpec[1]}(${sSpec[4]})` :s) :'由AI按和谐层次自主配副色');
+parts.push(`【🎨玩家指定配色：主色 ${pTxt} + 副色 ${sTxt}】`);
+} else if (refNote) {
+parts.push(refNote);
+}
+if (Array.isArray(avoidColors) && avoidColors.length && !p) {
+parts.push(`（⚠️同框防撞色：场上其他角色已占用主色[${avoidColors.join('、')}]，请优先从本角色原型衣服与发瞳中提炼不同主色或明显拉开深浅明度，避免同色调审美疲劳）`);
+}
+if (dupSubType) {
+parts.push(`（⚠️同款多人细分差异：本版型已有同框角色穿着，请刻意错开领口/袖型/材质纹理或边饰细节${isPeek ? '（如蕾丝花纹与露边层次）' :''}并错开主色，确保各自辨识度）`);
+}
+return parts.join(' ');
+}
+function selectThemeRecipeByGender(hangerKey,genderBit = 0,subType = '') {
 const k = normalizeHangerKey(hangerKey);
 const g = genderBit === 1 ? 1 :(genderBit === 2 ? 2 :0);
-const suffix = '；继承原衣主副色、面料与衣身标志图案/涂鸦印花/刺绣纹样（用 1.1::... print/motif:: 顺移保留在显眼衣面，禁洗成纯色素布）并100%保留头颈耳腕招牌配饰';
+const st = normalizeSubType(subType);
+const suffix = '；继承原衣面料与衣身标志图案/涂鸦印花/刺绣纹样（用 1.1::... print/motif:: 顺移保留在显眼衣面，禁洗成纯色素布）并100%保留头颈耳腕招牌配饰';
 if (Object.prototype.hasOwnProperty.call(THEME_RECIPES,k)) {
 const rec = THEME_RECIPES[k];
-if (g === 1) return rec.female + suffix;
-if (g === 2) return rec.male + suffix;
-return `女角：${rec.female}；男角：${rec.male}${suffix}`;
+const fPick = st ? `[${st}款·${rec.femaleVariants[st][0]}] ${rec.femaleVariants[st][1]}` :rec.femaleVariants.A[1];
+const mPick = st ? `[${st}款·${rec.maleVariants[st][0]}] ${rec.maleVariants[st][1]}` :rec.maleVariants.A[1];
+if (g === 1) return fPick + suffix;
+if (g === 2) return mPick + suffix;
+return `女角：${fPick}；男角：${mPick}${suffix}`;
 }
 if (k.startsWith('theme:')) {
-const word = k.startsWith('theme:custom:') ? k.slice('theme:custom:'.length) :k.slice('theme:'.length);
-const fText = `「${word}」主题女角专属定制套装（按女角贴身魅力版型写满上半身、下半身与配饰小细节）`;
-const mText = `「${word}」主题男角荷尔蒙修身/敞领版型定制套装（写满上半身、下半身与配饰小细节，严禁套用女裙或丝袜）`;
+const fDict = getVariantDict(k,1),mDict = getVariantDict(k,2);
+const fText = st && fDict?.[st] ? `[${st}款·${fDict[st][0]}] ${fDict[st][1]}` :fDict.A[1];
+const mText = st && mDict?.[st] ? `[${st}款·${mDict[st][0]}] ${mDict[st][1]}` :mDict.A[1];
 if (g === 1) return fText + suffix;
 if (g === 2) return mText + suffix;
 return `女角：${fText}；男角：${mText}${suffix}`;
 }
 return '';
 }
-function buildHangerTodoLine(roleName,hangerKey,genderBit = 0,extraUc = '',v23Opt = null) {
+function buildHangerTodoLine(roleName,hangerKey,genderBit = 0,extraUc = '',opts = null) {
 const k = normalizeHangerKey(hangerKey);
 const ucTail = extraUc ? ` | uc:${extraUc}` :'';
+const st = normalizeSubType(opts?.subType || '');
+const colorNote = opts?.colorDirective ? ` ${opts.colorDirective}` :'';
+const saveFmt = k === 'base'
+? `（回传：@save|${roleName}|base|上装; 下装; 细节|base,主色+副色）`
+:`（回传：@save|${roleName}|${k}|上装; 下装; 细节|${st || 'A/B/C'},主色+副色）`;
 if (k === 'lingerie_peek') {
+const pd = getVariantDict('lingerie_peek',genderBit);
+const subHint = st && pd?.[st] ? `[${st}款·${pd[st][0]}] ${pd[st][1]}` :'';
 if (genderBit === 2) {
-return `【🎀待定妆内衣走光(男角保留原外衣与配饰，衬衫/外套自然解开上方两颗扣子微敞领口，露内层黑色皮革战术胸背带边缘 subtle leather chest harness strap under open collar 与低腰内裤边，禁套女装)】${roleName} @need_wardrobe_save=lingerie_peek${ucTail}`;
+return `【🎀待定妆内衣走光(${subHint || pd.A[1]})】${roleName} @need_wardrobe_save=lingerie_peek${colorNote}${ucTail}${saveFmt}`;
 }
-const v23 = v23Opt || (typeof DirectorDualCore !== 'undefined' && DirectorDualCore.normalizeV23Pref
+const v23 = (opts && ('lingerieFlavor' in opts || 'lingerieCustomText' in opts)) ? opts
+:(typeof DirectorDualCore !== 'undefined' && DirectorDualCore.normalizeV23Pref
 ? DirectorDualCore.normalizeV23Pref(typeof cfg !== 'undefined' ? cfg.directorV23 :null)
 :{lingerieFlavor:'natural50',lingerieCustomText:''});
 const customNote = v23.lingerieCustomText ? `；玩家指定内衣款式「${v23.lingerieCustomText}」(须穿在外衣里面 worn underneath)` :'';
-const flavorDesc = v23.lingerieFlavor === 'strappy'
-? '外衣领口与裙叉适度放宽禁内衣外穿，内层穿同色系镂空细带蕾丝与大腿吊带袜环(禁1.1权重，写清 worn underneath outer clothes)'
+const flavorTag = subHint && v23.lingerieFlavor === 'strappy'
+? '；内搭风味：同色系精致细肩带蕾丝内衣'
+:(subHint && v23.lingerieFlavor === 'cotton' ? '；内搭风味：干净纯棉小蝴蝶结日常内衣' :'');
+const flavorDesc = subHint ? (subHint + flavorTag) :(v23.lingerieFlavor === 'strappy'
+? '外衣保持平地站直平视完全得体零走光(仅70cm→50cm自然微短微松禁挖洞高叉禁内衣外穿)，内层贴身穿同色系精致细肩带蕾丝内衣(禁1.1权重，存档写清 worn underneath outer clothes)'
 :v23.lingerieFlavor === 'cotton'
-? '外衣仅做70cm→50cm自然微短微松(膝上短裙/松两颗扣，禁内衣外穿)，内层穿干净纯棉小蝴蝶结内衣(禁1.1权重，写清 soft cotton bra and panties worn underneath outer clothes)'
-:'外衣保持原本日常版型不暴改禁内衣外穿，仅做70cm→50cm自然微短微松(膝上短裙 above-knee short skirt / 领口松1~2颗扣)，内层贴身穿角色色精致蕾丝内衣(禁1.1权重，写清 worn underneath outer clothes)';
-return `【🎀待定妆内衣走光(${flavorDesc}${customNote})】${roleName} @need_wardrobe_save=lingerie_peek${ucTail}`;
+? '外衣保持平地站直平视完全得体零走光(仅70cm→50cm自然微短微松，膝上短裙/松两颗扣禁内衣外穿)，内层贴身穿干净纯棉小蝴蝶结内衣(禁1.1权重，存档写清 soft cotton bra and panties worn underneath outer clothes)'
+:pd.A[1]);
+return `【🎀待定妆内衣走光(${flavorDesc}${customNote})】${roleName} @need_wardrobe_save=lingerie_peek${colorNote}${ucTail}${saveFmt}`;
 }
 if (k === 'erotic') {
-const gHint = genderBit === 2 ? '(男角解扣敞怀露胸腹肌与低腰人鱼线，禁套女装)' :genderBit === 1 ? '(女角全真空零打底+敞领/高叉裸侧胯微凸)' :'(女角全真空；男角敞怀露胸腹肌)';
-return `【🔥待定妆真空走光${gHint}】${roleName} @need_wardrobe_save=erotic${ucTail}`;
+const pd = getVariantDict('erotic',genderBit);
+const gHint = st && pd?.[st]
+? `([${st}款·${pd[st][0]}] ${pd[st][1]})`
+:(genderBit === 2 ? `(${pd.A[1]})` :genderBit === 1 ? `(${pd.A[1]})` :'(女角全真空；男角敞怀露胸腹肌)');
+return `【🔥待定妆真空走光${gHint}】${roleName} @need_wardrobe_save=erotic${colorNote}${ucTail}${saveFmt}`;
 }
 if (k.startsWith('theme:')) {
-const recipeText = selectThemeRecipeByGender(k,genderBit);
-return `【🎭待定妆主题衣架(${k}｜${recipeText})】${roleName} @need_wardrobe_save=${k}${ucTail}`;
+const recipeText = selectThemeRecipeByGender(k,genderBit,st);
+return `【🎭待定妆主题衣架(${k}｜${recipeText})】${roleName} @need_wardrobe_save=${k}${colorNote}${ucTail}${saveFmt}`;
 }
-return `【📌待锁首套原装】${roleName} @need_wardrobe_save=base${ucTail}`;
+return `【📌待锁首套原装】${roleName} @need_wardrobe_save=base${ucTail}${saveFmt}`;
 }
 function pickRandomThemeKey({usedKeys = [],currentKey = '',rng = Math.random} = {}) {
 const used = new Set((Array.isArray(usedKeys) ? usedKeys :[...usedKeys]).map(normalizeHangerKey).filter(Boolean));
@@ -32783,6 +33359,18 @@ return {
 THEME_GROUPS,
 THEME_RECIPES,
 BUILTIN_THEME_KEYS,
+COLOR_PALETTE,
+sanitizeColorVal,
+findColorSpec,
+colorZh,
+normalizeSubType,
+getSubTypeOptions,
+getSubTypeLabel,
+pickBalancedSubType,
+pickDeterministicSubType,
+isSaveTagSegment,
+parseSaveTagSegment,
+buildColorDirective,
 sanitizeCustomThemeWord,
 makeCustomThemeKey,
 normalizeHangerKey,
@@ -32834,6 +33422,18 @@ return {hairColor,hairStyle,eyes,faceBone,faceMarks,upperBody,lowerBody,source,u
 }
 function parseThreePartOutfit(raw,meta = {}) {
 if (!raw) return null;
+const pickTag = (src,fallback) => {
+const subType = WardrobeThemes.normalizeSubType(src?.subType ?? fallback?.subType);
+const primaryColor = String(src?.primaryColor ?? fallback?.primaryColor ?? '').trim().slice(0,8);
+const secondaryColor = String(src?.secondaryColor ?? fallback?.secondaryColor ?? '').trim().slice(0,8);
+const paletteVer = Number(src?.paletteVer ?? fallback?.paletteVer) || 0;
+return {
+...(subType ? {subType} :{}),
+...(primaryColor ? {primaryColor} :{}),
+...(secondaryColor ? {secondaryColor} :{}),
+...(paletteVer ? {paletteVer} :{}),
+};
+};
 if (typeof raw === 'object' && !Array.isArray(raw)) {
 const cl = v => String(v || '').replace(/[\r\n]+/g,' ').trim();
 const upper = cl(raw.upper),lower = cl(raw.lower),details = cl(raw.details);
@@ -32841,6 +33441,7 @@ if (!upper && !lower && !details && !raw.dirty) return null;
 return {
 upper,lower,details,
 ...(raw.dnaHash || meta.dnaHash ? {dnaHash:String(raw.dnaHash || meta.dnaHash)} :{}),
+...pickTag(raw,meta),
 dirty:Boolean(raw.dirty ?? meta.dirty),
 usedAt:Number(raw.usedAt || meta.usedAt || Date.now()),
 };
@@ -32853,6 +33454,7 @@ upper:(segs[0] || '').trim(),
 lower:(segs[1] || '').trim(),
 details:segs.length > 2 ? segs.slice(2).join(', ').trim() :'',
 ...(meta.dnaHash ? {dnaHash:String(meta.dnaHash)} :{}),
+...pickTag(null,meta),
 dirty:Boolean(meta.dirty),
 usedAt:Number(meta.usedAt || Date.now()),
 };
@@ -32920,6 +33522,15 @@ role.keepOcHairStyle = role.keepOcHairStyle !== false;
 role._v6119HairMigrated = true;
 role.keepOcHairColor = role.keepOcHairColor === true;
 role.storyDnaHash = String(role.storyDnaHash || role.eroticBaseHash || computeLocalBaseHash(role.hangers.base) || '');
+role.diyPrimaryColor = WardrobeThemes.sanitizeColorVal(role.diyPrimaryColor);
+role.diySecondaryColor = WardrobeThemes.sanitizeColorVal(role.diySecondaryColor);
+const rawSubs = role.diySubTypes && typeof role.diySubTypes === 'object' ? role.diySubTypes :{};
+const cleanSubs = {};
+for (const [sk,sv] of Object.entries(rawSubs)) {
+const nk = WardrobeThemes.normalizeHangerKey(sk),nc = WardrobeThemes.normalizeSubType(sv);
+if (nk && nc) cleanSubs[nk] = nc;
+}
+role.diySubTypes = cleanSubs;
 role.lastPropPrompt = typeof role.lastPropPrompt === 'string' ? role.lastPropPrompt :'';
 role.lastPropFloorId = Number.isInteger(role.lastPropFloorId) ? role.lastPropFloorId :-1;
 role._v692Migrated = true;
@@ -33488,6 +34099,7 @@ if (!raw || typeof raw !== 'object' || !raw.cid || !raw.ctag) return null;
 return {
 cid:String(raw.cid),ctag:String(raw.ctag),wtag:String(raw.wtag || ''),
 tags:Array.isArray(raw.tags) ? raw.tags.map(String).filter(Boolean).slice(0,48) :[],
+outfitTags:Array.isArray(raw.outfitTags) ? raw.outfitTags.map(String).filter(Boolean).slice(0,8) :[],
 trait:Number(raw.trait) || 0,
 };
 }
@@ -33531,6 +34143,9 @@ version:692,chatKey,updatedAt:raw.updatedAt || Date.now(),
 storyMode:raw.storyMode === 'original' ? 'original' :'fanwork',
 globalHangerMode:typeof raw.globalHangerMode === 'string' && raw.globalHangerMode ? raw.globalHangerMode :'',
 globalWardrobeGender:['仅女角','仅男角','男女全员'].includes(raw.globalWardrobeGender) ? raw.globalWardrobeGender :'',
+globalPrimaryColor:WardrobeThemes.sanitizeColorVal(raw.globalPrimaryColor),
+globalSecondaryColor:WardrobeThemes.sanitizeColorVal(raw.globalSecondaryColor),
+paletteSchemaRev:Number(raw.paletteSchemaRev) || (Object.keys(roles).length === 0 ? 1 :0),
 latestScenePrompt:String(raw.latestScenePrompt || ''),
 latestSceneFloorId:Number.isInteger(raw.latestSceneFloorId) ? raw.latestSceneFloorId :-1,
 floorSnapshots:WardrobeSnapshots.normalizeFloorSnapshots(raw.floorSnapshots),
@@ -33861,6 +34476,155 @@ count++;
 if (count > 0) {
 await save(store);
 if (!isDestroyed && chatKey === currentKey()) scheduleSync(80,'全局重做当前衣架',false);
+}
+return {ok:true,count,store:createChatStore(chatKey,store)};
+});
+}
+function countLegacyUnupgradedHangers(store) {
+if (!store || (Number(store.paletteSchemaRev) || 0) >= 1) return 0;
+let n = 0;
+for (const role of Object.values(store.roles || {})) {
+if (!role?.hangers) continue;
+for (const [hk,h] of Object.entries(role.hangers)) {
+if (hk === 'base' || !h || h.dirty || h.paletteVer) continue;
+const ls = hk === 'theme:swimsuit' ? 'swimsuit' :hk;
+if (role.lockedSlots?.[hk] || role.lockedSlots?.[ls]) continue;
+if (h.upper || h.lower || h.details) n++;
+}
+}
+return n;
+}
+function confirmLegacyPaletteUpgrade(chatKey = currentKey(),applyRedraw = true) {
+return serial(async () => {
+const store = await load(chatKey);
+let count = 0;
+if (applyRedraw) {
+for (const role of Object.values(store.roles || {})) {
+if (!role?.hangers) continue;
+let touched = false;
+for (const [hk,h] of Object.entries(role.hangers)) {
+if (hk === 'base' || !h || h.paletteVer) continue;
+const ls = hk === 'theme:swimsuit' ? 'swimsuit' :hk;
+if (role.lockedSlots?.[hk] || role.lockedSlots?.[ls]) continue;
+if (h.upper || h.lower || h.details) {
+h.dirty = true;
+touched = true;
+count++;
+}
+}
+if (touched) {
+WardrobeSnapshots.syncLegacyPromptsFromHangers(role);
+role.rev = (role.rev || 0) + 1;
+}
+}
+}
+store.paletteSchemaRev = 1;
+await save(store);
+if (applyRedraw && count > 0 && !isDestroyed && chatKey === currentKey()) scheduleSync(80,'旧版衣架按新版配色重做',false);
+return {ok:true,count,store:createChatStore(chatKey,store)};
+});
+}
+function markUnlockedNonBaseDirty(role,onlyHangerKey = '') {
+if (!role?.hangers) return 0;
+let count = 0;
+for (const [hk,h] of Object.entries(role.hangers)) {
+if (hk === 'base' || !h) continue;
+if (onlyHangerKey && hk !== onlyHangerKey) continue;
+const ls = hk === 'theme:swimsuit' ? 'swimsuit' :hk;
+if (role.lockedSlots?.[hk] || role.lockedSlots?.[ls]) continue;
+if (h.upper || h.lower || h.details) {
+h.dirty = true;
+count++;
+}
+}
+if (count > 0) WardrobeSnapshots.syncLegacyPromptsFromHangers(role);
+return count;
+}
+function setGlobalPaletteColors(primary,secondary,chatKey = currentKey()) {
+return serial(async () => {
+const store = await load(chatKey);
+const np = primary !== undefined ? WardrobeThemes.sanitizeColorVal(primary) :store.globalPrimaryColor;
+const ns = secondary !== undefined ? WardrobeThemes.sanitizeColorVal(secondary) :store.globalSecondaryColor;
+const changed = np !== store.globalPrimaryColor || ns !== store.globalSecondaryColor;
+store.globalPrimaryColor = np;
+store.globalSecondaryColor = ns;
+let dirtyCount = 0;
+if (changed) {
+for (const role of Object.values(store.roles || {})) {
+if (!role || role.diyPrimaryColor || role.diySecondaryColor) continue;
+const d = markUnlockedNonBaseDirty(role);
+if (d > 0) {role.rev = (role.rev || 0) + 1;dirtyCount += d;}
+}
+await save(store);
+if (!isDestroyed && chatKey === currentKey()) scheduleSync(80,'全局改造配色更新',false);
+}
+return {ok:true,changed,dirtyCount,store:createChatStore(chatKey,store)};
+});
+}
+function setRolePaletteOrSubType(roleName,{primary,secondary,hangerKey,subType} = {},chatKey = currentKey()) {
+if (!safeKey(roleName)) return Promise.resolve({ok:false});
+return serial(async () => {
+const store = await load(chatKey);
+const role = store.roles[roleName] || createRole();
+let colorChanged = false,subChanged = false,hkNorm = '';
+if (primary !== undefined) {
+const np = WardrobeThemes.sanitizeColorVal(primary);
+if (np !== (role.diyPrimaryColor || '')) {role.diyPrimaryColor = np;colorChanged = true;}
+}
+if (secondary !== undefined) {
+const ns = WardrobeThemes.sanitizeColorVal(secondary);
+if (ns !== (role.diySecondaryColor || '')) {role.diySecondaryColor = ns;colorChanged = true;}
+}
+if (hangerKey && subType !== undefined) {
+hkNorm = WardrobeThemes.normalizeHangerKey(hangerKey);
+if (hkNorm && hkNorm !== 'base') {
+const st = WardrobeThemes.normalizeSubType(subType);
+role.diySubTypes ||= {};
+const prev = role.diySubTypes[hkNorm] || '';
+if (st !== prev) {
+if (st) role.diySubTypes[hkNorm] = st;
+else delete role.diySubTypes[hkNorm];
+subChanged = true;
+}
+}
+}
+let dirtyCount = 0;
+if (colorChanged) dirtyCount += markUnlockedNonBaseDirty(role);
+else if (subChanged && hkNorm) dirtyCount += markUnlockedNonBaseDirty(role,hkNorm);
+if (colorChanged || subChanged) {
+role.rev = (role.rev || 0) + 1;
+store.roles[roleName] = role;
+await save(store);
+if (!isDestroyed && chatKey === currentKey()) scheduleSync(80,'单人改造配色/版型更新',false);
+}
+return {ok:true,changed:colorChanged || subChanged,dirtyCount,store:createChatStore(chatKey,store)};
+});
+}
+function redrawAllUnlockedNonBaseHangers(chatKey = currentKey()) {
+return serial(async () => {
+const store = await load(chatKey);
+let count = 0;
+for (const role of Object.values(store.roles || {})) {
+if (!role?.hangers) continue;
+let touched = false;
+for (const [hk,h] of Object.entries(role.hangers)) {
+if (hk === 'base' || !h) continue;
+const ls = hk === 'theme:swimsuit' ? 'swimsuit' :hk;
+if (role.lockedSlots?.[hk] || role.lockedSlots?.[ls]) continue;
+if (h.upper || h.lower || h.details) {
+h.dirty = true;
+touched = true;
+count++;
+}
+}
+if (touched) {
+WardrobeSnapshots.syncLegacyPromptsFromHangers(role);
+role.rev = (role.rev || 0) + 1;
+}
+}
+if (count > 0) {
+await save(store);
+if (!isDestroyed && chatKey === currentKey()) scheduleSync(80,'重刷未锁改造衣架',false);
 }
 return {ok:true,count,store:createChatStore(chatKey,store)};
 });
@@ -34428,7 +35192,35 @@ if (curForm === role.castingBoundForm) return false;
 const curHash = WardrobeDnaBridge.computeHeadAppearanceHash(apiRole || dnaRec);
 return Boolean(curHash && curHash !== role.castingBoundHeadHash);
 }
-function buildStandaloneOutfitRelayDirective(roleName,role,choice,planRole,dnaActiveForRole,planNegative = '',grounding = null,hasExistingBase = false,allowLegacyBaseTodo = false,dnaRec = null) {
+function buildPrototypeColorReference(role,dnaRec = null,skin = null,hints = null,grounding = null) {
+const baseLocal = WardrobeSnapshots.formatThreePartOutfit(role?.hangers?.base);
+const dnaClothKeys = ['上半身服装','下半身服装','衣服小细节','当前衣着/装扮','服装DNA','上半身服装串','下半身服装串'];
+const baseDna = !baseLocal && dnaRec
+? [...new Set(dnaClothKeys.map(k => String(dnaRec[k] || '').trim()).filter(v => v && !/^(?:none|无|-)$/i.test(v)))].join('; ')
+:'';
+const baseStr = baseLocal || baseDna;
+const outfitTags = Array.isArray(skin?.outfitTags) && skin.outfitTags.length
+? skin.outfitTags.filter(Boolean).slice(0,6)
+:(Array.isArray(role?.skinMetaSnap?.outfitTags) ? role.skinMetaSnap.outfitTags.filter(Boolean).slice(0,6) :[]);
+const hairEyeParts = [
+role?.lookParts?.hairColor || CastingMatch.maskToHairTag(hints?.primaryHairBit || hints?.hairMask || hairMaskOf(role?.hairHint),hints?.hairTone),
+role?.lookParts?.eyes || CastingMatch.maskToEyeTag(hints?.eyeMask || eyeMaskOf(role?.eyeHint)),
+].filter(Boolean);
+const hairEye = hairEyeParts.join(', ');
+if (baseStr) {
+const extra = outfitTags.length ? `；原作常服参考(${outfitTags.join(', ')})` :'';
+return `【📌原衣底档参考(须100%继承其主副色、面料及衣身标志印花/涂鸦图案/格纹刺绣与头颈配饰${extra})：${baseStr}】`;
+}
+if (outfitTags.length) {
+return `【🎨原型衣服与外貌配色参考：原作常服(${outfitTags.join(', ')})${hairEye ? `；发瞳(${hairEye})` :''}——请据此自主提炼最贴合该角色印象的主色+副色，严禁被场景环境光带偏成无关冷灰银蓝】`;
+}
+const ex = grounding?.excerpt ? `；原设(${grounding.excerpt.slice(0,80)})` :'';
+if (hairEye || ex) {
+return `【🎨原型气质配色参考：${hairEye ? `发瞳(${hairEye})` :'原创角色'}${ex}——请据此自主提炼最衬本角色的主色+副色，避免与同框他人雷同】`;
+}
+return '';
+}
+function buildStandaloneOutfitRelayDirective(roleName,role,choice,planRole,dnaActiveForRole,planNegative = '',grounding = null,hasExistingBase = false,allowLegacyBaseTodo = false,dnaRec = null,styleCtx = null) {
 const {hangerKey,slot,effectiveMode,protect,genderBit} = choice;
 const st = getRoleHangerPromptAndState(role,hangerKey,slot);
 const lockedHanger = planRole?.lockedHanger || (st.hanger && (st.locked || !st.dirty) ? st.hanger :null);
@@ -34437,15 +35229,24 @@ const tierFlag = effectiveMode === 'direct_peek' ? '[💋档2·真空直球走�
 :effectiveMode === 'erotic' ? '[🔥档1·真空擦边走光]'
 :effectiveMode === 'lingerie_peek' ? '[🎀内衣走光]' :'';
 const autoArchiveOn = cfg.wardrobeLockBaseWhenNoDna !== false;
-const baseStr = hangerKey !== 'base' && (!formattedLocked || st.dirty)
-? (WardrobeSnapshots.formatThreePartOutfit(role?.hangers?.base) ||
-[dnaRec?.['上半身服装'],dnaRec?.['下半身服装'],dnaRec?.['当前衣着/装扮']].map(s => String(s || '').trim()).filter(Boolean).join('; '))
-:'';
-const baseRef = baseStr ? ` 【📌原衣底档参考(须100%继承其主副色、面料及衣身标志印花/涂鸦图案/格纹刺绣与头颈配饰)：${baseStr}】` :'';
+const needDesign = hangerKey !== 'base' && (!formattedLocked || st.dirty);
+const refNote = needDesign ? buildPrototypeColorReference(role,dnaRec,styleCtx?.skin,styleCtx?.hints,grounding) :'';
+const todoOpts = needDesign ? {
+subType:styleCtx?.subType || '',
+colorDirective:WardrobeThemes.buildColorDirective({
+primary:styleCtx?.primaryColor || '',
+secondary:styleCtx?.secondaryColor || '',
+refNote,
+avoidColors:styleCtx?.avoidColors || [],
+prevColorLabel:styleCtx?.prevColorLabel || '',
+dupSubType:Boolean(styleCtx?.dupSubType),
+isPeek:hangerKey === 'lingerie_peek' || hangerKey === 'erotic',
+}),
+} :null;
 if (dnaActiveForRole) {
 const dnaFlags = [protect ? '🛡️锁原装' :'',tierFlag].filter(Boolean);
-if (hangerKey !== 'base' && (!formattedLocked || st.dirty)) {
-dnaFlags.push(WardrobeThemes.buildHangerTodoLine(roleName,hangerKey,genderBit,planNegative) + baseRef);
+if (needDesign) {
+dnaFlags.push(WardrobeThemes.buildHangerTodoLine(roleName,hangerKey,genderBit,planNegative,todoOpts));
 return dnaFlags.join(' ');
 }
 if (planNegative) dnaFlags.push('uc:' + planNegative);
@@ -34461,11 +35262,11 @@ if (formattedLocked && (st.locked || !st.dirty)) {
 const slotLbl = hangerKey === 'theme:swimsuit' && !lockedHanger?.lower && !lockedHanger?.details ? 'swimsuit' :hangerKey;
 flags.push(`[👗衣柜已锁定(${slotLbl})] ${formattedLocked}`);
 } else if (hangerKey !== 'base') {
-if (hangerKey === 'theme:swimsuit') flags.push(`[👙待定妆泳装] ${WardrobeThemes.buildHangerTodoLine(roleName,hangerKey,genderBit)}${baseRef}`);
-else if (hangerKey === 'erotic') flags.push(`[${effectiveMode === 'direct_peek' ? '💋待定妆直球走光' :'🔥待定妆暴改'}] ${WardrobeThemes.buildHangerTodoLine(roleName,'erotic',genderBit)}${baseRef}`);
-else flags.push(WardrobeThemes.buildHangerTodoLine(roleName,hangerKey,genderBit) + baseRef);
+if (hangerKey === 'theme:swimsuit') flags.push(`[👙待定妆泳装] ${WardrobeThemes.buildHangerTodoLine(roleName,hangerKey,genderBit,'',todoOpts)}`);
+else if (hangerKey === 'erotic') flags.push(`[${effectiveMode === 'direct_peek' ? '💋待定妆直球走光' :'🔥待定妆暴改'}] ${WardrobeThemes.buildHangerTodoLine(roleName,'erotic',genderBit,'',todoOpts)}`);
+else flags.push(WardrobeThemes.buildHangerTodoLine(roleName,hangerKey,genderBit,'',todoOpts));
 } else if (!needNewLook && (st.dirty || (!choice.isCanon && !hasExistingBase && autoArchiveOn && (grounding?.grounded || allowLegacyBaseTodo)))) {
-flags.push('[📌待锁首套原装] @need_wardrobe_save=base');
+flags.push(`[📌待锁首套原装] @need_wardrobe_save=base（回传：@save|${roleName}|base|上装; 下装; 细节|base,主色+副色）`);
 }
 return flags.join(' ');
 }
@@ -34577,19 +35378,76 @@ const prevCached = cache.get(chatKey);
 cache.set(chatKey,store);
 const continuityPlan = resolveFloorContinuityPlan(chatKey,parsedExplicit,effMode,effGender);
 if (prevCached) cache.set(chatKey,prevCached);else cache.delete(chatKey);
+const occupiedSubByHanger = new Map();
+const bumpSubCount = (hk,sub) => {
+if (!hk || !sub) return;
+let m = occupiedSubByHanger.get(hk);
+if (!m) {m = new Map();occupiedSubByHanger.set(hk,m);}
+m.set(sub,(m.get(sub) || 0) + 1);
+};
+const sceneUsedColors = new Set();
+const precomputedChoice = new Map();
 for (const name of activeNames) {
-const role = store.roles[name],hints = traits.get(name),canon = confirmed.has(name),hit = hitByName.get(name);
-const cid = lookup(name),idx = idToIdx.get(cid),skin = details.get(idx) || (role.skinMetaSnap?.cid === cid ? role.skinMetaSnap :undefined),parts = [];
+const role = store.roles[name],hints = traits.get(name),canon = confirmed.has(name);
+const cid = lookup(name),idx = idToIdx.get(cid);
 const base = dnaForm(name).base;
 const dnaApiRole = WardrobeDnaBridge.getDnaRole(name,dnaApi);
 const dnaRec = dnaRecords?.[name] || dnaRecords?.[base] || dnaApiRole?.fields || null;
+const choice = {...outfitChoice(role,canon,dnaRec,effMode,effGender,hints.genderMask || traitAt(idx)),isCanon:canon};
+precomputedChoice.set(name,{choice,dnaApiRole,dnaRec,cid,idx});
+const st = getRoleHangerPromptAndState(role,choice.hangerKey,choice.slot);
+const planRole = continuityPlan?.roles?.[name];
+const lockedH = planRole?.lockedHanger || (st.hanger && (st.locked || !st.dirty) ? st.hanger :null);
+if (lockedH && WardrobeSnapshots.formatThreePartOutfit(lockedH)) {
+const curH = role.hangers?.[choice.hangerKey];
+if (curH?.subType) bumpSubCount(choice.hangerKey,curH.subType);
+const pc = curH?.primaryColor || WardrobeThemes.colorZh(role.diyPrimaryColor);
+if (pc) sceneUsedColors.add(pc);
+}
+}
+for (const name of activeNames) {
+const role = store.roles[name],hints = traits.get(name),canon = confirmed.has(name),hit = hitByName.get(name);
+const {choice,dnaApiRole,dnaRec,cid,idx} = precomputedChoice.get(name);
+const skin = details.get(idx) || (role.skinMetaSnap?.cid === cid ? role.skinMetaSnap :undefined),parts = [];
 const dnaRoleActive = Boolean(dnaSendOn && dnaApiRole);
 const formMorphed = isRoleFormAppearanceChanged(name,role,dnaRec);
 const plan = faceFor(role,hints,skin,canon,uncertain.has(name) || occupied.has(person(cid)));
-const choice = {...outfitChoice(role,canon,dnaRec,effMode,effGender,hints.genderMask || traitAt(idx)),isCanon:canon};
 const planRole = continuityPlan?.roles?.[name];
 const hasExistingBase = Boolean(computeCoarseGarmentHash(dnaRec) || WardrobeSnapshots.computeLocalBaseHash(role.hangers?.base));
 const allowLegacyBaseTodo = Boolean(!hasStoryLore && taggedNames.has(name));
+let styleCtx = null;
+if (choice.hangerKey !== 'base') {
+const stInfo = getRoleHangerPromptAndState(role,choice.hangerKey,choice.slot);
+const lockedH = planRole?.lockedHanger || (stInfo.hanger && (stInfo.locked || !stInfo.dirty) ? stInfo.hanger :null);
+if (!WardrobeSnapshots.formatThreePartOutfit(lockedH) || stInfo.dirty) {
+if (!occupiedSubByHanger.has(choice.hangerKey)) occupiedSubByHanger.set(choice.hangerKey,new Map());
+const subCounts = occupiedSubByHanger.get(choice.hangerKey);
+const manualSub = WardrobeThemes.normalizeSubType(role.diySubTypes?.[choice.hangerKey]);
+let assignedSub = '',dupCount = 0;
+if (manualSub) {
+assignedSub = manualSub;
+dupCount = Number(subCounts.get(manualSub)) || 0;
+} else {
+const picked = WardrobeThemes.pickBalancedSubType(name,subCounts);
+assignedSub = picked.subType;
+dupCount = picked.dupCount;
+}
+if (assignedSub) bumpSubCount(choice.hangerKey,assignedSub);
+const effPrimary = role.diyPrimaryColor || store.globalPrimaryColor || '';
+const effSecondary = role.diySecondaryColor || store.globalSecondaryColor || '';
+const avoidColors = [...sceneUsedColors];
+const ownColorZh = WardrobeThemes.colorZh(effPrimary);
+if (ownColorZh) sceneUsedColors.add(ownColorZh);
+let prevColorLabel = '';
+const oldH = stInfo.hanger;
+if (oldH && stInfo.dirty && (oldH.upper || oldH.lower || oldH.details)) {
+const oldCol = [oldH.primaryColor,oldH.secondaryColor].filter(Boolean).join('+');
+const oldTag = [oldH.subType ? `${oldH.subType}款` :'',oldCol].filter(Boolean).join('·');
+prevColorLabel = oldTag || '旧版缓存';
+}
+styleCtx = {subType:assignedSub,dupSubType:dupCount >= 1,primaryColor:effPrimary,secondaryColor:effSecondary,avoidColors,prevColorLabel,skin,hints};
+}
+}
 let emittedIdentityUc = false;
 if (canon && cid) {
 parts.push('[🌟真同人本尊] ' + (plan.positive || String(cid)) + '（保留原生特征，禁套皮或剥离）');
@@ -34607,7 +35465,7 @@ const lookPrompt = WardrobeSnapshots.buildStandaloneLookPrompt(role,Boolean(!can
 if (lookPrompt) parts.push(`【🧬外貌已锁定】${lookPrompt}`);
 }
 if (hit && !canon && !original(role)) parts.push('[🔍同名同人待验身] ' + hit.name + '（本尊回传 @canon|' + name + '|' + hit.cid + '）');
-const outfit = buildStandaloneOutfitRelayDirective(name,role,choice,planRole,dnaRoleActive,dnaRoleActive && !canon && !formMorphed && !emittedIdentityUc ? plan.negative :'',groundingMap.get(name),hasExistingBase,allowLegacyBaseTodo,dnaRec);
+const outfit = buildStandaloneOutfitRelayDirective(name,role,choice,planRole,dnaRoleActive,dnaRoleActive && !canon && !formMorphed && !emittedIdentityUc ? plan.negative :'',groundingMap.get(name),hasExistingBase,allowLegacyBaseTodo,dnaRec,styleCtx);
 if (outfit) parts.push(outfit);
 if (!dnaRoleActive && planRole?.propPrompt && planRole.propPrompt !== 'none') parts.push(`【🎒道具场记】${planRole.propPrompt}`);
 if (parts.length) lines.push('- ' + name + '：' + parts.join('｜'));
@@ -34896,11 +35754,25 @@ diffs:[],
 });
 events.push({kind:'look',name,lookParts:parsedLook});
 } else if (kind === 'save') {
-const m = value.match(/^([^|]+)\|(.+)$/);
-if (!m || !m[2].trim()) continue;
-let hk = WardrobeThemes.normalizeHangerKey(m[1]);
+const firstPipe = value.indexOf('|');
+if (firstPipe < 1) continue;
+const rawSlotSeg = value.slice(0,firstPipe).trim();
+let rawOutfitText = value.slice(firstPipe + 1).trim();
+if (!rawOutfitText) continue;
+const hashSub = rawSlotSeg.match(/#([ABC])$/i)?.[1]?.toUpperCase() || '';
+let hk = WardrobeThemes.normalizeHangerKey(rawSlotSeg);
 if (!hk) continue;
-const rawOutfitText = m[2].trim();
+let tagMeta = {subType:'',primaryColor:'',secondaryColor:''};
+const lastPipe = rawOutfitText.lastIndexOf('|');
+if (lastPipe > 0) {
+const tailCandidate = rawOutfitText.slice(lastPipe + 1).trim();
+if (WardrobeThemes.isSaveTagSegment(tailCandidate)) {
+tagMeta = WardrobeThemes.parseSaveTagSegment(tailCandidate);
+rawOutfitText = rawOutfitText.slice(0,lastPipe).trim();
+}
+}
+if (!rawOutfitText) continue;
+const finalSubType = tagMeta.subType || hashSub;
 const dnaRec = dna?.[name] || WardrobeDnaBridge.getDnaRole(name,dnaApi)?.fields || null;
 const isCanon = role.identityMode === 'fanwork' || role.castStatus === 'canon' || (!original(role) && dnaHasFanworkIp(dnaRec));
 const activeChoice = outfitChoice(role,isCanon,dnaRec,effGlobalMode,effGlobalGender,batchLookGender.get(name) || traitAt(idToIdx.get(actorCid(role))));
@@ -34919,7 +35791,12 @@ const curFmt = WardrobeSnapshots.formatThreePartOutfit(role.hangers?.[hk]) || ro
 if (prevRev !== curRev || prevFmt !== curFmt) continue;
 }
 const prevBaseHash = computeRoleStoryGarmentHash(role,dnaRec);
-const parsedHanger = WardrobeSnapshots.parseThreePartOutfit(rawOutfitText,{dirty:false});
+const parsedHanger = WardrobeSnapshots.parseThreePartOutfit(rawOutfitText,{
+dirty:false,paletteVer:1,
+...(finalSubType ? {subType:finalSubType} :{}),
+...(tagMeta.primaryColor ? {primaryColor:tagMeta.primaryColor} :{}),
+...(tagMeta.secondaryColor ? {secondaryColor:tagMeta.secondaryColor} :{}),
+});
 if (!parsedHanger) continue;
 const newFmt = WardrobeSnapshots.formatThreePartOutfit(parsedHanger);
 const oldHanger = role.hangers?.[hk],oldFmt = WardrobeSnapshots.formatThreePartOutfit(oldHanger);
@@ -35115,7 +35992,7 @@ const idx = idToIdx.get(role.castingPrimaryCid);
 if (idx !== undefined) {
 const sk = (await readSkins([idx])).get(idx);
 if (sk) {
-role.skinMetaSnap = normalizeSkinMetaSnap({cid:role.castingPrimaryCid,ctag:sk.ctag,wtag:sk.wtag,tags:sk.tags,trait:sk.trait});
+role.skinMetaSnap = normalizeSkinMetaSnap({cid:role.castingPrimaryCid,ctag:sk.ctag,wtag:sk.wtag,tags:sk.tags,outfitTags:sk.outfitTags,trait:sk.trait});
 const plan = buildFacePlan(role,getRoleTraitHints(role,dna?.[roleName]),sk,{forDnaFanwork:true});
 if (plan.positive) skinPlanCache.set(`${role.identityMode}:${role.faceWeight || 0}:${role.castingPrimaryCid}:${(role.cancelledUc || []).join(',')}`,plan.positive);
 }
@@ -35286,6 +36163,8 @@ globalWardrobeGender:store?.globalWardrobeGender || ''};
 },
 getConfig,updateConfig,createRole,createChatStore,loadChatStore,saveChatStore,onChatChanged,closeDb,getRecentCastLru,
 syncChatGlobalFromPreset,resetAllOverridesToFollow,redrawGlobalActiveHangers,clearGlobalRandomOverrides,
+countLegacyUnupgradedHangers,confirmLegacyPaletteUpgrade,redrawAllUnlockedNonBaseHangers,
+markUnlockedNonBaseDirty,setGlobalPaletteColors,setRolePaletteOrSubType,
 captureCandidateMap,captureCandidateRules,captureCandidateSnapshot,setRoleCanonicalCid,bindRoleSkin,resolveBoundCanonHits,
 eyeMaskOf,hairLengthOf,resolveRoleHairLength,getRoleTraitHints,resolveRoleGenderBit,
 readDnaLibrary,dnaForm,dnaHasFanworkIp,auditionHints,matchesTraits,skinMismatch,recentText,
@@ -35310,11 +36189,11 @@ const weights = [[0.8,'0.8'],[0.85,'0.85'],[0.9,'0.9'],[1,'1.0(默认)']];
 const postPresets = [[0,0,'不限'],[150,2500,'黄金 150~2500'],[20,250,'冷门 20~250'],[250,0,'热门 ≥250']];
 const plainIdentities = [['native','📝 按小说描写画'],['borrow','🎭 借动漫角色脸'],['fanwork','🌟 原作本人']];
 const chatKey = () => Chatu8SnsStore.getCurrentChatKey();
-const crewExpanded = new Set(),themeDrawerOpen = new Set(),faceTuningOpen = new Set(),sendPreviewOpen = new Set(),candWordsOpen = new Set(),ledgerDiffOpen = new Set(),plans = new Map();
+const crewExpanded = new Set(),themeDrawerOpen = new Set(),paletteDrawerOpen = new Set(),faceTuningOpen = new Set(),sendPreviewOpen = new Set(),candWordsOpen = new Set(),ledgerDiffOpen = new Set(),plans = new Map();
 const thumbCache = new Map(),thumbPending = new Set(),thumbQueue = [];
 let thumbInflight = 0;
 let crewDlg,pickerDlg,crewStore,scene,library,pickerFocus,crewFocus,editingSlot,editName;
-let crewText = '',crewMessage = '',query = '',historyOpen = false,mutedOpen = false,addRoleOpen = false,globalThemeOpen = false,rulesOpen = false,globalBarOpen = false,ledgerOpen = false,ledgerFilter = 'all';
+let crewText = '',crewMessage = '',query = '',historyOpen = false,mutedOpen = false,addRoleOpen = false,globalThemeOpen = false,globalPaletteOpen = false,rulesOpen = false,globalBarOpen = false,ledgerOpen = false,ledgerFilter = 'all';
 let pickerState = {},crewRequest = 0,pickerRequest = 0,pickerQuerySeq = 0,viewRequest = 0,statusStoryReq = 0,statusStoryBusy = false;
 let pickerShellKey = '',pickerAbort = null;
 const select = (id,lbl,rows,cur,empty = '未指定') => `<label>${lbl} <select id="${id}" class="fg-wd-sel">${(empty ? [['',empty],...rows] :rows).map(([v,t]) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' :''}>${esc(t)}</option>`).join('')}</select></label>`;
@@ -35427,6 +36306,9 @@ if (e.target.id === 'fg_wd_add_name') {e.preventDefault();submitAddRole();}
 else if (e.target.dataset?.wdCustomInput !== undefined) {
 e.preventDefault();
 crewAction({wdAct:'apply-custom-theme',wdRole:e.target.dataset.wdCustomInput}).catch(error);
+} else if (e.target.dataset?.wdCustomColor !== undefined) {
+e.preventDefault();
+crewAction({wdAct:'apply-custom-color',wdRole:e.target.dataset.wdCustomColor,wdVal:'primary'}).catch(error);
 }
 });
 }
@@ -35456,14 +36338,14 @@ restoreFocus(pickerFocus);pickerFocus = null;
 }
 function closeCrewDrawer() {
 crewRequest++;closePickerDrawer();OverlayStack.remove('wardrobe-crew');
-editingSlot = null;addRoleOpen = false;globalThemeOpen = false;rulesOpen = false;globalBarOpen = false;hideDlg(crewDlg);
+editingSlot = null;addRoleOpen = false;globalThemeOpen = false;globalPaletteOpen = false;rulesOpen = false;globalBarOpen = false;hideDlg(crewDlg);
 restoreFocus(crewFocus);viewRequest++;historyOpen = mutedOpen = false;
-editName = query = '';crewExpanded.clear();themeDrawerOpen.clear();faceTuningOpen.clear();candWordsOpen.clear();
+editName = query = '';crewExpanded.clear();themeDrawerOpen.clear();paletteDrawerOpen.clear();faceTuningOpen.clear();candWordsOpen.clear();
 }
 function cleanup() {
 closeCrewDrawer();
 try {pickerDlg?.remove();crewDlg?.remove();} catch {}
-pickerDlg = crewDlg = crewStore = null;crewExpanded.clear();themeDrawerOpen.clear();
+pickerDlg = crewDlg = crewStore = null;crewExpanded.clear();themeDrawerOpen.clear();paletteDrawerOpen.clear();
 }
 async function refreshCrew(reopen = false) {
 if (!ensureDialogs()) return;
@@ -35600,6 +36482,53 @@ button(act,WardrobeThemes.THEME_RECIPES[k].label + (!isG && hasH(k) && !hangers[
 const customBox = `<div class="fg-wd-theme-custom"><input type="text" maxlength="10" data-wd-custom-input="${esc(rn)}" placeholder="✏️ 自定义2~10字主题（如 温泉浴巾、海盗船长）" aria-label="自定义服装主题">${button('apply-custom-theme','定做此主题',rn)}</div>`;
 return `<div class="fg-wd-hanger-bar">${row1}${row2}<div class="fg-wd-theme-drawer">${groupsHtml}${customBox}</div></div>`;
 }
+function formatPaletteLabel(primary,secondary) {
+const p = WardrobeThemes.colorZh(primary),s = WardrobeThemes.colorZh(secondary);
+if (p && s) return `${p}+${s}`;
+if (p) return `${p}+自动`;
+if (s) return `自动+${s}`;
+return '';
+}
+function renderPaletteDrawerHtml({roleName = '',role = null,choice = null,genderBit = 0} = {}) {
+const isGlobal = !roleName;
+const actP = isGlobal ? 'set-global-primary' :'set-role-primary';
+const actS = isGlobal ? 'set-global-secondary' :'set-role-secondary';
+const curP = isGlobal ? (crewStore?.globalPrimaryColor || '') :(role?.diyPrimaryColor || '');
+const curS = isGlobal ? (crewStore?.globalSecondaryColor || '') :(role?.diySecondaryColor || '');
+const curH = !isGlobal && choice && choice.hangerKey !== 'base' ? role?.hangers?.[choice.hangerKey] :null;
+const aiP = curH?.primaryColor || '',aiS = curH?.secondaryColor || '';
+const subRow = (() => {
+if (isGlobal || !choice || choice.hangerKey === 'base') return '';
+const opts = WardrobeThemes.getSubTypeOptions(choice.hangerKey,genderBit);
+if (!opts.length) return '';
+const curSub = WardrobeThemes.normalizeSubType(role?.diySubTypes?.[choice.hangerKey]);
+return `<div class="fg-wd-pal-row"><span class="fg-wd-pal-lbl">版型</span><div class="fg-wd-pal-chips">
+          ${button('set-subtype','🎲 自动错开',roleName,`${choice.hangerKey}|`,!curSub)}
+          ${opts.map(o => button('set-subtype',`${o.code} ${o.short}`,roleName,`${choice.hangerKey}|${o.code}`,curSub === o.code)).join('')}
+        </div></div>`;
+})();
+const dots = (act,cur) => WardrobeThemes.COLOR_PALETTE.map(([k,zh,hex]) =>
+`<button type="button" class="fg-wd-color-dot" data-wd-act="${act}" data-wd-role="${esc(roleName)}" data-wd-val="${esc(k)}" aria-pressed="${cur === k}" title="${esc(zh)}"><i style="background:${hex}"></i><span>${esc(zh)}</span></button>`
+).join('');
+const pAutoLbl = !curP && aiP ? `🤖 自动(${aiP})` :'🤖 自动';
+const sAutoLbl = !curS && aiS ? `🤖 自动(${aiS})` :'🤖 自动';
+return `<div class="fg-wd-palette-drawer">
+        ${subRow}
+        <div class="fg-wd-pal-row"><span class="fg-wd-pal-lbl">主色</span><div class="fg-wd-color-dots">
+          ${button(actP,pAutoLbl,roleName,'',!curP)}${dots(actP,curP)}
+        </div></div>
+        <div class="fg-wd-pal-row"><span class="fg-wd-pal-lbl">副色</span><div class="fg-wd-color-dots">
+          ${button(actS,sAutoLbl,roleName,'',!curS)}${button(actS,'🚫 无',roleName,'none',curS === 'none')}${dots(actS,curS)}
+        </div></div>
+        <div class="fg-wd-pal-custom">
+          <input type="text" maxlength="8" data-wd-custom-color="${esc(roleName)}" placeholder="✏️ 自定义色词（如 酒红、薄荷绿）" aria-label="自定义颜色">
+          ${button('apply-custom-color','设主色',roleName,'primary')}
+          ${button('apply-custom-color','设副色',roleName,'secondary')}
+          ${isGlobal ? button('redraw-all-unlocked','🔄 重刷未锁改造衣架') :''}
+        </div>
+        <div class="fg-wd-muted">💡 配色与版型仅对走光/皮肤衣架生效，不影响「正常穿」原装；改色后未加锁的改造衣架会在下轮自动重做。</div>
+      </div>`;
+}
 function showSlots(name,role) {
 const entries = [],seen = new Set();
 for (const hk of ['base','lingerie_peek','erotic',...Object.keys(role.hangers || {})]) {
@@ -35612,10 +36541,14 @@ if (h || ['base','lingerie_peek','erotic'].includes(nk)) entries.push([nk,Wardro
 return `<div class="fg-wd-slots">${entries.map(([hk,lbl,h]) => {
 const val = WardrobeSnapshots.formatThreePartOutfit(h),fixed = Boolean(role.lockedSlots?.[hk]),dirty = Boolean(h?.dirty);
 const editing = editingSlot?.name === name && editingSlot.slot === hk,act = (k,t) => button(k,t,name,hk);
+const metaBadgeText = [
+h?.subType ? WardrobeThemes.getSubTypeLabel(hk,h.subType,role.inferredGenderBit || 0) :'',
+[h?.primaryColor,h?.secondaryColor].filter(Boolean).join('+'),
+].filter(Boolean).join(' · ');
 const partsHtml = val
 ? `<div class="fg-wd-slot-parts">${h?.upper ? `<div><b>👕 上装</b><span>${esc(h.upper)}</span></div>` :''}${h?.lower ? `<div><b>🩳 下装</b><span>${esc(h.lower)}</span></div>` :''}${h?.details ? `<div><b>✨ 细节与内搭</b><span>${esc(h.details)}</span></div>` :''}</div>`
 :'<div class="fg-wd-slot-val">尚未收集此套衣服，穿戴生图自动存入或点手改填写。</div>';
-return `<div class="fg-wd-slot"><b>${esc(lbl)}${val ? ' <span class="fg-wd-collected-dot">✓ 已存</span>' :''}${fixed ? ' · 🔒已固定' :dirty ? ' · 待重做' :''}</b>
+return `<div class="fg-wd-slot"><b>${esc(lbl)}${val ? ' <span class="fg-wd-collected-dot">✓ 已存</span>' :''}${metaBadgeText ? ` <span class="fg-wd-chip-soft">${esc(metaBadgeText)}</span>` :''}${fixed ? ' · 🔒已固定' :dirty ? ' · 待重做' :''}</b>
           ${editing ? `<textarea class="fg-wd-textarea" id="fg_wd_slot_input" placeholder="上半身; 下半身与鞋袜; 衣服小细节（分号 ; 隔开）" aria-label="${esc(lbl)}画图词">${esc(val)}</textarea>${act('save-slot','保存')}${act('cancel-slot','取消')}` :
 `${partsHtml}<div class="fg-wd-actions fg-wd-slot-acts">${act('outfit','穿这套')}${val ? act('lock',fixed ? '解除固定' :'🔒 固定') :''}${act('redraw','🔄 重做')}${act('edit-slot','✏️ 手改')}${val ? act('clear-slot','🗑️') :''}</div>`}</div>`;
 }).join('')}</div>`;
@@ -35721,6 +36654,21 @@ const trigHtml = here || hitWord
 ? `<div class="fg-wd-trig-line is-ok"><span>🟢 本楼已触发${hitWord ? `（正文命中「${esc(hitWord)}」）` :''}｜触发词：${esc(triggers.join('、'))}</span>${button('add-alias','+ 加别称',name)}</div>`
 :`<div class="fg-wd-trig-line is-warn"><span>🟡 本楼未提及该名字（正文须出现「${esc(baseName)}」或别称才会触发）</span>${given2 ? button('quick-alias',`+ 一键把「${given2}」加为触发别称`,name,given2) :''}${button('add-alias','+ 加别称',name)}</div>`;
 plans.set(name,plan);
+const palOpen = paletteDrawerOpen.has(name);
+const activeHangerObj = choice.hangerKey !== 'base' ? role.hangers?.[choice.hangerKey] :null;
+const diySubCode = choice.hangerKey !== 'base' ? WardrobeThemes.normalizeSubType(role.diySubTypes?.[choice.hangerKey]) :'';
+const shownSubCode = diySubCode || activeHangerObj?.subType || '';
+const palSubText = choice.hangerKey === 'base'
+? '改造版型·切换走光/皮肤后可选'
+:(shownSubCode ? `${diySubCode ? '' :'AI:'}${WardrobeThemes.getSubTypeLabel(choice.hangerKey,shownSubCode,choice.genderBit)}` :'🎲自动版型');
+const diyColLbl = formatPaletteLabel(role.diyPrimaryColor,role.diySecondaryColor);
+const globalColLbl = formatPaletteLabel(crewStore?.globalPrimaryColor,crewStore?.globalSecondaryColor);
+const aiColLbl = [activeHangerObj?.primaryColor,activeHangerObj?.secondaryColor].filter(Boolean).join('+');
+const palColText = diyColLbl ? `自选:${diyColLbl}` :(aiColLbl ? `AI:${aiColLbl}` :(globalColLbl ? `全局:${globalColLbl}` :'🤖AI自动配色'));
+const palSummaryLine = `<div class="fg-wd-palette-strip">
+        <span class="fg-wd-pal-summary">🎨 <b>${esc(palSubText)}</b> · ${esc(palColText)}</span>
+        ${button('toggle-palette-drawer',palOpen ? '收起配色 ▴' :'改色/换款 ▸',name,'',palOpen)}
+      </div>${palOpen ? renderPaletteDrawerHtml({roleName:name,role,choice,genderBit:choice.genderBit}) :''}`;
 return `<article class="fg-wd-role-card" data-wd-card="${esc(name)}">
         <div class="fg-wd-card-hd">
           <div class="fg-wd-card-who">
@@ -35756,6 +36704,7 @@ return `<article class="fg-wd-role-card" data-wd-card="${esc(name)}">
               ${role.hangers?.[choice.hangerKey] ? action('lock',activeLocked ? '🔒 已固定' :'🔓 随剧情',choice.hangerKey,activeLocked) :''}
             </div>
             ${renderTwoRowHangerSelector(name,role,choice.hangerKey,role.outfitOverride || 'follow')}
+            ${palSummaryLine}
             <button type="button" class="fg-wd-collapse-btn" data-wd-act="slots" data-wd-role="${esc(name)}" aria-expanded="${crewExpanded.has(name)}">🗄️ 已收集衣架盒 (${storedCount} 套) ${crewExpanded.has(name) ? '▴' :'▾'}</button>
             ${crewExpanded.has(name) ? showSlots(name,role) :''}
           </div>
@@ -35803,7 +36752,16 @@ const curKey = WardrobeThemes.normalizeHangerKey(curSel || 'base') || 'base';
 const curGender = crewStore.globalWardrobeGender || pws.wardrobeGender || '仅女角';
 const curLbl = curSel === 'direct_peek' ? '💋 真空直球' :curSel === 'erotic' ? '🔥 真空擦边' :WardrobeThemes.getHangerLabel(curKey);
 const totalOv = Object.values(crewStore?.roles || {}).filter(r => r && r.outfitOverride && r.outfitOverride !== 'follow').length;
-return `<div class="fg-wd-topbar">
+const legacyCount = wardrobe.countLegacyUnupgradedHangers(crewStore);
+const gPalLbl = formatPaletteLabel(crewStore?.globalPrimaryColor,crewStore?.globalSecondaryColor) || 'AI自动';
+return `${legacyCount > 0 ? `<div class="fg-wd-legacy-banner" role="status">
+        <span>✨ 发现 <b>${legacyCount}</b> 件旧版走光/皮肤衣架，是否一键按新版「A/B/C层次版型 + 防撞色配色」重做？（不影响日常原装、已绑脸与已🔒固定衣架）</span>
+        <div class="fg-wd-actions">
+          <button type="button" class="fg-wd-primary-btn" data-wd-act="confirm-legacy-upgrade" data-wd-val="1">✅ 确认一键重做</button>
+          <button type="button" data-wd-act="confirm-legacy-upgrade" data-wd-val="0">暂不重做</button>
+        </div>
+      </div>` :''}
+      <div class="fg-wd-topbar">
         <input type="search" id="fg_wd_search" value="${esc(query)}" placeholder="🔍 搜索在场或历史角色名…" aria-label="搜索当前和历史角色">
         <div class="fg-wd-actions">
           ${button('add','➕ 加角色')}
@@ -35829,9 +36787,11 @@ return `<div class="fg-wd-topbar">
         <span>🌍 全员默认：<b>${esc(curLbl)}</b>${['lingerie_peek','erotic','direct_peek'].includes(curSel) ? ` · ${esc(curGender)}` :''}</span>
         <div class="fg-wd-actions">
           ${button('toggle-global-bar',`换全局穿衣 ${globalBarOpen ? '▴' :'▾'}`,'','',globalBarOpen)}
+          ${button('toggle-global-palette',`🎨 全局配色：${gPalLbl} ${globalPaletteOpen ? '▴' :'▾'}`,'','',globalPaletteOpen)}
           ${totalOv > 0 ? `<button type="button" class="fg-wd-primary-btn" data-wd-act="reset-all-follow">🔗 全员恢复跟随全局 (${totalOv}人)</button>` :'<button type="button" class="fg-wd-muted-btn" disabled>🔗 全员已跟随全局</button>'}
         </div>
       </div>
+      ${globalPaletteOpen ? renderPaletteDrawerHtml() :''}
       ${globalBarOpen ? `<div class="fg-wd-global-hanger-card"><div class="fg-dir-top"><b>🌍 全员默认穿衣与适用性别</b>
         <div class="fg-wd-seg">${[['仅女角','只改女角'],['仅男角','只改男角'],['男女全员','男女都改']].map(([g,l]) => button('global-gender',l,'',g,curGender === g)).join('')}</div></div>
         ${renderTwoRowHangerSelector('',null,curKey,curSel)}</div>` :''}
@@ -36000,6 +36960,59 @@ return renderCrew();
 }
 if (act === 'toggle-rules') {rulesOpen = !rulesOpen;return renderCrew();}
 if (act === 'toggle-global-bar') {globalBarOpen = !globalBarOpen;return renderCrew();}
+if (act === 'toggle-global-palette') {globalPaletteOpen = !globalPaletteOpen;return renderCrew();}
+if (act === 'toggle-palette-drawer' && name) {
+paletteDrawerOpen.has(name) ? paletteDrawerOpen.delete(name) :paletteDrawerOpen.add(name);
+return refreshSingleRoleCard(name);
+}
+if (act === 'confirm-legacy-upgrade') {
+const apply = value === '1';
+const res = await wardrobe.confirmLegacyPaletteUpgrade(chatKey(),apply);
+if (res?.store) crewStore = res.store;
+if (apply && res?.count) showToast(`✨ 已将 ${res.count} 件旧版未锁改造衣架标记为下轮按新版配色与版型重做`);
+return renderCrew();
+}
+if (act === 'redraw-all-unlocked') {
+const res = await wardrobe.redrawAllUnlockedNonBaseHangers(chatKey());
+if (res?.store) crewStore = res.store;
+showToast(res?.count ? `🔄 已将 ${res.count} 件未加锁的改造/皮肤衣架标记为下轮重做` :'当前没有需要重刷的未锁改造衣架');
+return renderCrew();
+}
+if (act === 'set-global-primary' || act === 'set-global-secondary') {
+const res = await wardrobe.setGlobalPaletteColors(
+act === 'set-global-primary' ? value :undefined,
+act === 'set-global-secondary' ? value :undefined,
+chatKey(),
+);
+if (res?.store) crewStore = res.store;
+return renderCrew();
+}
+if (act === 'set-role-primary' || act === 'set-role-secondary') {
+const res = await wardrobe.setRolePaletteOrSubType(name,{
+...(act === 'set-role-primary' ? {primary:value} :{secondary:value}),
+},chatKey());
+if (res?.store) crewStore = res.store;
+return refreshSingleRoleCard(name);
+}
+if (act === 'set-subtype' && name) {
+const [hk,st] = String(value || '').split('|');
+const res = await wardrobe.setRolePaletteOrSubType(name,{hangerKey:hk,subType:st || ''},chatKey());
+if (res?.store) crewStore = res.store;
+return refreshSingleRoleCard(name);
+}
+if (act === 'apply-custom-color') {
+const inp = [...(crewDlg?.querySelectorAll('[data-wd-custom-color]') || [])].find(el => (el.dataset.wdCustomColor || '') === (name || ''));
+const clean = WardrobeThemes.sanitizeColorVal(inp?.value || '');
+if (!clean) return error('请输入 1~8 个字的颜色词（如 酒红、薄荷绿、香槟金）');
+if (!name) {
+const res = await wardrobe.setGlobalPaletteColors(value === 'primary' ? clean :undefined,value === 'secondary' ? clean :undefined,chatKey());
+if (res?.store) crewStore = res.store;
+return renderCrew();
+}
+const res = await wardrobe.setRolePaletteOrSubType(name,value === 'primary' ? {primary:clean} :{secondary:clean},chatKey());
+if (res?.store) crewStore = res.store;
+return refreshSingleRoleCard(name);
+}
 if (act === 'toggle-ledger') {
 ledgerOpen = !ledgerOpen;
 if (ledgerOpen) crewStore = await wardrobe.markLedgerRead(chatKey());

@@ -9,11 +9,11 @@
     const postPresets = [[0, 0, '不限'], [150, 2500, '黄金 150~2500'], [20, 250, '冷门 20~250'], [250, 0, '热门 ≥250']];
     const plainIdentities = [['native', '📝 按小说描写画'], ['borrow', '🎭 借动漫角色脸'], ['fanwork', '🌟 原作本人']];
     const chatKey = () => Chatu8SnsStore.getCurrentChatKey();
-    const crewExpanded = new Set(), themeDrawerOpen = new Set(), faceTuningOpen = new Set(), sendPreviewOpen = new Set(), candWordsOpen = new Set(), ledgerDiffOpen = new Set(), plans = new Map();
+    const crewExpanded = new Set(), themeDrawerOpen = new Set(), paletteDrawerOpen = new Set(), faceTuningOpen = new Set(), sendPreviewOpen = new Set(), candWordsOpen = new Set(), ledgerDiffOpen = new Set(), plans = new Map();
     const thumbCache = new Map(), thumbPending = new Set(), thumbQueue = [];
     let thumbInflight = 0;
     let crewDlg, pickerDlg, crewStore, scene, library, pickerFocus, crewFocus, editingSlot, editName;
-    let crewText = '', crewMessage = '', query = '', historyOpen = false, mutedOpen = false, addRoleOpen = false, globalThemeOpen = false, rulesOpen = false, globalBarOpen = false, ledgerOpen = false, ledgerFilter = 'all';
+    let crewText = '', crewMessage = '', query = '', historyOpen = false, mutedOpen = false, addRoleOpen = false, globalThemeOpen = false, globalPaletteOpen = false, rulesOpen = false, globalBarOpen = false, ledgerOpen = false, ledgerFilter = 'all';
     let pickerState = {}, crewRequest = 0, pickerRequest = 0, pickerQuerySeq = 0, viewRequest = 0, statusStoryReq = 0, statusStoryBusy = false;
     let pickerShellKey = '', pickerAbort = null;
     const select = (id, lbl, rows, cur, empty = '未指定') => `<label>${lbl} <select id="${id}" class="fg-wd-sel">${(empty ? [['', empty], ...rows] : rows).map(([v, t]) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
@@ -127,6 +127,9 @@
           else if (e.target.dataset?.wdCustomInput !== undefined) {
             e.preventDefault();
             crewAction({ wdAct: 'apply-custom-theme', wdRole: e.target.dataset.wdCustomInput }).catch(error);
+          } else if (e.target.dataset?.wdCustomColor !== undefined) {
+            e.preventDefault();
+            crewAction({ wdAct: 'apply-custom-color', wdRole: e.target.dataset.wdCustomColor, wdVal: 'primary' }).catch(error);
           }
         });
       }
@@ -157,14 +160,14 @@
     }
     function closeCrewDrawer() {
       crewRequest++; closePickerDrawer(); OverlayStack.remove('wardrobe-crew');
-      editingSlot = null; addRoleOpen = false; globalThemeOpen = false; rulesOpen = false; globalBarOpen = false; hideDlg(crewDlg);
+      editingSlot = null; addRoleOpen = false; globalThemeOpen = false; globalPaletteOpen = false; rulesOpen = false; globalBarOpen = false; hideDlg(crewDlg);
       restoreFocus(crewFocus); viewRequest++; historyOpen = mutedOpen = false;
-      editName = query = ''; crewExpanded.clear(); themeDrawerOpen.clear(); faceTuningOpen.clear(); candWordsOpen.clear();
+      editName = query = ''; crewExpanded.clear(); themeDrawerOpen.clear(); paletteDrawerOpen.clear(); faceTuningOpen.clear(); candWordsOpen.clear();
     }
     function cleanup() {
       closeCrewDrawer();
       try { pickerDlg?.remove(); crewDlg?.remove(); } catch {}
-      pickerDlg = crewDlg = crewStore = null; crewExpanded.clear(); themeDrawerOpen.clear();
+      pickerDlg = crewDlg = crewStore = null; crewExpanded.clear(); themeDrawerOpen.clear(); paletteDrawerOpen.clear();
     }
 
     async function refreshCrew(reopen = false) {
@@ -308,6 +311,55 @@
       return `<div class="fg-wd-hanger-bar">${row1}${row2}<div class="fg-wd-theme-drawer">${groupsHtml}${customBox}</div></div>`;
     }
 
+    function formatPaletteLabel(primary, secondary) {
+      const p = WardrobeThemes.colorZh(primary), s = WardrobeThemes.colorZh(secondary);
+      if (p && s) return `${p}+${s}`;
+      if (p) return `${p}+自动`;
+      if (s) return `自动+${s}`;
+      return '';
+    }
+
+    function renderPaletteDrawerHtml({ roleName = '', role = null, choice = null, genderBit = 0 } = {}) {
+      const isGlobal = !roleName;
+      const actP = isGlobal ? 'set-global-primary' : 'set-role-primary';
+      const actS = isGlobal ? 'set-global-secondary' : 'set-role-secondary';
+      const curP = isGlobal ? (crewStore?.globalPrimaryColor || '') : (role?.diyPrimaryColor || '');
+      const curS = isGlobal ? (crewStore?.globalSecondaryColor || '') : (role?.diySecondaryColor || '');
+      const curH = !isGlobal && choice && choice.hangerKey !== 'base' ? role?.hangers?.[choice.hangerKey] : null;
+      const aiP = curH?.primaryColor || '', aiS = curH?.secondaryColor || '';
+      const subRow = (() => {
+        if (isGlobal || !choice || choice.hangerKey === 'base') return '';
+        const opts = WardrobeThemes.getSubTypeOptions(choice.hangerKey, genderBit);
+        if (!opts.length) return '';
+        const curSub = WardrobeThemes.normalizeSubType(role?.diySubTypes?.[choice.hangerKey]);
+        return `<div class="fg-wd-pal-row"><span class="fg-wd-pal-lbl">版型</span><div class="fg-wd-pal-chips">
+          ${button('set-subtype', '🎲 自动错开', roleName, `${choice.hangerKey}|`, !curSub)}
+          ${opts.map(o => button('set-subtype', `${o.code} ${o.short}`, roleName, `${choice.hangerKey}|${o.code}`, curSub === o.code)).join('')}
+        </div></div>`;
+      })();
+      const dots = (act, cur) => WardrobeThemes.COLOR_PALETTE.map(([k, zh, hex]) =>
+        `<button type="button" class="fg-wd-color-dot" data-wd-act="${act}" data-wd-role="${esc(roleName)}" data-wd-val="${esc(k)}" aria-pressed="${cur === k}" title="${esc(zh)}"><i style="background:${hex}"></i><span>${esc(zh)}</span></button>`
+      ).join('');
+      const pAutoLbl = !curP && aiP ? `🤖 自动(${aiP})` : '🤖 自动';
+      const sAutoLbl = !curS && aiS ? `🤖 自动(${aiS})` : '🤖 自动';
+      return `<div class="fg-wd-palette-drawer">
+        ${subRow}
+        <div class="fg-wd-pal-row"><span class="fg-wd-pal-lbl">主色</span><div class="fg-wd-color-dots">
+          ${button(actP, pAutoLbl, roleName, '', !curP)}${dots(actP, curP)}
+        </div></div>
+        <div class="fg-wd-pal-row"><span class="fg-wd-pal-lbl">副色</span><div class="fg-wd-color-dots">
+          ${button(actS, sAutoLbl, roleName, '', !curS)}${button(actS, '🚫 无', roleName, 'none', curS === 'none')}${dots(actS, curS)}
+        </div></div>
+        <div class="fg-wd-pal-custom">
+          <input type="text" maxlength="8" data-wd-custom-color="${esc(roleName)}" placeholder="✏️ 自定义色词（如 酒红、薄荷绿）" aria-label="自定义颜色">
+          ${button('apply-custom-color', '设主色', roleName, 'primary')}
+          ${button('apply-custom-color', '设副色', roleName, 'secondary')}
+          ${isGlobal ? button('redraw-all-unlocked', '🔄 重刷未锁改造衣架') : ''}
+        </div>
+        <div class="fg-wd-muted">💡 配色与版型仅对走光/皮肤衣架生效，不影响「正常穿」原装；改色后未加锁的改造衣架会在下轮自动重做。</div>
+      </div>`;
+    }
+
     function showSlots(name, role) {
       const entries = [], seen = new Set();
       for (const hk of ['base', 'lingerie_peek', 'erotic', ...Object.keys(role.hangers || {})]) {
@@ -320,10 +372,14 @@
       return `<div class="fg-wd-slots">${entries.map(([hk, lbl, h]) => {
         const val = WardrobeSnapshots.formatThreePartOutfit(h), fixed = Boolean(role.lockedSlots?.[hk]), dirty = Boolean(h?.dirty);
         const editing = editingSlot?.name === name && editingSlot.slot === hk, act = (k, t) => button(k, t, name, hk);
+        const metaBadgeText = [
+          h?.subType ? WardrobeThemes.getSubTypeLabel(hk, h.subType, role.inferredGenderBit || 0) : '',
+          [h?.primaryColor, h?.secondaryColor].filter(Boolean).join('+'),
+        ].filter(Boolean).join(' · ');
         const partsHtml = val
           ? `<div class="fg-wd-slot-parts">${h?.upper ? `<div><b>👕 上装</b><span>${esc(h.upper)}</span></div>` : ''}${h?.lower ? `<div><b>🩳 下装</b><span>${esc(h.lower)}</span></div>` : ''}${h?.details ? `<div><b>✨ 细节与内搭</b><span>${esc(h.details)}</span></div>` : ''}</div>`
           : '<div class="fg-wd-slot-val">尚未收集此套衣服，穿戴生图自动存入或点手改填写。</div>';
-        return `<div class="fg-wd-slot"><b>${esc(lbl)}${val ? ' <span class="fg-wd-collected-dot">✓ 已存</span>' : ''}${fixed ? ' · 🔒已固定' : dirty ? ' · 待重做' : ''}</b>
+        return `<div class="fg-wd-slot"><b>${esc(lbl)}${val ? ' <span class="fg-wd-collected-dot">✓ 已存</span>' : ''}${metaBadgeText ? ` <span class="fg-wd-chip-soft">${esc(metaBadgeText)}</span>` : ''}${fixed ? ' · 🔒已固定' : dirty ? ' · 待重做' : ''}</b>
           ${editing ? `<textarea class="fg-wd-textarea" id="fg_wd_slot_input" placeholder="上半身; 下半身与鞋袜; 衣服小细节（分号 ; 隔开）" aria-label="${esc(lbl)}画图词">${esc(val)}</textarea>${act('save-slot', '保存')}${act('cancel-slot', '取消')}` :
             `${partsHtml}<div class="fg-wd-actions fg-wd-slot-acts">${act('outfit', '穿这套')}${val ? act('lock', fixed ? '解除固定' : '🔒 固定') : ''}${act('redraw', '🔄 重做')}${act('edit-slot', '✏️ 手改')}${val ? act('clear-slot', '🗑️') : ''}</div>`}</div>`;
       }).join('')}</div>`;
@@ -433,6 +489,21 @@
         ? `<div class="fg-wd-trig-line is-ok"><span>🟢 本楼已触发${hitWord ? `（正文命中「${esc(hitWord)}」）` : ''}｜触发词：${esc(triggers.join('、'))}</span>${button('add-alias', '+ 加别称', name)}</div>`
         : `<div class="fg-wd-trig-line is-warn"><span>🟡 本楼未提及该名字（正文须出现「${esc(baseName)}」或别称才会触发）</span>${given2 ? button('quick-alias', `+ 一键把「${given2}」加为触发别称`, name, given2) : ''}${button('add-alias', '+ 加别称', name)}</div>`;
       plans.set(name, plan);
+      const palOpen = paletteDrawerOpen.has(name);
+      const activeHangerObj = choice.hangerKey !== 'base' ? role.hangers?.[choice.hangerKey] : null;
+      const diySubCode = choice.hangerKey !== 'base' ? WardrobeThemes.normalizeSubType(role.diySubTypes?.[choice.hangerKey]) : '';
+      const shownSubCode = diySubCode || activeHangerObj?.subType || '';
+      const palSubText = choice.hangerKey === 'base'
+        ? '改造版型·切换走光/皮肤后可选'
+        : (shownSubCode ? `${diySubCode ? '' : 'AI:'}${WardrobeThemes.getSubTypeLabel(choice.hangerKey, shownSubCode, choice.genderBit)}` : '🎲自动版型');
+      const diyColLbl = formatPaletteLabel(role.diyPrimaryColor, role.diySecondaryColor);
+      const globalColLbl = formatPaletteLabel(crewStore?.globalPrimaryColor, crewStore?.globalSecondaryColor);
+      const aiColLbl = [activeHangerObj?.primaryColor, activeHangerObj?.secondaryColor].filter(Boolean).join('+');
+      const palColText = diyColLbl ? `自选:${diyColLbl}` : (aiColLbl ? `AI:${aiColLbl}` : (globalColLbl ? `全局:${globalColLbl}` : '🤖AI自动配色'));
+      const palSummaryLine = `<div class="fg-wd-palette-strip">
+        <span class="fg-wd-pal-summary">🎨 <b>${esc(palSubText)}</b> · ${esc(palColText)}</span>
+        ${button('toggle-palette-drawer', palOpen ? '收起配色 ▴' : '改色/换款 ▸', name, '', palOpen)}
+      </div>${palOpen ? renderPaletteDrawerHtml({ roleName: name, role, choice, genderBit: choice.genderBit }) : ''}`;
       return `<article class="fg-wd-role-card" data-wd-card="${esc(name)}">
         <div class="fg-wd-card-hd">
           <div class="fg-wd-card-who">
@@ -468,6 +539,7 @@
               ${role.hangers?.[choice.hangerKey] ? action('lock', activeLocked ? '🔒 已固定' : '🔓 随剧情', choice.hangerKey, activeLocked) : ''}
             </div>
             ${renderTwoRowHangerSelector(name, role, choice.hangerKey, role.outfitOverride || 'follow')}
+            ${palSummaryLine}
             <button type="button" class="fg-wd-collapse-btn" data-wd-act="slots" data-wd-role="${esc(name)}" aria-expanded="${crewExpanded.has(name)}">🗄️ 已收集衣架盒 (${storedCount} 套) ${crewExpanded.has(name) ? '▴' : '▾'}</button>
             ${crewExpanded.has(name) ? showSlots(name, role) : ''}
           </div>
@@ -517,7 +589,16 @@
       const curGender = crewStore.globalWardrobeGender || pws.wardrobeGender || '仅女角';
       const curLbl = curSel === 'direct_peek' ? '💋 真空直球' : curSel === 'erotic' ? '🔥 真空擦边' : WardrobeThemes.getHangerLabel(curKey);
       const totalOv = Object.values(crewStore?.roles || {}).filter(r => r && r.outfitOverride && r.outfitOverride !== 'follow').length;
-      return `<div class="fg-wd-topbar">
+      const legacyCount = wardrobe.countLegacyUnupgradedHangers(crewStore);
+      const gPalLbl = formatPaletteLabel(crewStore?.globalPrimaryColor, crewStore?.globalSecondaryColor) || 'AI自动';
+      return `${legacyCount > 0 ? `<div class="fg-wd-legacy-banner" role="status">
+        <span>✨ 发现 <b>${legacyCount}</b> 件旧版走光/皮肤衣架，是否一键按新版「A/B/C层次版型 + 防撞色配色」重做？（不影响日常原装、已绑脸与已🔒固定衣架）</span>
+        <div class="fg-wd-actions">
+          <button type="button" class="fg-wd-primary-btn" data-wd-act="confirm-legacy-upgrade" data-wd-val="1">✅ 确认一键重做</button>
+          <button type="button" data-wd-act="confirm-legacy-upgrade" data-wd-val="0">暂不重做</button>
+        </div>
+      </div>` : ''}
+      <div class="fg-wd-topbar">
         <input type="search" id="fg_wd_search" value="${esc(query)}" placeholder="🔍 搜索在场或历史角色名…" aria-label="搜索当前和历史角色">
         <div class="fg-wd-actions">
           ${button('add', '➕ 加角色')}
@@ -543,9 +624,11 @@
         <span>🌍 全员默认：<b>${esc(curLbl)}</b>${['lingerie_peek', 'erotic', 'direct_peek'].includes(curSel) ? ` · ${esc(curGender)}` : ''}</span>
         <div class="fg-wd-actions">
           ${button('toggle-global-bar', `换全局穿衣 ${globalBarOpen ? '▴' : '▾'}`, '', '', globalBarOpen)}
+          ${button('toggle-global-palette', `🎨 全局配色：${gPalLbl} ${globalPaletteOpen ? '▴' : '▾'}`, '', '', globalPaletteOpen)}
           ${totalOv > 0 ? `<button type="button" class="fg-wd-primary-btn" data-wd-act="reset-all-follow">🔗 全员恢复跟随全局 (${totalOv}人)</button>` : '<button type="button" class="fg-wd-muted-btn" disabled>🔗 全员已跟随全局</button>'}
         </div>
       </div>
+      ${globalPaletteOpen ? renderPaletteDrawerHtml() : ''}
       ${globalBarOpen ? `<div class="fg-wd-global-hanger-card"><div class="fg-dir-top"><b>🌍 全员默认穿衣与适用性别</b>
         <div class="fg-wd-seg">${[['仅女角', '只改女角'], ['仅男角', '只改男角'], ['男女全员', '男女都改']].map(([g, l]) => button('global-gender', l, '', g, curGender === g)).join('')}</div></div>
         ${renderTwoRowHangerSelector('', null, curKey, curSel)}</div>` : ''}
@@ -716,6 +799,59 @@
       }
       if (act === 'toggle-rules') { rulesOpen = !rulesOpen; return renderCrew(); }
       if (act === 'toggle-global-bar') { globalBarOpen = !globalBarOpen; return renderCrew(); }
+      if (act === 'toggle-global-palette') { globalPaletteOpen = !globalPaletteOpen; return renderCrew(); }
+      if (act === 'toggle-palette-drawer' && name) {
+        paletteDrawerOpen.has(name) ? paletteDrawerOpen.delete(name) : paletteDrawerOpen.add(name);
+        return refreshSingleRoleCard(name);
+      }
+      if (act === 'confirm-legacy-upgrade') {
+        const apply = value === '1';
+        const res = await wardrobe.confirmLegacyPaletteUpgrade(chatKey(), apply);
+        if (res?.store) crewStore = res.store;
+        if (apply && res?.count) showToast(`✨ 已将 ${res.count} 件旧版未锁改造衣架标记为下轮按新版配色与版型重做`);
+        return renderCrew();
+      }
+      if (act === 'redraw-all-unlocked') {
+        const res = await wardrobe.redrawAllUnlockedNonBaseHangers(chatKey());
+        if (res?.store) crewStore = res.store;
+        showToast(res?.count ? `🔄 已将 ${res.count} 件未加锁的改造/皮肤衣架标记为下轮重做` : '当前没有需要重刷的未锁改造衣架');
+        return renderCrew();
+      }
+      if (act === 'set-global-primary' || act === 'set-global-secondary') {
+        const res = await wardrobe.setGlobalPaletteColors(
+          act === 'set-global-primary' ? value : undefined,
+          act === 'set-global-secondary' ? value : undefined,
+          chatKey(),
+        );
+        if (res?.store) crewStore = res.store;
+        return renderCrew();
+      }
+      if (act === 'set-role-primary' || act === 'set-role-secondary') {
+        const res = await wardrobe.setRolePaletteOrSubType(name, {
+          ...(act === 'set-role-primary' ? { primary: value } : { secondary: value }),
+        }, chatKey());
+        if (res?.store) crewStore = res.store;
+        return refreshSingleRoleCard(name);
+      }
+      if (act === 'set-subtype' && name) {
+        const [hk, st] = String(value || '').split('|');
+        const res = await wardrobe.setRolePaletteOrSubType(name, { hangerKey: hk, subType: st || '' }, chatKey());
+        if (res?.store) crewStore = res.store;
+        return refreshSingleRoleCard(name);
+      }
+      if (act === 'apply-custom-color') {
+        const inp = [...(crewDlg?.querySelectorAll('[data-wd-custom-color]') || [])].find(el => (el.dataset.wdCustomColor || '') === (name || ''));
+        const clean = WardrobeThemes.sanitizeColorVal(inp?.value || '');
+        if (!clean) return error('请输入 1~8 个字的颜色词（如 酒红、薄荷绿、香槟金）');
+        if (!name) {
+          const res = await wardrobe.setGlobalPaletteColors(value === 'primary' ? clean : undefined, value === 'secondary' ? clean : undefined, chatKey());
+          if (res?.store) crewStore = res.store;
+          return renderCrew();
+        }
+        const res = await wardrobe.setRolePaletteOrSubType(name, value === 'primary' ? { primary: clean } : { secondary: clean }, chatKey());
+        if (res?.store) crewStore = res.store;
+        return refreshSingleRoleCard(name);
+      }
       if (act === 'toggle-ledger') {
         ledgerOpen = !ledgerOpen;
         if (ledgerOpen) crewStore = await wardrobe.markLedgerRead(chatKey());

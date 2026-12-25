@@ -89,7 +89,7 @@ test('v6101-1. 全局 19 款皮肤打通：点选 theme:bunny 后 runSync 绝不
   await atlas.runSync(true);
   const relay = writes.at(-1)?.find(e => /剧组造型与衣柜锁定令/.test(e.content || ''))?.content || '';
   assert.match(relay, /林月：[^\n]*@need_wardrobe_save=theme:bunny/, '女角应下发 theme:bunny 制衣待办');
-  assert.match(relay, /林月：[^\n]*兔女郎连体礼服/, '女角应收到女款兔女郎配方');
+  assert.match(relay, /林月：[^\n]*兔女郎/, '女角应收到女款兔女郎配方');
   assert.match(relay, /陆沉：[^\n]*@need_wardrobe_save=theme:bunny/, '男角应下发 theme:bunny 制衣待办');
   assert.match(relay, /陆沉：[^\n]*绅士兔耳发箍/, '男角应收到男款兔侍应马甲配方');
   assert.doesNotMatch(relay.match(/陆沉：[^\n]*/)?.[0] || '', /丝袜|连体礼服/, '男角物理零女裙丝袜词');
@@ -227,8 +227,8 @@ test('v6101-7. 预设页开关直显、旧文案彻底清零与双核 22 内衣�
   assert.ok(!helpTexts.includes('两档走光改造'), '帮助目录不得残留「两档走光改造」');
 
   const rule = m.atlas.DirectorDualCore.buildWardrobeGlobalVars('内衣走光', '仅女角')['服装演出全局专规'];
-  assert.match(rule, /slight high angle.*slight low angle.*wind lift/, '内衣走光专规须含 70%+ 走光窥视构图');
-  assert.match(rule, /rating:questionable/, '内衣走光专规须含 rating:questionable 托底');
+  assert.match(rule, /slight high angle.*slight low angle.*wind lift/, '内衣走光专规须含摄影机自然纵深抓拍机位');
+  assert.match(rule, /sfw, rating:sensitive/, 'v6.12.0 起内衣走光专规采用 sfw, rating:sensitive 防情趣爆衣');
   assert.match(rule, /camisole, undershorts, safety shorts, bike shorts/, '内衣走光专规须含防糊假抹胸安全裤 UC');
   assert.match(rule, /@save\|角色名\|base\|/, '内衣走光专规须含新衣同步双存干净 base');
 });

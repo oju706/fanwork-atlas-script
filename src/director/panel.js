@@ -84,6 +84,8 @@
       const single = scope === 's';
       const catalog = single ? SINGLE_MIX_CATALOG : MANGA_MIX_CATALOG;
       const mixButton = (val, name) => button('mix', val, name, `data-dir-scope="${scope}"`);
+      const ctextPill = (key, extraCap = '') =>
+        button('v23-ctext', key, '🔗', `class="fg-dir-ctext-pill" data-dir-cap="${extraCap || 'perCarrierText'}" data-dir-ctext-key="${key}" title="单载体控字：跟随全局（点击切换）"`);
       return `<div class="fg-dir-subbox" data-dir-show="${scope}MixActive" hidden>
         <div class="fg-dir-row"><strong>🎛️ 勾选允许出现的${single ? '特殊画面' : '特殊拼贴页'} & 配比</strong>${question('mix_pool')}</div>
         <div class="fg-dir-preview" data-dir-text="${scope}Preview"></div>
@@ -92,10 +94,10 @@
         </div>
         ${single ? '<p class="fg-dir-note" data-dir-cap="tweet">推文可与普通插画及其他特殊画面混排，仅与手札二选一互斥。</p>' : ''}
         <div class="fg-dir-pool" data-dir-show="${scope}Pool">
-          ${mixButton('base', single ? '普通插画' : '普通漫画')}
-          ${catalog.map(c => button('mix', c.id, c.icon + ' ' + c.short, `data-dir-scope="${scope}"` +
-            (c.id === 'tweet' ? ' data-dir-cap="tweet"' : c.id.endsWith('folio') ? ' data-dir-cap="folio"' : ''))).join('')}
+          <span class="fg-dir-pool-item">${mixButton('base', single ? '普通插画' : '普通漫画')}${ctextPill(scope + '_base')}</span>
+          ${catalog.map(c => `<span class="fg-dir-pool-item"${c.id === 'tweet' ? ' data-dir-cap="tweet"' : c.id.endsWith('folio') ? ' data-dir-cap="folio"' : ''}>${button('mix', c.id, c.icon + ' ' + c.short, `data-dir-scope="${scope}"`)}${c.id === 'magazine' ? '' : ctextPill(c.id)}</span>`).join('')}
         </div>
+        <p class="fg-dir-note" data-dir-cap="perCarrierText">💡 点载体旁小胶囊可单独设定有字/无字（推文与手札支持「📖仅互动卡」画内无字；⑤风味杂志固定随全局文字）。</p>
         <div data-dir-show="${scope}Ratio">
           <div class="fg-dir-row"><b>普通与特殊画面比例</b>${question('mix_ratio')}</div>
           <div class="fg-dir-tiers">${RATIO_TIERS.map((r, i) => mixButton(r.key, ['偶尔穿插 ', '均衡 ', '多放特殊 '][i] + r.key)).join('')}</div>
@@ -182,6 +184,16 @@
           <div class="fg-dir-divider fg-dir-top">
             <span class="fg-dir-row"><b>💬 画面对白与文字</b>${question('ctrl_bubble')}</span>
             ${button('bubble', '', '', 'data-dir-text="bubble" aria-label="画面文字"')}
+          </div>
+          <div class="fg-dir-subbox" id="fg_sub_standalone_ctext" data-dir-show="standaloneCarrierTextVisible" hidden>
+            <div class="fg-dir-top"><b>🎯 当前载体独立控字</b><span class="fg-dir-muted" data-dir-text="standaloneCarrierLabel"></span></div>
+            <div class="fg-dir-pol-tiers">
+              ${button('v23-ctext-set', 'follow', '🔗 跟随全局')}
+              ${button('v23-ctext-set', 'on', '💬 强制有字')}
+              ${button('v23-ctext-set', 'card_only', '📖 仅互动卡', 'data-dir-show="standaloneCardOnlyBtn"')}
+              ${button('v23-ctext-set', 'off', '🔇 强制无字')}
+            </div>
+            <p class="fg-dir-note">只覆写当前这一种载体；「📖仅互动卡」画内不写字、画外仍照常输出翻页手札或评论楼。</p>
           </div>
           <p data-dir-text="textHint" class="fg-dir-note"></p>
           ${button('interaction', '', '', 'class="fg-dir-link" data-dir-text="interaction"')}
@@ -755,6 +767,9 @@
       const rotating = dual && mode?.endsWith('_轮换');
       const polInPool = rotating && mix && ((multi ? mix.mCarriers.includes('m_polaroid') : mix.sCarriers.includes('polaroid')));
       const folioInPool = rotating && mix && ((multi ? mix.mCarriers.includes('m_folio') : mix.sCarriers.includes('folio')));
+      const curStandaloneKey = (dual && cap.perCarrierText && !rotating && mode !== '单格_杂志') ? (D.MODE_TO_CARRIER_KEY[mode] || '') : '';
+      const cTextMap = cap.perCarrierText ? D.sanitizeCarrierTextMap(v23.carrierTextMap) : {};
+      const curStandaloneState = curStandaloneKey ? (cTextMap[curStandaloneKey] || 'follow') : 'follow';
       const show = {
         expanded: !collapsed, dualExpanded: dual && !collapsed, genExpanded: generic && !collapsed,
         genConnected: generic, dualConnected: dual, notDual: !dual, temporary: view.temporary,
@@ -762,6 +777,8 @@
         sMixActive: dual && !multi && rotating && !!mix, mMixActive: dual && multi && rotating && !!mix,
         polSubVisible: dual && !!view.polaroidStyle && (mode?.endsWith('_拍立得') || polInPool),
         folioSubVisible: dual && !!view.folioLayout && (mode?.endsWith('_手札') || folioInPool),
+        standaloneCarrierTextVisible: Boolean(curStandaloneKey),
+        standaloneCardOnlyBtn: Boolean(curStandaloneKey && D.CARD_TEXT_CARRIERS.has(curStandaloneKey)),
         climaxVisible: dual && multi && climax != null,
         eggCount: dual && view.eggCount != null, eggMode: dual && !!eggMode,
         wardrobe: cap.wardrobe,
@@ -802,9 +819,10 @@
         bubble: view.bubble === '开' ? '开启文字 / 气泡' : '纯画面不写字',
         egg: view.egg === '开' ? '已开启' : '已关闭',
         interaction: '图鉴评论与手札翻页显示 · ' + (cfg.enableSnsReplies === false ? '已关' : '已开') + ' ›',
-        textHint: view.bubble === '关' ? '关闭文字后画面不画对白、字幕、评论和手札翻页。' :
+        textHint: view.bubble === '关' ? '关闭文字后画面不画对白、字幕、评论和手札翻页（双核 27 可对单个载体单独覆写有字）。' :
           cfg.enableSnsReplies === false ? '互动显示已关。请在设置开启推文评论和三页手札。' :
-          D.effectiveBubble(view) === '关' ? '拍立得纯净无字已静默文字，其他画面文字仍开。' : '控制对白气泡、字幕、手写字、评论楼与翻页笔记。',
+          D.effectiveBubble(view, view.mode, cTextMap) === '关' ? '当前载体已静默画内文字，全局文字开关仍开。' : '控制对白气泡、字幕、手写字、评论楼与翻页笔记。',
+        standaloneCarrierLabel: curStandaloneKey ? (D.CARRIER_TEXT_LABELS[curStandaloneKey] || curStandaloneKey) : '',
         limit: `0–${max} 页（计入基准总页数，最多为总页数的一半）。`,
         peekCountVal: `${peekK} / ${peekN} 张`,
         peekPreview,
@@ -850,7 +868,14 @@
         'v23-peek-preset': v23.peekQuotaMode,
         'v23-lingerie-flavor': v23.lingerieFlavor,
         'v23-egg-assign': v23.eggAssignMode,
+        'v23-ctext-set': curStandaloneState,
         'dir-story-mode': wdSummary.storyMode || 'fanwork',
+      };
+      const ctextMeta = {
+        follow: ['🔗', '随全局（点切换）'],
+        on: ['💬', '单独有字（点切换）'],
+        card_only: ['📖', '画内无字·留互动卡（点切换）'],
+        off: ['🔇', '单独无字（点恢复）'],
       };
       for (const b of buttons) {
         const d = b.dataset, kind = d.dirAction, s = d.dirScope, k = d.dirNumber;
@@ -862,7 +887,15 @@
         }
         const value = d.dirValue;
         let selected, disabled = !dual || !writable;
-        if (kind === 'mode' || kind === 'engine') {
+        if (kind === 'v23-ctext') {
+          const st = cTextMap[value] || 'follow';
+          const [ico, tip] = ctextMeta[st] || ctextMeta.follow;
+          if (b.textContent !== ico) b.textContent = ico;
+          b.title = `${D.CARRIER_TEXT_LABELS[value] || value}：${tip}`;
+          b.dataset.ctextState = st;
+          selected = st !== 'follow';
+          disabled = !dual || !writable || !cap.perCarrierText;
+        } else if (kind === 'mode' || kind === 'engine') {
           const key = d.dirMode || value;
           const state = states['mode_' + key];
           selected = !!state?.active;
@@ -1164,6 +1197,26 @@
         return apply({ kind: 'v23', patch: { eggPoolCarriers: pool }, forceEgg: true, label: '彩蛋轮抽池' });
       }
       if (kind === 'v23-egg-roll') return apply({ kind: 'v23', patch: {}, advanceRot: true, forceEgg: true, label: '换一签彩蛋载体' });
+      if (kind === 'v23-ctext') {
+        const nextMap = { ...D.sanitizeCarrierTextMap(v23.carrierTextMap) };
+        const isCard = D.CARD_TEXT_CARRIERS.has(value);
+        const order = isCard ? ['follow', 'on', 'card_only', 'off'] : ['follow', 'on', 'off'];
+        const cur = nextMap[value] || 'follow';
+        const nextSt = order[(order.indexOf(cur) + 1) % order.length];
+        if (nextSt === 'follow') delete nextMap[value];
+        else nextMap[value] = nextSt;
+        const stLbl = { follow: '随全局', on: '有字', card_only: '仅互动卡', off: '无字' }[nextSt];
+        return apply({ kind: 'v23', patch: { carrierTextMap: nextMap }, forceCarrierText: true, label: `${D.CARRIER_TEXT_LABELS[value] || value}·${stLbl}` });
+      }
+      if (kind === 'v23-ctext-set') {
+        const key = D.MODE_TO_CARRIER_KEY[view?.mode];
+        if (!key) return;
+        const nextMap = { ...D.sanitizeCarrierTextMap(v23.carrierTextMap) };
+        if (value === 'follow') delete nextMap[key];
+        else nextMap[key] = value;
+        const stLbl = { follow: '随全局', on: '有字', card_only: '仅互动卡', off: '无字' }[value] || value;
+        return apply({ kind: 'v23', patch: { carrierTextMap: nextMap }, forceCarrierText: true, label: `${D.CARRIER_TEXT_LABELS[key] || key}·${stLbl}` });
+      }
     }
 
     modal.addEventListener('click', e => {

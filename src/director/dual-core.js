@@ -3,6 +3,35 @@
     const SV_OPEN = '{@' + 'setvar::';
     const SV_CLOSE = '@}';
     const REQUIRED_DUAL_VARS = ['引擎', '创作模式', '生图数量', '气泡开关', '彩蛋开关'];
+    const CARRIER_TEXT_FIELD = '载体独立控字专规';
+    const CARRIER_TEXT_DEFAULT = '当前各载体画内文字状态均跟随全局文字开关（未单独覆写单载体有字/无字；⑤风味杂志固定跟随全局文字开关）。';
+    const POLAROID_CARRIER_OFF_TEXT = '⚠️当前已单独指定【①拍立得=🔇画内无字】：凡抽中拍立得相卡时 100% 严禁写 `chinese text / Text:`，且该图全员 `<uc>` 必加 `text, chinese text, english text`';
+    const CARRIER_TEXT_LABELS = Object.freeze({
+      s_base: '纯净无框原画底盘',
+      polaroid: '①拍立得',
+      postcard: '②明信片',
+      movie: '③电影黑边',
+      adv: '④ADV底栏',
+      funframe: '⑥大头贴/雾面',
+      tweet: '⑦动态推文',
+      folio: '⑧秘藏手札',
+      m_base: '常规黑白沟槽漫画底盘',
+      m_polaroid: '①拍立得拼贴页',
+      m_postcard: '②明信片集锦页',
+      m_movie: '③电影黑边高潮页',
+      m_folio: '④多格秘藏手札拼贴页',
+    });
+    const CARRIER_TEXT_KEYS = Object.freeze(Object.keys(CARRIER_TEXT_LABELS));
+    const CARD_TEXT_CARRIERS = new Set(['tweet', 'folio', 'm_folio']);
+    const MODE_TO_CARRIER_KEY = Object.freeze({
+      单格_纯插图: 's_base', 单格_拍立得: 'polaroid', 单格_明信片: 'postcard',
+      单格_剧场版: 'movie', 单格_ADV: 'adv', 单格_推文: 'tweet', 单格_手札: 'folio',
+      多格_纯漫画: 'm_base', 多格_拍立得: 'm_polaroid', 多格_明信片: 'm_postcard', 多格_手札: 'm_folio',
+    });
+    const EGG_CARRIER_TO_TEXT_KEY = Object.freeze({
+      纯画作: 's_base', 分格小漫: 'm_base', 拍立得: 'polaroid', 明信片: 'postcard',
+      电影黑边: 'movie', ADV游戏框: 'adv', 番外推文: 'tweet', 双格手札: 'folio', 整页笔记: 'folio',
+    });
     const POLAROID_FIELDS = ['拍立得风味档位', '拍立得导演风味说明', '拍立得正向风味Tag', '拍立得轮换文字指令', '拍立得负面追加Tag'];
     const PROTOCOL_FIELDS = ['单格轮换前端附加协议', '多格轮换前端附加协议', '多格手札文字指令', '多格手札前端附加协议'];
     const FOLIO_LAYOUT_FIELDS = ['手札内页版式', '单格手札内页规则说明', '单格手札思维链提示', '单格手札前端附加协议'];
@@ -69,9 +98,9 @@
       { key: 'all', label: '张张全满', ratio: 1.0, desc: '每张都优先找走光构图' },
     ];
     const LINGERIE_FLAVORS = [
-      { key: 'natural50', label: '✨ 自然微短', desc: '外衣保持日常款式只稍微短一点点（70→50cm 膝上短裙/松两颗扣），顺动作自然看见内衣，绝不内衣外穿。' },
-      { key: 'strappy', label: '🔥 心机细带露边', desc: '领口与裙叉更宽松，内层穿同色系镂空细带蕾丝与大腿吊带袜环（穿在里面防画成外穿）。' },
-      { key: 'cotton', label: '🤍 清纯棉质日常', desc: '外衣微短微松（70→50cm），内层穿干净清纯的纯棉小蝴蝶结内衣或清爽日常款。' },
+      { key: 'natural50', label: '✨ 自然微短', desc: '外衣平地站直平视完全得体（仅 70→50cm 自然微短微松），靠自然动作与摄影机纵深机位瞥见内层蕾丝，绝不内衣外穿。' },
+      { key: 'strappy', label: '🔥 精致细肩带蕾丝', desc: '外衣同样平地站直平视完全得体（70→50cm 自然微短微松，禁挖洞高叉），内层贴身穿同色系精致细肩带蕾丝内衣（穿在里面防外穿）。' },
+      { key: 'cotton', label: '🤍 清纯棉质日常', desc: '外衣平地站直平视完全得体（70→50cm 自然微短微松），内层贴身穿干净清纯的纯棉小蝴蝶结日常内衣。' },
     ];
     const EGG_CARRIER_CATALOG = [
       { key: '纯画作', icon: '🖼️', label: '纯插画', desc: '单幅干净无外框全屏番外插画，无附加卡片' },
@@ -99,6 +128,70 @@
       const s = String(raw || '').replace(/[\r\n{@}]/g, '').trim();
       return [...s].slice(0, 40).join('');
     }
+    function sanitizeCarrierTextMap(raw) {
+      const out = {};
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+      for (const k of CARRIER_TEXT_KEYS) {
+        const v = raw[k];
+        if (v === 'on' || v === 'off') out[k] = v;
+        else if (v === 'card_only' && CARD_TEXT_CARRIERS.has(k)) out[k] = v;
+      }
+      return out;
+    }
+    function resolveCarrierTextState(carrierKey, globalBubble = '开', carrierTextMap = null, polStyle = '') {
+      if (!carrierKey || carrierKey === 'magazine') return globalBubble === '关' ? 'off' : 'on';
+      if (carrierKey === 'polaroid' && polStyle === '纯净无字') return 'off';
+      const ov = carrierTextMap?.[carrierKey];
+      if (ov === 'on' || ov === 'off') return ov;
+      if (ov === 'card_only' && CARD_TEXT_CARRIERS.has(carrierKey)) return 'card_only';
+      return globalBubble === '关' ? 'off' : 'on';
+    }
+    function parseCarrierTextRuleText(ruleText) {
+      const s = String(ruleText || '').trim();
+      if (!s || s === CARRIER_TEXT_DEFAULT) return {};
+      const out = {};
+      for (const [k, lbl] of Object.entries(CARRIER_TEXT_LABELS)) {
+        const idx = s.indexOf(lbl + '=[');
+        if (idx < 0) continue;
+        const start = idx + lbl.length + 2;
+        const end = s.indexOf(']', start);
+        if (end < 0) continue;
+        const tag = s.slice(start, end);
+        if (tag.startsWith('跟随全局')) continue;
+        if (tag.includes('画内无字·留互动卡') && CARD_TEXT_CARRIERS.has(k)) out[k] = 'card_only';
+        else if (tag.includes('无字')) out[k] = 'off';
+        else if (tag.includes('有字')) out[k] = 'on';
+      }
+      return out;
+    }
+    function buildCarrierTextRuleText(st, carrierTextMap = null) {
+      const clean = sanitizeCarrierTextMap(carrierTextMap);
+      if (!Object.keys(clean).length || !st || st.gen < 27) return CARRIER_TEXT_DEFAULT;
+      let items = [];
+      if (st.mode === '单格_轮换' && st.mix) {
+        items = [...(st.mix.sBase ? ['s_base'] : []), ...(st.mix.sCarriers || [])];
+      } else if (st.mode === '多格_轮换' && st.mix) {
+        items = [...(st.mix.mBase ? ['m_base'] : []), ...(st.mix.mCarriers || [])];
+      } else if (MODE_TO_CARRIER_KEY[st.mode]) {
+        items = [MODE_TO_CARRIER_KEY[st.mode]];
+      } else {
+        return CARRIER_TEXT_DEFAULT;
+      }
+      const hasActiveOverride = items.some(k => k !== 'magazine' && Object.hasOwn(clean, k));
+      if (!hasActiveOverride) return CARRIER_TEXT_DEFAULT;
+      const gLbl = st.bubble === '关' ? '无字' : '有字';
+      const segs = items.map(k => {
+        if (k === 'magazine') return `⑤风味杂志=[跟随全局:${gLbl}]`;
+        const lbl = CARRIER_TEXT_LABELS[k];
+        if (!lbl) return '';
+        if (!Object.hasOwn(clean, k)) return `${lbl}=[跟随全局:${gLbl}]`;
+        const eff = resolveCarrierTextState(k, st.bubble, clean, st.polaroidStyle);
+        const isCard = CARD_TEXT_CARRIERS.has(k);
+        const tag = eff === 'card_only' ? '📖画内无字·留互动卡' : eff === 'off' ? (isCard ? '🔇全无字' : '🔇画内无字') : '💬有字';
+        return `${lbl}=[${tag}]`;
+      }).filter(Boolean);
+      return segs.length ? `${segs.join('；')}（未列载体跟随全局文字开关，⑤风味杂志固定跟随全局）。` : CARRIER_TEXT_DEFAULT;
+    }
     function defaultV23Pref() {
       return {
         peekQuotaMode: 'default70',
@@ -109,6 +202,7 @@
         eggUnifiedCarrier: '纯画作',
         eggPoolCarriers: ['拍立得', '番外推文', '双格手札', '整页笔记', '分格小漫'],
         eggPerSlotCarriers: ['拍立得', '番外推文', '整页笔记', '分格小漫', '杂志封面'],
+        carrierTextMap: {},
       };
     }
     function normalizeV23Pref(raw) {
@@ -129,6 +223,7 @@
         eggUnifiedCarrier: EGG_CARRIER_MAP.has(raw.eggUnifiedCarrier) ? raw.eggUnifiedCarrier : def.eggUnifiedCarrier,
         eggPoolCarriers: validPool.length ? validPool : def.eggPoolCarriers.slice(),
         eggPerSlotCarriers: validSlots,
+        carrierTextMap: sanitizeCarrierTextMap(raw.carrierTextMap),
       };
     }
     function resolvePeekQuotaCount(totalCountNum, v23Raw) {
@@ -211,6 +306,7 @@
         wardrobe: gen >= 19,
         wardrobePeek: gen >= 22,
         v23: gen >= 23,
+        perCarrierText: gen >= 27,
       };
     }
 
@@ -249,22 +345,25 @@
         let ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau, sports bra';
         let flavorRule = '';
         if (pref.lingerieFlavor === 'strappy') {
-          flavorRule = '外衣领口与下摆开叉适度放宽（松开领扣敞领、高开叉裙或微短摆，严禁把胸罩画在外衣表面！），内层贴身穿同色系镂空细带蕾丝内衣与大腿吊带袜环（**禁加 `1.1::` 强权重**，明确写清 `<角色代表色> strappy sheer lace bra and side-tie lace panties with garter thigh straps worn underneath outer clothes`）';
+          flavorRule = '外衣严守「平地自然站直、平视看过去完全得体零走光」底线（严禁剪破挖洞、严禁高开叉露胯或内衣外穿！仅做 **70cm→50cm 程度的自然微短微松**，如膝上短裙 `above-knee short skirt`、领口自然松 1~2 颗顶扣 `top two buttons undone, slightly loose collar`），内层贴身穿同色系精致细肩带蕾丝内衣（**禁加 `1.1::` 强权重**，@save 存档写清 `<角色代表色> delicate thin-strap lace bra and matching lace panties worn underneath outer clothes`）';
         } else if (pref.lingerieFlavor === 'cotton') {
           ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau';
-          flavorRule = '外衣保持原本日常版型不暴改、严禁内衣外穿（bra worn outside shirt），仅做 **70cm→50cm 程度的自然微短微松**（长裙微短至 50cm 膝上短裙 `above-knee short skirt`、长上衣微短至腰际下摆、领口自然松开 1~2 颗扣子 `top two buttons undone, slightly loose collar`），内层贴身穿干净清纯的纯棉小蝴蝶结日常内衣（**禁加 `1.1::` 强权重**，写清 `soft cotton bra and matching panties with tiny ribbon bow worn underneath outer clothes`）';
+          flavorRule = '外衣严守「平地自然站直、平视看过去完全得体零走光」底线（仅做 **70cm→50cm 程度的自然微短微松**：膝上短裙 `above-knee short skirt`、领口自然松 1~2 颗顶扣，严禁内衣外穿），内层贴身穿干净清纯的纯棉小蝴蝶结日常内衣（**禁加 `1.1::` 强权重**，@save 存档写清 `soft cotton bra and matching panties with tiny ribbon bow worn underneath outer clothes`）';
         } else {
-          flavorRule = '外衣保持原本日常版型不暴改、严禁暴改成超短胸衣、严禁内衣外穿（bra worn outside shirt），仅做 **70cm→50cm 程度的自然微短微松**（原本过膝 70cm 中长裙微短至 50cm 膝上短裙 `above-knee short skirt`、长上衣微短至腰际微扬下摆 `waist-length hem slightly lifting`、紧扣衣领自然松开顶上 1~2 颗扣子 `top two buttons undone, slightly loose collar`），内层贴身穿角色代表色精致蕾丝内衣（**禁加 `1.1::` 强权重**，写清 `<角色代表色> delicate lace bra and matching panties worn underneath outer clothes`）';
+          flavorRule = '外衣严守「平地自然站直、平视看过去完全得体零走光」底线（严禁改成超短胸衣、严禁剪破挖洞或内衣外穿，仅做 **70cm→50cm 程度的自然微短微松**：膝上短裙 `above-knee short skirt`、腰际自然下摆、领口自然松 1~2 颗顶扣 `top two buttons undone, slightly loose collar`），内层贴身穿角色代表色精致蕾丝内衣（**禁加 `1.1::` 强权重**，@save 存档写清 `<角色代表色> delicate lace bra and matching panties worn underneath outer clothes`）';
         }
         if (customTxt) {
           flavorRule += `；**玩家特别指定内衣款式：「${customTxt}」——内层内衣须按此款式译为精准英文 Tag 并写明 worn underneath outer clothes**`;
           if (/运动|sports/i.test(customTxt)) ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau';
         }
+        const lingerieQuotaLine = rest === 0
+          ? `【3. 本轮构图机位配额（共 ${N} 张正片均由摄影机寻找自然纵深机位，角色绝不刻意摆拍）】角色 100% 按正文剧情自然行动（严禁为露内衣故意敞衣或摆刻意姿势！），由摄影机主动围绕角色架设高低错落或带空间纵深的抓拍视角（严守 #13 禁崩脸极端顶底拍，如斜上方 \`slight high angle\` 抓拍低头俯身、低机位 \`slight low angle\` 抓拍登阶/坐姿高低落差、户外自然微风 \`wind lift\`）；物理视线铁律：顺着当前镜头角度真能看到哪一处内搭边就如实写哪一处，物理视线被外衣遮住看不到的另一半身及同框站位未拍到缝隙的同伴绝不硬写内衣词！`
+          : `【3. 本轮构图机位配额（共 ${N} 张正片中挑 ${K} 张由摄影机切纵深抓拍机位，其余 ${rest} 张保持常规平视叙事）】角色全程按剧情自然行动绝不刻意摆拍！挑剧情动作最顺理成章的 ${K} 张（打散穿插禁连刷）由摄影机架设高低落差/斜俯仰/自然风动抓拍角度（严守 #13 禁崩脸极端顶底拍，如斜上方 \`slight high angle\`、低机位 \`slight low angle\` 或自然微风 \`wind lift\`），顺着当前镜头物理视线该看到哪一处内搭边才写哪一处（被外衣遮挡的另一半身与同框非焦点同伴禁写内衣词）；其余 ${rest} 张常规平视叙事图保持同一套得体外衣，物理视线看不到内衣则本张不写内衣词！`;
         rule = [
-          '【当前全局服装演出：🎀 内衣走光（lingerie_peek · 自然微短 70cm→50cm 防内衣外穿 + 角色色内衣隐约露边）】' + eroticScope,
-          `【1. 外衣自然微短不暴改 + 内层内衣 worn underneath 防外穿】若 \`<历史前文>\` 已下发该角色的 \`【👗衣柜已锁定(lingerie_peek)】\` 且剧情未发生换新日常衣，100% 原样照抄该锁定三段串严禁改色改款！首次定妆或剧情换新日常衣时，100% 保留头颈耳腕招牌配饰、原衣主副色材质及原衣身上的标志图案/手绘粉笔涂鸦印花/格纹刺绣（必须用 1.1::<颜色+具象图案> print/motif:: 同时焊死在母件与第三段衣服小细节中；若原胸口图案位被敞领/分体裁开，必须自然顺移锚定至前襟/胸侧/裙摆/袖面，严禁洗成纯色素布！）：${flavorRule}；靠俯身领口微敞、扣间微绷缝隙、单侧滑落细肩带、抬手下摆微扬或坐姿/微风吹起 50cm 短裙底边顺理成章看见内衣边。`,
+          '【当前全局服装演出：🎀 内衣走光（lingerie_peek · 平地得体 70cm→50cm + 摄影机纵深机位与物理视线自然可见）】' + eroticScope,
+          `【1. 外衣自然微短不暴改 + 内层内衣 worn underneath 防外穿】若 \`<历史前文>\` 已下发该角色的 \`【👗衣柜已锁定(lingerie_peek)】\` 且剧情未发生换新日常衣，外衣与配饰款式配色 100% 锁定照抄，但内层内衣词在编译单张 \`<image>\` 时必须按当前摄影机物理视线实事求是去留——顺着当前镜头角度与自然动作真能看到哪一处内搭才写哪一处，被外衣正常遮住看不到的内衣部位（含平视站姿及逆透视半身）本张一律不写，严禁不分机位把 bra 与 panties 同时塞进单张图逼画面破洞（绝不因单张遮挡省略内衣词而重吐缩水 @save）！首次定妆或剧情换新日常衣时，100% 保留头颈耳腕招牌配饰、原衣主副色材质及原衣身上的标志图案/手绘粉笔涂鸦印花/格纹刺绣（必须用 1.1::<颜色+具象图案> print/motif:: 同时焊死在母件与第三段衣服小细节中；若原胸口图案位被敞领/分体裁开，必须自然顺移锚定至前襟/胸侧/裙摆/袖面，严禁洗成纯色素布！）：${flavorRule}；靠剧情自然动作与摄影机高低落差/斜俯仰/自然风动顺理成章瞥见对应那一处内搭边缘。`,
           `【2. 禁反向添衣与男女精准分流】原衣本就是泳装、睡裙、浴巾或清凉装时严禁反向添外衣；女角该角 \`<uc>\` 仅压严实打底安全裤 \`${ucList}\`（绝不压 \`bra, panties\`）；男角保持原本外衣配色与头颈腕配饰，衬衫/外套自然解开上方两颗扣子微敞领口，露出内层黑色皮革战术胸背带边缘与锁骨链 \`subtle leather chest harness strap under open collar, collarbone chain\` 及微露低腰内裤边，绝不套用女装；未改造同框角色的 \`<uc>\` 排斥高露肤内衣词防串衣。`,
-          `${peekQuotaLine} 凡含内衣走光露边的那 ${K} 张按 #11 保底 \`nsfw, rating:questionable\` 防保守 UC 抹平内衣细节。`,
+          `${lingerieQuotaLine} 借机位自然瞥见一抹内搭边缘的画面按 #11 自然采用 \`sfw, rating:sensitive\`（严禁强抬 questionable 诱导情趣爆衣）。`,
           '【4. 三段式衣架回传与新衣双存】首次定妆或剧情换新日常衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 `@save|角色名|lingerie_peek|上半身; 下半身与鞋袜; 衣服小细节`（露出的内衣边与招牌配饰写入第三段 details）；若属新角色首秀或剧情刚换了新日常原装，同轮须一并回传未经改造的干净 `@save|角色名|base|上半身; 下半身与鞋袜; 衣服小细节` 供日常底档留存。',
         ].join('\n');
       } else if (modeKey === '泳装') {
@@ -418,54 +517,72 @@
       };
     }
 
-    function describeSingleEggCarrierSpec(carrierKey, isBubOn, polStyle = '轻小表情') {
+    function describeSingleEggCarrierSpec(carrierKey, isBubOn, polStyle = '轻小表情', carrierTextMap = null) {
       const polVars = buildPolaroidFlavorVars(polStyle);
+      const mappedKey = EGG_CARRIER_TO_TEXT_KEY[carrierKey] || '';
+      const effState = carrierKey === '杂志封面'
+        ? (isBubOn ? 'on' : 'off')
+        : resolveCarrierTextState(mappedKey, isBubOn ? '开' : '关', carrierTextMap, polStyle);
+      const inImgText = effState === 'on';
+      const emitCard = effState === 'on' || effState === 'card_only';
       const pureArtBase =
         '彩蛋图片的 `<prompts>` 保持无相框纯原画（不套画内 `scrapbook` 手账/丝绒相框，除非原内容本身含角色对白或场景固有文字，否则严禁在画内签写手札短题或彩蛋标题 `Text:`）；';
       if (carrierKey === '分格小漫') {
-        return `【🗯️趣味分格小漫】采用一页 2~4 格连续番外小剧场分镜（主串写 \`manga page, comic, multi-panel comic, crisp panel borders\`，该张彩蛋 \`<uc>\` **绝不排斥 \`comic\`**；${isBubOn ? '配贴合番外剧情的精炼中文对白气泡 \`speech bubble, chinese text, text. Text: ...\`' : '当前文字为关，画无字趣味分格动作，不写 Text:'}），\`</prompts>\` 后直接闭合 \`</image>\`。`;
+        return `【🗯️趣味分格小漫】采用一页 2~4 格连续番外小剧场分镜（主串写 \`manga page, comic, multi-panel comic, crisp panel borders\`，该张彩蛋 \`<uc>\` **绝不排斥 \`comic\`**；${inImgText ? '配贴合番外剧情的精炼中文对白气泡 \`speech bubble, chinese text, text. Text: ...\`' : '当前设为无字，画无字趣味分格动作，不写 Text:'}），\`</prompts>\` 后直接闭合 \`</image>\`。`;
       }
       if (carrierKey === '拍立得') {
-        const txt = (isBubOn && polStyle !== '纯净无字')
+        const txt = (inImgText && polStyle !== '纯净无字')
           ? `并在白底边按当前拍立得款式写手写短句（${polVars['拍立得轮换文字指令']}）`
           : '拍立得底边保持无字（不写 `Text:`）';
         return `【📸拍立得纪念相卡】三窄一宽白边拍立得装帧（主串写 \`polaroid photo, instant film, white border, uneven border, wide bottom margin, ${polVars['拍立得正向风味Tag']}\`，UC 追加 \`${polVars['拍立得负面追加Tag']}\`），${txt}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
       }
       if (carrierKey === '明信片') {
-        return `【✉️特典纪念明信片】四边等宽窄白卡边框（主串写 \`postcard, clean thin four-sided white card border, commemorative stamp emblem in corner\`），${isBubOn ? '在留白区写 4~10 字醒目手写中文寄语 `Text: 寄语短句`' : '保持无字纯净明信片'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+        return `【✉️特典纪念明信片】四边等宽窄白卡边框（主串写 \`postcard, clean thin four-sided white card border, commemorative stamp emblem in corner\`），${inImgText ? '在留白区写 4~10 字醒目手写中文寄语 `Text: 寄语短句`' : '保持无字纯净明信片'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
       }
       if (carrierKey === '电影黑边') {
-        return `【🎬电影银幕黑边】上下电影黑遮幅构图（主串写 \`letterboxed, cinematic widescreen framing, movie still\`，禁用圆气泡），${isBubOn ? '底部黑遮幅居中白字电影字幕 `Text: 台词短句`' : '无字幕纯净剧照'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+        return `【🎬电影银幕黑边】上下电影黑遮幅构图（主串写 \`letterboxed, cinematic widescreen framing, movie still\`，禁用圆气泡），${inImgText ? '底部黑遮幅居中白字电影字幕 `Text: 台词短句`' : '无字幕纯净剧照'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
       }
       if (carrierKey === 'ADV游戏框') {
-        return `【🎮ADV视觉小说对话框】日系 Galgame 事件 CG 截图装帧（主串写 \`visual novel cg, fake screenshot, user interface, translucent bottom dialogue box\`，禁圆气泡），${isBubOn ? '底部半透明框内显示说话人与一句番外台词 `Text: 台词`' : '极简无字UI'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+        return `【🎮ADV视觉小说对话框】日系 Galgame 事件 CG 截图装帧（主串写 \`visual novel cg, fake screenshot, user interface, translucent bottom dialogue box\`，禁圆气泡），${inImgText ? '底部半透明框内显示说话人与一句番外台词 `Text: 台词`' : '极简无字UI'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
       }
       if (carrierKey === '杂志封面') {
         return `【📰特刊杂志封面】单幅主编风味杂志封面（主串写 \`fake magazine cover, editorial cover layout, stylish typography\`，禁假条形码），${isBubOn ? '仅在 `<scene_composition>` 输出唯一 1 次撞色玩梗主打标题 `Text: 4~10字封面标题`' : '无字纯净封面大片'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
       }
       if (carrierKey === '番外推文') {
-        const snsTail = isBubOn
-          ? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；并在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 `<sns_replies>`（严格按 6 列发帖 + 8 列回复，严禁省略评论！）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁瞎编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|围观该番外彩蛋画面的角色吐槽或起哄评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或补充吐槽|♡ 19\n</sns_replies>'
-          : '当前全局文字为【关】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。';
+        const snsTail = emitCard
+          ? (inImgText
+            ? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；'
+            : '当前设为【📖画内无字·留互动卡】：画内严禁写 `chinese text / Text:` 且全员 `<uc>` 压 `text`，') +
+            '并在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 `<sns_replies>`（严格按 6 列发帖 + 8 列回复，严禁省略评论！）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁瞎编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|围观该番外彩蛋画面的角色吐槽或起哄评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或补充吐槽|♡ 19\n</sns_replies>'
+          : (!isBubOn
+            ? '当前全局文字为【关】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。'
+            : '当前推文设为【🔇全无字】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。');
         return `【📱平行番外动态推文帖+角色评论盖楼】社交动态帖卡片装帧（主串禁写 \`solo\` 改 \`solo focus, chibi inset, fake phone screenshot, social media post, like and retweet\`；西幻古风换 \`adventurer guild crystal bulletin post card interface\`）；【拆槽铁律】仅该张彩蛋的 \`<character_1>\` 钉在左上 \`{0.130,0.085}\` 专画发帖人 Q 版圆头像（\`chibi, circular profile picture icon, head only, face focus\`，UC 压 \`1.4::torso, upper body, full body, breasts, arms, hands::, text\`），\`<character_2+>\` 钉在 \`{0.500,0.575}\` 用正比角色 100% 忠实还原彩蛋画面（UC 加 \`1.4::chibi, chibi inset::, speech bubble, text, comment section\`）；${snsTail}`;
       }
       if (carrierKey === '双格手札') {
-        const folioTail = isBubOn
-          ? '仅在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 4 行双格反差 `<folio_note>`：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|BONUS.01|情境时点(无明确日历禁瞎编，写如 零点落幕后 或填 -)|6~16字番外手札标题|执笔署名\n@upper|番外现场速记|50~95字平行番外表面经过或嘴硬纪事(可用 **重点划线**)\n@lower|暗格夹页私语|50~95字平行番外真实心声或失控复盘(可用 ~~点击刮开涂黑真心话~~)\n@seal|简短PS(无填-)|2~4字方印(如 深夜特典)\n</folio_note>'
-          : '当前全局文字为【关】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
+        const folioTail = emitCard
+          ? (effState === 'card_only' ? '【📖画内无字·留互动卡：画内不写任何 `Text:`】' : '') +
+            '仅在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 4 行双格反差 `<folio_note>`：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|BONUS.01|情境时点(无明确日历禁瞎编，写如 零点落幕后 或填 -)|6~16字番外手札标题|执笔署名\n@upper|番外现场速记|50~95字平行番外表面经过或嘴硬纪事(可用 **重点划线**)\n@lower|暗格夹页私语|50~95字平行番外真实心声或失控复盘(可用 ~~点击刮开涂黑真心话~~)\n@seal|简短PS(无填-)|2~4字方印(如 深夜特典)\n</folio_note>'
+          : (!isBubOn
+            ? '当前全局文字为【关】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。'
+            : '当前手札设为【🔇全无字】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。');
         return `【📖平行番外三页双格反差手札】${pureArtBase}${folioTail}`;
       }
       if (carrierKey === '整页笔记') {
-        const letterTail = isBubOn
-          ? '仅在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 5 行整页连贯信笺版 `<folio_note>`（总正文严格控制在 **150~350 字**）：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|LETTER.EX|情境时点(无明确日历禁瞎编，写如 烛火微暗的深夜 或填 -)|6~18字番外信笺标题|执笔署名\n@p1|60~120字第一段（顺着彩蛋画面起笔定格私密契机与感官细节，可用 **重点划线**）\n@p2|60~120字第二段（连贯铺开平行番外里的心理拉扯或幕后隐情）\n@p3|50~110字第三段（深夜落笔余韵或藏不住的真心话，可用 ~~点击显影涂改句~~；意尽可填 @p3|-）\n@sign|页尾简短P.S.(无填-)|落款署名|2~4字方印(如 孤本特典)\n</folio_note>'
-          : '当前全局文字为【关】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。';
+        const letterTail = emitCard
+          ? (effState === 'card_only' ? '【📖画内无字·留互动卡：画内不写任何 `Text:`】' : '') +
+            '仅在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**额外输出 5 行整页连贯信笺版 `<folio_note>`（总正文严格控制在 **150~350 字**）：\n<folio_note>\n@cover|7选1底皮(note/wax/talisman/classified/sakura/lavender/velvet，高尺度优先velvet)|LETTER.EX|情境时点(无明确日历禁瞎编，写如 烛火微暗的深夜 或填 -)|6~18字番外信笺标题|执笔署名\n@p1|60~120字第一段（顺着彩蛋画面起笔定格私密契机与感官细节，可用 **重点划线**）\n@p2|60~120字第二段（连贯铺开平行番外里的心理拉扯或幕后隐情）\n@p3|50~110字第三段（深夜落笔余韵或藏不住的真心话，可用 ~~点击显影涂改句~~；意尽可填 @p3|-）\n@sign|页尾简短P.S.(无填-)|落款署名|2~4字方印(如 孤本特典)\n</folio_note>'
+          : (!isBubOn
+            ? '当前全局文字为【关】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。'
+            : '当前手札设为【🔇全无字】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。');
         return `【✒️平行番外 150~350 字整页连贯信笺笔记】${pureArtBase}${letterTail}`;
       }
-      return '【🖼️纯插画（无附加前端块）】单幅无框完整插画（`This is a single borderless full-page panel` 或常规单图写法；若抽到的绿灯内容本身明确要求 `2koma/4koma/comic` 多格则从其构图，`<uc>` 不排斥 `comic`），除非画面含角色对白或场景固有文字否则不在画内写彩蛋标题 `Text:`；在 `</prompts>` 后直接闭合 `</image>`，不输出任何前端附加标签。';
+      return `【🖼️纯插画（无附加前端块）】单幅无框完整插画（\`This is a single borderless full-page panel\` 或常规单图写法；若抽到的绿灯内容本身明确要求 \`2koma/4koma/comic\` 多格则从其构图，\`<uc>\` 不排斥 \`comic\`），${inImgText ? '除非画面含角色对白或场景固有文字否则不在画内写彩蛋标题 `Text:`' : '当前已设为无字，画内严禁写任何 `Text:`'}；在 \`</prompts>\` 后直接闭合 \`</image>\`，不输出任何前端附加标签。`;
     }
 
-    function buildEggFrontendVars(concreteEggMode, bubbleFlag = '开', eggCountNum = 1, polStyle = '轻小表情', v23Raw = null, rotIdx = 0) {
+    function buildEggFrontendVars(concreteEggMode, bubbleFlag = '开', eggCountNum = 1, polStyle = '轻小表情', v23Raw = null, rotIdx = 0, carrierTextMap = null) {
       const isBubOn = bubbleFlag !== '关';
+      const cTextMap = carrierTextMap ? sanitizeCarrierTextMap(carrierTextMap) : (v23Raw?.carrierTextMap ? sanitizeCarrierTextMap(v23Raw.carrierTextMap) : null);
       const M = clampInt(eggCountNum, 1, 5, 1);
       const slotCarriers = v23Raw
         ? resolveEggSlotCarriers(M, v23Raw, rotIdx)
@@ -480,7 +597,7 @@
             '彩蛋互动形态': '纯画作',
             '彩蛋形式与前端互动专规':
               '【当前彩蛋互动形态：🖼️ 纯插画（无附加前端块；若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】' +
-              describeSingleEggCarrierSpec('纯画作', isBubOn, polStyle),
+              describeSingleEggCarrierSpec('纯画作', isBubOn, polStyle, cTextMap),
           };
         }
         const meta = EGG_CARRIER_MAP.get(mode) || { icon: '🎁', label: mode };
@@ -488,7 +605,7 @@
           '彩蛋互动形态': mode,
           '彩蛋形式与前端互动专规':
             `【当前彩蛋锁定：${meta.icon} ${meta.label}（仅作用于最末位彩蛋 <image> 块，严禁反向改动前面正片槽位！若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】` +
-            describeSingleEggCarrierSpec(mode, isBubOn, polStyle) + (mode === '分格小漫' ? '' : '\n' + comicYield),
+            describeSingleEggCarrierSpec(mode, isBubOn, polStyle, cTextMap) + (mode === '分格小漫' ? '' : '\n' + comicYield),
         };
       }
 
@@ -500,7 +617,7 @@
         const ck = slotCarriers[i];
         if (ck === '番外推文') snsSlots.push(`🎲彩蛋${i + 1}`);
         if (ck === '双格手札' || ck === '整页笔记') folioSlots.push(`🎲彩蛋${i + 1}`);
-        lines.push(`  · 🎲彩蛋${i + 1}（末尾第 ${i + 1} 张彩蛋）➔ ${describeSingleEggCarrierSpec(ck, isBubOn, polStyle)}`);
+        lines.push(`  · 🎲彩蛋${i + 1}（末尾第 ${i + 1} 张彩蛋）➔ ${describeSingleEggCarrierSpec(ck, isBubOn, polStyle, cTextMap)}`);
       }
       const iso = [];
       iso.push(snsSlots.length ? `仅 ${snsSlots.join('、')} 拆左上Q版头像槽并输出 <sns_replies>` : '本轮无推文彩蛋，全部彩蛋禁出 <sns_replies>');
@@ -513,8 +630,11 @@
       };
     }
 
-    function buildSingleProtocolVars(mix, bubbleFlag = '开', activeMode = '单格_轮换', folioLayoutKey = '双格手札', gen = 15) {
-      const isBubOn = bubbleFlag !== '关';
+    function buildSingleProtocolVars(mix, bubbleFlag = '开', activeMode = '单格_轮换', folioLayoutKey = '双格手札', gen = 15, carrierTextMap = null) {
+      const cMap = gen >= 27 ? sanitizeCarrierTextMap(carrierTextMap) : null;
+      const tweetEff = resolveCarrierTextState('tweet', bubbleFlag, cMap);
+      const folioEff = resolveCarrierTextState('folio', bubbleFlag, cMap);
+      const mFolioEff = resolveCarrierTextState('m_folio', bubbleFlag, cMap);
       const isV17 = gen >= 17;
       const tpl = isV17 ? buildFolioLayoutTemplates(folioLayoutKey) : null;
       if (activeMode === '单格_推文') {
@@ -534,26 +654,32 @@
       }
       const eggExempt = '（最末位彩蛋 <image> 除外，彩蛋严格按 #42 彩蛋互动专规输出对应前端块）';
       let sProto = `<!-- 本轮正片无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt} -->`;
-      if (isBubOn && Array.isArray(mix?.sCarriers)) {
-        if (mix.sCarriers.includes('tweet')) {
-          sProto = `[单格轮换·推文混排前端与拆槽隔离必检：1. 仅当本张 <image> 抽中【⑦动态推文社交帖卡片】时，主串禁写 solo（单人改写 1girl, solo focus, chibi inset）并在末尾零引号写唯一 Text: 6~16字推文配文，char_1 钉在左上专画独立Q版圆头像(禁塞全身调用串，UC斩躯干)、char_2+ 画主照片正比角色(UC加 1.4::chibi, chibi inset::)，且必须在 </prompts> 后、</image> 前闭合输出 <sns_replies>（每条 @ 独占单行禁换行、禁加序号）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|角色围观吐槽或嘴硬互动单行评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或起哄单行评论|♡ 19\n</sns_replies>\n2. 同轮其余【无框原画】及①~⑥非推文载体图严禁拆左上Q版头像槽（char_1 直接放正比主角色，单人原画照常写 solo），并在 </prompts> 后直接闭合 </image> 严禁输出 <sns_replies>${eggExempt}]`;
-        } else if (mix.sCarriers.includes('folio')) {
+      if (Array.isArray(mix?.sCarriers)) {
+        if (mix.sCarriers.includes('tweet') && tweetEff !== 'off') {
+          const tweetTextClause = tweetEff === 'card_only'
+            ? '并在画内 100% 禁写 `chinese text / Text:` 且全员 `<uc>` 压 `text`（仅留画外评论卡），'
+            : '并在末尾零引号写唯一 Text: 6~16字推文配文，';
+          sProto = `[单格轮换·推文混排前端与拆槽隔离必检：1. 仅当本张 <image> 抽中【⑦动态推文社交帖卡片】时，主串禁写 solo（单人改写 1girl, solo focus, chibi inset）${tweetTextClause}char_1 钉在左上专画独立Q版圆头像(禁塞全身调用串，UC斩躯干)、char_2+ 画主照片正比角色(UC加 1.4::chibi, chibi inset::)，且必须在 </prompts> 后、</image> 前闭合输出 <sns_replies>（每条 @ 独占单行禁换行、禁加序号）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|角色围观吐槽或嘴硬互动单行评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或起哄单行评论|♡ 19\n</sns_replies>\n2. 同轮其余【无框原画】及①~⑥非推文载体图严禁拆左上Q版头像槽（char_1 直接放正比主角色，单人原画照常写 solo），并在 </prompts> 后直接闭合 </image> 严禁输出 <sns_replies>${eggExempt}]`;
+        } else if (mix.sCarriers.includes('folio') && folioEff !== 'off') {
+          const cardOnlyTag = folioEff === 'card_only' ? ' · 📖画内无字仅留翻页卡' : '';
           sProto = isV17
-            ? `【轮换前端附加协议（单协议隔离 · 当前版式：${tpl.layout}）】：仅当本轮文字开启且本张图选用【⑧秘藏手札/信笺贴画页】时，在 </prompts> 后、</image> 前追加以下 <folio_note>：\n${tpl.xmlBlock}\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！`
+            ? `【轮换前端附加协议（单协议隔离 · 当前版式：${tpl.layout}${cardOnlyTag}）】：仅当本张图选用【⑧秘藏手札/信笺贴画页】时，在 </prompts> 后、</image> 前追加以下 <folio_note>：\n${tpl.xmlBlock}\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！`
             : `【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！`;
         }
       }
-      const mProto = (isBubOn && Array.isArray(mix?.mCarriers) && mix.mCarriers.includes('m_folio'))
+      const mProto = (mFolioEff !== 'off' && Array.isArray(mix?.mCarriers) && mix.mCarriers.includes('m_folio'))
         ? (isV17
-          ? `【多格轮换前端附加协议（当前版式：${tpl.layout}）】：仅当本页选用【④整页多格秘藏手札/笔记拼贴页】时，在 </prompts> 后、</image> 前追加 <folio_note>（${tpl.mShortHint}）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！`
+          ? `【多格轮换前端附加协议（当前版式：${tpl.layout}${mFolioEff === 'card_only' ? ' · 📖画内无字仅留翻页卡' : ''}）】：仅当本页选用【④整页多格秘藏手札/笔记拼贴页】时，在 </prompts> 后、</image> 前追加 <folio_note>（${tpl.mShortHint}）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！`
           : `【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！`)
         : `<!-- 本轮正片无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt} -->`;
-      const mFolioTextRule = isBubOn
+      const mFolioTextRule = mFolioEff === 'on'
         ? (isV17
           ? '当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整叙事留给第 3 页手札/信笺笔记'
           : '当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整心路历程留给第 3 页双页小作文')
-        : '⛔当前全局文字已【关闭】：省去第 4 行 `chinese text, text.` 与全部 `Text:`，全员 `<uc>` 必加 `text, chinese text, english text`，输出纯净无字手账贴画拼贴';
-      const mFolioProto = isBubOn
+        : mFolioEff === 'card_only'
+          ? '📖当前多格手札已设为【画内无字·留互动卡】：省去第 4 行 `chinese text, text.` 与全部 `Text:`，全员 `<uc>` 必加 `text, chinese text, english text`，画内输出纯净无字手账贴画拼贴；但 `</prompts>` 后仍照常输出完整 `<folio_note>` 翻页笔记'
+          : '⛔当前多格手札文字已【关闭】：省去第 4 行 `chinese text, text.` 与全部 `Text:`，全员 `<uc>` 必加 `text, chinese text, english text`，输出纯净无字手账贴画拼贴';
+      const mFolioProto = mFolioEff !== 'off'
         ? (isV17
           ? tpl.xmlBlock
           : '<folio_note>\n@cover|题材底皮(note/wax/talisman/classified)|编号(如 NO.01)|情境时点(⚠️原文无明确日历时严禁瞎编X月X日，改写纯情境时点如 阵雨初歇的午后 或填 -)|本页手札封面标题(6~16字)|执笔人署名\n@upper|上半页小标题(如 现场观察速记)|50~95字对应上半页画面的表面经过或嘴硬纪事(可用 **重点词** 荧光划线)\n@lower|下半页小标题(如 夹页事后私语)|50~95字对应下半页反转的事后复盘或内心独白(可用 ~~涂黑真心话~~ 做点击褪墨字迹)\n@seal|页尾简短PS(或填 -)|2~6字方印词(如 私藏禁阅 / 火漆秘封 / 敕封 / SECRET)\n</folio_note>')
@@ -685,9 +811,25 @@
       return meta;
     }
 
-    function effectiveBubble(st, targetMode = st?.mode) {
+    function effectiveBubble(st, targetMode = st?.mode, carrierTextMap = null) {
       const style = st?.polaroidStyle ?? st?.polStyle;
-      return (targetMode === '单格_拍立得' && style === '纯净无字') ? '关' : st.bubble;
+      if (targetMode === '单格_拍立得' && style === '纯净无字') return '关';
+      const cMap = carrierTextMap ?? st?.carrierTextMap ?? null;
+      if (st?.gen >= 27 && cMap && Object.keys(cMap).length) {
+        if (targetMode === '单格_杂志') return st.bubble;
+        if (MODE_TO_CARRIER_KEY[targetMode]) {
+          const eff = resolveCarrierTextState(MODE_TO_CARRIER_KEY[targetMode], st.bubble, cMap, style);
+          return eff === 'off' ? '关' : '开';
+        }
+        if (targetMode === '单格_轮换' && st.mix) {
+          const enabled = [...(st.mix.sBase ? ['s_base'] : []), ...(st.mix.sCarriers || [])];
+          if (enabled.length) {
+            const anyOn = enabled.some(k => resolveCarrierTextState(k, st.bubble, cMap, style) !== 'off');
+            return anyOn ? '开' : '关';
+          }
+        }
+      }
+      return st.bubble;
     }
 
     function evalGateMeta(meta, currentEnabled, st) {
@@ -745,7 +887,7 @@
     const mixKeys = scope => ['轮换配比说明', '允许载体白名单', '禁用载体黑名单'].map(suffix => engines[scope] + suffix);
     const MIX_FIELDS = [...mixKeys('s'), ...mixKeys('m')];
     const ALL_FIELDS = [
-      ...REQUIRED_DUAL_VARS, '高潮页数量', '彩蛋数量',
+      ...REQUIRED_DUAL_VARS, CARRIER_TEXT_FIELD, '高潮页数量', '彩蛋数量',
       ...EGG_MODE_FIELDS, ...MIX_FIELDS, ...POLAROID_FIELDS,
       ...FOLIO_LAYOUT_FIELDS, ...PROTOCOL_FIELDS, ...WARDROBE_FIELDS,
     ];
@@ -949,7 +1091,11 @@
         polaroidStyle = value('拍立得风味档位');
         if (!POLAROID_TIER_KEYS.includes(polaroidStyle)) return { error: invalid };
         const expectedPol = buildPolaroidFlavorVars(polaroidStyle);
-        polaroidCustom = POLAROID_FIELDS.some(k => value(k) !== expectedPol[k]);
+        polaroidCustom = POLAROID_FIELDS.some(k => {
+          const val = value(k);
+          if (k === '拍立得轮换文字指令' && val === POLAROID_CARRIER_OFF_TEXT) return false;
+          return val !== expectedPol[k];
+        });
       }
 
       let folioLayout = null;
@@ -964,9 +1110,14 @@
         if (!CONCRETE_EGG_MODES.includes(eggMode)) return { error: invalid };
       }
 
+      const carrierTextMap = (cap.perCarrierText && slots.has(CARRIER_TEXT_FIELD))
+        ? parseCarrierTextRuleText(value(CARRIER_TEXT_FIELD))
+        : {};
+
       const state = {
         gen, engine, mode, bubble, egg, count, climax, eggCount, activeEntries, totalEntries: entries.length,
         polaroidStyle, polaroidCustom, folioLayout, eggMode,
+        ...(cap.perCarrierText ? { carrierTextMap } : {}),
         ...(cap.wardrobe ? { wardrobeMode, wardrobeGender } : {}),
         ...(cap.mix ? readMix(slots, count, pref, gen) : { mix: null, custom: [] }),
       };
@@ -1047,7 +1198,7 @@
       return MODE_MAP.has(key) && (key !== '单格_杂志' || cap.magazine) &&
         (key !== '单格_推文' || cap.tweet) && (!key.endsWith('_手札') || cap.folio);
     }
-    function normalizePayload(p, gen = 24) {
+    function normalizePayload(p, gen = 27) {
       const bad = () => { throw new Error('方案选项或组合无效。'); };
       if (!p || typeof p !== 'object' || Array.isArray(p)) bad();
       const out = {};
@@ -1070,6 +1221,15 @@
           out.mix = mix;
           continue;
         }
+        if (k === 'carrierTextMap') {
+          if (gen < 27 || !v || typeof v !== 'object' || Array.isArray(v)) bad();
+          for (const [ck, cv] of Object.entries(v)) {
+            if (!CARRIER_TEXT_KEYS.includes(ck)) bad();
+            if (cv !== 'on' && cv !== 'off' && !(cv === 'card_only' && CARD_TEXT_CARRIERS.has(ck))) bad();
+          }
+          out.carrierTextMap = sanitizeCarrierTextMap(v);
+          continue;
+        }
         if (k === 'mode') {
           if (!supportsMode(v, gen) || (p.engine !== undefined && p.engine !== MODE_MAP.get(v).engine)) bad();
         } else if (k === 'eggAutoRotate') {
@@ -1082,7 +1242,7 @@
       return out;
     }
 
-    function planBatch(target, payload, { reset, replaceStyle = false, v23 = null, forceWardrobe = false, forceEgg = false, rotIdx = 0 } = {}) {
+    function planBatch(target, payload, { reset, replaceStyle = false, v23 = null, forceWardrobe = false, forceEgg = false, forceCarrierText = false, rotIdx = 0 } = {}) {
       const { state: st, center, slots, gates, content } = target;
       const p = normalizePayload(payload, st.gen);
       const n = { ...st, ...p };
@@ -1091,6 +1251,10 @@
       const patch = {};
       const changed = k => n[k] !== st[k];
       for (const k of Object.keys(p)) {
+        if (k === 'carrierTextMap') {
+          if (st.gen < 27 || !slots.has(CARRIER_TEXT_FIELD)) throw new Error('当前预设不支持单载体独立控字');
+          continue;
+        }
         const field = k === 'eggAutoRotate' ? fields.eggMode : fields[k];
         if (k === 'mix' ? !st.mix : !slots.has(field)) throw new Error('当前预设不支持' + (field || '轮换'));
       }
@@ -1115,9 +1279,26 @@
           }
         }
       }
+      const effCarrierTextMap = st.gen >= 27
+        ? sanitizeCarrierTextMap(Object.hasOwn(p, 'carrierTextMap') ? p.carrierTextMap : (v23?.carrierTextMap ?? st.carrierTextMap ?? {}))
+        : null;
+      if (st.gen >= 27) n.carrierTextMap = effCarrierTextMap;
+      const carrierTextChanged = st.gen >= 27 && (forceCarrierText || Object.hasOwn(p, 'carrierTextMap') ||
+        JSON.stringify(effCarrierTextMap || {}) !== JSON.stringify(st.carrierTextMap || {}));
+      if (st.gen >= 27 && slots.has(CARRIER_TEXT_FIELD) && (carrierTextChanged || mixChanged || changed('mode') || changed('bubble') || changed('polaroidStyle'))) {
+        patch[CARRIER_TEXT_FIELD] = buildCarrierTextRuleText(n, effCarrierTextMap);
+      }
       if (changed('polaroidStyle') || replaceStyle) {
         if (st.polaroidCustom && !replaceStyle) throw new Error('请先确认覆盖自定义拍立得款式。');
         assign(buildPolaroidFlavorVars(n.polaroidStyle));
+      }
+      if (st.gen >= 27 && slots.has('拍立得轮换文字指令') && !st.polaroidCustom && (carrierTextChanged || changed('polaroidStyle') || changed('bubble'))) {
+        const polEff = resolveCarrierTextState('polaroid', n.bubble, effCarrierTextMap, n.polaroidStyle);
+        if (polEff === 'off' && n.polaroidStyle !== '纯净无字') {
+          patch['拍立得轮换文字指令'] = POLAROID_CARRIER_OFF_TEXT;
+        } else {
+          patch['拍立得轮换文字指令'] = buildPolaroidFlavorVars(n.polaroidStyle)['拍立得轮换文字指令'];
+        }
       }
       const isPeekMode = ['内衣走光', '色气暴改', '直球走光'].includes(n.wardrobeMode);
       if (n.wardrobeMode && (changed('wardrobeMode') || changed('wardrobeGender') || forceWardrobe || (isPeekMode && changed('count')))) {
@@ -1125,12 +1306,12 @@
       }
       const useV23Egg = forceEgg || (v23 && v23.eggAssignMode && v23.eggAssignMode !== 'unified');
       const polAffectsEgg = changed('polaroidStyle') && (n.eggMode === '拍立得' || useV23Egg);
-      if (st.eggMode && (changed('bubble') || changed('eggMode') || forceEgg || polAffectsEgg || (useV23Egg && changed('eggCount')))) {
-        assign(buildEggFrontendVars(n.eggMode, n.bubble, n.eggCount || 1, n.polaroidStyle || '轻小表情', useV23Egg ? v23 : null, rotIdx));
+      if (st.eggMode && (changed('bubble') || changed('eggMode') || forceEgg || carrierTextChanged || polAffectsEgg || (useV23Egg && changed('eggCount')))) {
+        assign(buildEggFrontendVars(n.eggMode, n.bubble, n.eggCount || 1, n.polaroidStyle || '轻小表情', useV23Egg ? v23 : null, rotIdx, effCarrierTextMap));
         if (patch['彩蛋互动形态']) n.eggMode = patch['彩蛋互动形态'];
       }
-      if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout')))
-        assign(buildSingleProtocolVars(n.mix, n.bubble, n.mode, n.folioLayout || '双格手札', n.gen));
+      if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout') || carrierTextChanged))
+        assign(buildSingleProtocolVars(n.mix, n.bubble, n.mode, n.folioLayout || '双格手札', n.gen, effCarrierTextMap));
       const updated = replaceValues(content, slots, patch);
       const changes = syncContainerGatesFromEntry0(gates, n);
       if (updated !== content) changes.unshift({ item: center, key: 'content', value: updated });
@@ -1143,29 +1324,32 @@
       return { changes, mix: mixChanged ? n.mix : null, state: n };
     }
 
-    function plan(target, { kind, value, scope, v23, forceWardrobe, forceEgg, rotIdx }) {
+    function plan(target, { kind, value, scope, v23, forceWardrobe, forceEgg, forceCarrierText, rotIdx }) {
       const s = target.state;
-      if (kind === 'repair') return planBatch(target, {});
+      if (kind === 'repair') return planBatch(target, {}, { v23, rotIdx });
       if (kind === 'mode' && value === '单格_杂志' && s.gen < 5) throw new Error('当前预设不含杂志条目。');
       if (kind === 'mix' && s.mix && Object.hasOwn(engines,scope)) {
         const mix = { ...s.mix };
         changeMix(mix, scope, value, s.gen);
         return planBatch(target, { mix: Object.fromEntries(Object.entries(mix).filter(([k]) => k[0] === scope)) },
-          { reset: value === 'reset' ? scope : null });
+          { reset: value === 'reset' ? scope : null, v23, rotIdx });
       }
       if (kind === 'egg' || kind === 'bubble') value = s[kind] === '开' ? '关' : '开';
       if (kind === 'polaroid') return planBatch(target, { polaroidStyle: value }, { replaceStyle: s.polaroidCustom, v23, rotIdx });
-      if (kind === 'v23') return planBatch(target, {}, { v23, forceWardrobe, forceEgg, rotIdx });
+      if (kind === 'v23') return planBatch(target, {}, { v23, forceWardrobe, forceEgg, forceCarrierText, rotIdx });
       if (!Object.hasOwn(fields,kind) || kind === 'engine') throw new Error(invalid);
       if (['count','climax','eggCount'].includes(kind)) {
         if (!Number.isInteger(value)) throw new Error('请输入整数。');
         value = Math.max(kind === 'climax' ? 0 : 1, Math.min(kind === 'count' ? 30 : kind === 'climax' ? 15 : 5, value));
       }
-      return planBatch(target, { [kind]: value }, { v23, forceWardrobe, forceEgg, rotIdx });
+      return planBatch(target, { [kind]: value }, { v23, forceWardrobe, forceEgg, forceCarrierText, rotIdx });
     }
 
     return { MODES, POLAROID_TIERS, FOLIO_LAYOUT_TIERS, EGG_INTERACT_TIERS, EGG_ROTATION_POOL,
       PEEK_QUOTA_PRESETS, LINGERIE_FLAVORS, EGG_CARRIER_CATALOG, EGG_ASSIGN_MODES, CONCRETE_EGG_MODES,
+      CARRIER_TEXT_FIELD, CARRIER_TEXT_DEFAULT, CARRIER_TEXT_LABELS, CARRIER_TEXT_KEYS, CARD_TEXT_CARRIERS,
+      MODE_TO_CARRIER_KEY, EGG_CARRIER_TO_TEXT_KEY, sanitizeCarrierTextMap, resolveCarrierTextState,
+      parseCarrierTextRuleText, buildCarrierTextRuleText,
       sanitizeLingerieCustom, defaultV23Pref, normalizeV23Pref, resolvePeekQuotaCount,
       pickShuffledCarriers, resolveEggSlotCarriers, describeSingleEggCarrierSpec,
       WARDROBE_FIELDS, WARDROBE_MODE_TIERS, WARDROBE_GENDER_TIERS, buildWardrobeGlobalVars,

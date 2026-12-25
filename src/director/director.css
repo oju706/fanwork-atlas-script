@@ -122,8 +122,8 @@
 #__MODAL_ID__ .fg-dir-mix {display:grid;gap:9px;padding:12px;background:var(--fg-card-soft);border-radius:12px;font-size:var(--fg-small)}
 #__MODAL_ID__ .fg-dir-tools, #__MODAL_ID__ .fg-dir-pool {display:flex;gap:6px;flex-wrap:wrap}
 #__MODAL_ID__ .fg-dir-tools button {padding:4px 7px;min-height:32px}
-#__MODAL_ID__ .fg-dir-pool [aria-pressed]::before {content:"+"}
-#__MODAL_ID__ .fg-dir-pool [aria-pressed="true"]::before {content:"✓"}
+#__MODAL_ID__ .fg-dir-pool [data-dir-action="mix"][aria-pressed]::before {content:"+"}
+#__MODAL_ID__ .fg-dir-pool [data-dir-action="mix"][aria-pressed="true"]::before {content:"✓"}
 #__MODAL_ID__ .fg-dir-tiers, #__MODAL_ID__ .fg-dir-pol-tiers, #__MODAL_ID__ .fg-dir-counts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:5px}
 #__MODAL_ID__ .fg-dir-egg-tiers {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:5px}
 #__MODAL_ID__ .fg-dir-counts {grid-template-columns:repeat(6,minmax(0,1fr));margin:0}
@@ -508,4 +508,31 @@
   #__MODAL_ID__ .fg-wd-hanger-row2 button {min-height:32px!important;padding:4px 6px;font-size:11.5px}
   #__MODAL_ID__ .fg-wd-face-row .fg-wd-actions {width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
   #__MODAL_ID__ .fg-wd-face-row .fg-wd-actions button {min-height:34px!important;font-size:12px}
+}
+/* v6.12.0 双核27单载体独立控字一体分体胶囊 + 衣柜抽屉式配色版型 + 旧档升级横幅 */
+#__MODAL_ID__ .fg-dir-pool-item {display:inline-flex;align-items:stretch;gap:0;max-width:100%}
+#__MODAL_ID__ .fg-dir-pool-item>button[data-dir-action="mix"] {flex:1 1 auto}
+#__MODAL_ID__ .fg-dir-pool-item:has(> .fg-dir-ctext-pill:not([hidden]))>button[data-dir-action="mix"] {border-top-right-radius:0;border-bottom-right-radius:0;padding-right:8px}
+#__MODAL_ID__ .fg-director button.fg-dir-ctext-pill {flex:none;margin-left:-1px;min-width:28px!important;min-height:30px!important;padding:2px 8px 2px 6px;border-radius:0 99px 99px 0;font-size:12px;border:1px solid var(--fg-border);background:var(--fg-card-soft)}
+#__MODAL_ID__ .fg-director button.fg-dir-ctext-pill[data-ctext-state="on"] {border-color:var(--fg-green-bd);background:var(--fg-green-bg);color:var(--fg-green-tx)}
+#__MODAL_ID__ .fg-director button.fg-dir-ctext-pill[data-ctext-state="card_only"] {border-color:var(--fg-pin-bd);background:var(--fg-pin-bg);color:var(--fg-pin-tx)}
+#__MODAL_ID__ .fg-director button.fg-dir-ctext-pill[data-ctext-state="off"] {border-color:var(--fg-warn-bd,var(--fg-pin-bd));background:var(--fg-warn-bg);color:var(--fg-warn-tx)}
+#__MODAL_ID__ .fg-wd-legacy-banner {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border-radius:12px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd);color:var(--fg-pin-tx);font-size:12.5px;line-height:1.45}
+#__MODAL_ID__ .fg-wd-palette-strip {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;border-radius:9px;background:var(--fg-card);border:1px solid var(--fg-border);font-size:12px}
+#__MODAL_ID__ .fg-wd-pal-summary {min-width:0;color:var(--fg-text);line-height:1.35}
+#__MODAL_ID__ .fg-wd-pal-summary b {color:var(--fg-pin-tx);font-weight:600}
+#__MODAL_ID__ .fg-wd-palette-strip button {min-height:26px!important;padding:2px 8px!important;font-size:11.5px!important}
+#__MODAL_ID__ .fg-wd-palette-drawer {display:flex;flex-direction:column;gap:7px;padding:8px 9px;border-radius:10px;background:var(--fg-card);border:1px solid var(--fg-pin-bd);font-size:12px}
+#__MODAL_ID__ .fg-wd-pal-row {display:flex;align-items:flex-start;gap:6px}
+#__MODAL_ID__ .fg-wd-pal-lbl {flex:none;width:30px;padding-top:4px;font-weight:600;color:var(--fg-muted);font-size:11.5px}
+#__MODAL_ID__ .fg-wd-pal-chips, #__MODAL_ID__ .fg-wd-color-dots {display:flex;flex-wrap:wrap;gap:4px;flex:1;min-width:0}
+#__MODAL_ID__ .fg-wd-pal-chips button {min-height:26px!important;padding:2px 8px!important;font-size:11.5px!important;border-radius:8px}
+#__MODAL_ID__ .fg-wd-color-dots button {min-height:26px!important;padding:2px 7px!important;font-size:11.5px!important;border-radius:99px;display:inline-flex;align-items:center;gap:4px}
+#__MODAL_ID__ .fg-wd-color-dot i {display:inline-block;width:11px;height:11px;border-radius:99px;border:1px solid color-mix(in srgb,var(--fg-text) 28%,transparent);flex:none}
+#__MODAL_ID__ .fg-wd-pal-custom {display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding-top:4px;border-top:1px dashed var(--fg-border)}
+#__MODAL_ID__ .fg-wd-pal-custom input {flex:1 1 130px;min-height:30px;padding:3px 8px;border:1px solid var(--fg-border);border-radius:8px;background:var(--fg-input,var(--fg-card));color:var(--fg-text);font:inherit;font-size:12px}
+#__MODAL_ID__ .fg-wd-pal-custom button {min-height:28px!important;padding:3px 8px!important;font-size:11.5px!important}
+@media(max-width:520px) {
+  #__MODAL_ID__ .fg-wd-pal-row {flex-direction:column;gap:4px}
+  #__MODAL_ID__ .fg-wd-pal-lbl {width:auto;padding-top:0}
 }

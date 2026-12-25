@@ -42,6 +42,18 @@
 
     function parseThreePartOutfit(raw, meta = {}) {
       if (!raw) return null;
+      const pickTag = (src, fallback) => {
+        const subType = WardrobeThemes.normalizeSubType(src?.subType ?? fallback?.subType);
+        const primaryColor = String(src?.primaryColor ?? fallback?.primaryColor ?? '').trim().slice(0, 8);
+        const secondaryColor = String(src?.secondaryColor ?? fallback?.secondaryColor ?? '').trim().slice(0, 8);
+        const paletteVer = Number(src?.paletteVer ?? fallback?.paletteVer) || 0;
+        return {
+          ...(subType ? { subType } : {}),
+          ...(primaryColor ? { primaryColor } : {}),
+          ...(secondaryColor ? { secondaryColor } : {}),
+          ...(paletteVer ? { paletteVer } : {}),
+        };
+      };
       if (typeof raw === 'object' && !Array.isArray(raw)) {
         const cl = v => String(v || '').replace(/[\r\n]+/g, ' ').trim();
         const upper = cl(raw.upper), lower = cl(raw.lower), details = cl(raw.details);
@@ -49,6 +61,7 @@
         return {
           upper, lower, details,
           ...(raw.dnaHash || meta.dnaHash ? { dnaHash: String(raw.dnaHash || meta.dnaHash) } : {}),
+          ...pickTag(raw, meta),
           dirty: Boolean(raw.dirty ?? meta.dirty),
           usedAt: Number(raw.usedAt || meta.usedAt || Date.now()),
         };
@@ -61,6 +74,7 @@
         lower: (segs[1] || '').trim(),
         details: segs.length > 2 ? segs.slice(2).join(', ').trim() : '',
         ...(meta.dnaHash ? { dnaHash: String(meta.dnaHash) } : {}),
+        ...pickTag(null, meta),
         dirty: Boolean(meta.dirty),
         usedAt: Number(meta.usedAt || Date.now()),
       };
@@ -134,6 +148,15 @@
       role._v6119HairMigrated = true;
       role.keepOcHairColor = role.keepOcHairColor === true;
       role.storyDnaHash = String(role.storyDnaHash || role.eroticBaseHash || computeLocalBaseHash(role.hangers.base) || '');
+      role.diyPrimaryColor = WardrobeThemes.sanitizeColorVal(role.diyPrimaryColor);
+      role.diySecondaryColor = WardrobeThemes.sanitizeColorVal(role.diySecondaryColor);
+      const rawSubs = role.diySubTypes && typeof role.diySubTypes === 'object' ? role.diySubTypes : {};
+      const cleanSubs = {};
+      for (const [sk, sv] of Object.entries(rawSubs)) {
+        const nk = WardrobeThemes.normalizeHangerKey(sk), nc = WardrobeThemes.normalizeSubType(sv);
+        if (nk && nc) cleanSubs[nk] = nc;
+      }
+      role.diySubTypes = cleanSubs;
       role.lastPropPrompt = typeof role.lastPropPrompt === 'string' ? role.lastPropPrompt : '';
       role.lastPropFloorId = Number.isInteger(role.lastPropFloorId) ? role.lastPropFloorId : -1;
       role._v692Migrated = true;

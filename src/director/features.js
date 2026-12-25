@@ -144,7 +144,7 @@
     }
     function label(key) {
       return [...catalog, ...commands].find(x => x.id === key)?.label ||
-        ({ mode: '画面', engine: '引擎', eggCount: '彩蛋数量', eggAutoRotate: '自动轮抽', wardrobeGender: '适用角色', v23: '穿衣/彩蛋细调' })[key] || key;
+        ({ mode: '画面', engine: '引擎', eggCount: '彩蛋数量', eggAutoRotate: '自动轮抽', wardrobeGender: '适用角色', carrierTextMap: '单载体独立控字', v23: '穿衣/彩蛋细调' })[key] || key;
     }
     function actionLabel(a, v) {
       if (a.kind.startsWith('ctrl-')) return v.controls?.find(c => c.id === a.id)?.label || '预设选项';

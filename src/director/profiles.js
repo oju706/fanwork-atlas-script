@@ -2,7 +2,7 @@
     const D = DirectorDualCore, C = DirectorControls, B = DirectorBridge, F = DirectorFeatures;
     const prefix = '同人图鉴生图方案v1::', limit = 32768;
     const storageWarning = '本机设置未保存，当前只在本次打开期间有效，请复制分享码备份。';
-    const defaults = { schemaVersion:1, adapter:'dual-core', sourceGen:24 };
+    const defaults = { schemaVersion:1, adapter:'dual-core', sourceGen:27 };
     const builtin = (id,name,payload) => ({ ...defaults,id:'builtin_'+id,name,
       payload:{ engine:payload.mode.slice(0,2), egg:'关', wardrobeMode:'原装', bubble:'开', ...payload } });
     const builtins = [
@@ -54,7 +54,7 @@
       const { adapter,sourceGen } = input;
       let payload = clone(input.payload);
       if (adapter === 'dual-core') {
-        if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 24 || !payload.mode) fail();
+        if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 30 || !payload.mode) fail();
         for (const [old,k] of Object.entries({climaxCount:'climax', polaroidTier:'polaroidStyle', mixPref:'mix'})) {
           if (!Object.hasOwn(payload,old)) continue;
           if (Object.hasOwn(payload,k)) fail();
@@ -64,7 +64,7 @@
         payload = D.normalizePayload(payload,sourceGen);
         payload.engine = F.mode(payload.mode).engine;
         for (const [k,min] of Object.entries({ mix:8, polaroidStyle:14, folioLayout:17, eggMode:17, eggAutoRotate:17,
-          wardrobeMode:19, wardrobeGender:19 })) if (sourceGen < min && k in payload) fail();
+          wardrobeMode:19, wardrobeGender:19, carrierTextMap:27 })) if (sourceGen < min && k in payload) fail();
         if (payload.eggAutoRotate && payload.eggMode && !D.CONCRETE_EGG_MODES.includes(payload.eggMode)) fail();
       } else {
         const a = payload.controls;
@@ -114,6 +114,10 @@
       if (v.polaroidCustom) delete p.polaroidStyle;
       if (v.mix && v.custom.length < 2) p.mix = Object.fromEntries(Object.entries(v.mix).filter(([k]) => !v.custom.includes(k[0])));
       if (v.eggMode) p.eggAutoRotate = !!cfg.directorEggAutoRotate && D.EGG_ROTATION_POOL.includes(v.eggMode);
+      if (v.gen >= 27) {
+        const cm = D.sanitizeCarrierTextMap(v.carrierTextMap || cfg.directorV23?.carrierTextMap);
+        if (Object.keys(cm).length) p.carrierTextMap = cm;
+      }
       return p;
     }
     function snapshot(name,view) {
@@ -171,7 +175,7 @@
       const p = typeof profile === 'string' ? get(profile) : profile;
       if (!p) fail();
       const {schemaVersion,name,adapter,sourceGen} = p;
-      const keys = adapter === 'dual-core' ? [...Object.keys(D.fields),'mix','eggAutoRotate'] : ['controls'];
+      const keys = adapter === 'dual-core' ? [...Object.keys(D.fields),'mix','eggAutoRotate','carrierTextMap'] : ['controls'];
       const payload = Object.fromEntries(keys.filter(k=>Object.hasOwn(p.payload,k)).map(k=>[k,p.payload[k]]));
       const safe = validate({schemaVersion,name,adapter,sourceGen,payload});
       const bytes = new TextEncoder().encode(JSON.stringify(safe));
@@ -212,6 +216,7 @@
       return fields(a,b).filter(k => {
         if (k === 'eggMode' && a.eggAutoRotate && b.eggAutoRotate) return false;
         if (k === 'mix') return fields(a.mix || {},b.mix).some(x => JSON.stringify(a.mix?.[x]) !== JSON.stringify(b.mix?.[x]));
+        if (k === 'carrierTextMap') return JSON.stringify(a.carrierTextMap || {}) !== JSON.stringify(b.carrierTextMap || {});
         return a[k] !== b[k];
       }).map(F.label).concat(local);
     }
@@ -234,6 +239,10 @@
         if (adapter === 'dual-core') {
           if (!D.supportsMode(payload.mode,v.gen)) fail('当前版本没有主画面模式');
           for (const k of Object.keys(payload)) {
+            if (k === 'carrierTextMap') {
+              if (v.gen < 27) { skipped.push(F.label(k) + '不支持'); delete payload[k]; }
+              continue;
+            }
             if (v[k === 'eggAutoRotate' ? 'eggMode' : k] == null || (k === 'polaroidStyle' && v.polaroidCustom) ||
                 (k === 'wardrobeMode' && payload[k] === '内衣走光' && v.gen < 22)) {
               skipped.push(F.label(k)+(v.polaroidCustom && k === 'polaroidStyle'?'为作者自定义':'不支持'));

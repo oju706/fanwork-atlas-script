@@ -163,7 +163,10 @@
         }
       }
       const rotIdx = local.directorEggRotIdx ?? cfg.directorEggRotIdx ?? 0;
-      return { ...adapter.planBatch(target, p, { ...options, v23, rotIdx }), local };
+      if (Object.hasOwn(p, 'carrierTextMap') && v23) {
+        local.directorV23 = DirectorDualCore.normalizeV23Pref({ ...v23, carrierTextMap: p.carrierTextMap });
+      }
+      return { ...adapter.planBatch(target, p, { ...options, v23: local.directorV23 || v23, rotIdx }), local };
     }
     function preview(view, payload, options = {}) {
       const snap = snapshots.get(view);
@@ -177,7 +180,7 @@
       if (flushed && !flushed.ok) return flushed;
       const check = DirectorProfiles.compatibility(profile, view);
       if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-          (options.auto && (check.skipped.length || view.repairs || view.gen > 24 || profile.id === 'builtin_spicy'))) {
+          (options.auto && (check.skipped.length || view.repairs || view.gen > 27 || profile.id === 'builtin_spicy'))) {
         return { ...check, ok: false, view, message: check.message || '需要手动确认' };
       }
       const result = commit(view, { kind:'batch', payload:check.payload, label:profile.name, auto:options.auto,
@@ -249,7 +252,8 @@
           const fe = !!action.forceEgg || nextV23.eggAssignMode !== curV23.eggAssignMode || nextV23.eggUnifiedCarrier !== curV23.eggUnifiedCarrier ||
             JSON.stringify(nextV23.eggPoolCarriers) !== JSON.stringify(curV23.eggPoolCarriers) ||
             JSON.stringify(nextV23.eggPerSlotCarriers) !== JSON.stringify(curV23.eggPerSlotCarriers) || !!action.advanceRot;
-          plan = after.adapter.plan(after.target, { kind: 'v23', v23: nextV23, forceWardrobe: fw, forceEgg: fe, rotIdx: nextRot });
+          const fct = !!action.forceCarrierText || JSON.stringify(nextV23.carrierTextMap || {}) !== JSON.stringify(curV23.carrierTextMap || {});
+          plan = after.adapter.plan(after.target, { kind: 'v23', v23: nextV23, forceWardrobe: fw, forceEgg: fe, forceCarrierText: fct, rotIdx: nextRot });
           plan.local = { ...(plan.local || {}), directorV23: nextV23, directorEggAutoRotate: autoRot, directorEggRotIdx: nextRot };
         } else {
           const curV23 = after.adapter.id === 'dual-core' ? DirectorDualCore.normalizeV23Pref(cfg.directorV23) : null;
