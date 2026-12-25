@@ -2,7 +2,7 @@
   const DirectorFeatures = (() => {
     const D = DirectorDualCore;
     const groups = ['画面细节','彩蛋','角色与衣服','预设维护'];
-    const wardrobeHelp = '按剧情正常穿保留日常装。真空擦边走光与真空直球走光共用改造衣柜，受原作服装保护限制。全员泳装对同人本尊和原创角色都生效，不受性别和原作服装保护限制。单人设置优先，选按剧情正常穿即可豁免。';
+    const wardrobeHelp = '按剧情正常穿保留日常装。内衣走光与两档真空走光均按适用性别生效且受原作服装保护限制。20 款二游主题皮肤（含泳装）按角色性别自动选男女专属配方全员生效，单人选「按剧情正常穿」即可豁免。';
     const catalog = [
       ['mix',0,'轮换种类与比例','普通画面和选中的特殊画面交替出现。','混搭池 配比 载体 推文双拼','mix_pool'],
       ['polaroidStyle',0,'拍立得款式','选择轻小表情、浓贴纸或纯净无字。','照片 白框 浓Emo 风味','ctrl_polaroid'],
@@ -10,7 +10,7 @@
       ['climax',0,'漫画整页特写','在漫画里留几页给一个大画面。','漫画大图 高潮页 单格页','ctrl_climax'],
       ['eggMode',1,'彩蛋数量与玩法','纯图、番外推文、双格手札、整页笔记或自动轮抽。','彩蛋张数 末尾彩蛋 彩蛋互动','ctrl_egg_mode'],
       ['materials',1,'图鉴彩蛋素材','为彩蛋提供题材，和追加彩蛋分开设置。','彩蛋池 注入 题材'],
-      ['wardrobeMode',2,'全局穿衣与适用角色','按剧情正常穿、内衣走光、真空擦边走光、真空直球走光或全员泳装。','服装演出 内衣走光 色气暴改 适用性别 锁原装','ctrl_wardrobe_mode'],
+      ['wardrobeMode',2,'全局穿衣与适用角色','日常、内衣走光、两档真空走光与 20 款男女双版二游皮肤。','服装演出 内衣走光 色气暴改 二游皮肤 泳装 适用性别 锁原装 全员跟随','ctrl_wardrobe_mode'],
       ['crew',2,'角色长相与衣柜','给某个人挑脸、查看画图词、单独换衣。','换脸 借脸 剧组 不随剧情换衣 锁原装'],
       ['recognition',2,'角色识别与自动配脸','查看本机自动配脸、发瞳和原作服装保护。','试镜 选角 匹配要求'],
       ['repair',3,'预设检查与修复','核对当前设置和内部开关，查看修复范围。','门控 互斥 重新检查','overview'],
@@ -43,7 +43,13 @@
         !!(rotating && quota?.carrierCount && !v.custom?.includes(scope) && pool[scope+'Carriers'].includes((multi?'m_':'')+key));
       const egg = (v.egg || v.eggState) === '开';
       const genericEgg = v.controls?.find(c=>c.isEggCount);
-      const wardrobe = tier(D.WARDROBE_MODE_TIERS,v.wardrobeMode);
+      const gHanger = String(chat.globalHangerMode || '');
+      const isGlobalTheme = gHanger.startsWith('theme:');
+      const wardrobeLabel = isGlobalTheme && typeof WardrobeThemes !== 'undefined' ? WardrobeThemes.getHangerLabel(gHanger) : tier(D.WARDROBE_MODE_TIERS,v.wardrobeMode);
+      const wardrobeActive = Boolean(isGlobalTheme || (wardrobeLabel && v.wardrobeMode !== '原装'));
+      const wardrobeEffect = isGlobalTheme ? '全员按性别配方生效'
+        : v.wardrobeMode === '原装' ? '暂不筛选性别'
+        : v.wardrobeMode === '泳装' ? '全员生效，单人设置优先' : tier(D.WARDROBE_GENDER_TIERS,v.wardrobeGender);
       const roles = chat.present == null ? '已记录 '+(chat.records || 0)+' 人' :
         '当前出场 '+chat.present+' 人，'+(chat.exceptions || 0)+' 人有单独设置';
       const out = {};
@@ -66,10 +72,10 @@
         (v.eggMode ? (config.directorEggAutoRotate?'轮抽 · ':'')+v.eggMode : '互动玩法需要双核 17')+(!text && egg ? ' · 不加文字' : ''));
       add('materials',true,chat.materials,chat.materials?'已开':'已关',egg && !chat.materials?'会画彩蛋，未使用图鉴题材':
         !egg && chat.materials?'提供素材，预设未要求追加彩蛋':'管理素材','',true);
-      add('wardrobeMode',wardrobe,wardrobe && v.wardrobeMode !== '原装',wardrobe,
-        v.wardrobeMode === '原装' ? '暂不筛选性别' : v.wardrobeMode === '泳装' ? '全员生效，单人设置优先' : tier(D.WARDROBE_GENDER_TIERS,v.wardrobeGender),'需要双核 19 或服装演出变量');
+      add('wardrobeMode',Boolean(wardrobeLabel || isGlobalTheme),wardrobeActive,wardrobeLabel,
+        wardrobeEffect,'需要双核 19 或服装演出变量');
       add('crew',true,true,roles,'本聊天独立保存','',true);
-      add('recognition',true,config.wardrobeAutoAudition,'自动配脸'+(config.wardrobeAutoAudition?'开':'关'),'本机偏好','',true);
+      add('recognition',true,config.wardrobeAutoAudition,'自动配脸'+(config.wardrobeAutoAudition?'开':'关')+' · 自动建档'+(config.wardrobeLockBaseWhenNoDna !== false?'开':'关'),'本机偏好','',true);
       add('repair',dual,v.repairs,dual ? (v.repairs ? v.repairs+' 条待修复' : '正常') : '', '查看详情','双核互斥组检查');
       for (const [id,k] of [['count','count'],['bubble','bubble'],['egg','egg']]) {
         const alt = v.controls?.find(c => id === 'count'?c.kind === 'count' && !c.isEggCount:id === 'egg' && c.isEgg);

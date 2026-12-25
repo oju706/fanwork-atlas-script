@@ -18,6 +18,12 @@
       return `[${floorHint} · ${tag}]\n${text}`;
     };
 
+    const makePayload = (picked, totalFloors, wd) => ({
+      msgCount: picked.length, floorIds: picked.map(m => m.id), totalFloors, skippedGreeting, floors: picked,
+      ...(includeWardrobeFloors ? { wardrobeFloors: wd } : {}),
+      rawText: picked.map(m => m.text).join('\n\n'),
+      labeledText: picked.map(m => formatEntry(m.id, m.role, m.text)).join('\n\n'),
+    });
     const ctx = stAdapter.getContext();
     const ctxChat = (ctx && Array.isArray(ctx.chat)) ? ctx.chat : null;
     const ctxLastId = (ctxChat && ctxChat.length > 0) ? (ctxChat.length - 1) : -1;
@@ -38,7 +44,7 @@
       if (lastId >= 0 || !isNativeBuild) {
         let msgs = [];
         if (lastId >= 0) {
-          const minStart = shouldSkipZero ? 1 : 0;
+          const minStart = (shouldSkipZero && !(includeWardrobeFloors && lastId <= 2)) ? 1 : 0;
           let endId = lastId;
           let step = wantRole === 'assistant' ? Math.max(wantDepth * 4 + 4, 16) : wantDepth + 6;
           const collected = [];
@@ -68,46 +74,29 @@
         }
 
         if (Array.isArray(msgs) && msgs.length > 0) {
-          const normalized = [];
+          const all = [];
           for (const m of msgs) {
             if (!m || typeof m.message !== 'string' || !m.message.trim()) continue;
-            const mid = Number(m.message_id);
-            const safeId = Number.isFinite(mid) ? mid : -1;
-            if (shouldSkipZero && safeId === 0) {
-              skippedGreeting = true;
-              continue;
-            }
-            if (m.role !== 'system') normalized.push({ id:safeId, role:m.role || 'assistant', text:m.message, swipe_id:m.swipe_id, branch_id:m.branch_id });
+            const mid = Number(m.message_id), id = Number.isFinite(mid) ? mid : -1;
+            if (shouldSkipZero && id === 0) skippedGreeting = true;
+            if (m.role !== 'system') all.push({ id, role: m.role || 'assistant', text: m.message, swipe_id: m.swipe_id, branch_id: m.branch_id });
           }
-          // 强制升序，彻底杜绝倒序返回时 .slice(-depth) 误取最旧楼层（第0/1楼）
-          normalized.sort((a, b) => a.id - b.id);
-          const picked = normalized.filter(row => wantRole === 'all' || row.role === 'assistant').slice(-scanDepth);
-          const maxPickedId = picked.length > 0 ? picked[picked.length - 1].id : -1;
-
-          // 如果 ctx.chat 存在更新的有效楼层而 getChatMessages 返回落后，继续走 ctx.chat 兜底
+          all.sort((a, b) => a.id - b.id);
+          const norm = shouldSkipZero ? all.filter(r => r.id !== 0) : all;
+          const picked = norm.filter(r => wantRole === 'all' || r.role === 'assistant').slice(-scanDepth);
+          const wdPicked = (norm.length < 2 || !norm.some(r => r.id > 0 && r.role === 'assistant') ? all : norm).slice(-2);
+          const maxPickedId = picked.length ? picked[picked.length - 1].id : -1;
           let ctxHasNewer = false;
           if (ctxChat && ctxLastId > maxPickedId) {
             for (let i = ctxLastId; i > Math.max(maxPickedId, shouldSkipZero ? 0 : -1); i--) {
               const cm = ctxChat[i];
               if (!cm || cm.is_system || typeof cm.mes !== 'string' || !cm.mes.trim()) continue;
-              const crole = cm.is_user ? 'user' : 'assistant';
-              if (wantRole === 'assistant' && crole !== 'assistant' && (!includeWardrobeFloors || i <= normalized.at(-1)?.id)) continue;
-              ctxHasNewer = true;
-              break;
+              if (wantRole === 'assistant' && cm.is_user && (!includeWardrobeFloors || i <= norm.at(-1)?.id)) continue;
+              ctxHasNewer = true; break;
             }
           }
-
-          if ((picked.length || includeWardrobeFloors && normalized.length) && !ctxHasNewer) {
-            return {
-              msgCount: picked.length,
-              floorIds: picked.map((m) => m.id),
-              totalFloors: lastId >= 0 ? lastId + 1 : picked.length,
-              skippedGreeting,
-              floors: picked,
-              ...(includeWardrobeFloors ? { wardrobeFloors: normalized.slice(-2) } : {}),
-              rawText: picked.map((m) => m.text).join('\n\n'),
-              labeledText: picked.map((m) => formatEntry(m.id, m.role, m.text)).join('\n\n'),
-            };
+          if ((picked.length || includeWardrobeFloors && wdPicked.length) && !ctxHasNewer) {
+            return makePayload(picked, lastId >= 0 ? lastId + 1 : picked.length, wdPicked);
           }
         }
       }
@@ -120,43 +109,21 @@
       if (ctxChat && ctxChat.length > 0) {
         const collected = [], wardrobeFloors = [];
         for (let i = ctxChat.length - 1; i >= 0 && (collected.length < scanDepth || includeWardrobeFloors && wardrobeFloors.length < 2); i--) {
-          if (shouldSkipZero && i === 0) {
-            skippedGreeting = true;
-            continue;
-          }
           const m = ctxChat[i];
           if (!m || m.is_system || typeof m.mes !== 'string' || !m.mes.trim()) continue;
           const role = m.is_user ? 'user' : 'assistant';
-          if (includeWardrobeFloors && wardrobeFloors.length < 2) wardrobeFloors.unshift({ id:i,role,text:m.mes });
+          if (includeWardrobeFloors && wardrobeFloors.length < 2 && (!shouldSkipZero || i > 0 || !wardrobeFloors.some(r => r.id > 0 && r.role === 'assistant'))) {
+            wardrobeFloors.unshift({ id: i, role, text: m.mes });
+          }
+          if (shouldSkipZero && i === 0) { skippedGreeting = true; continue; }
           if (wantRole === 'assistant' && role !== 'assistant') continue;
-          collected.unshift({ id: i, role, mes: m.mes });
+          collected.unshift({ id: i, role, text: m.mes });
         }
         const picked = collected.slice(-scanDepth);
-        if (picked.length > 0 || wardrobeFloors.length) {
-          return {
-            msgCount: picked.length,
-            floorIds: picked.map((m) => m.id),
-            totalFloors: ctxChat.length,
-            skippedGreeting,
-            floors: picked.map((m) => ({ id: m.id, role: m.role, text: m.mes })),
-            ...(includeWardrobeFloors ? { wardrobeFloors } : {}),
-            rawText: picked.map((m) => m.mes).join('\n\n'),
-            labeledText: picked.map((m) => formatEntry(m.id, m.role, m.mes)).join('\n\n'),
-          };
-        }
+        if (picked.length || wardrobeFloors.length) return makePayload(picked, ctxChat.length, wardrobeFloors);
       }
-    } catch {
-      // ignore
-    }
-    return {
-      msgCount: 0,
-      floorIds: [],
-      totalFloors: lastId >= 0 ? lastId + 1 : 0,
-      skippedGreeting,
-      floors: [],
-      rawText: '',
-      labeledText: '',
-    };
+    } catch {}
+    return { msgCount: 0, floorIds: [], totalFloors: lastId >= 0 ? lastId + 1 : 0, skippedGreeting, floors: [], rawText: '', labeledText: '' };
   }
 
   // -------------------- 写入固定绿灯中转世界书 --------------------

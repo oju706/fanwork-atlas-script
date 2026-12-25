@@ -182,10 +182,10 @@
       if (result.ok) DirectorProfiles.select(profile, result.view);
       return result;
     }
-    function applyCombo(view, patch, label) {
+    function applyCombo(view, patch, label, opts = {}) {
       const flushed = flushDirectorPending();
       if (flushed && !flushed.ok) return flushed;
-      return commit(flushed?.view || view, { kind:'batch', payload:patch, label });
+      return commit(flushed?.view || view, { kind:'batch', payload:patch, label, ...opts });
     }
     // 一次绑定链只保留第一次进入前的值。切到另一张绑定卡时合并新增差异。
     let binding = null;
@@ -289,7 +289,18 @@
         binding = { after:post, changes:merged.filter(c => c.old !== c.applied) };
       } else if (!action.auto && !action.rotation && (undo.length || action.kind === 'batch')) DirectorProfiles.manual();
       const eggCount = v => v.eggCount ?? v.controls?.find(c => c.isEggCount)?.value;
-      const wardrobe = wardrobeChanged || current.wardrobeMode !== next.wardrobeMode || current.wardrobeGender !== next.wardrobeGender;
+      const modeChanged = current.wardrobeMode !== next.wardrobeMode || action?.kind === 'wardrobeMode' || (action?.kind === 'batch' && Object.hasOwn(action.payload || {}, 'wardrobeMode'));
+      const genderChanged = current.wardrobeGender !== next.wardrobeGender;
+      const wardrobe = wardrobeChanged || modeChanged || genderChanged;
+      if ((modeChanged || genderChanged) && !action?.fromWardrobeUi && typeof WardrobeCasting !== 'undefined') {
+        WardrobeCasting.syncChatGlobalFromPreset({
+          ...(modeChanged ? { wardrobeMode: next.wardrobeMode } : {}),
+          ...(genderChanged ? { wardrobeGender: next.wardrobeGender } : {}),
+        }).then(() => {
+          try { WardrobeUI.syncStatusEntry(); } catch {}
+          try { if (typeof directorPanel !== 'undefined') directorPanel?.refresh?.(); } catch {}
+        }).catch(() => {});
+      }
       if (wardrobe) WardrobeUI.syncStatusEntry();
       // 素材开关变化触发的同步会按最终数量准备彩蛋，无需再抽一次。
       if (materialsChanged || wardrobe) scheduleSync(80, materialsChanged ? '图鉴彩蛋素材切换' : '服装演出切换', materialsChanged);

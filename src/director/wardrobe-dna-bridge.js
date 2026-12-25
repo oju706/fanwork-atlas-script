@@ -61,7 +61,7 @@
         return out;
       })();
       const pick = (k, fb = '') => {
-        const v = String(slots[k] ?? fb ?? '').trim().toLowerCase();
+        const v = String(slots[k] || fb || '').trim().toLowerCase();
         return /^(?:none|无|同初始|same as initial)$/i.test(v) ? '' : v;
       };
       const j = [
@@ -99,8 +99,9 @@
     function runBeforeSendHook(ctx) {
       try {
         if (isDestroyed || !cfg.enabled || typeof planResolver !== 'function') return;
-        const chatKey = activeGenContext.chatKey || Chatu8SnsStore.getCurrentChatKey();
-        const fl = toFloor(ctx?.floorId) ?? activeGenContext.targetFloorId ?? WardrobeSnapshots.detectLatestAiFloorId();
+        const liveKey = Chatu8SnsStore.getCurrentChatKey();
+        const chatKey = liveKey || activeGenContext.chatKey;
+        const fl = toFloor(ctx?.floorId) ?? (liveKey && activeGenContext.chatKey && liveKey !== activeGenContext.chatKey ? null : activeGenContext.targetFloorId) ?? WardrobeSnapshots.detectLatestAiFloorId();
         const plan = planResolver(chatKey, fl);
         if (!plan) return;
         const api = registeredApi || getDnaApi();
@@ -121,13 +122,27 @@
           const morphed = Boolean(rp.castingBoundForm !== undefined && eff.formName !== rp.castingBoundForm && rp.castingBoundHeadHash && curHash && curHash !== rp.castingBoundHeadHash);
           if (rp.hasLockedSkin && rp.skinFanworkPrompt && !morphed) {
             const h = eff.parts?.head || {};
+            const rawHead = String(eff.fields?.['头部DNA'] || '');
+            const legacyPlainHead = Boolean(rawHead && !rawHead.includes('{'));
+            const keepHairColor = rp.keepOcHairColor && h.hairColor ? wrap12(h.hairColor) : '';
+            const keepHairStyle = rp.keepOcHairStyle && h.hairStyle ? cleanSlotVal(h.hairStyle) : '';
+            const keepEyes = rp.keepOcEyes && h.eyes ? wrap12(h.eyes) : '';
             patch.fanwork = rp.skinFanworkPrompt;
             patch.head = {
               face: '',
-              ...(rp.keepOcHairColor ? (h.hairColor ? { hairColor: wrap12(h.hairColor) } : {}) : { hairColor: '' }),
+              ...(rp.keepOcHairColor ? (keepHairColor ? { hairColor: keepHairColor } : {}) : { hairColor: '' }),
               ...(rp.keepOcHairStyle ? {} : { hairStyle: '' }),
-              ...(rp.keepOcEyes ? (h.eyes ? { eyes: wrap12(h.eyes) } : {}) : { eyes: '' }),
+              ...(rp.keepOcEyes ? (keepEyes ? { eyes: keepEyes } : {}) : { eyes: '' }),
+              ...(legacyPlainHead ? {
+                slots: {
+                  '发色': keepHairColor || 'none',
+                  '主发型': keepHairStyle || 'none',
+                  '瞳色': keepEyes || 'none',
+                  '脸型': 'none',
+                },
+              } : {}),
             };
+            if (legacyPlainHead && entry.fields && typeof entry.fields === 'object') entry.fields['头部DNA'] = '';
             patch.outfit = { ...(patch.outfit || {}), stripHeadPrefix: true };
           } else if (rp.isCanon && rp.canonFanworkPrompt) {
             patch.fanwork = rp.canonFanworkPrompt;

@@ -215,7 +215,8 @@
         return `【🎀待定妆内衣走光(外衣同步剪裁改短开高叉敞领+内层叠穿角色色细带镂空蕾丝与高拉腰系带腿环双层露边)】${roleName} @need_wardrobe_save=lingerie_peek${ucTail}`;
       }
       if (k === 'erotic') {
-        return `【🔥待定妆真空走光】${roleName} @need_wardrobe_save=erotic${ucTail}`;
+        const gHint = genderBit === 2 ? '(男角解扣敞怀露胸腹肌与低腰人鱼线，禁套女装)' : genderBit === 1 ? '(女角全真空零打底+敞领/高叉裸侧胯微凸)' : '(女角全真空；男角敞怀露胸腹肌)';
+        return `【🔥待定妆真空走光${gHint}】${roleName} @need_wardrobe_save=erotic${ucTail}`;
       }
       if (k.startsWith('theme:')) {
         const recipeText = selectThemeRecipeByGender(k, genderBit);

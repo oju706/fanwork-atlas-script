@@ -262,7 +262,7 @@
 
     const roleOf = n => crewStore.roles[n] || wardrobe.createRole();
     const hintsOf = n => scene.traits.get(n) || wardrobe.auditionHints(n, roleOf(n), library.records[n], crewText, scene);
-    const isCanon = (n, r) => scene.confirmed.has(n) || r.identityMode === 'fanwork' || r.castStatus === 'canon' || r.identityMode === 'auto' && wardrobe.dnaHasFanworkIp(library.records[n]);
+    const isCanon = (n, r) => !['oc', 'cos_oc'].includes(r.identityMode) && (scene.confirmed.has(n) || r.identityMode === 'fanwork' || r.castStatus === 'canon' || r.identityMode === 'auto' && wardrobe.dnaHasFanworkIp(library.records[n]));
     const faceId = (n, r) => isCanon(n, r) ? r.boundCanonCid || scene.hits.find(h => h.roleName === n)?.cid : r.castingPrimaryCid;
     const valueOf = id => topDoc.getElementById('fg_wd_' + id)?.value || '';
     const hot = idx => CastingMatch.postsAt(idx) ? '热度 ' + CastingMatch.postsAt(idx) : '热度未知';
@@ -294,10 +294,12 @@
       const savedChips = !isG ? Object.keys(hangers).filter(k => k.startsWith('theme:') && hasH(k) && k !== atk).slice(0, 4).map(k =>
         `<button type="button" class="fg-wd-theme-saved" data-wd-act="outfit" data-wd-role="${esc(rn)}" data-wd-val="${esc(k)}" aria-pressed="false">${esc(WardrobeThemes.getHangerLabel(k))} <i class="fg-wd-collected-dot">✓</i></button>`
       ).join('') : '';
+      const totalOv = isG ? Object.values(crewStore?.roles || {}).filter(r => r && r.outfitOverride && r.outfitOverride !== 'follow').length : 0;
       const row2 = `<div class="fg-wd-hanger-row2">${activeChip}${savedChips}
         ${button('toggle-theme-drawer', `🎭 挑二游皮肤${open ? ' ▴' : ' (20款) ▾'}`, rn, '', open)}
         ${button(isG ? 'random-global-theme' : 'random-role-theme', '🎲 随机抽皮肤', rn)}
-        ${!isG ? button('redraw', '🔄 重做当前衣架', rn, activeKey) : ''}</div>`;
+        ${isG ? (activeKey !== 'base' ? button('redraw-global', '🔄 重做当前衣架', '', activeKey) : '') : button('redraw', '🔄 重做当前衣架', rn, activeKey)}
+        ${isG && totalOv > 0 ? button('reset-all-follow', `🔗 全员恢复跟随全局 (${totalOv}人单独穿衣)`) : ''}</div>`;
       if (!open) return `<div class="fg-wd-hanger-bar">${row1}${row2}</div>`;
       const groupsHtml = WardrobeThemes.THEME_GROUPS.map(([gid, gt]) => `<div class="fg-wd-theme-grp"><b>${esc(gt)}</b><div class="fg-wd-theme-chips">${
         WardrobeThemes.BUILTIN_THEME_KEYS.filter(k => WardrobeThemes.THEME_RECIPES[k].group === gid).map(k =>
@@ -398,11 +400,10 @@
         ${button('add', '提前加角色')}<button type="button" id="fg_wd_refresh" data-wd-act="refresh">重新读取当前聊天</button>
         ${unimp > 0 ? button('import-local-dna', `📥 将本地已有角色补导入 DNA 档案库 (${unimp}人)`) : ''}
         ${select('fg_wd_story', '故事类型', [['fanwork', '含同人角色（自动认动漫名）'], ['original', '纯原创故事（防撞名串戏）']], crewStore.storyMode, '')}
-        ${toggle('wardrobeAutoAudition', '新角色自动配脸')}${toggle('wardrobeCompact', '精简说明')}
+        ${toggle('wardrobeAutoAudition', '新角色自动配脸')}${toggle('wardrobeLockBaseWhenNoDna', '新角色自动建档与记原装')}${toggle('wardrobeProtectCanonOutfit', '原作角色服装保护')}${toggle('wardrobeCompact', '精简说明')}
         ${select('fg_wd_strict', '匹配要求', [['strict', '只看完全符合'], ['near', '另看近似，手动确认']], cfg.wardrobeStrictHairEye ? 'strict' : 'near', '')}
         ${select('fg_wd_range', '候选范围', [['balanced', '优先常见，不足再找冷门'], ['popular', '优先热门'], ['all', '全部热度']], cfg.wardrobeRange, '')}
-        <details><summary>衣柜设置</summary>${toggle('wardrobeLockBaseWhenNoDna', '新角色自动建档与记原装')}${toggle('wardrobeProtectCanonOutfit', '原作角色服装保护')}
-        <div class="fg-wd-muted">开启「新角色自动建档与记原装」时有据新角色生图后一步直写 DNA；关闭后对 DNA 保持 100% 纯只读（二游皮肤与走光衣架照常可用）。</div></details></div>
+        <div class="fg-wd-muted">开启「新角色自动建档与记原装」时有据新角色生图后一步直写 DNA；关闭后对 DNA 保持 100% 纯只读（二游皮肤与走光衣架照常可用）。</div></div>
         <div class="fg-wd-global-hanger-card"><div class="fg-dir-top"><b>🎭 本聊天全局衣架总控</b>
         <div class="fg-wd-seg">${[['仅女角', '只改女角'], ['仅男角', '只改男角'], ['男女全员', '男女都改']].map(([g, l]) => button('global-gender', l, '', g, curGender === g)).join('')}</div></div>
         ${renderTwoRowHangerSelector('', null, curKey, curSel)}</div>
@@ -499,6 +500,7 @@
       if (key !== chatKey() || request !== crewRequest) return;
       crewStore = next;
       syncStatusEntry();
+      try { if (typeof directorPanel !== 'undefined') directorPanel?.refresh?.(); } catch {}
       await (singleCard && name ? refreshSingleRoleCard(name) : renderCrew());
     }
     function onCrewChange(ev) {
@@ -509,6 +511,7 @@
       else if (id === 'fg_wd_range') wardrobe.updateConfig({ wardrobeRange: value });
       else if (dataset.wdCfg) wardrobe.updateConfig({ [dataset.wdCfg]: checked });
       else return;
+      try { if (typeof directorPanel !== 'undefined') directorPanel?.refresh?.(); } catch {}
       renderCrew().catch(error);
     }
     function submitAddRole() {
@@ -540,9 +543,10 @@
         if (typeof DirectorBridge === 'undefined') return;
         const v = DirectorBridge.capture();
         if (!v?.connected || !v.writable || v.adapter !== 'dual-core') return;
-        const pMode = ({ '': '原装', original: '原装', base: '原装', lingerie_peek: '内衣走光', erotic: '色气暴改', direct_peek: '直球走光', 'theme:swimsuit': '泳装', swimsuit: '泳装' })[modeVal];
+        const mapped = ({ '': '原装', original: '原装', base: '原装', lingerie_peek: '内衣走光', erotic: '色气暴改', direct_peek: '直球走光', 'theme:swimsuit': '泳装', swimsuit: '泳装' })[modeVal];
+        const pMode = mapped ?? (String(modeVal || '').startsWith('theme:') ? '原装' : undefined);
         if (pMode && (pMode !== '内衣走光' || (v.gen && v.gen >= 22))) {
-          DirectorBridge.applyCombo(v, { wardrobeMode: pMode, ...(genderVal ? { wardrobeGender: genderVal } : {}) }, '全局衣架联动');
+          DirectorBridge.applyCombo(v, { wardrobeMode: pMode, ...(genderVal ? { wardrobeGender: genderVal } : {}) }, '全局衣架联动', { fromWardrobeUi: true });
         }
       } catch {}
     }
@@ -565,37 +569,62 @@
       }
       if (act === 'global-outfit') {
         syncGlobalToDirectorPreset(value, crewStore.globalWardrobeGender);
-        return changeStore('', (_, s) => { s.globalHangerMode = value || ''; });
+        return changeStore('', (_, s) => {
+          s.globalHangerMode = value || '';
+          wardrobe.clearGlobalRandomOverrides(s);
+        });
       }
       if (act === 'global-gender') {
         syncGlobalToDirectorPreset(crewStore.globalHangerMode, value);
         return changeStore('', (_, s) => { s.globalWardrobeGender = value; });
+      }
+      if (act === 'redraw-global') {
+        const res = await wardrobe.redrawGlobalActiveHangers(chatKey(), { presentNames: scene?.presentNames || [] });
+        if (res?.store) crewStore = res.store;
+        showToast(res?.count ? `🔄 已标记 ${res.count} 名角色当前衣架下轮重做新款` : '当前没有需要重做的非日常衣架');
+        return renderCrew();
+      }
+      if (act === 'reset-all-follow') {
+        const res = await wardrobe.resetAllOverridesToFollow(chatKey());
+        if (res?.store) crewStore = res.store;
+        showToast(res?.count ? `🔗 已将 ${res.count} 名角色全部恢复跟随全局穿衣（已收集的衣架仍完整保留）` : '全员已处于跟随全局状态');
+        syncStatusEntry();
+        try { if (typeof directorPanel !== 'undefined') directorPanel?.refresh?.(); } catch {}
+        return renderCrew();
       }
       if (act === 'random-global-theme') {
         const present = scene?.presentNames || [];
         if (present.length > 1) {
           const pm = WardrobeThemes.pickRandomThemesForRoles(present, Object.fromEntries(present.map(n => [n, roleOf(n).outfitOverride])));
           return changeStore('', (_, s) => {
-            for (const [rn, hk] of Object.entries(pm)) (s.roles[rn] ||= wardrobe.createRole()).outfitOverride = hk;
+            for (const [rn, hk] of Object.entries(pm)) {
+              const r = (s.roles[rn] ||= wardrobe.createRole());
+              r.outfitOverride = hk;
+              r.overrideViaGlobalRandom = true;
+            }
             showToast('🎲 已随机抽取不重样皮肤：' + Object.entries(pm).map(([n, k]) => `${n}→${WardrobeThemes.getHangerLabel(k)}`).join('、'));
           });
         }
         const picked = WardrobeThemes.pickRandomThemeKey({ currentKey: crewStore.globalHangerMode });
+        syncGlobalToDirectorPreset(picked, crewStore.globalWardrobeGender);
         showToast('🎲 已抽中全局皮肤：' + WardrobeThemes.getHangerLabel(picked));
-        return changeStore('', (_, s) => { s.globalHangerMode = picked; });
+        return changeStore('', (_, s) => { s.globalHangerMode = picked; wardrobe.clearGlobalRandomOverrides(s); });
       }
       if (act === 'random-role-theme' && name) {
         const used = (scene?.presentNames || []).filter(n => n !== name).map(n => roleOf(n).outfitOverride).filter(k => String(k || '').startsWith('theme:'));
         const picked = WardrobeThemes.pickRandomThemeKey({ usedKeys: used, currentKey: roleOf(name).outfitOverride });
         showToast(`🎲 ${name} 抽中皮肤：${WardrobeThemes.getHangerLabel(picked)}`);
-        return changeStore(name, r => { r.outfitOverride = picked; }, { singleCard: true });
+        return changeStore(name, r => { r.outfitOverride = picked; delete r.overrideViaGlobalRandom; }, { singleCard: true });
       }
       if (act === 'apply-custom-theme') {
         const inp = [...(crewDlg?.querySelectorAll('[data-wd-custom-input]') || [])].find(el => (el.dataset.wdCustomInput || '') === (name || ''));
         const ck = WardrobeThemes.makeCustomThemeKey(inp?.value || '');
         if (!ck) return error('请输入 2~10 个字的自定义服装主题（如 温泉浴巾、海盗船长）');
-        if (!name) return changeStore('', (_, s) => { s.globalHangerMode = ck; globalThemeOpen = false; });
-        return changeStore(name, r => { r.outfitOverride = ck; themeDrawerOpen.delete(name); }, { singleCard: true });
+        if (!name) {
+          syncGlobalToDirectorPreset(ck, crewStore.globalWardrobeGender);
+          return changeStore('', (_, s) => { s.globalHangerMode = ck; wardrobe.clearGlobalRandomOverrides(s); globalThemeOpen = false; });
+        }
+        return changeStore(name, r => { r.outfitOverride = ck; delete r.overrideViaGlobalRandom; themeDrawerOpen.delete(name); }, { singleCard: true });
       }
       if (act === 'native') {
         const rev = roleOf(name).rev, key = chatKey();
@@ -657,14 +686,22 @@
             role.cancelledUc = act === 'reset-uc' ? [] : act === 'cancel-uc' ? [...new Set([...(role.cancelledUc || []), t])] : (role.cancelledUc || []).filter(x => x !== value);
           } else if (act === 'identity') {
             const cid = wardrobe.actorCid(role);
+            const hasDnaCanon = wardrobe.dnaHasFanworkIp(library.records[name]);
             delete role.previousFace;
-            role.identityMode = value; role.boundCanonCid = ''; role.castingPrimaryCid = value === 'auto' ? '' : cid;
-            role.skinSource = role.castingPrimaryCid ? 'manual' : ''; role.castStatus = role.castingPrimaryCid ? 'bound' : 'pending';
+            role.identityMode = value;
+            if (value === 'auto' && hasDnaCanon) {
+              role.boundCanonCid = ''; role.castingPrimaryCid = ''; role.skinSource = ''; role.castStatus = 'pending';
+            } else {
+              role.boundCanonCid = ''; role.castingPrimaryCid = cid;
+              role.skinSource = role.castingPrimaryCid ? 'manual' : '';
+              role.castStatus = role.castingPrimaryCid ? 'bound' : 'pending';
+            }
             role.castReason = ''; delete store.mutedGreenlightNames[name];
           } else if (act === 'ignore-ref') role.ignoreRef = true;
           else if (act === 'undo-face') { role.castingPrimaryCid = role.previousFace; role.previousFace = ''; role.skinSource = 'manual'; }
           else if (act === 'outfit') {
             role.outfitOverride = value;
+            delete role.overrideViaGlobalRandom;
             if (role.hangers?.[value]) role.hangers[value].usedAt = Date.now();
           } else {
             const hk = WardrobeThemes.normalizeHangerKey(value);

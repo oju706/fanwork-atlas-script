@@ -164,7 +164,7 @@
           const { wardrobeMode, wardrobeGender } = DirectorBridge.getWardrobeSettings();
           wardrobePayload = await WardrobeCasting.buildWardrobeRelayPayloadAsync({
             chatKey, scanText: scanTarget, recentFloors, dnaRecords, greenlightHits: [...merged, ...lastMutedGreenlightHits],
-            globalWardrobeMode: wardrobeMode, globalWardrobeGender: wardrobeGender,
+            fallbackWardrobeMode: wardrobeMode, fallbackWardrobeGender: wardrobeGender,
           });
         } catch (err) { wardrobeError = String(err?.message || err); }
         if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;

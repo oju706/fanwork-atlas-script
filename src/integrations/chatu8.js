@@ -374,52 +374,39 @@
       if (es.emit.__fgPreGenWrapped) return;
       const origEmit = es.emit;
       const wrappedEmit = function (eventName, ...args) {
-        if (!isDestroyed && args[0] && typeof args[0] === 'object') {
+        const p = args[0] && typeof args[0] === 'object' ? args[0] : null;
+        const isPreLlm = eventName === 'ch-llm-image-gen-request' || eventName === 'ch-llm-execute-request';
+        if (!isDestroyed && p) {
           if (eventName === 'generate-image-request') {
-            if (cfg.fixNaiTextNewlines !== false) captureChatu8RawTextSnapshots(args[0]);
-            if (typeof onEggChatu8ImageGenRequest === 'function') onEggChatu8ImageGenRequest(args[0]);
-          } else if (eventName === 'ch-llm-image-gen-request' || eventName === 'ch-llm-execute-request') {
-            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmRequest(args[0]);
+            if (cfg.fixNaiTextNewlines !== false) captureChatu8RawTextSnapshots(p);
+            if (typeof onEggChatu8ImageGenRequest === 'function') onEggChatu8ImageGenRequest(p);
+          } else if (isPreLlm) {
+            try { if (typeof WardrobeDnaBridge !== 'undefined') WardrobeDnaBridge.getDnaApi(); } catch {}
+            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmRequest(p);
           } else if (eventName === 'ch-llm-image-gen-response' || eventName === 'ch-llm-execute-response') {
-            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(args[0]);
+            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(p);
           } else if (eventName === 'generate-image-response') {
-            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(args[0]);
+            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(p);
           }
         }
         if (
-          eventName === 'generate-image-request' &&
-          !isDestroyed &&
-          cfg.enabled &&
-          cfg.autoSelectBook &&
-          records.length > 0 &&
-          args[0] && typeof args[0] === 'object' && !args[0].__fgMoyutaiSandboxReq && typeof args[0].prompt === 'string' &&
-          !preGenPassedPayloads.has(args[0]) &&
-          (debounceTimer || syncing)
+          p && !isDestroyed && cfg.enabled && cfg.autoSelectBook && records.length > 0 &&
+          !p.__fgMoyutaiSandboxReq && !preGenPassedPayloads.has(p) && (debounceTimer || syncing) &&
+          (isPreLlm || (eventName === 'generate-image-request' && typeof p.prompt === 'string'))
         ) {
-          preGenPassedPayloads.add(args[0]);
-          if (debounceTimer) {
-            clearTimeout(debounceTimer);
-            debounceTimer = null;
-            scheduledForce = false;
-          }
-          const syncPromise = (async () => {
+          preGenPassedPayloads.add(p);
+          if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
+          const flushEpoch = chatSessionEpoch;
+          return (async () => {
             try {
-              if (syncing) {
-                const waitStart = Date.now();
-                while (syncing && Date.now() - waitStart < 1500) {
-                  await new Promise((r) => setTimeout(r, 25));
-                }
-              }
-              if (!isDestroyed) {
-                await Promise.race([
-                  runSync(false, '生图前拦截同步'),
-                  new Promise((r) => setTimeout(r, 1500)),
-                ]);
+              const t0 = Date.now();
+              while (syncing && Date.now() - t0 < 1500) await new Promise(r => setTimeout(r, 25));
+              if (!isDestroyed && flushEpoch === chatSessionEpoch) {
+                await Promise.race([runSync(false, '生图前拦截同步'), new Promise(r => setTimeout(r, 1500))]);
               }
             } catch {}
             return origEmit.apply(this, [eventName, ...args]);
           })();
-          return syncPromise;
         }
         return origEmit.apply(this, [eventName, ...args]);
       };

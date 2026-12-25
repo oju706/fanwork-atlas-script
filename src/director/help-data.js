@@ -36,8 +36,8 @@
     ];
     HELP_CATALOG.push(...items.map(a => row(...a)));
     const WARDROBE_HELP = [
-      row('ctrl_wardrobe_mode','全局穿衣（四档）',F.wardrobeHelp,'两档改造共用一套衣服，泳装单独保存。','在角色长相与衣柜里设置单人例外。'),
-      row('ctrl_wardrobe_gender','适用角色','只改女角、只改男角或男女都改。','只影响两档走光改造，日常和全员泳装不筛选性别。',
+      row('ctrl_wardrobe_mode','全局穿衣与二游皮肤',F.wardrobeHelp,'三档走光改造按性别生效，20 款二游皮肤按男女双配方自动投喂并永久挂入角色衣架盒。','在预设页或角色长相与衣柜里均可切换全局皮肤与单人例外。'),
+      row('ctrl_wardrobe_gender','适用角色','只改女角、只改男角或男女都改。','只影响三档走光改造，日常和 20 款二游皮肤（含泳装）不筛选性别。',
         '按剧情正常穿决定穿哪类，不随剧情换衣决定是否固定款式。'),
     ];
     HELP_CATALOG.push(...WARDROBE_HELP);
@@ -67,7 +67,7 @@
       }
       if (helpKey === 'ctrl_egg') return '末尾彩蛋 · ' + st.egg;
       if (helpKey === 'ctrl_wardrobe_mode') return st.wardrobeMode ? `👗 当前服装演出模式：${st.wardrobeMode}` : '当前预设未声明服装演出模式变量。';
-      if (helpKey === 'ctrl_wardrobe_gender') return st.wardrobeGender ? `⚤ 两档改造适用：${st.wardrobeGender}` : '当前预设未声明服装演出适用性别变量。';
+      if (helpKey === 'ctrl_wardrobe_gender') return st.wardrobeGender ? `⚤ 三档改造适用：${st.wardrobeGender}` : '当前预设未声明服装演出适用性别变量。';
       if (helpKey === 'ctrl_egg_count') {
         return st.eggCount != null ? `🎁 当前彩蛋数量：${st.eggCount} 张（1–5 张可调，与图鉴彩蛋池同步）` : '当前预设未定义彩蛋数量变量。';
       }

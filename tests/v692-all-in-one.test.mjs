@@ -877,11 +877,14 @@ test('11. 红队复审回归：真实 LLM payload 正常穿误标主题强纠回
   p.records[1][3] = '角色的tag是actor_1，作品名是work_0。\n角色的外貌tag是purple_hair, long_hair, twintails, hat, blue_eyes。\n原作的服装tag是kimono。\n角色性别：女。';
   atlas.buildIndex(p);
 
-  // 11A. 正常穿模式下收到带 { id, data } 的真实 LLM 响应误标 theme:swimsuit -> 强制纠正回 base
+  // 11A. 正常穿模式下收到带 { id, data } 的真实 LLM 响应误标 theme:swimsuit -> 拒绝跨类覆写污染 base 与 theme:swimsuit（#6）
   await W.parseAndApplyWardrobeSave(saveXml('@save|阿青|theme:swimsuit|white shirt; blue skirt; straw hat'), key, null, null, null, { id: 'req_1', data: {} });
   let st = await W.loadChatStore(key);
-  assert.equal(st.roles.阿青.hangers.base?.upper, 'white shirt', '真实 LLM payload 在 base 正常穿模式下误标 theme:swimsuit 须强制纠正回 base');
-  assert.equal(st.roles.阿青.hangers['theme:swimsuit'], undefined, '误标主题不应污染 theme:swimsuit 衣架');
+  assert.equal(st.roles.阿青?.hangers?.base, undefined, '正常穿模式误标 theme:swimsuit 严禁改名覆写进 base');
+  assert.equal(st.roles.阿青?.hangers?.['theme:swimsuit'], undefined, '误标主题不应污染 theme:swimsuit 衣架');
+  await W.parseAndApplyWardrobeSave(saveXml('@save|阿青|base|white shirt; blue skirt; straw hat'), key, null, null, null, { id: 'req_1b', data: {} });
+  st = await W.loadChatStore(key);
+  assert.equal(st.roles.阿青.hangers.base?.upper, 'white shirt');
 
   // 11B. 无 DNA 时关闭总开关 wardrobeLockBaseWhenNoDna=false -> 跳过 @save|...|base 写入
   W.updateConfig({ wardrobeLockBaseWhenNoDna: false });

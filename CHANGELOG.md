@@ -1,3 +1,18 @@
+# v6.10.1 前后端全局皮肤打通、预设页二排总控与「手动套皮不生效」5 大链路根治（14 项修复）
+
+- **全局 19 款二游皮肤打通与双面板状态双向同步（`#1`、`#2`、`#3`、`#4`、`#8`、`#14`）**（`src/integrations/sync-controller.js` / `director/bridge.js` / `panel.js` / `wardrobe-ui.js` / `wardrobe-casting.js` / `features.js` / `help-data.js`）：
+  - `runSync` 改传 `fallbackWardrobeMode / fallbackWardrobeGender`，彻底根治除泳装外 19 款二游皮肤及自定义主题被预设 `'原装'` 覆盖失效；预设页切回「按剧情正常穿」同步清空 `store.globalHangerMode` 与 DNA 皮肤注入，衣柜切 19 款皮肤自动把底层预设复位 `'原装'` 防串味；
+  - 在「预设 → 角色与衣服 → 全局穿衣与适用角色」内嵌同构第二排（当前皮肤胶囊 + 5 组 20 款折叠抽屉 + `🎲 随机抽皮肤` + `✏️ 自定义主题` + 全局 `🔄 重做当前衣架` + **`🔗 全员恢复跟随全局 (N人单独穿衣)`**），预设页与衣柜顶栏均直显「新角色自动建档与记原装」与「原作角色服装保护」开关，清零所有「两档走光 / 四档」滞后文案；
+  - 全局 `🎲 随机抽皮肤` 自动打 `overrideViaGlobalRandom` 标记并在切回任意全局档位时无感解绑（保留单人手选豁免），点「全员恢复跟随全局」含历史角色一键归位且零损保留衣架盒。
+- **DNA 保护防污染与双核 22 完整内衣走光专规（`#5`、`#6`、`#7`）**（`src/director/wardrobe-casting.js` / `wardrobe-dna-bridge.js` / `dual-core.js`）：
+  - DNA 激活态补发 `🛡️锁原装` 与后续楼层持续走光档位标记；`enforceBase` 严禁把改造服跨类改名覆写进 `base` 及 DNA 日常服槽并补齐正文/批次 `@look` 性别链与 `computeHeadAppearanceHash` 空串回退；
+  - `dual-core.js` 补全 `🎀 内衣走光` 4 段完整专规（70%+ 走光微高低机位、`rating:questionable` 托底、女角防糊假抹胸安全裤 UC 与新衣双存干净 `base`）。
+- **根治「手动选角色套皮不生效」5 大断连链路（`#9 ~ #13`）**（`src/director/wardrobe-casting.js` / `wardrobe-dna-bridge.js` / `wardrobe-ui.js` / `integrations/tavern-worldbook.js` / `integrations/chatu8.js`）：
+  - DNA 激活态仍在中转世界书保留极简 `[🎭皮套已锁定]` / `[🌟真同人本尊]` 授权头标（普通无皮套 DNA 角色依然静默），并清空老格式非花括号纯文本 `头部DNA`；
+  - 开局第 1 楼 `wardrobeFloors` 不跳第 0 楼开场白女主，支持第二人称「你」识别 `{{user}}`，并为未在末 2 楼提名的手动绑脸角色追加紧凑备查分组防跨旧楼/代词掉线；
+  - 显式设 `oc / cos_oc` 不再被钉选/DIY `confirmed` 劫持，非同人档案点「恢复根据档案判断」不误删已选皮套；
+  - 生图前拦截门前移覆盖 `ch-llm-image-gen-request` / `ch-llm-execute-request`（同步补挂 `Chatu8DNA` 钩子并冲刷世界书），切聊天重置 `activeGenContext`；持久化 `role.skinMetaSnap` 跨刷新冷分片通过 `auditionHints` 100% 还原剥离词与改瞳词。
+
 # v6.10.0 7 部位素体、23 种多衣架换装（20 款男女双配方二游皮肤）、40 楼重 Roll 快照与档案库 `v4.2.10` 正门直连
 
 - **拆出 3 个独立子模块，严守核心瘦身红线**（`src/director/wardrobe-themes.js` / `wardrobe-snapshots.js` / `wardrobe-dna-bridge.js` / `src/assembler.js` / `scripts/build.mjs`）：

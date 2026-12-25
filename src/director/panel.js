@@ -124,9 +124,13 @@
       materials:`<p data-dir-text="atlasEgg"></p>${button('materials','','','data-dir-text="materialAction"')}${button('eggs','','管理彩蛋素材 ›')}`,
       wardrobeMode:`<p>${F.wardrobeHelp}</p>${question('ctrl_wardrobe_mode')}
         <div data-dir-show="wardrobe">${tierButtons('wardrobeMode',WARDROBE_MODE_TIERS)}
-        <div class="fg-dir-row">两档走光改造的适用角色 ${question('ctrl_wardrobe_gender')}</div>${tierButtons('wardrobeGender',WARDROBE_GENDER_TIERS)}</div>`,
+        <div id="fg_dir_global_hanger_row2" class="fg-wd-hanger-bar"></div>
+        <div class="fg-dir-row">三档走光改造的适用角色 ${question('ctrl_wardrobe_gender')}</div>${tierButtons('wardrobeGender',WARDROBE_GENDER_TIERS)}
+        <div class="fg-wd-hanger-row2"><label><input type="checkbox" data-dir-wd-cfg="wardrobeLockBaseWhenNoDna"> 新角色自动建档与记原装</label><label><input type="checkbox" data-dir-wd-cfg="wardrobeProtectCanonOutfit"> 原作角色服装保护</label></div></div>`,
       crew:`<p>旧称「锁原装」涉及两件事。按剧情正常穿决定穿哪类，不随剧情换衣决定是否固定款式。</p>${button('wardrobe-crew','','管理长相与衣服 ›')}`,
-      recognition:`<p>在剧组内调整发瞳匹配与自动配脸。手选的长相按聊天保存。</p>${button('wardrobe-crew','','打开角色识别设置 ›')}`,
+      recognition:`<p>在剧组内调整发瞳匹配与自动配脸。手选的长相按聊天保存。</p>
+        <div class="fg-wd-hanger-row2"><label><input type="checkbox" data-dir-wd-cfg="wardrobeLockBaseWhenNoDna"> 新角色自动建档与记原装</label><label><input type="checkbox" data-dir-wd-cfg="wardrobeProtectCanonOutfit"> 原作角色服装保护</label></div>
+        ${button('wardrobe-crew','','打开角色识别设置 ›')}`,
       repair:`<p data-dir-text="repairs"></p>${button('refresh','','重新检查')}${button('repair','','修复不一致的门控','data-dir-show="repair"')}${question('overview')}${question('dock_tab')}`,
     };
     const featureRow = f => `<section class="fg-dir-feature">
@@ -460,7 +464,82 @@
 
     const byId = id => modal.querySelector('#fg_dir_'+id);
     const featureButton = id => buttons.find(b => b.classList.contains('fg-dir-entry') && b.dataset.dirValue === id);
-    let opened = '', draftLayout = '', draftPhoto = '', lastGeneric = '', searchTop = null, lastFeature = '';
+    let opened = '', draftLayout = '', draftPhoto = '', lastGeneric = '', searchTop = null, lastFeature = '', dirThemeOpen = false;
+    function renderDirGlobalRow2(v, summary) {
+      const host = byId('global_hanger_row2');
+      if (!host) return;
+      const gMode = summary.globalHangerMode || ({ 内衣走光: 'lingerie_peek', 色气暴改: 'erotic', 直球走光: 'direct_peek', 泳装: 'theme:swimsuit' }[v.wardrobeMode] || '');
+      const activeKey = WardrobeThemes.normalizeHangerKey(gMode || 'base') || 'base';
+      const atk = activeKey.startsWith('theme:') ? activeKey : '';
+      const totalOv = Number(summary.totalOverrides) || 0;
+      const activeChip = atk ? `<button type="button" class="fg-wd-theme-active" data-dir-action="dir-wd-theme" data-dir-value="${escapeHtml(atk)}" aria-pressed="true">${escapeHtml(WardrobeThemes.getHangerLabel(atk))}</button>` : '';
+      const row2 = `<div class="fg-wd-hanger-row2">${activeChip}
+        ${button('dir-wd-toggle-themes', '', `🎭 挑二游皮肤${dirThemeOpen ? ' ▴' : ' (20款) ▾'}`, `aria-pressed="${dirThemeOpen}"`)}
+        ${button('dir-wd-random', '', '🎲 随机抽皮肤')}
+        ${activeKey !== 'base' ? button('dir-wd-redraw', activeKey, '🔄 重做当前衣架') : ''}
+        ${totalOv > 0 ? button('dir-wd-reset-follow', '', `🔗 全员恢复跟随全局 (${totalOv}人单独穿衣)`) : ''}</div>`;
+      if (!dirThemeOpen) { host.innerHTML = row2; return; }
+      const groupsHtml = WardrobeThemes.THEME_GROUPS.map(([gid, gt]) => `<div class="fg-wd-theme-grp"><b>${escapeHtml(gt)}</b><div class="fg-wd-theme-chips">${
+        WardrobeThemes.BUILTIN_THEME_KEYS.filter(k => WardrobeThemes.THEME_RECIPES[k].group === gid).map(k =>
+          button('dir-wd-theme', k, WardrobeThemes.THEME_RECIPES[k].label, `aria-pressed="${activeKey === k}"`)
+        ).join('')}</div></div>`).join('');
+      const customBox = `<div class="fg-wd-theme-custom"><input type="text" maxlength="10" id="fg_dir_custom_theme_inp" data-dir-custom-theme="1" placeholder="✏️ 自定义2~10字主题（如 温泉浴巾、海盗船长）" aria-label="自定义服装主题">${button('dir-wd-custom', '', '定做此主题')}</div>`;
+      host.innerHTML = `${row2}<div class="fg-wd-theme-drawer">${groupsHtml}${customBox}</div>`;
+    }
+    async function applyDirGlobalTheme(themeKey) {
+      const chatKey = Chatu8SnsStore.getCurrentChatKey();
+      const st = await WardrobeCasting.loadChatStore(chatKey);
+      st.globalHangerMode = themeKey;
+      WardrobeCasting.clearGlobalRandomOverrides(st);
+      await WardrobeCasting.saveChatStore(st);
+      const targetPresetMode = themeKey === 'theme:swimsuit' ? '泳装' : '原装';
+      if (view?.connected && view.writable && view.adapter === 'dual-core' && view.wardrobeMode !== targetPresetMode) {
+        const r = DirectorBridge.applyCombo(view, { wardrobeMode: targetPresetMode }, '全局皮肤联动', { fromWardrobeUi: true });
+        if (r?.view) view = r.view;
+      }
+      WardrobeUI.syncStatusEntry();
+      sync(DirectorBridge.capture());
+      flash('🎭 全局皮肤已切换为 ' + WardrobeThemes.getHangerLabel(themeKey));
+    }
+    async function runDirWardrobeAction(kind, value) {
+      const chatKey = Chatu8SnsStore.getCurrentChatKey();
+      if (kind === 'dir-wd-toggle-themes') { dirThemeOpen = !dirThemeOpen; sync(view); return; }
+      if (kind === 'dir-wd-theme') return applyDirGlobalTheme(value);
+      if (kind === 'dir-wd-custom') {
+        const ck = WardrobeThemes.makeCustomThemeKey(modal.querySelector('#fg_dir_custom_theme_inp')?.value || '');
+        if (!ck) return flash('请输入 2~10 个字的自定义服装主题（如 温泉浴巾、海盗船长）', true);
+        dirThemeOpen = false;
+        return applyDirGlobalTheme(ck);
+      }
+      if (kind === 'dir-wd-random') {
+        const st = await WardrobeCasting.loadChatStore(chatKey);
+        const presentNames = WardrobeCasting.chatSummary().presentNames;
+        const roleNames = Array.isArray(presentNames) && presentNames.length ? presentNames : Object.keys(st.roles || {});
+        if (roleNames.length > 1) {
+          const pm = WardrobeThemes.pickRandomThemesForRoles(roleNames, Object.fromEntries(roleNames.map(n => [n, st.roles[n]?.outfitOverride])));
+          for (const [rn, hk] of Object.entries(pm)) { const r = (st.roles[rn] ||= WardrobeCasting.createRole()); r.outfitOverride = hk; r.overrideViaGlobalRandom = true; }
+          await WardrobeCasting.saveChatStore(st);
+          WardrobeUI.syncStatusEntry();
+          sync(DirectorBridge.capture());
+          flash('🎲 已随机抽取不重样皮肤：' + Object.entries(pm).map(([n, k]) => `${n}→${WardrobeThemes.getHangerLabel(k)}`).join('、'));
+          return;
+        }
+        const picked = WardrobeThemes.pickRandomThemeKey({ currentKey: st.globalHangerMode });
+        return applyDirGlobalTheme(picked);
+      }
+      if (kind === 'dir-wd-redraw') {
+        const res = await WardrobeCasting.redrawGlobalActiveHangers(chatKey);
+        sync(DirectorBridge.capture());
+        flash(res?.count ? `🔄 已标记 ${res.count} 名角色当前衣架下轮重做新款` : '当前没有需要重做的非日常衣架');
+        return;
+      }
+      if (kind === 'dir-wd-reset-follow') {
+        const res = await WardrobeCasting.resetAllOverridesToFollow(chatKey);
+        WardrobeUI.syncStatusEntry();
+        sync(DirectorBridge.capture());
+        flash(res?.count ? `🔗 已将 ${res.count} 名角色全部恢复跟随全局穿衣（已收集的衣架仍完整保留）` : '全员已处于跟随全局状态');
+      }
+    }
     function sync(next) {
       const presetKey = [next.adapter,next.presetName,chatSessionEpoch].join(':');
       if (presetKey !== lastPresetKey) {
@@ -471,7 +550,10 @@
       const { writable, connected, engine, mode, count, mix, gen, climax, eggMode } = view;
       const dual = view.adapter === 'dual-core', generic = connected && !dual, multi = engine === '多格';
       const cap = capabilities(dual ? gen : 0), max = Math.ceil(count/2);
-      const states = F.resolveFeatureState(view,cfg,{ ...WardrobeCasting.chatSummary(), materials:eggCfg.enabled });
+      const wdSummary = WardrobeCasting.chatSummary();
+      const states = F.resolveFeatureState(view,cfg,{ ...wdSummary, materials:eggCfg.enabled });
+      renderDirGlobalRow2(view, wdSummary);
+      for (const cb of pane.querySelectorAll('[data-dir-wd-cfg]')) cb.checked = cfg[cb.dataset.dirWdCfg] !== false;
       const inPool = mode?.endsWith('_轮换') && mix?.[multi?'mCarriers':'sCarriers'].includes(multi?'m_folio':'folio');
       const justText = (mode?.endsWith('_手札') || inPool) && view.bubble === '关';
       const collapsed = cfg.directorQuickCollapsed;
@@ -553,8 +635,10 @@
         const value = String(view[k] ?? '');
         if (input.value !== value) input.value = value;
       }
+      const gHanger = wdSummary.globalHangerMode || '';
+      const activePresetWardrobe = gHanger.startsWith('theme:') && gHanger !== 'theme:swimsuit' ? '' : (gHanger === 'theme:swimsuit' ? '泳装' : view.wardrobeMode);
       const pressed = { bubble:view.bubble === '开', egg:view.egg === '开', polaroid:draftPhoto || view.polaroidStyle,
-        wardrobeMode:view.wardrobeMode, wardrobeGender:view.wardrobeGender, folioLayout:draftLayout || view.folioLayout,
+        wardrobeMode:activePresetWardrobe, wardrobeGender:wdSummary.globalWardrobeGender || view.wardrobeGender, folioLayout:draftLayout || view.folioLayout,
         eggMode:cfg.directorEggAutoRotate?'自动轮抽':eggMode, count:String(count), compact:prefs.compactHelp, materials:eggCfg.enabled };
       for (const b of buttons) {
         const d = b.dataset, kind = d.dirAction, s = d.dirScope, k = d.dirNumber;
@@ -1021,6 +1105,10 @@
         if (typeof WardrobeUI !== 'undefined') WardrobeUI.openCrewDrawer();
         return;
       }
+      if (kind.startsWith('dir-wd-')) {
+        runDirWardrobeAction(kind, value).catch(err => flash(String(err?.message || err), true));
+        return;
+      }
       if (!view) return;
       if (kind === 'collapse') {
         cfg.directorQuickCollapsed = !cfg.directorQuickCollapsed;
@@ -1056,14 +1144,19 @@
     });
     pane.addEventListener('change', e => {
       if (e.target.dataset.dirInput) commitNumber(e.target);
+      else if (e.target.dataset.dirWdCfg) {
+        WardrobeCasting.updateConfig({ [e.target.dataset.dirWdCfg]: e.target.checked });
+        sync(view);
+      }
     });
     for (const event of ['keydown', 'keyup', 'keypress']) {
       pane.addEventListener(event, e => {
-        if (!e.target.dataset.dirInput && !e.target.dataset.dirCustomInput) return;
+        if (!e.target.dataset.dirInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme) return;
         e.stopPropagation();
         if (event === 'keydown' && e.key === 'Enter') {
           e.preventDefault();
           if (e.target.dataset.dirInput) commitNumber(e.target);
+          else if (e.target.dataset.dirCustomTheme) runDirWardrobeAction('dir-wd-custom', '').catch(err => flash(String(err?.message || err), true));
           else commitCustomCount(e.target.dataset.dirCustomInput);
         } else if (event === 'keydown' && e.key === 'Escape' && e.target.dataset.dirCustomInput) {
           e.preventDefault();
