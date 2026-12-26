@@ -586,14 +586,14 @@
       const dnaApi = WardrobeDnaBridge.getDnaApi();
       const dnaScene = dnaApi?.getScene ? dnaApi.getScene() : null;
       const plan = wardrobe.resolveFloorContinuityPlan(crewStore.chatKey, null, '', '', crewStore);
-      const locked = Boolean(crewStore.sceneState?.isLocked);
       const dnaLocked = Boolean(dnaScene?.isLocked);
+      const locked = Boolean(crewStore.sceneState?.isLocked || dnaLocked);
       const prompt = plan?.scenePrompt || (dnaLocked ? dnaScene?.env : '') || '';
       const hasAny = Boolean(prompt || crewStore.latestScenePrompt || dnaScene?.env);
       const ttl = plan?.sceneTtl || 6, age = Number.isFinite(plan?.age) ? plan.age : 0;
       const remain = Math.max(0, ttl - age);
       const fl = plan?.confirmedFloorId;
-      const badge = locked ? '🔒 已锁定'
+      const badge = crewStore.sceneState?.isLocked ? '🔒 已锁定'
         : dnaLocked ? '🔒 DNA 锁定'
         : prompt ? `${fl != null && fl >= 0 ? `第 ${fl} 楼 · ` : ''}剩余 ${remain} 轮淡出`
         : '随正文自然发挥';
@@ -887,7 +887,8 @@
       }
       if (act === 'toggle-scene-lock') {
         const wantLock = value === '1';
-        if (wantLock && !crewStore.latestScenePrompt) return error('当前尚无背景词，请先点「✏️ 编辑」填写后再锁定');
+        const dnaEnv = WardrobeDnaBridge.getDnaApi()?.getScene?.()?.env || '';
+        if (wantLock && !crewStore.latestScenePrompt && !dnaEnv) return error('当前尚无背景词，请先点「✏️ 编辑」填写后再锁定');
         const res = await wardrobe.updateChatScene({ locked: wantLock }, chatKey());
         if (res?.store) crewStore = res.store;
         try { if (typeof directorPanel !== 'undefined') directorPanel?.refresh?.(); } catch {}

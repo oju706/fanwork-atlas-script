@@ -1,3 +1,18 @@
+# v6.13.1 红队热修 + `pri双核全体验29` 原生对齐
+
+- **修复生图前拦截门控时序反转（P0）**（`src/integrations/chatu8.js` / `src/director/wardrobe-casting.js` / `src/director/wardrobe-continuity.js`）：
+  - 防抖期或同步期内收到 `ch-llm-image-gen-request` 时，改为先通过只读 `peekIsHistoricalRequest` 判定是否非历史重画，等待 `runSync` 跑完后再单次调用 `Chatu8SnsRuntime._onLlmRequest(p)` 采样最新 `continuityPlan` / `roleRevisions`（避开重复 `reqId` 判废），并启用 `forceRewrite + injectIfMissing` 强制将最新衣柜中继令写入 `p.prompt`，根治自动生图/刚改设置即发出上一楼旧指令及新角色 `@look / @save / @cast` 被丢弃的问题。
+- **修复 `v6.12.0` 老档 DNA 背景卡死 + 背景锁双向同步（P0）**（`src/director/wardrobe-dna-bridge.js` / `src/director/wardrobe-casting.js` / `src/director/wardrobe-ui.js`）：
+  - 兼容升级前无 `sceneState.owner` 的老存档：未加锁的旧 DNA 场景自动认领并按当前有效背景覆盖或清零，同时完整保留已认领后的外部手改保护；
+  - `updateChatScene({ locked })` 锁定/解锁同步调用 `dnaApi.patchScene({ isLocked })`，UI 卡片与摘要条合并展示 DNA 锁定态。
+- **修复多形态纯本名旧键并发冲突与皮套修饰词遗漏（P1）**（`src/director/wardrobe-casting.js`）：
+  - `resolveFloorContinuityPlan` 存在明确激活子形态计划时直接覆盖纯本名入口；`requestPayload` 按 `baseName·formName` 去重并共用 `buildIdentityRelayPart` 补齐变貌暂停、`保留原创:` 与 `uc:` 排异词。
+- **修复多形态同发去重误删 `上半身外貌串`（P1）**（`src/director/wardrobe-dna-bridge.js`）：
+  - 显式按真实源字段依赖校验 `STR_FIELD_DEPS`（`上半身外貌串` 依赖 `头部DNA + 上半身DNA`，`上半身服装串` 依赖 `上半身服装 + 头部DNA + _stripHeadPrefix`），避免不同发色/头部形态误省略合成外貌串。
+- **`pri双核全体验29` 对齐与 3 处体验优化（P2）**（`src/director/bridge.js` / `profiles.js` / `wardrobe-casting.js` / `sync-controller.js`）：
+  - 放行 `gen = 29` 预设自动切方案（`view.gen > 29`、`sourceGen: 29`）；`sceneTtl()` 改为 `0 < gen < 29` 返回 8 轮、`gen >= 29` 返回 6 轮，并新增轻量化缓存 `DirectorBridge.getPresetGen()` 消除频繁全量扫表；
+  - 修复 `bindRoleSkin` 残留旧缓存键为 `skinCacheKey(...)`；保留后台自动同步 0 Toast，恢复手动点击「强制重新扫描」时的 Toast 完成提示。
+
 # v6.13.0 意图优先跨楼接力重构 + Chatu8DNA v4.3.1 多形态直连 + 纯原创闭环与老存档无感升级
 
 - **意图优先跨楼接力与分支指纹时间线对账**（`src/director/wardrobe-continuity.js` / `wardrobe-snapshots.js` / `wardrobe-casting.js` / `sync-controller.js`）：

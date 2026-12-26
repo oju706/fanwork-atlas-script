@@ -214,7 +214,7 @@
       if (flushed && !flushed.ok) return flushed;
       const check = DirectorProfiles.compatibility(profile, view);
       if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-          (options.auto && (check.skipped.length || view.repairs || view.gen > 28 || profile.id === 'builtin_spicy'))) {
+          (options.auto && (check.skipped.length || view.repairs || view.gen > 29 || profile.id === 'builtin_spicy'))) {
         return { ...check, ok: false, view, message: check.message || '需要手动确认' };
       }
       const result = commit(view, { kind:'batch', payload:check.payload, label:profile.name, auto:options.auto,
@@ -417,10 +417,31 @@
         ? { wardrobeMode: view.wardrobeMode, wardrobeGender: view.wardrobeGender || '仅女角' }
         : { wardrobeMode: '原装', wardrobeGender: '仅女角' };
     }
+    let genCache = null;
+    function getPresetGen() {
+      const ctx = stAdapter.getContext();
+      const settings = ctx?.extensionSettings?.['st-chatu8'];
+      const presetName = text(settings?.llm_request_type_configs?.image_gen?.context_profile);
+      const entries = presetName ? own(settings?.test_context_profiles, presetName)?.entries : null;
+      if (!Array.isArray(entries)) return 0;
+      if (genCache && genCache.presetName === presetName && genCache.entries === entries && genCache.len === entries.length &&
+          (!genCache.center || genCache.center.content === genCache.content)) {
+        return genCache.gen;
+      }
+      const center = entries.find(e => e && typeof e.content === 'string' &&
+        (e.id === 'entry_ide_config_center' || (e.content.includes('{@' + 'setvar::引擎::') && e.content.includes('{@' + 'setvar::彩蛋开关::'))));
+      const content = center?.content || '';
+      const m = content.match(/pri双核全体验\s*(\d+)\b/);
+      let gen = m ? parseInt(m[1], 10) : 0;
+      if (!gen && content.includes('{@' + 'setvar::服装演出模式::')) gen = 19;
+      if (!gen && center) gen = capture()?.gen || 0;
+      genCache = { presetName, entries, len: entries.length, center, content, gen };
+      return gen;
+    }
     function isCurrent(view) {
       const before = snapshots.get(view);
       return !!before && sameTarget(before,snapshots.get(capture()));
     }
     return { capture, isCurrent, commit, applyMutation:commit, preview, applyProfile, applyCombo, boundIntact, leaveBinding,
-      getWardrobeSettings, getPresetEggCount, rotateEggFrontendIfAuto };
+      getWardrobeSettings, getPresetEggCount, getPresetGen, rotateEggFrontendIfAuto };
   })();

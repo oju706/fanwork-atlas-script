@@ -859,16 +859,19 @@
       return pick(payload);
     }
 
-    function onLlmRequest(payload) {
+    function onLlmRequest(payload, { refresh = false } = {}) {
       if (isDestroyed || !payload || typeof payload !== 'object') return;
       const reqId = String(payload.id ?? payload.requestId ?? '');
       if (!reqId) return;
+      if (refresh && !reqMetaMap.has(reqId)) return null;
       pruneStaleBatches();
       const chatKey = Chatu8SnsStore.getCurrentChatKey();
       const record = WardrobeCasting.captureCandidateSnapshot(chatKey, payload);
       for (const old of reqMetaMap.values()) {
-        if (old.requestId === reqId) record.invalid = old.invalid = true;
-        else if (old.chatKey === chatKey && record.targetFloorId != null && old.targetFloorId === record.targetFloorId) old.invalid = true;
+        if (old.requestId === reqId) {
+          if (refresh) continue;
+          record.invalid = old.invalid = true;
+        } else if (old.chatKey === chatKey && record.targetFloorId != null && old.targetFloorId === record.targetFloorId) old.invalid = true;
       }
       reqMetaMap.set(reqId, Object.assign(record, { epoch: snsEpoch, ts: Date.now() }));
       return record;

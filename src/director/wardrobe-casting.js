@@ -332,8 +332,24 @@
       return changed;
     }
 
+    function reconcileLegacyDnaSceneOwnership(store, dnaApi = WardrobeDnaBridge.getDnaApi()) {
+      if (!store || !dnaApi?.getScene || store.sceneState?.owner) return false;
+      const live = dnaApi.getScene();
+      if (!live?.env || live.isLocked) return false;
+      const target = store.sceneState?.isLocked ? store.latestScenePrompt
+        : (resolveFloorContinuityPlan(store.chatKey, null, '', '', store)?.scenePrompt || '');
+      if (target === live.env) {
+        store.sceneState.owner = WardrobeDnaBridge.HOOK_ID;
+        store.sceneState.lastMirroredValue = live.env;
+        return true;
+      }
+      return WardrobeDnaBridge.syncSceneToDna(target, S.detectLatestAiFloorId(), dnaApi, store.sceneState);
+    }
+
     function runDnaMigration613(store, dnaApi = WardrobeDnaBridge.getDnaApi()) {
-      if (!store || !dnaApi || (Number(store.dnaMigrationRev) || 0) >= MIGRATION_REV_613) return false;
+      if (!store || !dnaApi) return false;
+      const legacySceneFixed = reconcileLegacyDnaSceneOwnership(store, dnaApi);
+      if ((Number(store.dnaMigrationRev) || 0) >= MIGRATION_REV_613) return legacySceneFixed;
       // 迁移 ②：已处于原创态/native_bo 的老角色静默补清 DNA 残留同人标签
       for (const [name, role] of Object.entries(store.roles || {})) {
         if (!role) continue;
@@ -1314,7 +1330,11 @@
 
     function sceneTtl() {
       const ttl = cfg.wardrobeSceneTtl || 6;
-      return ttl === 6 && DirectorBridge.capture().gen === 27 ? 8 : ttl;
+      if (ttl !== 6) return ttl;
+      const gen = typeof DirectorBridge !== 'undefined'
+        ? (DirectorBridge.getPresetGen ? DirectorBridge.getPresetGen() : (DirectorBridge.capture()?.gen || 0))
+        : 0;
+      return gen > 0 && gen < 29 ? 8 : ttl;
     }
 
     function resolveFloorContinuityPlan(chatKey = currentKey(), rawTargetFloorId = null, modeOverride = '', genderOverride = '',
@@ -1377,7 +1397,12 @@
       }
       for (const [base, form] of Object.entries(activeDnaForms)) {
         const exact = form && rolesPlan[base + '·' + form];
-        if (exact && !rolesPlan[base]) rolesPlan[base] = exact;
+        const baseRole = store.roles[base], exactRole = store.roles[base + '·' + form];
+        const baseHasExplicit = baseRole && exactRole && (
+          (baseRole.intentRev || 0) > (exactRole.intentRev || 0) ||
+          (baseRole.outfitOverride && baseRole.outfitOverride !== 'follow' && (!exactRole.outfitOverride || exactRole.outfitOverride === 'follow'))
+        );
+        if (exact && !baseHasExplicit) rolesPlan[base] = exact;
       }
       return {
         chatKey, targetFloorId, latestAiFloorId, modeState, isHistoricalReroll, isSameLatestReroll,
@@ -1478,32 +1503,74 @@
       return flags.join(' ');
     }
 
+    function buildIdentityRelayPart({ role, canon, cid, pausedOrigAuto, formMorphed, dnaRoleActive, plan, dnaApiRole, dnaRec, hints }) {
+      if (canon && cid) return { text: '[🌟真同人本尊] ' + (plan.positive || String(cid)) + '（保留原生特征，禁套皮或剥离）', emittedUc: false };
+      if (pausedOrigAuto) return { text: '', emittedUc: false };
+      if (formMorphed) return { text: '⚡当前形态外貌已变，已自动暂停旧皮套', emittedUc: false };
+      if (!dnaRoleActive && plan.suspended) return { text: '原长相与当前档案不符或暂不可用，保留原貌', emittedUc: false };
+      if (!plan.suspended && plan.positive) {
+        const keepOc = dnaRoleActive ? buildKeepOcSummary(role, dnaApiRole, dnaRec, hints) : '';
+        return {
+          text: '[🎭皮套已锁定] ' + plan.positive + (keepOc ? ' | 保留原创: ' + keepOc : '') + (plan.negative ? ' | uc:' + plan.negative : ''),
+          emittedUc: Boolean(plan.negative),
+        };
+      }
+      return { text: '', emittedUc: false };
+    }
+
     // 目标与预写世界书不一致时，只为本次事件渲染，不能重跑试镜、写入角色或改全局书。
-    function requestPayload(payload, record) {
+    function requestPayload(payload, record, { forceRewrite = false } = {}) {
       const plan = record?.continuityPlan, store = cache.get(record?.chatKey);
       const prewritten = lastRelay?.chatKey === record?.chatKey && lastRelay?.floorId === record?.targetFloorId &&
         lastRelay?.revision === timelineRevision;
-      if (!payload.prompt || !plan || !store || record.targetFloorId === null || (prewritten && !plan.isHistoricalReroll)) {
+      if (!payload.prompt || !plan || !store || record.targetFloorId === null) {
         return C.requestCopy(payload, record);
+      }
+      if (prewritten && !plan.isHistoricalReroll) {
+        return forceRewrite
+          ? C.requestCopy(payload, record, lastRelay.entryText || '', { injectIfMissing: true })
+          : C.requestCopy(payload, record);
       }
       const body = stAdapter.getContext()?.chat?.[record.targetFloorId]?.mes || '';
       const api = WardrobeDnaBridge.getDnaApi(), sendingDna = WardrobeDnaBridge.isDnaSendEnabled();
-      const requested = new Set(), lines = [];
+      const requested = new Set(), seenRoleForm = new Set(), lines = [];
       const exact = store.floorSnapshots[record.targetFloorId]?.roles || {};
-      for (const rp of new Set(Object.values(plan.roles))) {
+      const orderedPlans = [...new Set(Object.values(plan.roles))].sort((a, b) =>
+        ((store.roles[b.name]?.intentRev || 0) - (store.roles[a.name]?.intentRev || 0)) ||
+        (Number(b.name === b.baseName + '·' + b.formName) - Number(a.name === a.baseName + '·' + a.formName)));
+      for (const rp of orderedPlans) {
         const name = rp.name, role = store.roles[name];
+        if (!role) continue;
         const active = plan.activeDnaForms[rp.baseName];
         if (active !== undefined && rp.formName !== active && !body.includes(name)) continue;
         if (!own(exact, name) && !body.includes(rp.baseName) && !role.aliasText?.split(/[、,，\s]+/).some(a => a && body.includes(a))) continue;
+        const rfKey = rp.baseName + '·' + (rp.formName || '');
+        if (seenRoleForm.has(rfKey)) continue;
+        seenRoleForm.add(rfKey);
         requested.add(name);
         const dnaRole = WardrobeDnaBridge.getDnaRole(rp.baseName, api, rp.formName || undefined);
         const viaDna = !!(sendingDna && dnaRole);
+        const cid = actorCid(role);
+        const pausedOrigAuto = !rp.isCanon && store.storyMode === 'original' && role.skinSource !== 'manual';
+        const formMorphed = !rp.isCanon && isRoleFormAppearanceChanged(name, role, dnaRole?.fields);
+        const hints = auditionHints(name, role, dnaRole?.fields);
+        let facePlan = { positive: '', negative: '', removed: [], suspended: true };
+        if (rp.isCanon) {
+          facePlan = { positive: rp.canonFanworkPrompt || '', negative: '', removed: [], suspended: false };
+        } else if (!pausedOrigAuto && rp.hasLockedSkin && cid) {
+          const snap = role.skinMetaSnap?.cid === cid ? role.skinMetaSnap : null;
+          const idx = idToIdx.get(cid), rec = idx !== undefined ? records[idx] : null;
+          const cachedSk = CastingMatch.getCachedSkin?.(cid);
+          const skinObj = snap?.tags?.length ? snap : (cachedSk?.tags?.length ? cachedSk : (idx !== undefined && rec ? { cid, ...identityTags(idx, rec[3] || ''), tags: rec[3] || '', trait: traitAt(idx) } : null));
+          facePlan = skinObj ? buildFacePlan(role, hints, skinObj) : { positive: rp.skinFanworkPrompt || '', negative: '', removed: [], suspended: false };
+          if (!facePlan.positive && rp.skinFanworkPrompt) facePlan.positive = rp.skinFanworkPrompt;
+        }
         const parts = [];
-        if (rp.canonFanworkPrompt) parts.push('[🌟真同人本尊] ' + rp.canonFanworkPrompt);
-        else if (rp.skinFanworkPrompt) parts.push('[🎭皮套已锁定] ' + rp.skinFanworkPrompt);
-        const look = !viaDna && S.buildStandaloneLookPrompt(role, rp.hasLockedSkin);
+        const idPart = buildIdentityRelayPart({ role, canon: rp.isCanon, cid, pausedOrigAuto, formMorphed, dnaRoleActive: viaDna, plan: facePlan, dnaApiRole: dnaRole, dnaRec: dnaRole?.fields, hints });
+        if (idPart.text) parts.push(idPart.text);
+        const look = !viaDna && S.buildStandaloneLookPrompt(role, Boolean(!rp.isCanon && !formMorphed && rp.hasLockedSkin && facePlan.positive));
         if (look) parts.push('【🧬外貌已锁定】' + look);
-        const outfit = buildStandaloneOutfitRelayDirective(name, role, rp, rp, viaDna, '', { grounded: true },
+        const outfit = buildStandaloneOutfitRelayDirective(name, role, rp, rp, viaDna, viaDna && !rp.isCanon && !formMorphed && !idPart.emittedUc ? facePlan.negative : '', { grounded: true },
           !!(role.hangers.base || computeCoarseGarmentHash(dnaRole?.fields)), false, dnaRole?.fields,
           { subType: role.diySubTypes?.[rp.hangerKey], primaryColor: role.diyPrimaryColor || store.globalPrimaryColor,
             secondaryColor: role.diySecondaryColor || store.globalSecondaryColor });
@@ -1515,7 +1582,7 @@
       if (!sendingDna && plan.scenePrompt) lines.push('【🏞️场景场记】' + plan.scenePrompt);
       record.requestedNames = [...requested];
       const text = lines.length ? '【剧组造型与衣柜锁定令（优先级高于末尾原始DNA）】\n' + lines.join('\n') : '';
-      return C.requestCopy(payload, record, text);
+      return C.requestCopy(payload, record, text, { injectIfMissing: forceRewrite });
     }
 
     function buildKeepOcSummary(role, dnaApiRole, dnaRec = null, hints = null) {
@@ -1707,20 +1774,9 @@
           }
         }
 
-        let emittedIdentityUc = false;
-        if (canon && cid) {
-          parts.push('[🌟真同人本尊] ' + (plan.positive || String(cid)) + '（保留原生特征，禁套皮或剥离）');
-        } else if (pausedOrigAuto) {
-          // 纯原创模式暂停自动配脸，保持纯原创不注入动漫皮套
-        } else if (formMorphed) {
-          parts.push('⚡当前形态外貌已变，已自动暂停旧皮套');
-        } else if (!dnaRoleActive && plan.suspended) {
-          parts.push('原长相与当前档案不符或暂不可用，保留原貌');
-        } else if (!plan.suspended && plan.positive) {
-          const keepOc = dnaRoleActive ? buildKeepOcSummary(role, dnaApiRole, dnaRec, hints) : '';
-          parts.push('[🎭皮套已锁定] ' + plan.positive + (keepOc ? ' | 保留原创: ' + keepOc : '') + (plan.negative ? ' | uc:' + plan.negative : ''));
-          emittedIdentityUc = Boolean(plan.negative);
-        }
+        const idPart = buildIdentityRelayPart({ role, canon, cid, pausedOrigAuto, formMorphed, dnaRoleActive, plan, dnaApiRole, dnaRec, hints });
+        if (idPart.text) parts.push(idPart.text);
+        const emittedIdentityUc = idPart.emittedUc;
         if (!dnaRoleActive) {
           const lookPrompt = WardrobeSnapshots.buildStandaloneLookPrompt(role, Boolean(!canon && !formMorphed && !plan.suspended && plan.positive));
           if (lookPrompt) parts.push(`【🧬外貌已锁定】${lookPrompt}`);
@@ -1772,7 +1828,7 @@
         const entryText = lines.length ? '【剧组造型与衣柜锁定令（优先级高于末尾原始DNA）】\n' + lines.join('\n') : '';
         const sig = entryText ? fnv1a32(entryText + JSON.stringify(candidates)).toString(16) : '';
         if (chatKey === currentKey()) lastPresent = { chatKey, names: presentNames.slice() };
-        if (parsedExplicit === null) lastRelay = { chatKey, floorId: continuityPlan.targetFloorId, revision: timelineRevision };
+        if (parsedExplicit === null) lastRelay = { chatKey, floorId: continuityPlan.targetFloorId, revision: timelineRevision, entryText };
         else if (chatKey === currentKey()) verifyOperationTarget(parsedExplicit, chatKey);
         return { entryText, sig, mutedNames: unique(mutedHits.map(hit => hit.roleName)), pendingNames, presentNames, eligibleNames };
       });
@@ -2334,8 +2390,9 @@
             const sk = (await readSkins([idx])).get(idx);
             if (sk) {
               role.skinMetaSnap = normalizeSkinMetaSnap({ cid: role.castingPrimaryCid, ctag: sk.ctag, wtag: sk.wtag, tags: sk.tags, outfitTags: sk.outfitTags, trait: sk.trait });
-              const plan = buildFacePlan(role, getRoleTraitHints(role, dna?.[roleName]), sk, { forDnaFanwork: true });
-              if (plan.positive) skinPlanCache.set(`${role.identityMode}:${role.faceWeight || 0}:${role.castingPrimaryCid}:${(role.cancelledUc || []).join(',')}`, plan.positive);
+              const bindHints = auditionHints(roleName, role, dna?.[roleName]);
+              const plan = buildFacePlan(role, bindHints, sk, { forDnaFanwork: true });
+              if (plan.positive) skinPlanCache.set(skinCacheKey(role, false, role.castingPrimaryCid, bindHints), plan.positive);
             }
           }
         } else {
@@ -2439,7 +2496,7 @@
           store.latestSceneFloorId = latest ?? -1;
           store.sceneState.isLocked = false;
           store.sceneState.confirmedFloorId = latest;
-          store.sceneState.owner = '';
+          store.sceneState.owner = WardrobeDnaBridge.HOOK_ID;
           store.sceneState.lastMirroredValue = '';
           if (dnaApi?.patchScene) {
             try {
@@ -2484,9 +2541,19 @@
             touched = true;
           }
           if (locked !== undefined) {
-            store.sceneState.isLocked = Boolean(locked && store.latestScenePrompt);
-            if (store.sceneState.isLocked && store.sceneState.confirmedFloorId == null) {
+            const live = dnaApi?.getScene?.();
+            const hasScene = Boolean(store.latestScenePrompt || live?.env);
+            const nextLock = Boolean(locked && hasScene);
+            if (nextLock && !store.latestScenePrompt && live?.env) {
+              store.latestScenePrompt = S.cleanScenePrompt(live.env);
+              store.latestSceneFloorId = latest ?? -1;
+            }
+            store.sceneState.isLocked = nextLock;
+            if (nextLock && store.sceneState.confirmedFloorId == null) {
               store.sceneState.confirmedFloorId = latest ?? store.latestSceneFloorId;
+            }
+            if (dnaApi?.patchScene) {
+              try { dnaApi.patchScene({ isLocked: nextLock }); } catch {}
             }
             touched = true;
           }
@@ -2803,7 +2870,7 @@
           globalHangerMode: store?.globalHangerMode || '',
           globalWardrobeGender: store?.globalWardrobeGender || '',
           scenePrompt: livePlan?.scenePrompt || '',
-          sceneLocked: Boolean(store?.sceneState?.isLocked),
+          sceneLocked: Boolean(store?.sceneState?.isLocked || WardrobeDnaBridge.getDnaApi()?.getScene?.()?.isLocked),
           activeProps };
       },
       invalidateDna: () => skinPlanCache.clear(), getConfig, updateConfig, createRole, createChatStore, loadChatStore, saveChatStore, onChatChanged, reconcileTimeline, closeDb, getRecentCastLru,

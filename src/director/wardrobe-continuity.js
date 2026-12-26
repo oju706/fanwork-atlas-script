@@ -26,14 +26,31 @@
       const found = [...texts.join('\n').matchAll(/<待编译源文本>((?:(?!<待编译源文本>)[\s\S])*?)<\/待编译源文本>/g)];
       return found.at(-1)?.[1]?.trim() || '';
     }
-    function requestCopy(payload, record, relay) {
+    function requestCopy(payload, record, relay, { injectIfMissing = false } = {}) {
       const copy = { ...payload };
       if (record?.targetFloorId != null) copy.floorId = record.targetFloorId;
       else delete copy.floorId;
-      if (payload.prompt != null) copy.prompt = mapPrompt(payload.prompt, text => {
-        const cleaned = cleanHistory(text);
-        return relay == null ? cleaned : cleaned.replace(relayBlock, () => relay ? wrapRelay(relay) : '');
-      });
+      if (payload.prompt != null) {
+        let replaced = false;
+        let next = mapPrompt(payload.prompt, text => {
+          const cleaned = cleanHistory(text);
+          if (relay == null) return cleaned;
+          return cleaned.replace(relayBlock, () => {
+            replaced = true;
+            return relay ? wrapRelay(relay) : '';
+          });
+        });
+        if (injectIfMissing && relay && !replaced) {
+          let injected = false;
+          next = mapPrompt(next, text => {
+            if (injected || !text.includes('<待编译源文本>')) return text;
+            const at = text.lastIndexOf('<待编译源文本>');
+            injected = true;
+            return text.slice(0, at) + wrapRelay(relay) + '\n' + text.slice(at);
+          });
+        }
+        copy.prompt = next;
+      }
       return copy;
     }
     function locate(payload, frames, explicit, verified) {

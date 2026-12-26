@@ -407,19 +407,21 @@
           }
         }
         const epoch = chatSessionEpoch;
-        const request = isPreLlm && p && !isDestroyed && !p.__fgMoyutaiSandboxReq ? Chatu8SnsRuntime._onLlmRequest(p) : null;
-        const dispatch = () => {
+        const dispatch = (req, forceRewrite = false) => {
           const send = () => origEmit.call(this, eventName, ...args);
           if (!p || !isPreLlm || isDestroyed || epoch !== chatSessionEpoch || p.__fgMoyutaiSandboxReq) return send();
           if (!cfg.enabled || eventName !== 'ch-llm-image-gen-request') return send();
-          args[0] = WardrobeCasting.requestPayload(p, request);
-          return WardrobeDnaBridge.withRequest(request, send);
+          args[0] = WardrobeCasting.requestPayload(p, req, { forceRewrite });
+          return WardrobeDnaBridge.withRequest(req, send);
         };
-        if (
+        const request = isPreLlm && p && !isDestroyed && !p.__fgMoyutaiSandboxReq ? Chatu8SnsRuntime._onLlmRequest(p) : null;
+        const needPreSync = Boolean(
           p && !isDestroyed && cfg.enabled && cfg.autoSelectBook && records.length > 0 &&
-          !p.__fgMoyutaiSandboxReq && !request?.continuityPlan?.isHistoricalReroll && !preGenPassedPayloads.has(p) && (debounceTimer || syncing) &&
-          (isPreLlm || (eventName === 'generate-image-request' && typeof p.prompt === 'string'))
-        ) {
+          !p.__fgMoyutaiSandboxReq && !preGenPassedPayloads.has(p) && (debounceTimer || syncing) &&
+          (isPreLlm || (eventName === 'generate-image-request' && typeof p.prompt === 'string')) &&
+          !request?.continuityPlan?.isHistoricalReroll
+        );
+        if (needPreSync) {
           preGenPassedPayloads.add(p);
           if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
 
@@ -431,10 +433,12 @@
                 await Promise.race([runSync(false, '生图前拦截同步'), new Promise(r => setTimeout(r, 1500))]);
               }
             } catch {}
-            return dispatch();
+            const freshReq = isPreLlm && p && !isDestroyed && epoch === chatSessionEpoch && !p.__fgMoyutaiSandboxReq
+              ? (Chatu8SnsRuntime._onLlmRequest(p, { refresh: true }) || request) : request;
+            return dispatch(freshReq, true);
           })();
         }
-        return dispatch();
+        return dispatch(request, false);
       };
       wrappedEmit.__fgPreGenWrapped = true;
       es.emit = wrappedEmit;

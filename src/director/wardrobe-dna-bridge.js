@@ -189,8 +189,16 @@
       })) if (value !== undefined) fields[key] = value;
       if (patch.head) fields.头部DNA = JSON.stringify([fields.头部DNA, patch.head]);
       if (patch.outfit?.upper !== undefined) fields['当前衣着/装扮'] = '';
+      if (patch.outfit?.stripHeadPrefix) fields._stripHeadPrefix = true;
       return fields;
     }
+
+    const STR_FIELD_DEPS = {
+      '上半身外貌串': ['头部DNA', '上半身DNA'],
+      '下半身外貌串': ['下半身DNA'],
+      '上半身服装串': ['上半身服装', '头部DNA', '_stripHeadPrefix'],
+      '下半身服装串': ['下半身服装'],
+    };
 
     function deduplicateForms(ctx, effective) {
       const primary = new Map();
@@ -203,7 +211,10 @@
         const omit = new Set(patch.omitFields || []);
         for (const [k, value] of Object.entries(fields)) {
           if (k === '姓名' || k === '本名' || k.startsWith('_') || !value || first.fields[k] !== value) continue;
-          if (k.endsWith('串') && first.fields[k.slice(0, -1)] !== fields[k.slice(0, -1)]) continue;
+          if (k.endsWith('串')) {
+            const deps = STR_FIELD_DEPS[k] || [k.slice(0, -1)];
+            if (deps.some(dep => first.fields[dep] !== fields[dep])) continue;
+          }
           omit.add(k);
           if (k === '衣服小细节') patch.outfitDetails = '';
           if (k === '角色道具') patch.roleProps = '';
@@ -224,7 +235,8 @@
         if (!plan || !isDnaSendEnabled()) return;
         const api = registeredApi || getDnaApi();
         if (ctx.scene && !ctx.scene.isLocked) {
-          const owned = plan.sceneState?.owner === HOOK_ID && ctx.scene.env === plan.sceneState.lastMirroredValue;
+          const owner = plan.sceneState?.owner || '';
+          const owned = !owner || (owner === HOOK_ID && ctx.scene.env === plan.sceneState.lastMirroredValue);
           if (owned || !ctx.scene.env) ctx.scene.env = plan.scenePrompt || '';
         }
         if (!Array.isArray(ctx.entries)) return;
@@ -478,17 +490,22 @@
       try {
         const live = api.getScene();
         if (!live || live.isLocked) return false;
-        const owned = state.owner === HOOK_ID && live.env === state.lastMirroredValue;
-        if (!owned && (live.env || !scenePrompt || state.owner === HOOK_ID)) {
-          if (state.owner === HOOK_ID) state.owner = 'external';
+        const owner = state.owner || '';
+        const owned = !owner || (owner === HOOK_ID && live.env === state.lastMirroredValue);
+        if (!owned) {
+          if (owner === HOOK_ID) state.owner = 'external';
           return false;
         }
-        if (state.owner === 'external' && !live.env) return false;
-        if (live.env === scenePrompt && live.updatedFloorId === floorId) return false;
+        if (owner === 'external') return false;
+        if (live.env === scenePrompt && live.updatedFloorId === floorId) {
+          state.owner = HOOK_ID;
+          state.lastMirroredValue = scenePrompt;
+          return false;
+        }
         if (!valid()) return false;
         const result = api.patchScene({ env: scenePrompt, floorId });
         if (!result?.ok) return false;
-        state.owner = scenePrompt ? HOOK_ID : '';
+        state.owner = HOOK_ID;
         state.lastMirroredValue = scenePrompt;
         return true;
       } catch { return false; }

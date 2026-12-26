@@ -288,6 +288,9 @@
         skippedNoChange: false,
       };
       updatePanelUI();
+      if (force) {
+        showToast(`🔄 已扫描同步：命中 ${merged.length} 名角色${mergedOutfits.length ? ` · ${mergedOutfits.length} 套服装` : ''}`);
+      }
 
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
