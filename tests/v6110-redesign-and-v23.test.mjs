@@ -123,7 +123,7 @@ test('v6110-4,5,6. 衣柜顶栏瘦身、双子卡默认折叠英文画图词、3
   assert.ok(!html.includes('<code>'), '角色卡默认不摊开英文画图词 <code>');
 
   // 3 选 1 身份胶囊切换不误删已选皮套
-  assert.ok(html.includes('按小说描写画') && html.includes('借动漫角色脸') && html.includes('原作本人'));
+  assert.ok(html.includes('原创长相（不套脸）') && html.includes('借动漫脸（只借五官）') && html.includes('动漫原角色（她本人）'));
   const roleBtn = (act, val) => crewDlg.querySelectorAll('[data-wd-act]').find(b => b.dataset.wdRole === '林月' && b.dataset.wdAct === act && (val === undefined || b.dataset.wdVal === val));
   clickWd(roleBtn('identity-plain', 'native'));
   await new Promise(r => setTimeout(r, 40));

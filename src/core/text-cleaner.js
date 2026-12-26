@@ -2,7 +2,7 @@
   // -------------------- 酒馆多格式文本清洗 --------------------
   function cleanTavernText(raw) {
     if (!raw || typeof raw !== 'string') return '';
-    let s = raw;
+    let s = raw.replace(/<wardrobe_save>[\s\S]*?<\/wardrobe_save>/gi, ' ');
     s = s.replace(/<(think|thinking|thought|reasoning|cot|scratchpad|antThinking|reflection|inner_thought|thinking_process)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
     s = s.replace(/\[(思考|thinking|thought|cot)\][\s\S]*?\[\/\1\]/gi, ' ');
     // 若存在未配对开标签但有闭合 </think> 或 </thinking> 且位于文本前半段，剔除其前部思考残余

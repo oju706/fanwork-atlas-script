@@ -1,6 +1,6 @@
   // ==================== 核心常量与配置读写 (core/config.js) ====================
   const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-  const SCRIPT_VERSION = '6.12.0';
+  const SCRIPT_VERSION = '6.13.0';
   const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
   const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
   const topWin = (() => {
@@ -136,6 +136,9 @@
     wardrobeMinPostsExplicit: false,
     wardrobeCompact: false,
     wardrobeShowThumbnails: false,
+    wardrobeSceneTtl: 6,
+    wardrobeFormKeywords: true,
+    wardrobeIncludeAlternates: false,
     wardrobeLockBaseWhenNoDna: true,
     wardrobeProtectCanonOutfit: true,
     wardrobeStrictHairEye: true,
@@ -194,6 +197,9 @@
         wardrobeMinPostsExplicit: parsed.wardrobeMinPostsExplicit ?? [100, 300].includes(parsed.wardrobeMinPosts),
         wardrobeCompact: parsed.wardrobeCompact === true,
         wardrobeShowThumbnails: parsed.wardrobeShowThumbnails === true,
+        wardrobeSceneTtl: Number.isInteger(parsed.wardrobeSceneTtl) && parsed.wardrobeSceneTtl > 0 ? parsed.wardrobeSceneTtl : 6,
+        wardrobeFormKeywords: parsed.wardrobeFormKeywords !== false,
+        wardrobeIncludeAlternates: parsed.wardrobeIncludeAlternates === true,
         wardrobeLockBaseWhenNoDna: parsed.wardrobeLockBaseWhenNoDna !== false,
         wardrobeProtectCanonOutfit: parsed.wardrobeProtectCanonOutfit !== false,
         wardrobeStrictHairEye: parsed.wardrobeStrictHairEye !== false,

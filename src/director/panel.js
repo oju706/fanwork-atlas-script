@@ -230,7 +230,7 @@
               <div class="fg-dir-pol-tiers">${LINGERIE_FLAVORS.map(f => button('v23-lingerie-flavor', f.key, f.label)).join('')}</div>
               <p class="fg-dir-note" data-dir-text="lingerieDesc"></p>
               <div class="fg-wd-theme-custom">
-                <input type="text" maxlength="40" id="fg_dir_lingerie_custom" data-dir-lingerie-input="1" placeholder="✏️ 选填想看的内衣款式（如 黑色半透蕾丝吊带袜、蓝白纯棉胖次）" aria-label="自定义内衣款式">
+                <input type="text" maxlength="40" id="fg_dir_lingerie_custom" data-dir-lingerie-input="1" placeholder="✏️ 选填想看的内衣款式（如 淡蓝纯棉运动内衣、黑色细肩带蕾丝内搭）" aria-label="自定义内衣款式">
                 ${button('v23-lingerie-apply', '', '应用款式')}
               </div>
               <p class="fg-dir-note">💡 改完风味或款式后，若角色之前已缓存旧款内衣，点上方「🔄 下轮重做新款」即可换新。</p>
@@ -240,21 +240,22 @@
 
         <section class="fg-dir-card" id="fg_card_wd_quickcast">
           <div class="fg-dir-top"><h3>🎭 本场出场角色快挑</h3><span class="fg-dir-muted" data-dir-text="qcCount"></span></div>
+          <div id="fg_dir_scene_strip" class="fg-dir-scene-strip"></div>
           <p class="fg-dir-note">在预设页直接给本场角色挑动漫脸，或单独设置某人免改正常穿，无需绕道进大衣柜。</p>
           <div id="fg_dir_quickcast_body" class="fg-dir-qc-list"></div>
           <div class="fg-dir-tools fg-dir-divider">
             ${button('dir-qc-add', '', '➕ 手动添加未出场角色')}
-            ${button('wardrobe-crew', '', '📂 打开完整衣柜（已收集衣服 / 微调五官 / 历史角色）›', 'class="fg-dir-text-btn"')}
+            ${button('wardrobe-crew', '', '📂 打开完整衣柜（背景道具 / 已收集衣服 / 微调五官）›', 'class="fg-dir-text-btn"')}
           </div>
         </section>
 
         <section class="fg-dir-card" id="fg_card_wd_rules">
           <h3>🛡️ 自动认人与保护规则</h3>
           <div class="fg-dir-rule-row">
-            <div><b>本聊天故事类型</b><p class="fg-dir-note">纯原创故事会关闭同人名字自动扫描，防止重名误认成动漫角色。</p></div>
+            <div><b>本聊天故事类型</b><p class="fg-dir-note">纯原创卡会关闭同名自动认亲与后台自动塞动漫脸，防止重名串戏。</p></div>
             <div class="fg-dir-seg-sm">
-              ${button('dir-story-mode', 'fanwork', '含动漫同人')}
-              ${button('dir-story-mode', 'original', '纯原创故事')}
+              ${button('dir-story-mode', 'fanwork', '🎭 同人/混穿卡')}
+              ${button('dir-story-mode', 'original', '🧬 纯原创卡')}
             </div>
           </div>
           <label class="fg-dir-rule-row">
@@ -585,7 +586,18 @@
       host.innerHTML = `${row2}<div class="fg-wd-theme-drawer">${groupsHtml}${customBox}</div>`;
     }
 
+    function renderSceneSummaryStrip(summary) {
+      const host = byId('scene_strip');
+      if (!host) return;
+      const sp = String(summary.scenePrompt || '').trim();
+      const props = Array.isArray(summary.activeProps) ? summary.activeProps : [];
+      const sceneTxt = sp ? `${summary.sceneLocked ? '🔒' : ''}${sp.length > 34 ? sp.slice(0, 34) + '…' : sp}` : '随正文发挥';
+      const propTxt = props.length ? `${props.length} 人手持道具` : '无临时道具';
+      host.innerHTML = `<span class="fg-dir-scene-text">🏞️ 背景：<b>${escapeHtml(sceneTxt)}</b> · 🎒 ${escapeHtml(propTxt)}</span>${button('wardrobe-crew', '', '管理', 'class="fg-dir-chip"')}`;
+    }
+
     function renderQuickCastList(summary) {
+      renderSceneSummaryStrip(summary);
       const host = byId('quickcast_body');
       if (!host) return;
       const all = Array.isArray(summary.quickRoles) ? summary.quickRoles : [];
@@ -611,8 +623,8 @@
       };
       host.innerHTML = filterBar + shown.map(r => {
         const badge = r.castStatus === 'canon' && r.actorName
-          ? `🌟 原作本人：${r.actorName}`
-          : r.actorName ? `🎭 借脸：${r.actorName}` : '📝 按小说描写画';
+          ? `🌟 动漫原角色：${r.actorName}`
+          : r.actorName ? `🎭 借动漫脸：${r.actorName}` : '🧬 原创长相';
         const thumbUrl = r.ctag && cfg.wardrobeShowThumbnails !== false && typeof getThumbUrl === 'function' ? getThumbUrl(r.ctag) : '';
         const avHtml = thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="" loading="lazy">` : escapeHtml([...r.name][0] || '?');
         return `<div class="fg-dir-qc-row">
@@ -1180,10 +1192,15 @@
         const nextK = Math.max(1, Math.min(N, cur + Number(value)));
         return apply({ kind: 'v23', patch: { peekQuotaMode: 'exact', peekExactCount: nextK }, forceWardrobe: true, label: `走光 ${nextK}/${N} 张` });
       }
-      if (kind === 'v23-lingerie-flavor') return apply({ kind: 'v23', patch: { lingerieFlavor: value }, forceWardrobe: true, label: '内衣走光风味' });
-      if (kind === 'v23-lingerie-apply') {
+      if (kind === 'v23-lingerie-flavor' || kind === 'v23-lingerie-apply') {
+        const flavor = kind === 'v23-lingerie-flavor';
         const txt = D.sanitizeLingerieCustom(pane.querySelector('#fg_dir_lingerie_custom')?.value || '');
-        return apply({ kind: 'v23', patch: { lingerieCustomText: txt }, forceWardrobe: true, label: txt ? '自定义内衣款式' : '清空自定义内衣' });
+        const result = apply({ kind: 'v23', patch: flavor ? { lingerieFlavor: value } : { lingerieCustomText: txt },
+          forceWardrobe: true, label: flavor ? '内衣走光风味' : txt ? '自定义内衣款式' : '清空自定义内衣' });
+        if (result?.ok && (!flavor || v23.lingerieFlavor !== value) && typeof WardrobeCasting !== 'undefined') {
+          WardrobeCasting.redrawAllUnlockedNonBaseHangers?.(undefined, 'lingerie_peek').catch(() => {});
+        }
+        return result;
       }
       if (kind === 'v23-egg-assign') return apply({ kind: 'v23', patch: { eggAssignMode: value }, forceEgg: true, label: '彩蛋载体分配' });
       if (kind === 'v23-egg-unified') return apply({ kind: 'v23', patch: { eggAssignMode: 'unified', eggUnifiedCarrier: value }, forceEgg: true, label: '彩蛋载体 ' + value });
@@ -1286,7 +1303,7 @@
           }).then(() => {
             scheduleSync(80, '故事类型切换', false);
             sync(view);
-            flash(value === 'original' ? '已切为纯原创故事模式（暂停同人名自动扫描）' : '已切为含动漫同人模式');
+            flash(value === 'original' ? '🧬 已切为纯原创卡模式（已停自动认亲与后台塞动漫脸）' : '🎭 已切为同人/混穿卡模式');
           }).catch(err => flash(String(err?.message || err), true));
           return;
         }

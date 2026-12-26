@@ -508,7 +508,7 @@ test('5. 套皮留身换头 3 开关 + 满权重禁 1.0:: :: 包裹：仅开🎨
 });
 
 // ==================== 6. 三态楼层快照与历史形态回放 ====================
-test('6. 三态楼层快照与历史形态回放：推进、同楼锁色、次楼道具清空、跨旧楼 overrideForm 只读回放零污染最新 DNA', async t => {
+test('6. 三态楼层快照与历史形态回放：推进、同楼锁色、次楼保留道具、跨旧楼 overrideForm 只读回放零污染最新 DNA', async t => {
   const { atlas, W, ctx, key } = fixture(t);
   atlas.buildIndex(pack(12));
   const growTo = fl => { while (ctx.chat.length <= fl) ctx.chat.push({ mes: `第${ctx.chat.length}楼剧情`, is_user: false }); };
@@ -556,15 +556,15 @@ test('6. 三态楼层快照与历史形态回放：推进、同楼锁色、次�
   assert.equal(plan10.roles.白璃.lockedHanger.upper, 'cropped racing jacket, bikini top');
   assert.equal(plan10.roles.白璃.propPrompt, 'folded pink paper note in hand');
 
-  // (b) 推进到第 11/12 楼（无纸条 @prop）-> 自动清空 @prop
+  // (b) 第 11 楼是用户消息，第 12 楼是第一个后续有效 AI 楼层。未出场不误清。
   ctx.chat.push({ mes: '用户发言', is_user: true }, { mes: '第12楼新剧情', is_user: false });
   await W.parseAndApplyWardrobeSave(saveXml(
     '@scene|rooftop night breeze, city lights'
   ), key, null, null, null, { floorId: 12 });
-  assert.equal((await W.loadChatStore(key)).roles.白璃.lastPropPrompt, '');
-  assert.equal(dnaApi.getRole('白璃').parts.roleProps, '', '下一楼无纸条时必须自动清空 DNA 角色道具');
+  assert.equal((await W.loadChatStore(key)).roles.白璃.lastPropPrompt, 'folded pink paper note in hand');
+  assert.equal(W.resolveFloorContinuityPlan(key, 12).roles.白璃.propPrompt, 'folded pink paper note in hand');
 
-  // (c) 跨旧楼回溯重 Roll 第 5 楼：只读注入 entry.overrideForm = '日常' + 第 5 楼校服与教室，0 次写入污染最新 DNA
+  // (c) 跨旧楼回溯重 Roll 第 5 楼：只读注入日常形态和教室，衣服尊重刚切换的赛车模式，0 次写入污染最新 DNA
   const writeCountBeforeHist = dnaApi.stats.patchRoleCalls + dnaApi.stats.patchSceneCalls;
   const plan5 = W.resolveFloorContinuityPlan(key, 5);
   assert.equal(plan5.modeState, 'historical_reroll');
@@ -575,7 +575,8 @@ test('6. 三态楼层快照与历史形态回放：推进、同楼锁色、次�
   assert.equal(histSend.sendCtx.scene.env, 'sunlit classroom, wooden desks, chalkboard');
   const histEntry = histSend.rendered.get('白璃').entry;
   assert.equal(histEntry.overrideForm, '日常');
-  assert.equal(histEntry.patch.outfit.upper, 'white sailor shirt');
+  assert.equal(plan5.roles.白璃.effectiveMode, 'theme:race_queen');
+  assert.equal(histEntry.patch.outfit.upper, 'cropped racing jacket, bikini top');
   assert.equal(histEntry.patch.roleProps, '');
 
   // 即使旧楼重画回传 <wardrobe_save>，也只改 floorSnapshots[5]，绝不调用 patchRoleParts / patchScene 污染第 12 楼最新档案

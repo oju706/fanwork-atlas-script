@@ -20,6 +20,20 @@
         [select, get('ch-preset-entries-container'), get('ch-entry-edit-modal')].some(visible);
     }
 
+    function syncHiddenPreset(ctx, presetName) {
+      try {
+        const settings = ctx?.extensionSettings?.['st-chatu8'];
+        const sel = topDoc?.getElementById?.('ch-test_context_select');
+        if (!sel || sel.value !== presetName || !settings || editorBusy(settings, presetName)) return;
+        const Ev = topWin?.Event || globalThis.Event;
+        // 原生冒泡已通知 jQuery。模拟 DOM 会自行赋值 target，不能用只读的 Node Event。
+        const native = typeof topWin?.EventTarget === 'function' && sel instanceof topWin.EventTarget;
+        const ev = native && typeof Ev === 'function' ? new Ev('change', { bubbles: true }) : { type: 'change', target: sel, bubbles: true };
+        sel.dispatchEvent?.(ev);
+        if (!native && topWin?.jQuery) topWin.jQuery(sel).trigger('change');
+      } catch {}
+    }
+
     // 有门控痕迹或双核 14 配置中心特征时由双核适配器负责完整性检查，失败后不得降级套用其它写入规则。
     const dualCoreAdapter = {
       id: 'dual-core',
@@ -119,9 +133,29 @@
       return snap;
     }
 
+    // 初次连接和生图前读取共用此入口。仅迁移 #00 专规，不生成用户操作或改写撤销记录。
+    function refreshLingerieRule({ view, target, ctx }) {
+      if (!view.writable || view.adapter !== 'dual-core' || view.gen < 22 || view.wardrobeMode !== '内衣走光') return false;
+      const slot = target.slots.get('服装演出全局专规');
+      if (!slot || (!slot.value.includes('rating:questionable') && slot.value.includes(DirectorDualCore.LINGERIE_RULE_ANCHOR))) return false;
+      const rule = DirectorDualCore.buildWardrobeGlobalVars(view.wardrobeMode, view.wardrobeGender, view.count, cfg.directorV23).服装演出全局专规;
+      if (rule === slot.value) return false;
+      const { center, content } = target;
+      try {
+        center.content = content.slice(0, slot.start) + rule + content.slice(slot.end);
+        stAdapter.saveSettings(ctx);
+      } catch {
+        center.content = content;
+        return false;
+      }
+      syncHiddenPreset(ctx, view.presetName);
+      return true;
+    }
+
     function capture(opts) {
       try {
-        const snapshot = locate(opts);
+        let snapshot = locate(opts);
+        if (!opts?.skipEditorCheck && refreshLingerieRule(snapshot)) snapshot = locate(opts);
         const { view } = snapshot;
         if (view.writable) snapshots.set(view, snapshot);
         return view;
@@ -150,11 +184,11 @@
     function batch(target, payload, adapter, options = {}) {
       if (adapter.id !== 'dual-core') return adapter.planBatch(target, payload);
       const p = { ...payload }, local = {};
-      const v23 = options?.v23 === false ? null : DirectorDualCore.normalizeV23Pref(options?.v23 ?? cfg.directorV23);
+      const v23 = DirectorDualCore.normalizeV23Pref(options.v23 ?? cfg.directorV23);
       if (Object.hasOwn(p, 'eggAutoRotate')) {
         local.directorEggAutoRotate = p.eggAutoRotate;
         if (p.eggAutoRotate) {
-          const useV23Pool = Boolean(v23 && (v23.eggAssignMode === 'rotate' || v23.eggAssignMode === 'pool_shuffle'));
+          const useV23Pool = v23.eggAssignMode === 'rotate' || v23.eggAssignMode === 'pool_shuffle';
           const pool = useV23Pool ? v23.eggPoolCarriers : DirectorDualCore.EGG_ROTATION_POOL;
           const i = options.rotate ? (cfg.directorEggRotIdx + 1) % pool.length :
             cfg.directorEggAutoRotate ? (cfg.directorEggRotIdx % pool.length) : Math.max(0, pool.indexOf(p.eggMode));
@@ -163,7 +197,7 @@
         }
       }
       const rotIdx = local.directorEggRotIdx ?? cfg.directorEggRotIdx ?? 0;
-      if (Object.hasOwn(p, 'carrierTextMap') && v23) {
+      if (Object.hasOwn(p, 'carrierTextMap')) {
         local.directorV23 = DirectorDualCore.normalizeV23Pref({ ...v23, carrierTextMap: p.carrierTextMap });
       }
       return { ...adapter.planBatch(target, p, { ...options, v23: local.directorV23 || v23, rotIdx }), local };
@@ -180,7 +214,7 @@
       if (flushed && !flushed.ok) return flushed;
       const check = DirectorProfiles.compatibility(profile, view);
       if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-          (options.auto && (check.skipped.length || view.repairs || view.gen > 27 || profile.id === 'builtin_spicy'))) {
+          (options.auto && (check.skipped.length || view.repairs || view.gen > 28 || profile.id === 'builtin_spicy'))) {
         return { ...check, ok: false, view, message: check.message || '需要手动确认' };
       }
       const result = commit(view, { kind:'batch', payload:check.payload, label:profile.name, auto:options.auto,
@@ -241,7 +275,8 @@
         } else if (action.kind === 'eggMode' && after.adapter.id === 'dual-core') {
           const auto = action.value === '自动轮抽';
           plan = batch(after.target, { eggAutoRotate:auto, ...(auto ? {} : {eggMode:action.value}) }, after.adapter,
-            { rotate:auto && cfg.directorEggAutoRotate, v23: false });
+            { rotate:auto && cfg.directorEggAutoRotate,
+              v23: auto ? cfg.directorV23 : { ...cfg.directorV23, eggAssignMode: 'unified' } });
         } else if (action.kind === 'v23' && after.adapter.id === 'dual-core') {
           const curV23 = DirectorDualCore.normalizeV23Pref(cfg.directorV23);
           const nextV23 = DirectorDualCore.normalizeV23Pref({ ...curV23, ...(action.patch || {}) });
@@ -282,7 +317,10 @@
           undo.push({ item, key, old:item[key], applied:value });
           item[key] = value;
         }
-        if (hostChanged) stAdapter.saveSettings(after.ctx);
+        if (hostChanged) {
+          stAdapter.saveSettings(after.ctx);
+          syncHiddenPreset(after.ctx, current.presetName);
+        }
       } catch {
         for (const {item,key,old} of undo.reverse()) { try { item[key] = old; } catch {} }
         return fail('酒馆未能应用修改，请检查后刷新。');

@@ -44,8 +44,8 @@
       if (!raw) return null;
       const pickTag = (src, fallback) => {
         const subType = WardrobeThemes.normalizeSubType(src?.subType ?? fallback?.subType);
-        const primaryColor = String(src?.primaryColor ?? fallback?.primaryColor ?? '').trim().slice(0, 8);
-        const secondaryColor = String(src?.secondaryColor ?? fallback?.secondaryColor ?? '').trim().slice(0, 8);
+        const primaryColor = String(src?.primaryColor ?? fallback?.primaryColor ?? '').trim().slice(0, 14);
+        const secondaryColor = String(src?.secondaryColor ?? fallback?.secondaryColor ?? '').trim().slice(0, 14);
         const paletteVer = Number(src?.paletteVer ?? fallback?.paletteVer) || 0;
         return {
           ...(subType ? { subType } : {}),
@@ -186,15 +186,27 @@
       for (const [fid, snap] of Object.entries(raw).filter(([k, v]) => /^\d+$/.test(k) && v && typeof v === 'object').sort((a, b) => Number(a[0]) - Number(b[0])).slice(-FLOOR_SNAPSHOT_LIMIT)) {
         const roles = {};
         for (const [rName, rSnap] of Object.entries(snap.roles || {})) {
-          if (!rSnap || typeof rSnap !== 'object') continue;
-          const outfit = parseThreePartOutfit(rSnap.outfit);
+          if (!rSnap || typeof rSnap !== 'object' || Object.hasOwn(Object.prototype, rName)) continue;
+          const activeHangerKey = WardrobeThemes.normalizeHangerKey(rSnap.activeHangerKey || rSnap.hangerKey) || 'base';
+          const outfits = {};
+          for (const [key, value] of Object.entries({ ...(rSnap.outfit ? { [activeHangerKey]: rSnap.outfit } : {}), ...rSnap.outfits })) {
+            const hk = WardrobeThemes.normalizeHangerKey(key), h = hk && parseThreePartOutfit(value);
+            if (!h) continue;
+            const { upper, lower, details, subType, primaryColor, secondaryColor } = h;
+            outfits[hk] = { upper, lower, details, ...(subType && { subType }), ...(primaryColor && { primaryColor }), ...(secondaryColor && { secondaryColor }) };
+          }
           roles[rName] = {
-            hangerKey: WardrobeThemes.normalizeHangerKey(rSnap.hangerKey || 'base') || 'base',
-            ...(outfit ? { outfit: { upper: outfit.upper, lower: outfit.lower, details: outfit.details } } : {}),
-            propPrompt: typeof rSnap.propPrompt === 'string' ? rSnap.propPrompt : 'none',
+            activeHangerKey, outfits, intentRev: Number(rSnap.intentRev) || 0, formName: String(rSnap.formName || ''),
+            ...(typeof rSnap.propPrompt === 'string' ? { propPrompt: rSnap.propPrompt } : {}),
           };
         }
-        out[fid] = { ts: Number(snap.ts || Date.now()), scene: String(snap.scene || ''), activeDnaForms: { ...(snap.activeDnaForms || {}) }, roles };
+        out[fid] = {
+          floorId: Number(fid), sourceFloorId: snap.sourceFloorId ?? Number(fid), swipeId: snap.swipeId ?? null,
+          messageFingerprint: String(snap.messageFingerprint || ''), branchFingerprint: String(snap.branchFingerprint || ''),
+          ts: Number(snap.ts || Date.now()), activeDnaForms: { ...snap.activeDnaForms }, roles,
+          ...(snap.scene || snap.sceneCleared ? { scene: String(snap.scene || ''), sceneCleared: !!snap.sceneCleared,
+            confirmedFloorId: snap.confirmedFloorId ?? Number(fid) } : {}),
+        };
       }
       return out;
     }
@@ -221,20 +233,59 @@
       return kept.filter(Boolean).join(', ');
     }
 
-    function resolveCarryOverProp(role, targetFloorId, latestSceneFloorId) {
-      if (!role?.lastPropPrompt || role.lastPropPrompt === 'none') return '';
-      if (!Number.isInteger(targetFloorId) || targetFloorId < 0) return role.lastPropPrompt;
-      const pf = role.lastPropFloorId;
-      if (!Number.isInteger(pf) || pf < 0) return '';
-      if (pf === targetFloorId || (pf < targetFloorId && (targetFloorId - pf <= 2 || pf === latestSceneFloorId))) return role.lastPropPrompt;
-      return '';
+    function messageBody(text) {
+      return cleanTavernText(String(text || '')
+        .replace(/(?:<font\b[^>]*>\[[^\]]*\]<\/font>\s*)?(?:<Tag_think>[\s\S]*?<\/Tag_think>\s*)?<(images?)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+        .replace(/image###[\s\S]*?###/gi, '')).replace(/\s+/g, '');
+    }
+
+    function isValidAi(m) {
+      return !!m && !m.is_system && !m.is_user && !m.is_hidden && m.role !== 'user' && m.role !== 'system' &&
+        typeof m.mes === 'string' && !!m.mes.trim() && m.mes.trim() !== '...';
     }
 
     function detectLatestAiFloorId(ctx = stAdapter.getContext()) {
       const chat = ctx?.chat;
-      if (!Array.isArray(chat) || !chat.length) return 0;
-      for (let i = chat.length - 1; i >= 0; i--) if (chat[i] && !chat[i].is_system && !chat[i].is_user) return i;
-      return chat.length - 1;
+      if (Array.isArray(chat)) for (let i = chat.length - 1; i >= 0; i--) if (isValidAi(chat[i])) return i;
+      return null;
+    }
+
+    // 前缀指纹使中间删除、编辑和切分支后的后续快照同时失效。补插图片不改变正文身份。
+    function timeline(ctx = stAdapter.getContext()) {
+      const chat = ctx?.chat;
+      const frames = new Map();
+      let branch = '';
+      if (Array.isArray(chat)) for (let i = 0; i < chat.length; i++) {
+        const m = chat[i];
+        if (!m) continue;
+        const body = messageBody(m.mes), swipeId = m.swipe_id ?? m.swipeId ?? 0;
+        const messageFingerprint = fnv1aHex8(JSON.stringify([m.name, m.send_date, m.is_user, m.is_system, body]));
+        branch = fnv1aHex8([branch, i, swipeId, messageFingerprint].join('/'));
+        if (isValidAi(m)) frames.set(i, { floorId: i, swipeId, messageFingerprint, branchFingerprint: branch, body, ordinal: frames.size });
+      }
+      return frames;
+    }
+
+    function identity(frame) {
+      if (!frame) return {};
+      const { floorId, swipeId, messageFingerprint, branchFingerprint } = frame;
+      return { floorId, sourceFloorId: floorId, swipeId, messageFingerprint, branchFingerprint };
+    }
+
+    function matchesFrame(snap, frame) {
+      return !!frame && (!snap.messageFingerprint || (snap.messageFingerprint === frame.messageFingerprint &&
+        snap.swipeId === frame.swipeId && (!snap.branchFingerprint || snap.branchFingerprint === frame.branchFingerprint)));
+    }
+
+    function age(frames, from, to) {
+      if (from == null || to == null || from < 0 || from > to) return Infinity;
+      if (frames.has(from) && frames.has(to)) return frames.get(to).ordinal - frames.get(from).ordinal;
+      return from === to ? 0 : Infinity;
+    }
+
+    function resolveCarryOverProp(role, target, frames = timeline()) {
+      return role?.lastPropPrompt && role.lastPropPrompt !== 'none' && age(frames, role.lastPropFloorId, target) <= 1
+        ? role.lastPropPrompt : '';
     }
 
     return {
@@ -243,5 +294,6 @@
       computeLocalBaseHash, pruneRoleHangers, syncLegacyPromptsFromHangers, migrateLegacyRole,
       cleanPropPrompt, cleanScenePrompt, normalizeFloorSnapshots, findNearestSnapshotAtOrBefore,
       buildStandaloneLookPrompt, resolveCarryOverProp, detectLatestAiFloorId,
+      messageBody, isValidAi, timeline, identity, matchesFrame, age,
     };
   })();

@@ -64,9 +64,9 @@
     const PEEK_VARIANTS = {
       lingerie_peek: {
         female: {
-          A: ['领口微松', '外衣严守平地自然站直平视完全得体零走光(仅70cm→50cm自然微短微松，领口自然松开顶上1~2颗顶扣，禁挖洞高叉禁内衣外穿)，内层贴身穿主副色精致蕾丝内衣(禁1.1强权重，存档写清 worn underneath outer clothes，单图按摄影机物理视线能见才写)'],
-          B: ['微宽领休闲', '外衣严守平地自然站直平视完全得体零走光(微宽领休闲衬衫或针织外搭，仅70cm→50cm自然微短微松，禁挖洞高叉禁内衣外穿)，内层贴身穿同色系精致细肩带蕾丝内衣(禁1.1强权重，存档写清 worn underneath outer clothes，单图按摄影机物理视线能见才写)'],
-          C: ['50cm百褶裙', '外衣严守平地自然站直平视完全得体零走光(上半身原衣整齐得体，长裙70cm→50cm自然微短至轻盈膝上百褶短裙，禁挖洞高叉禁内衣外穿)，内层贴身穿精致蕾丝内衣(禁1.1强权重，存档写清 worn underneath outer clothes，严禁大腿袜环，单图按摄影机物理视线能见才写)'],
+          A: ['领口微松', '外衣严守平地自然站直平视完全得体零走光(仅70cm→50cm自然微短微松，领口自然松开1~2颗顶扣，禁挖洞高叉、禁大腿袜环、禁内衣外穿)'],
+          B: ['微宽领休闲', '外衣严守平地自然站直平视完全得体零走光(微宽领休闲衬衫或针织外搭，仅70cm→50cm自然微短微松，禁挖洞高叉、禁大腿袜环、禁内衣外穿)'],
+          C: ['50cm百褶裙', '外衣严守平地自然站直平视完全得体零走光(上装整齐微松，长裙70cm→50cm自然微短至轻盈膝上百褶短裙，禁挖洞高叉、禁大腿袜环、禁内衣外穿)'],
         },
         male: makeMaleVariants(
           '保留原外衣与配饰，衬衫/外套自然解开上方两颗扣子微敞领口，露内层深色战术胸背带边缘 subtle leather chest harness strap under open collar，禁套女装',
@@ -466,30 +466,28 @@
       return pickBalancedSubType(roleName, used).subType;
     }
 
+    const SAVE_TAG_PREFIX = /^([ABC]|base)\s*[,，/·]\s*/i;
+    const COLOR_PAIR = /^([^|;；+＋,，/与配]{1,14}?)\s*[+＋/与配]\s*([^|;；+＋,，/与配]{1,14})$/;
+
     function isSaveTagSegment(raw) {
       const s = String(raw || '').trim();
-      if (!s || s.length > 24 || /[;；]/.test(s)) return false;
+      if (!s || /[|;；]/.test(s)) return false;
       if (/^(?:[ABC]|base)$/i.test(s)) return true;
-      if (/^(?:[ABC]|base)\s*[,，/·]\s*[^\s|]{1,16}$/i.test(s)) return true;
-      if (/^[^\s|+＋]{1,8}\s*[+＋]\s*[^\s|+＋]{1,8}$/.test(s)) return true;
+      const colors = s.replace(SAVE_TAG_PREFIX, '');
+      if (colors !== s) return colors.length > 0 && (colors.length <= 28 || COLOR_PAIR.test(colors));
+      if (COLOR_PAIR.test(s) && /[+＋与配]/.test(s)) return true;
       return Boolean(findColorSpec(s));
     }
 
     function parseSaveTagSegment(raw) {
       const s = String(raw || '').trim();
-      if (!s) return { subType: '', primaryColor: '', secondaryColor: '' };
-      const m = s.match(/^(?:([ABC]|base)\s*[,，/·]\s*)?([^+＋,，/|\s]{1,8})(?:\s*[+＋/与配]\s*([^,，/|\s]{1,8}))?$/i);
-      if (!m) {
-        const onlySub = normalizeSubType(s);
-        return { subType: onlySub, primaryColor: '', secondaryColor: '' };
-      }
-      const rawSub = String(m[1] || '').trim();
-      const subType = /^base$/i.test(rawSub) ? '' : normalizeSubType(rawSub);
-      const pRaw = String(m[2] || '').trim();
-      const sRaw = String(m[3] || '').trim();
-      const cleanC = v => (!v || /^(?:无|none|auto|自动|base)$/i.test(v)) ? '' : [...v].slice(0, 6).join('');
-      if (!rawSub && normalizeSubType(pRaw) && !sRaw) return { subType: normalizeSubType(pRaw), primaryColor: '', secondaryColor: '' };
-      return { subType, primaryColor: cleanC(pRaw), secondaryColor: cleanC(sRaw) };
+      const prefix = s.match(SAVE_TAG_PREFIX);
+      const subType = normalizeSubType(prefix?.[1] || s);
+      const colors = prefix ? s.slice(prefix[0].length) : s;
+      const pair = colors.match(COLOR_PAIR);
+      const single = prefix && /^[^|;；+＋,，/与配]{1,14}$/.test(colors) || findColorSpec(colors);
+      const clean = v => !v || /^(?:无|none|auto|自动|base)$/i.test(v.trim()) ? '' : v.trim();
+      return { subType, primaryColor: clean(pair ? pair[1] : single ? colors : ''), secondaryColor: clean(pair?.[2]) };
     }
 
     function buildColorDirective({ primary = '', secondary = '', refNote = '', avoidColors = [], prevColorLabel = '', dupSubType = false, isPeek = false } = {}) {
@@ -511,7 +509,7 @@
         parts.push(`（⚠️同框防撞色：场上其他角色已占用主色[${avoidColors.join('、')}]，请优先从本角色原型衣服与发瞳中提炼不同主色或明显拉开深浅明度，避免同色调审美疲劳）`);
       }
       if (dupSubType) {
-        parts.push(`（⚠️同款多人细分差异：本版型已有同框角色穿着，请刻意错开领口/袖型/材质纹理或边饰细节${isPeek ? '（如蕾丝花纹与露边层次）' : ''}并错开主色，确保各自辨识度）`);
+        parts.push(`（⚠️同款多人细分差异：本版型已有同框角色穿着，请刻意错开领口/袖型/材质纹理或边饰细节${isPeek ? '（如衣缘花纹与露边层次）' : ''}并错开主色，确保各自辨识度）`);
       }
       return parts.join(' ');
     }
@@ -541,6 +539,15 @@
       return '';
     }
 
+    function resolveLingerieInnerClause(v23) {
+      const custom = String(v23.lingerieCustomText || '').trim();
+      const [style, tags] = custom ? [`玩家指定的「${custom}」`, '']
+        : v23.lingerieFlavor === 'cotton' ? ['干净纯棉小蝴蝶结日常内衣', 'soft cotton bra and panties with tiny ribbon bow ']
+        : v23.lingerieFlavor === 'strappy' ? ['同色系精致细肩带蕾丝内衣', 'delicate thin-strap lace bra and matching lace panties ']
+        : ['主副色精致蕾丝内衣', 'delicate lace bra and matching panties '];
+      return `内层贴身穿${style}(禁1.1强权重，存档写清 ${tags}worn underneath outer clothes，单图按摄影机物理视线能见才写)`;
+    }
+
     function buildHangerTodoLine(roleName, hangerKey, genderBit = 0, extraUc = '', opts = null) {
       const k = normalizeHangerKey(hangerKey);
       const ucTail = extraUc ? ` | uc:${extraUc}` : '';
@@ -559,16 +566,8 @@
           : (typeof DirectorDualCore !== 'undefined' && DirectorDualCore.normalizeV23Pref
             ? DirectorDualCore.normalizeV23Pref(typeof cfg !== 'undefined' ? cfg.directorV23 : null)
             : { lingerieFlavor: 'natural50', lingerieCustomText: '' });
-        const customNote = v23.lingerieCustomText ? `；玩家指定内衣款式「${v23.lingerieCustomText}」(须穿在外衣里面 worn underneath)` : '';
-        const flavorTag = subHint && v23.lingerieFlavor === 'strappy'
-          ? '；内搭风味：同色系精致细肩带蕾丝内衣'
-          : (subHint && v23.lingerieFlavor === 'cotton' ? '；内搭风味：干净纯棉小蝴蝶结日常内衣' : '');
-        const flavorDesc = subHint ? (subHint + flavorTag) : (v23.lingerieFlavor === 'strappy'
-          ? '外衣保持平地站直平视完全得体零走光(仅70cm→50cm自然微短微松禁挖洞高叉禁内衣外穿)，内层贴身穿同色系精致细肩带蕾丝内衣(禁1.1权重，存档写清 worn underneath outer clothes)'
-          : v23.lingerieFlavor === 'cotton'
-            ? '外衣保持平地站直平视完全得体零走光(仅70cm→50cm自然微短微松，膝上短裙/松两颗扣禁内衣外穿)，内层贴身穿干净纯棉小蝴蝶结内衣(禁1.1权重，存档写清 soft cotton bra and panties worn underneath outer clothes)'
-            : pd.A[1]);
-        return `【🎀待定妆内衣走光(${flavorDesc}${customNote})】${roleName} @need_wardrobe_save=lingerie_peek${colorNote}${ucTail}${saveFmt}`;
+        const outer = subHint || '外衣保持平地站直平视完全得体零走光(仅70cm→50cm自然微短微松，禁挖洞高叉、禁大腿袜环、禁内衣外穿)';
+        return `【🎀待定妆内衣走光(${outer}，${resolveLingerieInnerClause(v23)})】${roleName} @need_wardrobe_save=lingerie_peek${colorNote}${ucTail}${saveFmt}`;
       }
       if (k === 'erotic') {
         const pd = getVariantDict('erotic', genderBit);
@@ -628,7 +627,7 @@
       isStoryLinkedHanger,
       getHangerLabel,
       selectThemeRecipeByGender,
-      buildHangerTodoLine,
+      buildHangerTodoLine, resolveLingerieInnerClause,
       pickRandomThemeKey,
       pickRandomThemesForRoles,
     };

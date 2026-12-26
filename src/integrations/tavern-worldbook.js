@@ -116,6 +116,8 @@
 
   // -------------------- 写入固定绿灯中转世界书 --------------------
   function buildRelayWorldbookEntries(items, outfitItems = [], contentMap = null, outfitContentMap = null, eggOverride = undefined, wardrobeText = '') {
+    outfitItems = (outfitItems || []).filter(Boolean);
+    let nextUid = 1;
     const nowStr = new Date().toLocaleTimeString();
     const statusText = [
       `【同人图鉴·动态绿灯中转书 ${SCRIPT_VERSION}】由${isNativeBuild ? '同人图鉴原生扩展' : '酒馆助手脚本'}自动维护。`,
@@ -154,10 +156,10 @@
     });
     const extraOutletProps = useOutlet ? { outletName: RELAY_OUTLET_NAME } : {};
 
-    if (cfg.sendChars !== false) items.forEach((item, i) => {
+    if (cfg.sendChars !== false) items.forEach(item => {
       const rec = records[item.idx];
       if (!rec) return;
-      const uid = i + 1;
+      const uid = nextUid++;
       const greenKeys = item.pinned
         ? (Array.isArray(rec[1]) && rec[1].length > 0 ? rec[1] : [item.name])
         : item.matchedKeys;
@@ -181,10 +183,10 @@
       });
     });
 
-    (outfitItems || []).forEach((oItem, j) => {
+    outfitItems.forEach(oItem => {
       const oRec = outfits[oItem.idx];
       if (!oRec) return;
-      const uid = items.length + j + 1;
+      const uid = nextUid++;
       const greenKeys = oItem.pinned
         ? (Array.isArray(oRec[1]) && oRec[1].length > 0 ? oRec[1] : [oItem.name])
         : oItem.matchedKeys;
@@ -212,7 +214,7 @@
       : (typeof eggGetActiveBundle === 'function' ? eggGetActiveBundle() : (typeof eggActiveCurrent !== 'undefined' ? eggActiveCurrent : null));
     const eggList = Array.isArray(eggTarget) ? eggTarget.filter(Boolean) : (eggTarget ? [eggTarget] : []);
     if (typeof eggCfg !== 'undefined' && eggCfg.enabled && eggList.length > 0) {
-      const eggUid = items.length + (outfitItems || []).length + 1;
+      const eggUid = nextUid++;
       const eggTitle = eggList.length > 1
         ? `[彩蛋×${eggList.length}] ${eggList.map(e => e.title).join(' / ').slice(0, 48)}`
         : `[彩蛋] ${eggList[0].title}`;
@@ -240,7 +242,7 @@
 
     if (wardrobeText) {
       entries.push({
-        uid: items.length + outfitItems.length + 2,
+        uid: nextUid++,
         name: '[造型衣柜] 剧组锁定与试镜',
         enabled: true,
         strategy: {
@@ -249,7 +251,7 @@
         },
         position: makeEntryPosition(350),
         ...extraOutletProps,
-        content: wardrobeText,
+        content: WardrobeContinuity.wrapRelay(wardrobeText),
         probability: 100,
         recursion: { prevent_incoming: true, prevent_outgoing: true, delay_until: null },
         effect: { sticky: null, cooldown: null, delay: null },

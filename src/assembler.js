@@ -393,6 +393,7 @@ const MODULE_MANIFEST = [
   'director/casting-match.js',
   'director/wardrobe-themes.js',
   'director/wardrobe-snapshots.js',
+  'director/wardrobe-continuity.js',
   'director/wardrobe-dna-bridge.js',
   'director/wardrobe-casting.js',
   'director/wardrobe-ui.js',

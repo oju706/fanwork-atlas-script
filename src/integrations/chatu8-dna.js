@@ -152,19 +152,20 @@
     }
 
     // 形态本身独立存档，只有会随剧情切换的状态后缀不参与衣柜主键。
-    function dnaForm(raw, declared = '') {
+    function dnaForm(raw, declared = '', knownBases = null) {
       const full = String(raw || '').trim();
       const mark = full.match(/\s*[\[【（(](当前|非当前|永久封印)[\]】）)]$/);
       const stripped = mark ? full.slice(0, mark.index).trim() : full;
       const name = safeKey(stripped) ? stripped : full;
       const parts = name.match(/^(.+)\s*(?:·([^·]+)|[（(【\[](.+?)[）)】\]])$/);
       const tail = (parts?.[2] || parts?.[3] || '').trim();
-      const form = parts && (declared === true || declared === tail || /^(?:日常|默认|普通|常服|白天|夜间|夜晚|战斗|觉醒|幼年|成年|人形|兽形|本体|原初|变身|黑化|睡衣|泳装)$|形态$/.test(tail)) ? tail.replace(/形态$/, '') : '';
+      const known = knownBases || (declared?.has ? declared : null);
+      const form = parts && ((parts[2] && (mark && !parts[1].includes('·') || known?.has(parts[1].trim()))) || declared === true || declared === tail || /^(?:日常|默认|普通|常服|白天|夜间|夜晚|战斗|觉醒|幼年|成年|人形|兽形|本体|原初|变身|黑化|睡衣|泳装)$|形态$/.test(tail)) ? tail : '';
       return { name, base: form ? parts[1].trim() : name, form, status: mark?.[1] || '' };
     }
 
     function dnaForms(records) {
-      const entries = Object.entries(records || {}), groups = new Map();
+      const entries = Object.entries(records || {}), groups = new Map(), bases = new Set(Object.keys(records || {}));
       for (const [name, rec] of entries) {
         const info = dnaForm(rec['姓名'] || name, true);
         if (info.form && info.status) groups.set(info.base, (groups.get(info.base) || 0) | (info.status === '当前' ? 1 : 2));
@@ -172,7 +173,7 @@
       return new Map(entries.map(([name, rec]) => {
         const raw = rec['姓名'] || name;
         const shared = groups.get(dnaForm(raw, true).base) === 3;
-        return [name, dnaForm(raw, shared || rec['形态'] || rec.form)];
+        return [name, dnaForm(raw, shared || rec['形态'] || rec.form, bases)];
       }));
     }
 
@@ -335,7 +336,7 @@
         eyeMask:eyeMaskOf(extractChineseEye(text)) || (extractCharTraits(text) & EYE_MASK), hairLength:hairLengthOf(text),
         hairStyle:CastingMatch.hairBits(text, true) & ~3, hairTone:CastingMatch.toneOf(base) };
       for (const [field, expression, tag] of [['glasses','眼镜|glasses','glasses'], ['ears','猫耳|猫娘|兽耳|狐耳|兔耳|(?:cat|animal|fox|rabbit)[ _]ears','animal ears'],
-        ['headwear','帽子|头饰|headwear|hat','hat'], ['halo','光环|halo','halo'], ['wings','翅膀|双翼|wings','wings'], ['horns','犄角|双角|horns','horns'], ['tail','尾巴|tail','tail']]) {
+        ['headwear','帽子|头饰|headwear|hat','hat'], ['halo','光环|halo','halo'], ['wings','翅膀|双翼|wings','wings'], ['horns','犄角|双角|horns','horns'], ['tail','尾巴|\\btail\\b','tail']]) {
         const match = text.match(new RegExp('(没(?:有)?|不戴|不带|无|摘下|去掉|no |without )?(' + expression + ')', 'i'));
         if (match) {
           info[field] = !match[1];

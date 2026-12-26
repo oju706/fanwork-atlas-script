@@ -2,7 +2,7 @@
     const D = DirectorDualCore, C = DirectorControls, B = DirectorBridge, F = DirectorFeatures;
     const prefix = '同人图鉴生图方案v1::', limit = 32768;
     const storageWarning = '本机设置未保存，当前只在本次打开期间有效，请复制分享码备份。';
-    const defaults = { schemaVersion:1, adapter:'dual-core', sourceGen:27 };
+    const defaults = { schemaVersion:1, adapter:'dual-core', sourceGen:28 };
     const builtin = (id,name,payload) => ({ ...defaults,id:'builtin_'+id,name,
       payload:{ engine:payload.mode.slice(0,2), egg:'关', wardrobeMode:'原装', bubble:'开', ...payload } });
     const builtins = [
@@ -115,7 +115,8 @@
       if (v.mix && v.custom.length < 2) p.mix = Object.fromEntries(Object.entries(v.mix).filter(([k]) => !v.custom.includes(k[0])));
       if (v.eggMode) p.eggAutoRotate = !!cfg.directorEggAutoRotate && D.EGG_ROTATION_POOL.includes(v.eggMode);
       if (v.gen >= 27) {
-        const cm = D.sanitizeCarrierTextMap(v.carrierTextMap || cfg.directorV23?.carrierTextMap);
+        const live = D.sanitizeCarrierTextMap(cfg.directorV23?.carrierTextMap);
+        const cm = Object.keys(live).length ? live : D.sanitizeCarrierTextMap(v.carrierTextMap);
         if (Object.keys(cm).length) p.carrierTextMap = cm;
       }
       return p;

@@ -398,35 +398,43 @@
           if (eventName === 'generate-image-request') {
             if (cfg.fixNaiTextNewlines !== false) captureChatu8RawTextSnapshots(p);
             if (typeof onEggChatu8ImageGenRequest === 'function') onEggChatu8ImageGenRequest(p);
-          } else if (isPreLlm) {
-            try { if (typeof WardrobeDnaBridge !== 'undefined') WardrobeDnaBridge.getDnaApi(); } catch {}
-            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmRequest(p);
+          } else if (eventName === 'regex-st-chatu8-result-message' && cfg.enabled && /^chatDataUtils-/.test(p.id) && typeof p.message === 'string') {
+            args[0] = { ...p, message: WardrobeContinuity.stripSaves(p.message) };
           } else if (eventName === 'ch-llm-image-gen-response' || eventName === 'ch-llm-execute-response') {
             if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(p);
           } else if (eventName === 'generate-image-response') {
             if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(p);
           }
         }
+        const epoch = chatSessionEpoch;
+        const request = isPreLlm && p && !isDestroyed && !p.__fgMoyutaiSandboxReq ? Chatu8SnsRuntime._onLlmRequest(p) : null;
+        const dispatch = () => {
+          const send = () => origEmit.call(this, eventName, ...args);
+          if (!p || !isPreLlm || isDestroyed || epoch !== chatSessionEpoch || p.__fgMoyutaiSandboxReq) return send();
+          if (!cfg.enabled || eventName !== 'ch-llm-image-gen-request') return send();
+          args[0] = WardrobeCasting.requestPayload(p, request);
+          return WardrobeDnaBridge.withRequest(request, send);
+        };
         if (
           p && !isDestroyed && cfg.enabled && cfg.autoSelectBook && records.length > 0 &&
-          !p.__fgMoyutaiSandboxReq && !preGenPassedPayloads.has(p) && (debounceTimer || syncing) &&
+          !p.__fgMoyutaiSandboxReq && !request?.continuityPlan?.isHistoricalReroll && !preGenPassedPayloads.has(p) && (debounceTimer || syncing) &&
           (isPreLlm || (eventName === 'generate-image-request' && typeof p.prompt === 'string'))
         ) {
           preGenPassedPayloads.add(p);
           if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; scheduledForce = false; }
-          const flushEpoch = chatSessionEpoch;
+
           return (async () => {
             try {
               const t0 = Date.now();
               while (syncing && Date.now() - t0 < 1500) await new Promise(r => setTimeout(r, 25));
-              if (!isDestroyed && flushEpoch === chatSessionEpoch) {
+              if (!isDestroyed && epoch === chatSessionEpoch) {
                 await Promise.race([runSync(false, '生图前拦截同步'), new Promise(r => setTimeout(r, 1500))]);
               }
             } catch {}
-            return origEmit.apply(this, [eventName, ...args]);
+            return dispatch();
           })();
         }
-        return origEmit.apply(this, [eventName, ...args]);
+        return dispatch();
       };
       wrappedEmit.__fgPreGenWrapped = true;
       es.emit = wrappedEmit;

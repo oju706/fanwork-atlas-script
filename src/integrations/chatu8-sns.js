@@ -380,7 +380,6 @@
 
     const IMG_SEL = '.st-chatu8-image-container img:not(.fg-folio-art):not(.fg-sns-avatar)';
     const claimedBtnBySpan = new WeakMap();
-    const consumedWardrobeReqs = new Set();
 
     function watchBoundSpan(span) {
       if (!span || watchedSpans.has(span) || typeof topWin?.MutationObserver !== 'function') return;
@@ -862,20 +861,17 @@
 
     function onLlmRequest(payload) {
       if (isDestroyed || !payload || typeof payload !== 'object') return;
-      const reqId = payload.id || payload.requestId;
+      const reqId = String(payload.id ?? payload.requestId ?? '');
       if (!reqId) return;
       pruneStaleBatches();
       const chatKey = Chatu8SnsStore.getCurrentChatKey();
-      const snapshot = WardrobeCasting.captureCandidateSnapshot?.(chatKey, payload) || null;
-      reqMetaMap.set(String(reqId), {
-        chatKey,
-        chatEpoch: chatSessionEpoch,
-        candidates: snapshot?.candidates || WardrobeCasting.captureCandidateMap(chatKey),
-        candidateRules: snapshot?.rules || WardrobeCasting.captureCandidateRules(chatKey),
-        snapshot,
-        epoch: snsEpoch,
-        ts: Date.now(),
-      });
+      const record = WardrobeCasting.captureCandidateSnapshot(chatKey, payload);
+      for (const old of reqMetaMap.values()) {
+        if (old.requestId === reqId) record.invalid = old.invalid = true;
+        else if (old.chatKey === chatKey && record.targetFloorId != null && old.targetFloorId === record.targetFloorId) old.invalid = true;
+      }
+      reqMetaMap.set(reqId, Object.assign(record, { epoch: snsEpoch, ts: Date.now() }));
+      return record;
     }
 
     function scheduleAutoEggRotate() {
@@ -895,21 +891,17 @@
       const answer = extractWardrobeSaveAnswer(payload);
       if (!raw && !answer) return;
 
-      const reqId = String(payload.id || payload.requestId || ('b_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)));
+      const reqId = String(payload.id ?? payload.requestId ?? ('b_' + Date.now() + '_' + Math.random()));
+      pruneStaleBatches();
       const reqMeta = reqMetaMap.get(reqId);
       const chatKey = Chatu8SnsStore.getCurrentChatKey();
       if (reqMeta && (reqMeta.chatKey !== chatKey || reqMeta.chatEpoch !== chatSessionEpoch)) return;
       // 衣柜跟随生图回传，独立于推文/手札的启停和 DOM 生命周期，且同一请求仅消费一次。
       let wardrobeSave = null;
-      if (answer && /<wardrobe_save>/i.test(answer) && !consumedWardrobeReqs.has(reqId)) {
-        consumedWardrobeReqs.add(reqId);
-        if (consumedWardrobeReqs.size > 120) {
-          const first = consumedWardrobeReqs.values().next().value;
-          consumedWardrobeReqs.delete(first);
-        }
-        wardrobeSave = WardrobeCasting.parseAndApplyWardrobeSave(
-          answer, chatKey, reqMeta?.candidates, reqMeta?.candidateRules, reqMeta?.snapshot, payload
-        ).catch(() => null);
+      if (reqMeta && !reqMeta.consumed && /<wardrobe_save>/i.test(answer) &&
+          (payload.floorId == null || +payload.floorId === reqMeta.targetFloorId)) {
+        reqMeta.consumed = true;
+        wardrobeSave = WardrobeCasting.parseAndApplyWardrobeSave(answer, chatKey, null, null, reqMeta, payload).catch(() => null);
       }
       // 优先使用不含 reasoning_content 的可见/ToolCall 解包正文提取推文与手札，防思考段示例串台或 JSON 转义换行丢评论
       const cardRe = Chatu8SnsProtocol.HAS_INTERACTIVE_CARD_RE;

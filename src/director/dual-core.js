@@ -37,6 +37,7 @@
     const FOLIO_LAYOUT_FIELDS = ['手札内页版式', '单格手札内页规则说明', '单格手札思维链提示', '单格手札前端附加协议'];
     const EGG_MODE_FIELDS = ['彩蛋互动形态', '彩蛋形式与前端互动专规'];
     const WARDROBE_FIELDS = ['服装演出模式', '服装演出适用性别', '服装演出全局专规'];
+    const LINGERIE_RULE_ANCHOR = '严禁在常规平视图退回穿 base 原装';
     const WARDROBE_MODE_TIERS = [
       { key: '原装', label: '👗 按剧情正常穿' },
       { key: '内衣走光', label: '🎀 内衣走光', minGen: 22 },
@@ -140,10 +141,10 @@
     }
     function resolveCarrierTextState(carrierKey, globalBubble = '开', carrierTextMap = null, polStyle = '') {
       if (!carrierKey || carrierKey === 'magazine') return globalBubble === '关' ? 'off' : 'on';
-      if (carrierKey === 'polaroid' && polStyle === '纯净无字') return 'off';
       const ov = carrierTextMap?.[carrierKey];
       if (ov === 'on' || ov === 'off') return ov;
       if (ov === 'card_only' && CARD_TEXT_CARRIERS.has(carrierKey)) return 'card_only';
+      if (carrierKey === 'polaroid' && polStyle === '纯净无字') return 'off';
       return globalBubble === '关' ? 'off' : 'on';
     }
     function parseCarrierTextRuleText(ruleText) {
@@ -341,29 +342,17 @@
           '首次定妆或换整套新衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 @save|角色名|erotic|完整英文服装定妆串（档1与档2共用 erotic 槽）。',
         ].join('\n');
       } else if (modeKey === '内衣走光') {
-        const customTxt = pref.lingerieCustomText;
-        let ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau, sports bra';
-        let flavorRule = '';
-        if (pref.lingerieFlavor === 'strappy') {
-          flavorRule = '外衣严守「平地自然站直、平视看过去完全得体零走光」底线（严禁剪破挖洞、严禁高开叉露胯或内衣外穿！仅做 **70cm→50cm 程度的自然微短微松**，如膝上短裙 `above-knee short skirt`、领口自然松 1~2 颗顶扣 `top two buttons undone, slightly loose collar`），内层贴身穿同色系精致细肩带蕾丝内衣（**禁加 `1.1::` 强权重**，@save 存档写清 `<角色代表色> delicate thin-strap lace bra and matching lace panties worn underneath outer clothes`）';
-        } else if (pref.lingerieFlavor === 'cotton') {
-          ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau';
-          flavorRule = '外衣严守「平地自然站直、平视看过去完全得体零走光」底线（仅做 **70cm→50cm 程度的自然微短微松**：膝上短裙 `above-knee short skirt`、领口自然松 1~2 颗顶扣，严禁内衣外穿），内层贴身穿干净清纯的纯棉小蝴蝶结日常内衣（**禁加 `1.1::` 强权重**，@save 存档写清 `soft cotton bra and matching panties with tiny ribbon bow worn underneath outer clothes`）';
-        } else {
-          flavorRule = '外衣严守「平地自然站直、平视看过去完全得体零走光」底线（严禁改成超短胸衣、严禁剪破挖洞或内衣外穿，仅做 **70cm→50cm 程度的自然微短微松**：膝上短裙 `above-knee short skirt`、腰际自然下摆、领口自然松 1~2 颗顶扣 `top two buttons undone, slightly loose collar`），内层贴身穿角色代表色精致蕾丝内衣（**禁加 `1.1::` 强权重**，@save 存档写清 `<角色代表色> delicate lace bra and matching panties worn underneath outer clothes`）';
-        }
-        if (customTxt) {
-          flavorRule += `；**玩家特别指定内衣款式：「${customTxt}」——内层内衣须按此款式译为精准英文 Tag 并写明 worn underneath outer clothes**`;
-          if (/运动|sports/i.test(customTxt)) ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau';
-        }
+        const allowSports = pref.lingerieFlavor === 'cotton' || /运动|sports/i.test(pref.lingerieCustomText);
+        const ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau' + (allowSports ? '' : ', sports bra');
+        const flavorRule = '外衣严守「平地自然站直、平视看过去完全得体零走光」底线（严禁剪破挖洞、高开叉或内衣外穿，仅做 **70cm→50cm 程度的自然微短微松**：膝上短裙 `above-knee short skirt`、领口自然松 1~2 颗顶扣 `top two buttons undone, slightly loose collar`），' + WardrobeThemes.resolveLingerieInnerClause(pref);
         const lingerieQuotaLine = rest === 0
-          ? `【3. 本轮构图机位配额（共 ${N} 张正片均由摄影机寻找自然纵深机位，角色绝不刻意摆拍）】角色 100% 按正文剧情自然行动（严禁为露内衣故意敞衣或摆刻意姿势！），由摄影机主动围绕角色架设高低错落或带空间纵深的抓拍视角（严守 #13 禁崩脸极端顶底拍，如斜上方 \`slight high angle\` 抓拍低头俯身、低机位 \`slight low angle\` 抓拍登阶/坐姿高低落差、户外自然微风 \`wind lift\`）；物理视线铁律：顺着当前镜头角度真能看到哪一处内搭边就如实写哪一处，物理视线被外衣遮住看不到的另一半身及同框站位未拍到缝隙的同伴绝不硬写内衣词！`
-          : `【3. 本轮构图机位配额（共 ${N} 张正片中挑 ${K} 张由摄影机切纵深抓拍机位，其余 ${rest} 张保持常规平视叙事）】角色全程按剧情自然行动绝不刻意摆拍！挑剧情动作最顺理成章的 ${K} 张（打散穿插禁连刷）由摄影机架设高低落差/斜俯仰/自然风动抓拍角度（严守 #13 禁崩脸极端顶底拍，如斜上方 \`slight high angle\`、低机位 \`slight low angle\` 或自然微风 \`wind lift\`），顺着当前镜头物理视线该看到哪一处内搭边才写哪一处（被外衣遮挡的另一半身与同框非焦点同伴禁写内衣词）；其余 ${rest} 张常规平视叙事图保持同一套得体外衣，物理视线看不到内衣则本张不写内衣词！`;
+          ? `【3. 本轮构图机位配额（共 ${N} 张正片均由摄影机寻找自然纵深机位，角色绝不刻意摆拍）】角色 100% 按正文剧情自然行动（严禁为露内衣故意敞衣或摆刻意姿势！），由摄影机主动围绕角色架设高低错落或带空间纵深的抓拍视角（严守 #13 禁崩脸极端顶底拍，如斜上方 \`slight high angle\` 抓拍低头俯身、低机位 \`slight low angle\` 抓拍登阶/坐姿高低落差、户外自然微风 \`wind lift\`）；物理视线铁律：顺着当前镜头角度真能看到哪一处内搭边就如实写哪一处，物理视线被外衣遮住看不到的另一半身及同框站位未拍到缝隙的同伴绝不硬写内衣词！开什么改造就整轮正片全程穿什么改造外衣，全部 ${N} 张正片外衣词逐字统一，${LINGERIE_RULE_ANCHOR}！末尾彩蛋独立着装除外，正文明确换新衣则当场基于新衣重做改造版并全程穿着。`
+          : `【3. 本轮构图机位配额（共 ${N} 张正片中挑 ${K} 张由摄影机切纵深抓拍机位，其余 ${rest} 张保持常规平视叙事）】角色全程按剧情自然行动绝不刻意摆拍！挑剧情动作最顺理成章的 ${K} 张（打散穿插禁连刷）由摄影机架设高低落差/斜俯仰/自然风动抓拍角度（严守 #13 禁崩脸极端顶底拍，如斜上方 \`slight high angle\`、低机位 \`slight low angle\` 或自然微风 \`wind lift\`），顺着当前镜头物理视线该看到哪一处内搭边才写哪一处（被外衣遮挡的另一半身与同框非焦点同伴禁写内衣词）；开什么改造就整轮正片全程穿什么改造外衣！其余 ${rest} 张常规平视叙事图必须 100% 继续穿同一套改造外衣（${LINGERIE_RULE_ANCHOR}，也严禁删掉外衣本身的 wide-collar / top two buttons undone / 50cm short skirt 等外衣版型词导致同轮忽原装忽改造！全部 ${N} 张正片外衣词逐字统一，平视图仅因镜头角度拍不到内搭而省略内层 bra / panties 词；唯独末尾独立彩蛋图按彩蛋词条独立着装除外，正文剧情明确换穿新衣则当场基于新衣重做新改造版全程穿着）`;
         rule = [
           '【当前全局服装演出：🎀 内衣走光（lingerie_peek · 平地得体 70cm→50cm + 摄影机纵深机位与物理视线自然可见）】' + eroticScope,
           `【1. 外衣自然微短不暴改 + 内层内衣 worn underneath 防外穿】若 \`<历史前文>\` 已下发该角色的 \`【👗衣柜已锁定(lingerie_peek)】\` 且剧情未发生换新日常衣，外衣与配饰款式配色 100% 锁定照抄，但内层内衣词在编译单张 \`<image>\` 时必须按当前摄影机物理视线实事求是去留——顺着当前镜头角度与自然动作真能看到哪一处内搭才写哪一处，被外衣正常遮住看不到的内衣部位（含平视站姿及逆透视半身）本张一律不写，严禁不分机位把 bra 与 panties 同时塞进单张图逼画面破洞（绝不因单张遮挡省略内衣词而重吐缩水 @save）！首次定妆或剧情换新日常衣时，100% 保留头颈耳腕招牌配饰、原衣主副色材质及原衣身上的标志图案/手绘粉笔涂鸦印花/格纹刺绣（必须用 1.1::<颜色+具象图案> print/motif:: 同时焊死在母件与第三段衣服小细节中；若原胸口图案位被敞领/分体裁开，必须自然顺移锚定至前襟/胸侧/裙摆/袖面，严禁洗成纯色素布！）：${flavorRule}；靠剧情自然动作与摄影机高低落差/斜俯仰/自然风动顺理成章瞥见对应那一处内搭边缘。`,
           `【2. 禁反向添衣与男女精准分流】原衣本就是泳装、睡裙、浴巾或清凉装时严禁反向添外衣；女角该角 \`<uc>\` 仅压严实打底安全裤 \`${ucList}\`（绝不压 \`bra, panties\`）；男角保持原本外衣配色与头颈腕配饰，衬衫/外套自然解开上方两颗扣子微敞领口，露出内层黑色皮革战术胸背带边缘与锁骨链 \`subtle leather chest harness strap under open collar, collarbone chain\` 及微露低腰内裤边，绝不套用女装；未改造同框角色的 \`<uc>\` 排斥高露肤内衣词防串衣。`,
-          `${lingerieQuotaLine} 借机位自然瞥见一抹内搭边缘的画面按 #11 自然采用 \`sfw, rating:sensitive\`（严禁强抬 questionable 诱导情趣爆衣）。`,
+          `${lingerieQuotaLine} 每张正片按单图自身可见尺度独立采用 \`sfw, rating:sensitive\` 或 \`general\`（严禁被末尾彩蛋图的 Level 3/4 高尺度定级反向带偏抬升至 questionable！）`,
           '【4. 三段式衣架回传与新衣双存】首次定妆或剧情换新日常衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 `@save|角色名|lingerie_peek|上半身; 下半身与鞋袜; 衣服小细节`（露出的内衣边与招牌配饰写入第三段 details）；若属新角色首秀或剧情刚换了新日常原装，同轮须一并回传未经改造的干净 `@save|角色名|base|上半身; 下半身与鞋袜; 衣服小细节` 供日常底档留存。',
         ].join('\n');
       } else if (modeKey === '泳装') {
@@ -386,7 +375,7 @@
       return gen >= 15 ? MANGA_MIX_CATALOG : MANGA_MIX_CATALOG_V14;
     }
 
-    function buildPolaroidFlavorVars(tierKey) {
+    function buildPolaroidFlavorVars(tierKey, forceText = false) {
       if (tierKey === '浓Emo贴纸') {
         return {
           '拍立得风味档位': '浓Emo贴纸',
@@ -399,10 +388,12 @@
       if (tierKey === '纯净无字') {
         return {
           '拍立得风味档位': '纯净无字',
-          '拍立得导演风味说明': '【当前拍立得款式：🤍纯净无字纯白框】100% 保持极简干净的三窄一宽纯白拍立得相纸外框与清透原画，严禁添加任何荧光涂鸦、小表情贴纸、猫耳胡须，且拍立得底边 100% 严禁写任何文字或 Text:',
+          '拍立得导演风味说明': forceText ? '【纯白框·独立有字】保持三窄一宽纯白相纸外框与清透原画，仅在底边按文字指令写手写短句。'
+            : '【当前拍立得款式：🤍纯净无字纯白框】100% 保持极简干净的三窄一宽纯白拍立得相纸外框与清透原画，严禁添加任何荧光涂鸦、小表情贴纸、猫耳胡须，且拍立得底边 100% 严禁写任何文字或 Text:',
           '拍立得正向风味Tag': 'clean minimalist plain white polaroid border without any doodles or stickers,',
-          '拍立得轮换文字指令': '⚠️当前拍立得已锁定【纯净无字版】！即使本轮其他载体有文字，凡抽中拍立得相卡时 100% 严禁写 `chinese text / Text:`，且该图全员 `<uc>` 必加 `text, chinese text, english text`',
-          '拍立得负面追加Tag': 'doodles, stickers, emoji, drawn heart, drawn cat ears, drawn whiskers, neon doodles, text, chinese text, english text',
+          '拍立得轮换文字指令': forceText ? buildPolaroidFlavorVars('轻小表情')['拍立得轮换文字指令']
+            : '⚠️当前拍立得已锁定【纯净无字版】！即使本轮其他载体有文字，凡抽中拍立得相卡时 100% 严禁写 `chinese text / Text:`，且该图全员 `<uc>` 必加 `text, chinese text, english text`',
+          '拍立得负面追加Tag': 'doodles, stickers, emoji, drawn heart, drawn cat ears, drawn whiskers, neon doodles' + (forceText ? '' : ', text, chinese text, english text'),
         };
       }
       return {
@@ -518,7 +509,6 @@
     }
 
     function describeSingleEggCarrierSpec(carrierKey, isBubOn, polStyle = '轻小表情', carrierTextMap = null) {
-      const polVars = buildPolaroidFlavorVars(polStyle);
       const mappedKey = EGG_CARRIER_TO_TEXT_KEY[carrierKey] || '';
       const effState = carrierKey === '杂志封面'
         ? (isBubOn ? 'on' : 'off')
@@ -531,7 +521,8 @@
         return `【🗯️趣味分格小漫】采用一页 2~4 格连续番外小剧场分镜（主串写 \`manga page, comic, multi-panel comic, crisp panel borders\`，该张彩蛋 \`<uc>\` **绝不排斥 \`comic\`**；${inImgText ? '配贴合番外剧情的精炼中文对白气泡 \`speech bubble, chinese text, text. Text: ...\`' : '当前设为无字，画无字趣味分格动作，不写 Text:'}），\`</prompts>\` 后直接闭合 \`</image>\`。`;
       }
       if (carrierKey === '拍立得') {
-        const txt = (inImgText && polStyle !== '纯净无字')
+        const polVars = buildPolaroidFlavorVars(polStyle, inImgText);
+        const txt = inImgText
           ? `并在白底边按当前拍立得款式写手写短句（${polVars['拍立得轮换文字指令']}）`
           : '拍立得底边保持无字（不写 `Text:`）';
         return `【📸拍立得纪念相卡】三窄一宽白边拍立得装帧（主串写 \`polaroid photo, instant film, white border, uneven border, wide bottom margin, ${polVars['拍立得正向风味Tag']}\`，UC 追加 \`${polVars['拍立得负面追加Tag']}\`），${txt}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
@@ -813,7 +804,6 @@
 
     function effectiveBubble(st, targetMode = st?.mode, carrierTextMap = null) {
       const style = st?.polaroidStyle ?? st?.polStyle;
-      if (targetMode === '单格_拍立得' && style === '纯净无字') return '关';
       const cMap = carrierTextMap ?? st?.carrierTextMap ?? null;
       if (st?.gen >= 27 && cMap && Object.keys(cMap).length) {
         if (targetMode === '单格_杂志') return st.bubble;
@@ -829,6 +819,7 @@
           }
         }
       }
+      if (targetMode === '单格_拍立得' && style === '纯净无字') return '关';
       return st.bubble;
     }
 
@@ -1090,7 +1081,9 @@
       if (cap.polaroidStyle) {
         polaroidStyle = value('拍立得风味档位');
         if (!POLAROID_TIER_KEYS.includes(polaroidStyle)) return { error: invalid };
-        const expectedPol = buildPolaroidFlavorVars(polaroidStyle);
+        const forceText = cap.perCarrierText && polaroidStyle === '纯净无字' &&
+          value('拍立得轮换文字指令') === buildPolaroidFlavorVars('轻小表情')['拍立得轮换文字指令'];
+        const expectedPol = buildPolaroidFlavorVars(polaroidStyle, forceText);
         polaroidCustom = POLAROID_FIELDS.some(k => {
           const val = value(k);
           if (k === '拍立得轮换文字指令' && val === POLAROID_CARRIER_OFF_TEXT) return false;
@@ -1292,9 +1285,12 @@
         if (st.polaroidCustom && !replaceStyle) throw new Error('请先确认覆盖自定义拍立得款式。');
         assign(buildPolaroidFlavorVars(n.polaroidStyle));
       }
-      if (st.gen >= 27 && slots.has('拍立得轮换文字指令') && !st.polaroidCustom && (carrierTextChanged || changed('polaroidStyle') || changed('bubble'))) {
+      if (st.gen >= 27 && slots.has('拍立得轮换文字指令') && (!st.polaroidCustom || replaceStyle) &&
+          (carrierTextChanged || changed('polaroidStyle') || changed('bubble') || replaceStyle)) {
         const polEff = resolveCarrierTextState('polaroid', n.bubble, effCarrierTextMap, n.polaroidStyle);
-        if (polEff === 'off' && n.polaroidStyle !== '纯净无字') {
+        if (n.polaroidStyle === '纯净无字') {
+          assign(buildPolaroidFlavorVars(n.polaroidStyle, polEff === 'on'));
+        } else if (polEff === 'off') {
           patch['拍立得轮换文字指令'] = POLAROID_CARRIER_OFF_TEXT;
         } else {
           patch['拍立得轮换文字指令'] = buildPolaroidFlavorVars(n.polaroidStyle)['拍立得轮换文字指令'];
@@ -1352,7 +1348,7 @@
       parseCarrierTextRuleText, buildCarrierTextRuleText,
       sanitizeLingerieCustom, defaultV23Pref, normalizeV23Pref, resolvePeekQuotaCount,
       pickShuffledCarriers, resolveEggSlotCarriers, describeSingleEggCarrierSpec,
-      WARDROBE_FIELDS, WARDROBE_MODE_TIERS, WARDROBE_GENDER_TIERS, buildWardrobeGlobalVars,
+      WARDROBE_FIELDS, WARDROBE_MODE_TIERS, WARDROBE_GENDER_TIERS, buildWardrobeGlobalVars, LINGERIE_RULE_ANCHOR,
       SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS,
       capabilities, getSingleCatalog, getMangaCatalog, buildPolaroidFlavorVars,
       buildFolioLayoutTemplates, buildEggFrontendVars, buildSingleProtocolVars,

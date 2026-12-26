@@ -48,6 +48,7 @@
     if (force) resetChatu8RegexCircuit();
     syncing = true;
     const myChatEpoch = chatSessionEpoch;
+    const stale = () => isDestroyed || myChatEpoch !== chatSessionEpoch;
     const t0 = Date.now();
     try {
       const merged = [];
@@ -126,7 +127,7 @@
         const version = indexVersion;
         const storyMode = await WardrobeCasting.loadChatStore(chatKey).then(store => store.storyMode, () => 'fanwork');
         let autoHits = await scanWindow(scanTarget,{ chatKey,ctx,force,storyMode,floors:payload.floors,totalFloors:payload.totalFloors });
-        if (isDestroyed || myChatEpoch !== chatSessionEpoch || version !== indexVersion) return;
+        if (stale() || version !== indexVersion) return;
         if (storyMode === 'original') {
           lastBlockedFloorHits = [];
         } else {
@@ -142,11 +143,11 @@
         let boundCanonHits = [];
         try {
           const filtered = await WardrobeCasting.filterGreenlightHits(chatKey, autoHits, dnaRecords, recentFloors);
-          if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+          if (stale()) return;
           autoHits = filtered.hits;
           lastMutedGreenlightHits = filtered.mutedHits;
           boundCanonHits = await WardrobeCasting.resolveBoundCanonHits(chatKey, scanTarget, dnaRecords);
-          if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+          if (stale()) return;
         } catch (err) { wardrobeError = String(err?.message || err); }
         let autoCount = 0;
         for (const h of boundCanonHits) {
@@ -170,7 +171,7 @@
             fallbackWardrobeMode: wardrobeMode, fallbackWardrobeGender: wardrobeGender,
           });
         } catch (err) { wardrobeError = String(err?.message || err); }
-        if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+        if (stale()) return;
       }
 
       const mergedOutfits = [];
@@ -216,7 +217,7 @@
       const sigBb = `BB:${bbModeNow}:${(bbModeNow !== 'off' && cfg.baibaiConstantEntries !== false) ? 1 : 0}`;
       const wardrobeSig = wardrobePayload.sig;
       const sig = `${sigChars}||${sigOutfits}||${sigEgg}||EN:${cfg.enabled ? 1 : 0}||${sigBb}||W:${wardrobeSig}`;
-      if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+      if (stale()) return;
       lastMatched = merged;
       lastMatchedOutfits = mergedOutfits;
       const nowStr = new Date().toLocaleTimeString();
@@ -242,31 +243,19 @@
         }
       } catch {}
 
+      const diag = { trigger: reason, time: nowStr, msgCount, floorIds, skippedGreeting,
+        regexMode: regexModeTag || '', rawLen, cleanLen, preview, wardrobeError };
       if (!force && !chatu8SelectionStale && !baibaiBindingStale && sig === lastSyncSig) {
-        lastDiag = {
-          ...lastDiag,
-          trigger: reason,
-          time: nowStr,
-          costMs: Date.now() - t0,
-          msgCount,
-          floorIds,
-          skippedGreeting,
-          regexMode: typeof regexModeTag === 'string' ? regexModeTag : '',
-          rawLen,
-          cleanLen,
-          preview,
-          wardrobeError,
-          skippedNoChange: true,
-        };
+        lastDiag = { ...lastDiag, ...diag, costMs: Date.now() - t0, skippedNoChange: true };
         updatePanelUI();
         return;
       }
 
       const contentMap = await fetchCharContentsByIndices(merged.map((m) => m.idx));
-      if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+      if (stale()) return;
       const outfitContentMap = mergedOutfits.length > 0 ? await fetchOutfitContentsByIndices(mergedOutfits.map((x) => x.idx)) : null;
           if (typeof ensureActiveEggForSync === 'function') await ensureActiveEggForSync(false);
-          if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+          if (stale()) return;
           const activeEggBundle = (typeof eggCfg !== 'undefined' && eggCfg.enabled && typeof eggGetActiveBundle === 'function')
             ? eggGetActiveBundle().map(x => (typeof eggCloneSnapshot === 'function' ? eggCloneSnapshot(x) : x)).filter(Boolean)
             : [];
@@ -279,9 +268,9 @@
           const sentEggPayload = sentEggEntry && sentEggEntry.content
             ? sentEggEntry.content
             : (activeEggBundle.length ? (typeof buildEggWorldbookBundleContent === 'function' ? buildEggWorldbookBundleContent(activeEggBundle) : buildEggWorldbookContent(sentEggSnap)) : '');
-      if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+      if (stale()) return;
       await writeRelayWorldbook(entries);
-      if (isDestroyed || myChatEpoch !== chatSessionEpoch) return;
+      if (stale()) return;
       try {
         if (sentEggSnap && sentEggPayload && typeof eggRecordSendHistory === 'function') {
           eggRecordSendHistory(sentEggSnap, sentEggPayload, reason);
@@ -293,42 +282,17 @@
       lastSyncSig = sig;
       lastSyncedEnabled = Boolean(cfg.enabled);
       lastDiag = {
-        trigger: reason,
-        time: nowStr,
-        costMs,
-        msgCount,
-        floorIds,
-        skippedGreeting,
-        regexMode: typeof regexModeTag === 'string' ? regexModeTag : '',
-        rawLen,
-        cleanLen,
-        preview,
-        wardrobeError,
+        ...diag, costMs,
         worldbookStatus: `已写入 ${RELAY_BOOK_NAME}（${merged.length} 条绿灯）`,
         chatu8Status: chatu8Msg,
         skippedNoChange: false,
       };
       updatePanelUI();
 
-      const floorLabel = formatFloorLabel(floorIds);
-      const isQuietAuto = !force && (reason === '启动自动扫描' || reason === '切换聊天');
-      if (merged.length > 0) {
-        if (!isQuietAuto) {
-          const names = merged.slice(0, 4).map((m) => m.name).join('、') + (merged.length > 4 ? ` 等${merged.length}人` : '');
-          showToast(`🟢 ${floorLabel}命中（${costMs}ms）：${names}`);
-        }
-      } else if (force) {
-        if (skippedGreeting && msgCount === 0) {
-          showToast(`⚪ 已跳过第 0 楼开场白，等待 AI 新回复`);
-        } else {
-          showToast(`⚪ 已扫${floorLabel}（${costMs}ms），未命中角色`);
-        }
-      }
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
       lastDiag = { ...lastDiag, trigger: reason, time: new Date().toLocaleTimeString(), costMs: Date.now() - t0, worldbookStatus: `写入异常：${msg}` };
       updatePanelUI();
-      showToast(`🔴 同步异常：${msg}`, true);
     } finally {
       syncing = false;
       if (pendingResync) {
@@ -371,7 +335,9 @@
           return false;
         }
       };
+      const reconcile = reason => WardrobeCasting.reconcileTimeline(undefined, reason).catch(() => {});
       listen(events.MESSAGE_RECEIVED, (id) => {
+        reconcile('received');
         const bbOn = shouldFastSyncForBaiBai();
         if (bbOn && typeof eggCfg !== 'undefined' && eggCfg.enabled && eggCfg.autoRotateOnImage && !eggLocked && typeof eggRollBatch === 'function') {
           Promise.resolve(eggRollBatch(eggResolveDesiredCount(), '拜拜轮换')).catch(() => {}).finally(() => {
@@ -386,14 +352,21 @@
         if (cfg.scanRole === 'all') scheduleSync(200, '发送消息');
       });
       listen(events.MESSAGE_EDITED, (id) => {
+        reconcile('edit');
         scheduleSync(250, '编辑消息');
         if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
       });
       listen(events.MESSAGE_SWIPED, (id) => {
+        reconcile('swipe');
         scheduleSync(shouldFastSyncForBaiBai() ? 60 : 250, '切换回复');
         if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageRendered(id);
       });
+      listen(events.MESSAGE_SWIPE_DELETED, () => {
+        reconcile('swipeDeleted');
+        scheduleSync(250, '删除回复分支');
+      });
       listen(events.MESSAGE_DELETED, () => {
+        reconcile('delete');
         scheduleSync(250, '删除消息');
         if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onMessageDeleted();
       });

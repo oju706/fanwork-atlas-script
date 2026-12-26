@@ -1,3 +1,22 @@
+# v6.13.0 意图优先跨楼接力重构 + Chatu8DNA v4.3.1 多形态直连 + 纯原创闭环与老存档无感升级
+
+- **意图优先跨楼接力与分支指纹时间线对账**（`src/director/wardrobe-continuity.js` / `wardrobe-snapshots.js` / `wardrobe-casting.js` / `sync-controller.js`）：
+  - 全新纯裁决引擎 `WardrobeContinuity` 按楼层正文指纹与前缀分支指纹校验快照归属，删楼、编辑、划卡与回退分支后自动裁剪失效高楼幽灵快照，不再将新聊楼层误判为历史旧楼；
+  - 历史旧楼重画遵循「玩家当前意图优先」：`intentRev` 变化、已切穿衣模式、衣架已锁或标脏时 100% 按当前新面板出图，不再强行塞入旧楼旧模式衣服左右互搏；
+  - 智绘姬发送事件层与正文读取层双层无侵入剥离 `<wardrobe_save>`，切断前 N 层历史回执对下一楼的穿衣/借脸串味；单刷旧楼时事件内存即时替换目标楼层中继令，与 DNA `beforeSend` 钩子保持 100% 同楼层视野。
+- **全面对接 `Chatu8DNA v4.3.1`（`apiVersion: 2`）与 `pri双核全体验28`（`gen = 28`）**（`src/director/wardrobe-dna-bridge.js` / `bridge.js` / `profiles.js` / `wardrobe-ui.js`）：
+  - 支持三通道多形态激发（关键词激发、衣柜角色卡 `🧬 形态` 胶囊 0 Token 切换 + `📌 同发` 强行并发、可选常驻 Top 3 备选形态）及多形态同发自动拆部位去重（含 `衣服小细节` 双重防重）；
+  - 整轮回执合并后按形态单次提交 DNA（防跨形态串档），接入 `getStatus`、`isAliasBanned`、`registerOnChange`；同步 `pri双核全体验28` 代数上限与 `#00` 过时 `questionable` 专规静默自愈。
+- **「🏞️ 本场背景」与「🎒 临时道具」可视化 + 未锁背景 6 AI 楼自动淡出**（`wardrobe-ui.js` / `panel.js` / `wardrobe-casting.js`）：
+  - 衣柜顶部新增 `🏞️ 本场背景` 控制卡（显示当前背景、来源楼层与剩余淡出轮数，支持编辑、锁定/解锁、双端清空与历史背景恢复）；支持 `@scene|none` / `@scene|keep` 主动退场与续期；
+  - 角色卡新增 `🎒 临时道具` 展示与编辑/清空入口；导演台衣柜工作区新增紧凑背景/道具状态摘要条；账本支持背景与道具变动追踪。
+- **纯原创模式言行合一 + 一键全员回原创长相 + 大白话文案重塑**（`wardrobe-casting.js` / `wardrobe-dna-bridge.js` / `wardrobe-ui.js` / `panel.js`）：
+  - 切至「🧬 纯原创卡」后彻底停用后台自动配脸并自动暂停旧自动借脸（保留玩家手选借脸）；新增单键确认「🧹 一键全员回原创长相」并补齐切回原创时对 DNA `同人标签` 的双向清空与 `beforeSend` 强压空；
+  - 全站角色长相三档、来源徽章（`✋手选` / `🤖自动配脸`）、挑脸抽屉与故事模式统一改为大白话文案。
+- **老玩家旧存档 `migrationRev = 613` 一次性静默升级迁移（全程 0 Toast）**：
+  - 自动退回纯原创卡旧自动借脸（保留手选）、补清已恢复原创角色的 DNA `同人标签`、切净旧衣架/快照/DNA `衣服小细节` 末尾 `|A, 粉+白` 脏尾巴、为纯棉/无蕾丝内衣设置重刷未锁旧蕾丝衣架、支持纯本名老衣柜在 DNA 分裂多形态时无损继承至 `原形`；
+  - 补齐 `wardrobe-themes.js` / `dual-core.js` 纯棉与自定义内衣不混入蕾丝词、5 列 `@save` 统一解析与 `#00` 隐藏 DOM 静默同步修复。
+
 # v6.12.0 双核 27 原生单载体独立控字 + 衣柜 A/B/C 层次版型与抽屉式配色升级
 
 - **原生对接 `pri双核全体验27`（`gen = 27`）按载体独立控字**（`src/director/dual-core.js` / `bridge.js` / `profiles.js` / `panel.js`）：

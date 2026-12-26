@@ -500,9 +500,11 @@
   #__MODAL_ID__ .fg-wd-card-hd-acts {margin-left:auto}
   #__MODAL_ID__ .fg-wd-subbox {padding:8px;gap:6px}
   #__MODAL_ID__ .fg-wd-subbox .fg-wd-seg {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;width:100%}
+  #__MODAL_ID__ .fg-wd-subbox .fg-wd-id-seg {display:flex;flex-wrap:wrap;gap:5px;width:100%}
+  #__MODAL_ID__ .fg-wd-subbox .fg-wd-id-seg button {flex:1 1 auto}
   #__MODAL_ID__ .fg-wd-subbox .fg-wd-oc-keep-item .fg-wd-seg {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:auto;min-width:136px}
   #__MODAL_ID__ .fg-wd-subbox .fg-wd-seg-4 {grid-template-columns:repeat(2,minmax(0,1fr))}
-  #__MODAL_ID__ .fg-wd-subbox .fg-wd-seg button {min-height:32px!important;padding:4px 3px;font-size:11.5px;white-space:nowrap}
+  #__MODAL_ID__ .fg-wd-subbox .fg-wd-seg button {min-height:32px!important;padding:4px 6px;font-size:11.5px;white-space:normal;line-height:1.25;text-align:center}
   #__MODAL_ID__ .fg-wd-hanger-bar .fg-wd-seg {grid-template-columns:repeat(2,minmax(0,1fr))}
   #__MODAL_ID__ .fg-wd-hanger-row2 {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
   #__MODAL_ID__ .fg-wd-hanger-row2 button {min-height:32px!important;padding:4px 6px;font-size:11.5px}
@@ -536,3 +538,31 @@
   #__MODAL_ID__ .fg-wd-pal-row {flex-direction:column;gap:4px}
   #__MODAL_ID__ .fg-wd-pal-lbl {width:auto;padding-top:0}
 }
+/* v6.13.0 本场背景卡、临时道具条、多形态胶囊、来源徽章与导演台状态摘要 */
+#__MODAL_ID__ .fg-wd-warn-btn {border-color:var(--fg-warn-bd,var(--fg-pin-bd))!important;color:var(--fg-warn-tx)!important;background:var(--fg-warn-bg)!important;font-weight:600}
+#__MODAL_ID__ .fg-wd-src-badge {display:inline-block;padding:1px 6px;border-radius:99px;font-size:11px;font-weight:600;background:var(--fg-warn-bg);color:var(--fg-warn-tx);border:1px solid var(--fg-warn-bd,var(--fg-border));margin-right:4px}
+#__MODAL_ID__ .fg-wd-src-badge.is-manual {background:var(--fg-green-bg);color:var(--fg-green-tx);border-color:var(--fg-green-bd)}
+#__MODAL_ID__ .fg-wd-src-badge.is-canon {background:var(--fg-pin-bg);color:var(--fg-pin-tx);border-color:var(--fg-pin-bd)}
+#__MODAL_ID__ .fg-wd-scene-card {display:flex;flex-direction:column;gap:6px;padding:8px 11px;border-radius:12px;background:var(--fg-card);border:1px solid var(--fg-border);font-size:12.5px}
+#__MODAL_ID__ .fg-wd-scene-hd {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+#__MODAL_ID__ .fg-wd-scene-hd button {min-height:28px!important;padding:2px 8px!important;font-size:11.5px!important}
+#__MODAL_ID__ .fg-wd-scene-val {font-size:12px;color:var(--fg-muted);line-height:1.45;word-break:break-word}
+#__MODAL_ID__ .fg-wd-scene-edit {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#__MODAL_ID__ .fg-wd-scene-edit input {flex:1 1 200px;min-height:32px;padding:4px 9px;border:1px solid var(--fg-pin-bd);border-radius:8px;background:var(--fg-input,var(--fg-card));color:var(--fg-text);font:inherit;font-size:12px}
+#__MODAL_ID__ .fg-wd-scene-hist {display:flex;flex-direction:column;gap:4px;padding-top:6px;border-top:1px dashed var(--fg-border)}
+#__MODAL_ID__ .fg-wd-scene-hist-row {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:4px 7px;border-radius:8px;background:var(--fg-card-soft);font-size:11.5px}
+#__MODAL_ID__ .fg-wd-scene-hist-row button {min-height:24px!important;padding:2px 7px!important;font-size:11px!important}
+#__MODAL_ID__ .fg-wd-prop-row {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;border-radius:9px;background:var(--fg-card);border:1px solid var(--fg-border);font-size:12px}
+#__MODAL_ID__ .fg-wd-prop-row.is-editing input {flex:1 1 150px;min-height:30px;padding:3px 8px;border:1px solid var(--fg-pin-bd);border-radius:8px;background:var(--fg-input,var(--fg-card));color:var(--fg-text);font:inherit;font-size:12px}
+#__MODAL_ID__ .fg-wd-prop-row button {min-height:26px!important;padding:2px 8px!important;font-size:11.5px!important}
+#__MODAL_ID__ .fg-wd-forms-row {display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border-radius:9px;background:var(--fg-card-soft);border:1px solid var(--fg-border);font-size:12px}
+#__MODAL_ID__ .fg-wd-forms-lbl {font-weight:600;color:var(--fg-pin-tx);flex:none}
+#__MODAL_ID__ .fg-wd-forms-chips {display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+#__MODAL_ID__ .fg-wd-form-pair {display:inline-flex;align-items:stretch}
+#__MODAL_ID__ .fg-wd-form-pair>button:first-child {border-top-right-radius:0;border-bottom-right-radius:0;min-height:26px!important;padding:2px 8px!important;font-size:11.5px!important}
+#__MODAL_ID__ .fg-wd-form-pair>button:last-child {margin-left:-1px;border-top-left-radius:0;border-bottom-left-radius:0;min-height:26px!important;padding:2px 7px!important;font-size:11px!important}
+#__MODAL_ID__ .fg-wd-form-chip.is-current {min-height:26px!important;padding:2px 9px!important;font-size:11.5px!important;border-color:var(--fg-green-bd)!important;background:var(--fg-green-bg)!important;color:var(--fg-green-tx)!important;font-weight:700;opacity:1!important}
+#__MODAL_ID__ .fg-wd-form-chip.is-sealed {display:inline-flex;align-items:center;padding:2px 8px;border-radius:8px;background:var(--fg-card);border:1px dashed var(--fg-border);color:var(--fg-muted);font-size:11px}
+#__MODAL_ID__ .fg-dir-scene-strip {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;border-radius:9px;background:var(--fg-card-soft);border:1px solid var(--fg-border);font-size:12px}
+#__MODAL_ID__ .fg-dir-scene-text {color:var(--fg-muted);line-height:1.4;min-width:0;flex:1}
+#__MODAL_ID__ .fg-dir-scene-text b {color:var(--fg-text);font-weight:600}
