@@ -525,3 +525,49 @@ test('10 导演台实点双核卡片、通用快捷栏、搜索跳转、半开�
   assert.equal(row.innerHTML, '');
   assert.equal(find('toolCallGuide', undefined, quick), undefined);
 });
+
+test('v6.13.3 智绘姬敏感词 Emoji 替换正则（岁→🎄、少女→♀🧒🏻）及增宽后仍可定位最新楼并全量入库，且防乱序/重复楼误写', async t => {
+  const h = wardrobe(t);
+  const rawBody = [
+    '斯杜尔一听这话，浓密的霜白粗眉立刻拧成了一团，三股缀着青铜环的长胡子在湿热的午后风里狠狠一抖。',
+    '那只匣子看起来只有半臂来长，通体由一种历经数千年海风与炉火炙烤仍未黯淡的暗银星铁铸成，边角圆润却透着几分古老岁月的沉重。',
+    '这位四十六岁的日冕院资深学者推了推鼻梁上的细框琉璃眼镜，神情里透出一种跨越悠长岁月之后的深沉感叹。',
+    '脸上虽还留着少女特有的明朗朝气，莉普站在石桌一侧，琥珀金色的杏眼直勾勾地盯着暗银星图匣。',
+  ].join('\n\n');
+  const rawMes = `<recorder_output><recorder_body><tp>复兴纪元488年</tp><gametxt><!-- ja: テスト -->${rawBody}</gametxt></recorder_body><recorder_after_format><UpdateVariable><JSONPatch>[]</JSONPatch></UpdateVariable></recorder_after_format></recorder_output><StatusPlaceHolderImpl/>`;
+  const emojiSrc = rawBody.replace(/岁/g, '🎄').replace(/少女/g, '♀🧒🏻');
+  h.ctx.chat = [{ mes: '开场白' }, { is_user: true, mes: '继续' }, { mes: rawMes }];
+
+  const req = { id: 'emoji-rx', prompt: prompt(emojiSrc) };
+  const record = h.bus._onLlmRequest(req);
+  assert.equal(record.targetFloorId, 2);
+  assert.equal(record.confidence, 'regex_subset');
+  assert.equal(record.writePolicy, 'latest');
+  await assertArchived(h, req.id);
+
+  // Emoji 替换导致 <待编译源文本> 比原楼无状态栏正文略长时（少女 2 字 → ♀🧒🏻 5 码元）仍能精准命中
+  const shortRaw = '今天清晨在望海白石小院茶庭醒来的少女，笑着向身旁的伙伴打招呼，海风吹起星花藤架上的白色花瓣，阳光明媚温暖，少女的笑容非常灿烂。';
+  const shortEmoji = shortRaw.replace(/少女/g, '♀🧒🏻');
+  assert.ok(shortEmoji.length > shortRaw.length);
+  h.ctx.chat[2].mes = shortRaw;
+  const snapLonger = h.W.captureCandidateSnapshot(h.key, { id: 'emoji-longer', prompt: prompt(shortEmoji) });
+  assert.equal(snapLonger.targetFloorId, 2);
+  assert.equal(snapLonger.writePolicy, 'latest');
+
+  // 乱序长文与双楼重复含 Emoji 替换依然保持严格禁写
+  const reversed = emojiSrc.split('\n\n').reverse().join('\n\n');
+  h.ctx.chat[2].mes = rawMes;
+  assert.equal(h.W.captureCandidateSnapshot(h.key, { id: 'emoji-rev', prompt: prompt(reversed) }).writePolicy, 'restricted');
+  h.ctx.chat[0].mes = rawMes;
+  assert.equal(h.W.captureCandidateSnapshot(h.key, { id: 'emoji-dup', prompt: prompt(emojiSrc) }).writePolicy, 'restricted');
+});
+
+test('v6.13.3 导演台原生放行 pri双核全体验30 自动切方案与校验', t => {
+  const h = env(t, 30);
+  const v30 = h.B.capture();
+  assert.equal(v30.adapter, 'dual-core');
+  assert.equal(v30.gen, 30);
+  const daily = h.P.list().find(p => p.id === 'builtin_daily');
+  const res = h.B.applyProfile(daily, { auto: true, view: v30 });
+  assert.equal(res.ok, true);
+});

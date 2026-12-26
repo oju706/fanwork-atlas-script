@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.13.2';
+const SCRIPT_VERSION = '6.13.3';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -8283,7 +8283,7 @@ const view = flushed?.view || options.view || capture();
 if (flushed && !flushed.ok) return flushed;
 const check = DirectorProfiles.compatibility(profile,view);
 if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-(options.auto && (check.skipped.length || view.repairs || view.gen > 29 || profile.id === 'builtin_spicy'))) {
+(options.auto && (check.skipped.length || view.repairs || view.gen > 32 || profile.id === 'builtin_spicy'))) {
 return {...check,ok:false,view,message:check.message || '需要手动确认'};
 }
 const result = commit(view,{kind:'batch',payload:check.payload,label:profile.name,auto:options.auto,
@@ -8515,7 +8515,7 @@ const DirectorProfiles = (() => {
 const D = DirectorDualCore,C = DirectorControls,B = DirectorBridge,F = DirectorFeatures;
 const prefix = '同人图鉴生图方案v1::',limit = 32768;
 const storageWarning = '本机设置未保存，当前只在本次打开期间有效，请复制分享码备份。';
-const defaults = {schemaVersion:1,adapter:'dual-core',sourceGen:29};
+const defaults = {schemaVersion:1,adapter:'dual-core',sourceGen:30};
 const builtin = (id,name,payload) => ({...defaults,id:'builtin_'+id,name,
 payload:{engine:payload.mode.slice(0,2),egg:'关',wardrobeMode:'原装',bubble:'开',...payload}});
 const builtins = [
@@ -8568,7 +8568,7 @@ let payload = clone(input.payload);
 const tools = C.toolKeys.filter(k => Object.hasOwn(payload,k));
 if (tools.some(k => typeof payload[k] !== 'boolean') || (payload.toolCallGuide === false && payload.forcedTool)) fail();
 if (adapter === 'dual-core') {
-if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 30 || !payload.mode) fail();
+if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 32 || !payload.mode) fail();
 for (const [old,k] of Object.entries({climaxCount:'climax',polaroidTier:'polaroidStyle',mixPref:'mix'})) {
 if (!Object.hasOwn(payload,old)) continue;
 if (Object.hasOwn(payload,k)) fail();
@@ -33953,7 +33953,8 @@ if (frames.has(explicit)) return {targetFloorId:explicit,confidence:'explicit'};
 const unknown = {targetFloorId:null,confidence:'unknown'};
 const op = verified && S.matchesFrame(verified,frames.get(verified.floorId))
 ? {targetFloorId:verified.floorId,confidence:'operation'} :null;
-const parts = S.messageBody(sourceText(payload.prompt),true).split('\n').filter(Boolean);
+const rawLines = S.messageBody(sourceText(payload.prompt),true);
+const parts = rawLines.split('\n').filter(Boolean);
 const body = parts.join('');
 if (!body) return op || unknown;
 const len = body.length,hash = S.fnv1aHex8(body),chat = ctx?.chat;
@@ -33968,21 +33969,44 @@ if (frames.has(id) && S.messageBody(rawRx) === body) hits.add(id);
 if (hits.size) return decide('regex_cache');
 if (len < 16) return unknown;
 const order = new Set([op?.targetFloorId,S.detectLatestAiFloorId(ctx),...frames.keys()]);
+const clauses = len >= 48
+? rawLines.split(/[\n。！？!?；;…，,*#]+|[\u2600-\u27BF\uFE0F\u200D]|[\uD800-\uDFFF]+/).filter(c => c.length >= 6)
+:[];
+const clauseTotal = clauses.reduce((sum,c) => sum + c.length,0);
+const minLen = clauseTotal >= 48 ? Math.floor(len * 0.5) :len;
+const fuzzyHits = new Set();
 for (const id of order) {
 const f = frames.get(id);
-if (!f || f.bodyLen < len) continue;
+if (!f || f.bodyLen < minLen) continue;
 const text = f.body ?? S.messageBody(chat?.[id]?.mes);
+if (f.bodyLen >= len) {
 let pos = 0;
 for (const part of parts) {
 pos = text.indexOf(part,pos);
 if (pos < 0) break;
 pos += part.length;
 }
-if (pos < 0) continue;
+if (pos >= 0) {
 hits.add(id);
 if (hits.size > 1) break;
+continue;
 }
+}
+if (!hits.size && clauseTotal >= 48 && fuzzyHits.size < 2) {
+let pos = 0,matched = 0;
+for (const c of clauses) {
+const at = text.indexOf(c,pos);
+if (at >= 0) {matched += c.length;pos = at + c.length;}
+}
+if (matched >= 48 && matched / clauseTotal >= 0.72) fuzzyHits.add(id);
+}
+}
+if (hits.size) return decide('regex_subset');
+if (fuzzyHits.size) {
+for (const id of fuzzyHits) hits.add(id);
 return decide('regex_subset');
+}
+return unknown;
 }
 function history(store,target,frames) {
 return Object.values(store.floorSnapshots).filter(s => target != null && s.floorId <= target &&

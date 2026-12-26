@@ -66,7 +66,8 @@
       const op = verified && S.matchesFrame(verified, frames.get(verified.floorId))
         ? { targetFloorId: verified.floorId, confidence: 'operation' } : null;
       // 先整体去掉可能跨行的思考、图片与存档块，再保留归一化后的自然段边界。
-      const parts = S.messageBody(sourceText(payload.prompt), true).split('\n').filter(Boolean);
+      const rawLines = S.messageBody(sourceText(payload.prompt), true);
+      const parts = rawLines.split('\n').filter(Boolean);
       const body = parts.join('');
       if (!body) return op || unknown;
       const len = body.length, hash = S.fnv1aHex8(body), chat = ctx?.chat;
@@ -80,23 +81,46 @@
       }
       if (hits.size) return decide('regex_cache');
       if (len < 16) return unknown;
-      // 允许正则删去段间折叠块。最新楼也须排除历史重复，只有已核验的操作可消歧。
+      // 允许正则删去段间折叠块，或对个别词做谐音/Emoji 局部替换；最新楼仍须排除历史重复。
       const order = new Set([op?.targetFloorId, S.detectLatestAiFloorId(ctx), ...frames.keys()]);
+      const clauses = len >= 48
+        ? rawLines.split(/[\n。！？!?；;…，,*#]+|[\u2600-\u27BF\uFE0F\u200D]|[\uD800-\uDFFF]+/).filter(c => c.length >= 6)
+        : [];
+      const clauseTotal = clauses.reduce((sum, c) => sum + c.length, 0);
+      const minLen = clauseTotal >= 48 ? Math.floor(len * 0.5) : len;
+      const fuzzyHits = new Set();
       for (const id of order) {
         const f = frames.get(id);
-        if (!f || f.bodyLen < len) continue;
+        if (!f || f.bodyLen < minLen) continue;
         const text = f.body ?? S.messageBody(chat?.[id]?.mes);
-        let pos = 0;
-        for (const part of parts) {
-          pos = text.indexOf(part, pos);
-          if (pos < 0) break;
-          pos += part.length;
+        if (f.bodyLen >= len) {
+          let pos = 0;
+          for (const part of parts) {
+            pos = text.indexOf(part, pos);
+            if (pos < 0) break;
+            pos += part.length;
+          }
+          if (pos >= 0) {
+            hits.add(id);
+            if (hits.size > 1) break;
+            continue;
+          }
         }
-        if (pos < 0) continue;
-        hits.add(id);
-        if (hits.size > 1) break;
+        if (!hits.size && clauseTotal >= 48 && fuzzyHits.size < 2) {
+          let pos = 0, matched = 0;
+          for (const c of clauses) {
+            const at = text.indexOf(c, pos);
+            if (at >= 0) { matched += c.length; pos = at + c.length; }
+          }
+          if (matched >= 48 && matched / clauseTotal >= 0.72) fuzzyHits.add(id);
+        }
       }
-      return decide('regex_subset');
+      if (hits.size) return decide('regex_subset');
+      if (fuzzyHits.size) {
+        for (const id of fuzzyHits) hits.add(id);
+        return decide('regex_subset');
+      }
+      return unknown;
     }
 
     function history(store, target, frames) {

@@ -1,3 +1,11 @@
+# v6.13.3 兼容敏感词 Emoji 替换正则楼层定位 + 双核 30 代放行
+
+- **【P0】楼层定位第 4 级兼容谐音 / Emoji 词级替换正则**（`src/director/wardrobe-continuity.js`）：
+  - 当智绘姬正则对正文局部词做敏感词替换（如 `岁 → 🎄`、`少女 → ♀🧒🏻`）且未命中第 3 级正则缓存时，不再因个别替换词导致整楼被 `indexOf` 一票否决而判成 `restricted` 静默丢弃 `<wardrobe_save>`；
+  - 在同一次单趟遍历中增加有序句读分段匹配兜底（按自然段与句读切分 `≥ 6` 字片段，放宽长度下限兼容 Emoji 增宽，要求有序累计命中 `≥ 48` 字且覆盖率 `≥ 72%` 且全聊天唯一命中，继续严格拦截乱序、重复段、跨楼拼接与重复楼层），确保衣柜与 `Chatu8DNA` 档案库稳定入库。
+- **【P2】导演台原生放行 `pri双核全体验30`**（`src/director/bridge.js` / `src/director/profiles.js`）：
+  - 将自动应用方案与方案校验的双核代数上限放宽至 `32`（内置方案默认 `sourceGen: 30`），无缝支持 30 代预设。
+
 # v6.13.2 长对话提速、衣柜回传修复与 ToolCall 开关
 
 - **【P0】消除 UI 点击/切页卡顿（`chatSummary` 零角色推演 / 零 DNA 查询）**（`src/director/wardrobe-casting.js` / `wardrobe-ui.js`）：
