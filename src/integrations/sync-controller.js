@@ -1,6 +1,13 @@
   // ==================== 主同步编排 runSync 与酒馆事件监听 (integrations/sync-controller.js) ====================
   // -------------------- 主同步流程 --------------------
   const cleanedFloorCache = new Map();
+  // 仅遍历最近 24 条，不触发宿主正则，也不为查找重算整段聊天的哈希。
+  function* cachedRegexFloors(chat) {
+    if (!cfg.useChatu8Regex) return;
+    for (const { used, epoch, id, raw, rawRx } of cleanedFloorCache.values()) {
+      if (used && epoch === chatSessionEpoch && chat?.[id]?.mes === raw) yield [id, rawRx];
+    }
+  }
   let previousWindow, blockedScanCache = null, outfitScanCache = null;
   function fastTextHash(str) {
     let h = 2166136261;
@@ -9,11 +16,14 @@
   }
   async function cleanSingleFloorCached(floor) {
     const raw = String(floor?.text || '');
-    const key = `${cfg.useChatu8Regex ? 1 : 0}:${cfg.cleanText ? 1 : 0}:${floor?.id ?? -1}:${fastTextHash(raw)}`;
-    if (cleanedFloorCache.has(key)) return cleanedFloorCache.get(key);
+    const epoch = chatSessionEpoch, id = floor?.id ?? -1;
+    const key = `${epoch}:${cfg.useChatu8Regex ? 1 : 0}:${cfg.cleanText ? 1 : 0}:${id}:${fastTextHash(raw)}`;
+    const cached = cleanedFloorCache.get(key);
+    if (cached?.raw === raw) return cached;
     const rxRes = await cleanViaChatu8Regex(raw);
     const base = rxRes.used ? String(rxRes.text || '') : raw;
-    const val = { text: cfg.cleanText ? cleanTavernText(base) : base, rawRx: base, used: Boolean(rxRes.used) };
+    const val = { epoch, id, raw, text: cfg.cleanText ? cleanTavernText(base) : base, rawRx: base, used: Boolean(rxRes.used) };
+    if (isDestroyed || epoch !== chatSessionEpoch) return val;
     if (cleanedFloorCache.size >= 24) cleanedFloorCache.delete(cleanedFloorCache.keys().next().value);
     cleanedFloorCache.set(key, val);
     return val;
@@ -125,7 +135,7 @@
         preview = fullLabeled;
 
         const version = indexVersion;
-        const storyMode = await WardrobeCasting.loadChatStore(chatKey).then(store => store.storyMode, () => 'fanwork');
+        const storyMode = await WardrobeCasting.getChatStoryMode(chatKey);
         let autoHits = await scanWindow(scanTarget,{ chatKey,ctx,force,storyMode,floors:payload.floors,totalFloors:payload.totalFloors });
         if (stale() || version !== indexVersion) return;
         if (storyMode === 'original') {
@@ -338,7 +348,7 @@
           return false;
         }
       };
-      const reconcile = reason => WardrobeCasting.reconcileTimeline(undefined, reason).catch(() => {});
+      const reconcile = reason => WardrobeCasting.reconcileTimeline(undefined, reason, true).catch(() => {});
       listen(events.MESSAGE_RECEIVED, (id) => {
         reconcile('received');
         const bbOn = shouldFastSyncForBaiBai();
@@ -376,12 +386,13 @@
       listen(events.CHAT_CHANGED, () => {
         chatSessionEpoch++;
         cleanedFloorCache.clear();
+        previousWindow = null;
         blockedScanCache = null;
         outfitScanCache = null;
         DirectorProfiles.onChatChanged();
         lastSyncSig = '';
         lastMutedGreenlightHits = [];
-        WardrobeCasting.onChatChanged().catch(() => {});
+        WardrobeCasting.onChatChanged(undefined, true).catch(() => {});
         try {
           if (typeof WardrobeUI !== 'undefined') {
             WardrobeUI.closeCrewDrawer();

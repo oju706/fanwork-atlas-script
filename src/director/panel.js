@@ -242,6 +242,10 @@
           <div class="fg-dir-top"><h3>🎭 本场出场角色快挑</h3><span class="fg-dir-muted" data-dir-text="qcCount"></span></div>
           <div id="fg_dir_scene_strip" class="fg-dir-scene-strip"></div>
           <p class="fg-dir-note">在预设页直接给本场角色挑动漫脸，或单独设置某人免改正常穿，无需绕道进大衣柜。</p>
+          <div id="fg_dir_qc_bar" class="fg-dir-qc-bar" hidden>
+            <input type="search" id="fg_dir_qc_filter" class="fg-dir-custom-input" data-dir-qc-filter="1" placeholder="筛角色名…">
+            ${button('dir-qc-more', '', '', 'id="fg_dir_qc_more"')}
+          </div>
           <div id="fg_dir_quickcast_body" class="fg-dir-qc-list"></div>
           <div class="fg-dir-tools fg-dir-divider">
             ${button('dir-qc-add', '', '➕ 手动添加未出场角色')}
@@ -314,6 +318,11 @@
           <div role="status" class="fg-dir-note" data-dir-text="notice"></div>
         </section>
 
+        <section class="fg-dir-card" id="fg_card_tools_toolcall" data-dir-show="toolCallGuide" hidden>
+          <h3>⚡ ToolCall 工具调用外壳开关（提速 / 兼容切换）</h3>
+          <div id="fg_dir_toolcall"></div>
+          <p class="fg-dir-note">全关会减少 7 条工具引导并关闭强制工具。若渠道依赖工具调用，请全开后再按需启用 #01。只切换开关，保留条目原文和顺序。</p>
+        </section>
         <section class="fg-dir-card" id="fg_card_tools_repair">
           <div class="fg-dir-top"><span class="fg-dir-row"><h3>🔧 预设内部开关自检与修复</h3>${question('overview')}${question('dock_tab')}</span></div>
           <p class="fg-dir-note" data-dir-text="repairs"></p>
@@ -502,7 +511,17 @@
       OverlayStack.push('director-help', closeHelp, () => Boolean(help.open || help.getAttribute('open') !== null));
     }
 
-    function renderGenericQuickBar(next) {
+    function toolRow(v, status) {
+      if (!v.toolCallGuide) return '';
+      const on = v.toolCallGuide === 'on', partial = v.toolCallGuide === 'partial';
+      const attrs = (pressed, locked = false) => `aria-pressed="${pressed}"${locked || !v.writable ? ' disabled' : ''}`;
+      return `<div class="fg-dir-tools fg-dir-tool-row"><strong class="${partial ? 'fg-dir-tool-warn' : ''}">ToolCall · ${status}</strong>
+        ${button('toolCallGuide', 'on', partial ? '一键全开修复' : '全开兼容', attrs(on))}
+        ${button('toolCallGuide', 'off', partial ? '一键全关提速' : '全关提速', attrs(v.toolCallGuide === 'off'))}
+        ${v.forcedTool == null ? '' : button('forcedTool', v.forcedTool ? 'off' : 'on',
+          '#01 强制工具 · ' + (v.forcedTool ? '开' : '关'), attrs(v.forcedTool, !on))}</div>`;
+    }
+    function renderGenericQuickBar(next, tools) {
       const controls = next.controls || [], parts = [], dis = next.writable ? '' : ' disabled';
       for (const c of controls) {
         const cid = escapeHtml(c.id);
@@ -524,9 +543,9 @@
           ).join('')}</div>`);
         } else if (c.kind === 'egg-setup') parts.push(`<button type="button" data-dir-action="director">彩蛋·未配置</button>`);
       }
-      genQuickBar.innerHTML = parts.join('');
+      genQuickBar.innerHTML = parts.join('') + tools;
     }
-    function renderGenericPane(next) {
+    function renderGenericPane(next, tools) {
       const controls = next.controls || [], dis = next.writable ? '' : ' disabled', cards = [], featureRows = [];
       for (const c of controls) {
         const cid = escapeHtml(c.id);
@@ -559,7 +578,7 @@
       }
       if (featureRows.length) cards.splice(cards.length > 0 ? 1 : 0, 0, `<section class="fg-dir-card">${featureRows.join('')}</section>`);
       genGrid.classList.toggle('single', cards.length <= 1);
-      genGrid.innerHTML = cards.join('');
+      genGrid.innerHTML = tools + cards.join('');
     }
 
     const byId = id => modal.querySelector('#fg_dir_' + id);
@@ -601,6 +620,14 @@
       const host = byId('quickcast_body');
       if (!host) return;
       const all = Array.isArray(summary.quickRoles) ? summary.quickRoles : [];
+      const bar = byId('qc_bar'), more = byId('qc_more');
+      bar.hidden = all.length <= 6;
+      if (bar.hidden) {
+        clearTimeout(qcFilterTimer);
+        byId('qc_filter').value = qcFilter = '';
+      }
+      more.hidden = !!qcFilter.trim();
+      more.textContent = qcShowAll ? '收起' : `展开其余 ${Math.max(0, all.length - 6)} 人`;
       if (!all.length) {
         host.innerHTML = '<div class="fg-dir-note">当前聊天还没有识别到出场角色。发一段剧情后会自动出现在这里，也可以点下方按钮手动添加。</div>';
         return;
@@ -608,7 +635,6 @@
       const q = qcFilter.trim().toLowerCase();
       const filtered = q ? all.filter(r => r.name.toLowerCase().includes(q) || (r.actorName || '').toLowerCase().includes(q)) : all;
       const shown = (qcShowAll || q || filtered.length <= 6) ? filtered : filtered.slice(0, 6);
-      const filterBar = all.length > 6 ? `<div class="fg-dir-qc-bar"><input type="search" class="fg-dir-custom-input" data-dir-qc-filter="1" value="${escapeHtml(qcFilter)}" placeholder="筛角色名…">${filtered.length > 6 && !q ? button('dir-qc-more', '', qcShowAll ? '收起' : `展开其余 ${filtered.length - 6} 人`) : ''}</div>` : '';
       const optsFor = ov => {
         const base = [
           ['follow', '🔗 跟随全局'],
@@ -621,7 +647,7 @@
         base.push(['__open_crew__', '🎭 去衣柜挑专属皮肤…']);
         return base.map(([k, lbl]) => `<option value="${escapeHtml(k)}"${ov === k ? ' selected' : ''}>${escapeHtml(lbl)}</option>`).join('');
       };
-      host.innerHTML = filterBar + shown.map(r => {
+      host.innerHTML = shown.map(r => {
         const badge = r.castStatus === 'canon' && r.actorName
           ? `🌟 动漫原角色：${r.actorName}`
           : r.actorName ? `🎭 借动漫脸：${r.actorName}` : '🧬 原创长相';
@@ -734,6 +760,9 @@
       const presetKey = [next.adapter, next.presetName, chatSessionEpoch].join(':');
       if (presetKey !== lastPresetKey) {
         customCountOpenId = eggSetupOpenId = '';
+        clearTimeout(qcFilterTimer);
+        byId('qc_filter').value = qcFilter = '';
+        qcShowAll = false;
         lastPresetKey = presetKey;
       }
       view = next;
@@ -785,6 +814,7 @@
       const show = {
         expanded: !collapsed, dualExpanded: dual && !collapsed, genExpanded: generic && !collapsed,
         genConnected: generic, dualConnected: dual, notDual: !dual, temporary: view.temporary,
+        toolCallGuide: states.toolCallGuide.supported,
         canUndo: view.canUndo, repair: dual && view.repairs, engPreviewDiff: engDiff,
         sMixActive: dual && !multi && rotating && !!mix, mMixActive: dual && multi && rotating && !!mix,
         polSubVisible: dual && !!view.polaroidStyle && (mode?.endsWith('_拍立得') || polInPool),
@@ -932,10 +962,12 @@
         if (b.disabled !== disabled) b.disabled = disabled;
         if (selected !== undefined && b.getAttribute('aria-pressed') !== String(selected)) b.setAttribute('aria-pressed', String(selected));
       }
-      const genKey = generic ? JSON.stringify([view.controls, writable, customCountOpenId, eggSetupOpenId]) : '';
+      const tools = toolRow(view, states.toolCallGuide.valueText);
+      byId('toolcall').innerHTML = tools;
+      const genKey = generic ? JSON.stringify([view.controls, tools, writable, customCountOpenId, eggSetupOpenId]) : '';
       if (genKey !== lastGeneric) {
         lastGeneric = genKey;
-        if (generic) { renderGenericQuickBar(view); renderGenericPane(view); }
+        if (generic) { renderGenericQuickBar(view, tools); renderGenericPane(view, tools); }
         else genQuickBar.innerHTML = genGrid.innerHTML = '';
       }
       const up = P.upgrade(view), banner = byId('upgrade');
@@ -1345,6 +1377,7 @@
       else if (kind === 'ctrl-egg-setup-open') { eggSetupOpenId = eggSetupOpenId === ctrlId ? '' : ctrlId; sync(view); }
       else if (kind === 'ctrl-egg-setup-cancel') { eggSetupOpenId = ''; sync(view); }
       else if (kind === 'ctrl-undo') apply({ kind: 'ctrl-undo' });
+      else if (DirectorControls.toolKeys.includes(kind)) apply({ kind, value: value === 'on' });
       else if (kind.startsWith('ctrl-')) apply({ kind, id: ctrlId, value });
       else if (kind === 'engine' || kind === 'mode') {
         const key = kind === 'engine' ? value + '_轮换' : value;
@@ -1388,8 +1421,23 @@
         apply({ kind: 'v23', patch: { eggAssignMode: 'per_egg', eggPerSlotCarriers: slots }, forceEgg: true, label: `彩蛋第${idx + 1}张载体` });
       }
     });
+    let qcFilterTimer = null;
+    const scheduleQcFilter = val => {
+      clearTimeout(qcFilterTimer);
+      qcFilterTimer = setTimeout(() => {
+        qcFilterTimer = null;
+        qcFilter = val;
+        renderQuickCastList(WardrobeCasting.chatSummary());
+      }, 120);
+    };
     pane.addEventListener('input', e => {
-      if (e.target.dataset.dirQcFilter) { qcFilter = e.target.value; renderQuickCastList(WardrobeCasting.chatSummary()); }
+      if (e.target.dataset.dirQcFilter) {
+        if (e.isComposing) { clearTimeout(qcFilterTimer); return; }
+        scheduleQcFilter(e.target.value);
+      }
+    });
+    pane.addEventListener('compositionend', e => {
+      if (e.target.dataset.dirQcFilter) scheduleQcFilter(e.target.value);
     });
     for (const event of ['keydown', 'keyup', 'keypress']) {
       pane.addEventListener(event, e => {
@@ -1408,5 +1456,5 @@
     }
     help.addEventListener('cancel', e => { e.preventDefault(); closeHelp(); });
     switchWorkspace('visual');
-    directorPanel = { refresh, flush: flushPendingStep, closeHelp, switchWorkspace, dispose() { flushPendingStep(); hideFeedback(); closeHelp(); help.remove(); } };
+    directorPanel = { refresh, flush: flushPendingStep, closeHelp, switchWorkspace, dispose() { clearTimeout(qcFilterTimer); flushPendingStep(); hideFeedback(); closeHelp(); help.remove(); } };
   }

@@ -846,17 +846,22 @@
       return chunks.join('\n\n');
     }
 
+    // 有些渠道把思考段放在 content、正片和回传放在 buffer_content；也有渠道两边重复发。
+    function messageText(msg, full = false) {
+      const content = typeof msg.content === 'string' ? msg.content.trim() : '';
+      const toolText = extractToolCallText(msg.tool_calls).trim();
+      if (!toolText || (full ? content : Chatu8SnsProtocol.stripCommentsAndThinking(content)).includes(toolText)) return content;
+      if (toolText.includes(content)) return toolText;
+      return content + '\n\n' + toolText;
+    }
+
     function extractWardrobeSaveAnswer(payload) {
       if (!payload || typeof payload !== 'object') return '';
       const d = payload.data !== undefined ? payload.data : payload;
       if (typeof d === 'string') return d;
       const pick = o => { for (const k of ['reply', 'content', 'text', 'result']) if (typeof o?.[k] === 'string' && o[k].trim()) return o[k]; return ''; };
-      if (d && typeof d === 'object') {
-        const msg = d.choices?.[0]?.message;
-        if (msg && typeof msg === 'object') return (typeof msg.content === 'string' && msg.content.trim()) ? msg.content : extractToolCallText(msg.tool_calls);
-        const h = pick(d); if (h) return h;
-      }
-      return pick(payload);
+      const msg = d?.choices?.[0]?.message;
+      return (msg && messageText(msg)) || pick(d) || pick(payload);
     }
 
     function onLlmRequest(payload, { refresh = false } = {}) {
@@ -866,7 +871,7 @@
       if (refresh && !reqMetaMap.has(reqId)) return null;
       pruneStaleBatches();
       const chatKey = Chatu8SnsStore.getCurrentChatKey();
-      const record = WardrobeCasting.captureCandidateSnapshot(chatKey, payload);
+      const record = WardrobeCasting.captureCandidateSnapshot(chatKey, payload, refresh ? reqMetaMap.get(reqId) : null);
       for (const old of reqMetaMap.values()) {
         if (old.requestId === reqId) {
           if (refresh) continue;
@@ -888,11 +893,9 @@
     function onLlmResponse(payload) {
       if (isDestroyed || !payload || typeof payload !== 'object') return;
       if (payload.success === false || payload.testMode) return;
-      const raw = typeof extractChatu8FullReplyText === 'function'
-        ? extractChatu8FullReplyText(payload)
-        : String(payload.result || payload.data?.reply || '');
+      // 一次解包供衣柜、推文和手札共用。reasoning_content 仅在全文查看器中显示。
       const answer = extractWardrobeSaveAnswer(payload);
-      if (!raw && !answer) return;
+      if (!answer) return;
 
       const reqId = String(payload.id ?? payload.requestId ?? ('b_' + Date.now() + '_' + Math.random()));
       pruneStaleBatches();
@@ -906,16 +909,13 @@
         reqMeta.consumed = true;
         wardrobeSave = WardrobeCasting.parseAndApplyWardrobeSave(answer, chatKey, null, null, reqMeta, payload).catch(() => null);
       }
-      // 优先使用不含 reasoning_content 的可见/ToolCall 解包正文提取推文与手札，防思考段示例串台或 JSON 转义换行丢评论
-      const cardRe = Chatu8SnsProtocol.HAS_INTERACTIVE_CARD_RE;
-      const cardSource = (answer && cardRe.test(answer)) ? answer : raw;
-      const hasImageXml = /<image\b/i.test(answer || raw);
-      if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch) || !cardRe.test(cardSource)) {
+      const hasImageXml = /<image\b/i.test(answer);
+      if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch) || !Chatu8SnsProtocol.HAS_INTERACTIVE_CARD_RE.test(answer)) {
         if (hasImageXml) scheduleAutoEggRotate();
         return wardrobeSave;
       }
 
-      const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(cardSource);
+      const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(answer);
       if (!blocks.some(b => (b.folio || b.sns) && !b.ambiguous)) {
         if (blocks.some(b => b.ambiguous)) stats.ignoredAmbiguous++;
         if (hasImageXml) scheduleAutoEggRotate();
@@ -1104,6 +1104,7 @@
       resetStats: () => { stats.domScans = 0; stats.mounts = 0; stats.themeSamples = 0; stats.ignoredAmbiguous = 0; },
       detectBottomEdgeTheme,
       buildSnsPreviewCard,
+      messageText,
       resolveAndMountImg,
       sweepKnownSnsFloors,
       _onLlmRequest: onLlmRequest,

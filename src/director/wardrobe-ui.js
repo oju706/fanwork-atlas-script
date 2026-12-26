@@ -102,6 +102,16 @@
       return shown.length > 22 ? shown.slice(0, 22) + '…' : shown;
     }
 
+    let crewSearchTimer = null;
+    function scheduleCrewSearch(val) {
+      clearTimeout(crewSearchTimer);
+      crewSearchTimer = setTimeout(() => {
+        crewSearchTimer = null;
+        query = val;
+        renderCrewListOnly().catch(error);
+      }, 120);
+    }
+
     function ensureDialogs() {
       const modal = topDoc.getElementById(MODAL_ID);
       if (!modal) return false;
@@ -118,7 +128,16 @@
       };
       if (!crewDlg?.isConnected) {
         crewDlg = Object.assign(topDoc.createElement('dialog'), { id: 'fg_wardrobe_crew_dlg' });
-        crewDlg.addEventListener('input', e => { if (e.target.id === 'fg_wd_search') { pause(); query = e.target.value; renderCrew().catch(error); } });
+        crewDlg.addEventListener('input', e => {
+          if (e.target.id === 'fg_wd_search') {
+            pause();
+            if (e.isComposing) { clearTimeout(crewSearchTimer); return; }
+            scheduleCrewSearch(e.target.value);
+          }
+        });
+        crewDlg.addEventListener('compositionend', e => {
+          if (e.target.id === 'fg_wd_search') { pause(); scheduleCrewSearch(e.target.value); }
+        });
         crewDlg.addEventListener('cancel', e => { e.preventDefault(); closeCrewDrawer(); });
         crewDlg.addEventListener('click', e => { const b = e.target.closest?.('[data-wd-act]'); if (b) { e.stopPropagation(); crewAction(b.dataset).catch(error); } });
         crewDlg.addEventListener('change', onCrewChange);
@@ -161,11 +180,13 @@
       restoreFocus(pickerFocus); pickerFocus = null;
     }
     function closeCrewDrawer() {
-      crewRequest++; closePickerDrawer(); OverlayStack.remove('wardrobe-crew');
+      crewRequest++; clearTimeout(crewSearchTimer); crewSearchTimer = null; closePickerDrawer(); OverlayStack.remove('wardrobe-crew');
       editingSlot = null; propEditName = ''; sceneEditing = false; sceneHistoryOpen = false;
       addRoleOpen = false; globalThemeOpen = false; globalPaletteOpen = false; rulesOpen = false; globalBarOpen = false; hideDlg(crewDlg);
       restoreFocus(crewFocus); viewRequest++; historyOpen = mutedOpen = false;
       editName = query = ''; crewExpanded.clear(); themeDrawerOpen.clear(); paletteDrawerOpen.clear(); faceTuningOpen.clear(); candWordsOpen.clear();
+      plans.clear(); ledgerDiffOpen.clear(); sendPreviewOpen.clear();
+      crewText = ''; library = scene = null;
     }
     function cleanup() {
       closeCrewDrawer();
@@ -585,7 +606,7 @@
     function renderSceneCard() {
       const dnaApi = WardrobeDnaBridge.getDnaApi();
       const dnaScene = dnaApi?.getScene ? dnaApi.getScene() : null;
-      const plan = wardrobe.resolveFloorContinuityPlan(crewStore.chatKey, null, '', '', crewStore);
+      const plan = wardrobe.resolveLiveSceneSummary(crewStore);
       const dnaLocked = Boolean(dnaScene?.isLocked);
       const locked = Boolean(crewStore.sceneState?.isLocked || dnaLocked);
       const prompt = plan?.scenePrompt || (dnaLocked ? dnaScene?.env : '') || '';
@@ -751,15 +772,7 @@
         } catch (err) { error(err); if (isOpen(crewDlg)) refreshCrew().catch(() => {}); }
       });
     }
-    async function renderCrew() {
-      if (!crewDlg || !crewStore || crewStore.chatKey !== chatKey()) return;
-      const request = ++viewRequest, key = chatKey(), scroll = crewDlg.querySelector('.fg-wd-body')?.scrollTop || 0;
-      const focusSearch = topDoc.activeElement?.id === 'fg_wd_search', cursor = topDoc.activeElement?.selectionStart;
-      library = wardrobe.readDnaLibrary() || { records: {}, globalNames: [], localNames: [] };
-      crewStore = await wardrobe.syncDnaLedger(key, library.records);
-      const hits = wardrobe.getCurrentHits(), floors = scene?.floors || [];
-      scene = { ...wardrobe.detectPresentAndNewRoles(crewStore, crewText, floors, hits, library.records), hits, floors };
-      scene.occupied = new Set(hits.map(h => CastingMatch.person(h.cid)));
+    function buildCrewListPartitions() {
       const lastGenSet = new Set(crewStore?.lastGenNames || []);
       const sortByRecent = list => list.slice().sort((a, b) => {
         const ra = crewStore.roles[a] || {}, rb = crewStore.roles[b] || {};
@@ -774,23 +787,55 @@
       const matches = n => !query || [n, recLabelByCid(wardrobe.actorCid(roleOf(n))), library.records[n]?.['别称']].join(' ').toLowerCase().includes(query.trim().toLowerCase());
       const visible = present.filter(matches), archive = [...new Set(history.flatMap(r => r[1]))].filter(n => !current.has(n));
       const expanded = historyOpen || !!query, names = visible.concat(expanded ? archive.filter(matches) : []);
-      const skins = await wardrobe.readSkins(names.map(n => idToIdx.get(faceId(n, roleOf(n)))));
-      if (request !== viewRequest || key !== chatKey() || isDestroyed) return;
-      plans.clear();
+      return { present, current, local, history, matches, visible, archive, expanded, names };
+    }
+    function renderCrewListHtml(parts, skins) {
+      const { current, local, history, matches, visible, archive, expanded } = parts;
       const cards = l => l.map(n => roleCard(n, skins)).join('');
       const sections = expanded ? history.map(([lbl, l], idx) => {
         const rows = l.filter(n => !current.has(n) && matches(n));
         return rows.length ? `<h4>${lbl}</h4>` + rows.map(n => !idx && local.has(n) ? `<div>${esc(n)} · 全局来源，本卡有同名档案，请在本卡修改。</div>` : roleCard(n, skins)).join('') : '';
       }).join('') : '';
+      return `<h3>📍 当前出场角色</h3>${cards(visible) || '<div class="fg-wd-muted">没有符合的出场角色。可提前加角色，或搜索历史档案。</div>'}
+        ${button('history', `🗂️ 未出场与历史档案 ${archive.length} 人 · ${expanded ? '收起' : '搜索或展开'}`)}${sections}`;
+    }
+    async function renderCrewListOnly() {
+      const listEl = crewDlg?.querySelector('#fg_wd_crew_list');
+      if (!isOpen(crewDlg) || !crewStore || crewStore.chatKey !== chatKey()) return;
+      if (!listEl || !scene?.presentNames || !library) return renderCrew();
+      const request = ++viewRequest, key = chatKey();
+      const parts = buildCrewListPartitions();
+      const skins = await wardrobe.readSkins(parts.names.map(n => idToIdx.get(faceId(n, roleOf(n)))));
+      if (request !== viewRequest || key !== chatKey() || isDestroyed) return;
+      for (const id of plans.keys()) if (!id.startsWith('pick:')) plans.delete(id);
+      listEl.innerHTML = renderCrewListHtml(parts, skins);
+    }
+    async function renderCrew() {
+      if (!crewDlg || !crewStore || crewStore.chatKey !== chatKey()) return;
+      clearTimeout(crewSearchTimer); crewSearchTimer = null;
+      const request = ++viewRequest, key = chatKey(), scroll = crewDlg.querySelector('.fg-wd-body')?.scrollTop || 0;
+      const focusSearch = topDoc.activeElement?.id === 'fg_wd_search', cursor = topDoc.activeElement?.selectionStart;
+      const nextLibrary = wardrobe.readDnaLibrary() || { records: {}, globalNames: [], localNames: [] };
+      const nextStore = await wardrobe.syncDnaLedger(key, nextLibrary.records);
+      if (request !== viewRequest || key !== chatKey() || isDestroyed) return;
+      library = nextLibrary;
+      crewStore = nextStore;
+      const hits = wardrobe.getCurrentHits(), floors = scene?.floors || [];
+      scene = { ...wardrobe.detectPresentAndNewRoles(crewStore, crewText, floors, hits, library.records), hits, floors };
+      scene.occupied = new Set(hits.map(h => CastingMatch.person(h.cid)));
+      const parts = buildCrewListPartitions();
+      const skins = await wardrobe.readSkins(parts.names.map(n => idToIdx.get(faceId(n, roleOf(n)))));
+      if (request !== viewRequest || key !== chatKey() || isDestroyed) return;
+      plans.clear();
+      const listHtml = renderCrewListHtml(parts, skins);
       const muted = [...Object.keys(crewStore.blockedMatches), ...Object.keys(crewStore.mutedGreenlightNames).filter(n => crewStore.mutedGreenlightNames[n])];
       const prog = CastingMatch.progress, dnaApi = WardrobeDnaBridge.getDnaApi(), dnaOn = Boolean(dnaApi);
       const dnaStatusLbl = !dnaOn ? 'DNA 档案 ' : (dnaApi.apiVersion >= 2 ? 'DNA v4.3.1 多形态直连 · DNA 档案 ' : 'DNA 旧版接口（建议升 v4.3.1+）· DNA 档案 ');
       crewDlg.innerHTML = `<div class="fg-dir-dialog fg-wd-dialog-box${cfg.wardrobeCompact ? ' fg-wd-compact' : ''}"><div class="fg-dir-top fg-wd-hd"><div><h2>👗 角色长相与衣柜</h2>
-        <b id="fg_wd_crew_summary">${crewSummaryText(present)}</b></div>${button('close', '关闭')}</div>
+        <b id="fg_wd_crew_summary">${crewSummaryText(parts.present)}</b></div>${button('close', '关闭')}</div>
         <div class="fg-dir-scroll fg-wd-body"><div class="fg-wd-muted" id="fg_wd_refresh_status" role="status">${esc([crewMessage, shortChatLabel(key), dnaStatusLbl + Object.keys(library.records).length + ' 人', prog.pending ? '正在整理本地资料 ' + (prog.total - prog.pending) + '/' + prog.total : ''].filter(Boolean).join(' · '))}</div>
         ${cfg.wardrobeAutoAuditionPending ? '<div>原来开着自动配脸，是否继续？' + button('resume', '继续开启') + button('pause', '保持关闭') + '</div>' : ''}${renderLedgerPanel()}${settings()}${addRoleOpen ? traitForm() : ''}
-        <h3>📍 当前出场角色</h3>${cards(visible) || '<div class="fg-wd-muted">没有符合的出场角色。可提前加角色，或搜索历史档案。</div>'}
-        ${button('history', `🗂️ 未出场与历史档案 ${archive.length} 人 · ${expanded ? '收起' : '搜索或展开'}`)}${sections}
+        <div id="fg_wd_crew_list">${listHtml}</div>
         ${button('muted', `🔇 已拦下的重名角色 ${muted.length} 人 · 查看或恢复`)}${mutedOpen ? muted.map(item => {
           const [n, w, c] = crewStore.blockedMatches[item] ? JSON.parse(item) : [item];
           return button('restore', [n, w, recLabelByCid(c), '恢复'].filter(Boolean).join(' · '), n, item);

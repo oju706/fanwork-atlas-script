@@ -284,9 +284,9 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
 
   const distBytes = Buffer.byteLength(distContent, 'utf8');
   const savedBytes = V600_BASELINE_BYTES - (distBytes - dnaBytes - directorBytes - wardrobeBytes - snsBytes - folioBytes - updatesBytes);
-  context.diagnostic(Object.entries({ savedBytes,wardrobeBytes,dnaBytes,directorBytes }).map(([name,bytes]) => `${name}=${(bytes/1024).toFixed(2)} KiB`).join(' · '));
-  assert.ok(wardrobeBytes <= 380 * 1024, '独立选角与多衣架引擎+DNA桥+快照+双Tab抽屉UI（含请求隔离、楼层裁决、DNA 多形态与 613 迁移）预算 380 KiB，实际 ' + wardrobeBytes);
-  assert.ok(directorBytes <= 332 * 1024, '导演台（含双核 19–28、单载体独立控字、四工作区、10 载体彩蛋、功能清单、常用方案、帮助、通用适配、Schema v1 和样式）预算 332 KB，实际 ' + directorBytes);
+  context.diagnostic(Object.entries({ savedBytes,wardrobeBytes,dnaBytes,directorBytes,snsBytes,folioBytes,updatesBytes }).map(([name,bytes]) => `${name}=${(bytes/1024).toFixed(2)} KiB`).join(' · '));
+  assert.ok(wardrobeBytes <= 388 * 1024, '独立选角与多衣架引擎+DNA桥+快照+双Tab抽屉UI（含请求隔离、楼层裁决、增量缓存与 613 迁移）预算 388 KiB，实际 ' + wardrobeBytes);
+  assert.ok(directorBytes <= 337 * 1024, '导演台（含双核 19–29、单载体独立控字、四工作区、10 载体彩蛋、功能清单、常用方案、通用适配、Schema v1、ToolCall 7+1 和样式）预算 337 KiB，实际 ' + directorBytes);
   assert.ok(snsBytes <= 82 * 1024, 'SNS+手札协议与存储模块（含整页信笺、番外特典与四级回溯防掉卡）预算 82 KB，实际 ' + snsBytes);
   assert.ok(folioBytes <= 72 * 1024, '三页手札 7 皮肤自动吸色融合/整页信笺/历史切图同步 + 极简图文绑定相册预算 72 KB，实际 ' + folioBytes);
   assert.ok(updatesBytes <= 16 * 1024, '更新检查与主动提醒模块预算 16 KB，实际 ' + updatesBytes);

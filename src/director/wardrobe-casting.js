@@ -62,7 +62,7 @@
       };
     }
     function createRole(patch = {}) {
-      const { castingSecondaryCid, hardLockOutfit, ...fields } = patch;
+      const { castingSecondaryCid, hardLockOutfit, skinMetaSnap, ...fields } = patch;
       const lockedSlots = { ...patch.lockedSlots };
       if (hardLockOutfit) {
         for (const s of legacySlots) if (patch[s + 'Prompt']) lockedSlots[s] = true;
@@ -72,7 +72,7 @@
         fields.needsReselect = true;
         fields.castStatus = 'pending';
       }
-      const snap = normalizeSkinMetaSnap(patch.skinMetaSnap);
+      const snap = normalizeSkinMetaSnap(skinMetaSnap);
       return WardrobeSnapshots.migrateLegacyRole({
         identityMode: 'auto', castStatus: 'pending', boundCanonCid: '', castingPrimaryCid: '',
         castingBoundForm: patch.castingBoundForm, castingBoundHeadHash: String(patch.castingBoundHeadHash || ''),
@@ -97,6 +97,8 @@
       for (const [name, role] of Object.entries(raw.roles || {})) {
         if (safeKey(name) && role && typeof role === 'object') roles[dnaForm(name).name] = createRole(role);
       }
+      const isBrandNew = !Object.keys(roles).length && !raw.latestScenePrompt &&
+        !Object.keys(raw.floorSnapshots || {}).length && !raw.migrationRev && !raw.dnaMigrationRev;
       return {
         version: 692, chatKey, updatedAt: raw.updatedAt || Date.now(),
         storyMode: raw.storyMode === 'original' ? 'original' : 'fanwork',
@@ -105,8 +107,8 @@
         globalPrimaryColor: WardrobeThemes.sanitizeColorVal(raw.globalPrimaryColor),
         globalSecondaryColor: WardrobeThemes.sanitizeColorVal(raw.globalSecondaryColor),
         paletteSchemaRev: Number(raw.paletteSchemaRev) || (Object.keys(roles).length === 0 ? 1 : 0),
-        migrationRev: Number(raw.migrationRev) || 0,
-        dnaMigrationRev: Number(raw.dnaMigrationRev) || 0,
+        migrationRev: isBrandNew ? MIGRATION_REV_613 : (Number(raw.migrationRev) || 0),
+        dnaMigrationRev: isBrandNew ? MIGRATION_REV_613 : (Number(raw.dnaMigrationRev) || 0),
         latestScenePrompt: String(raw.latestScenePrompt || ''),
         sceneState: { owner: '', lastMirroredValue: '', confirmedFloorId: null, ...raw.sceneState },
         activeDnaForms: { ...raw.activeDnaForms },
@@ -116,7 +118,7 @@
         activeCandidateMap: { ...raw.activeCandidateMap }, activeCandidateRules: { ...raw.activeCandidateRules },
         activeRequestedNames: strList(raw.activeRequestedNames),
         lastGenNames: strList(raw.lastGenNames),
-        updateLog: Array.isArray(raw.updateLog) ? raw.updateLog.slice(0, 40) : [],
+        updateLog: Array.isArray(raw.updateLog) ? JSON.parse(JSON.stringify(raw.updateLog.slice(0, 40))) : [],
         lastSeenDnaTs: raw.lastSeenDnaTs && typeof raw.lastSeenDnaTs === 'object' ? { ...raw.lastSeenDnaTs } : {},
         ledgerReadTs: Number(raw.ledgerReadTs) || 0,
         mutedGreenlightNames: { ...raw.mutedGreenlightNames },
@@ -135,6 +137,8 @@
     function closeDb() {
       if (db) db.close();
       db = null; ready = false;
+      observedTimeline = verifiedTarget = null;
+      S.clearTimeline();
       WardrobeDnaBridge.unregisterHook();
     }
 
@@ -336,20 +340,18 @@
       if (!store || !dnaApi?.getScene || store.sceneState?.owner) return false;
       const live = dnaApi.getScene();
       if (!live?.env || live.isLocked) return false;
-      const target = store.sceneState?.isLocked ? store.latestScenePrompt
-        : (resolveFloorContinuityPlan(store.chatKey, null, '', '', store)?.scenePrompt || '');
+      const target = resolveLiveSceneSummary(store).scenePrompt || '';
       if (target === live.env) {
         store.sceneState.owner = WardrobeDnaBridge.HOOK_ID;
         store.sceneState.lastMirroredValue = live.env;
         return true;
       }
-      return WardrobeDnaBridge.syncSceneToDna(target, S.detectLatestAiFloorId(), dnaApi, store.sceneState);
+      return WardrobeDnaBridge.syncSceneToDna(target, S.detectLatestAiFloorId(), dnaApi, store.sceneState, () => true, { allowClaimLegacy: true });
     }
 
     function runDnaMigration613(store, dnaApi = WardrobeDnaBridge.getDnaApi()) {
-      if (!store || !dnaApi) return false;
-      const legacySceneFixed = reconcileLegacyDnaSceneOwnership(store, dnaApi);
-      if ((Number(store.dnaMigrationRev) || 0) >= MIGRATION_REV_613) return legacySceneFixed;
+      if (!store || !dnaApi || (Number(store.dnaMigrationRev) || 0) >= MIGRATION_REV_613) return false;
+      reconcileLegacyDnaSceneOwnership(store, dnaApi);
       // 迁移 ②：已处于原创态/native_bo 的老角色静默补清 DNA 残留同人标签
       for (const [name, role] of Object.entries(store.roles || {})) {
         if (!role) continue;
@@ -367,19 +369,21 @@
         const st = stripStraySaveTail(det);
         if (st.changed && dnaApi.patchRoleParts) {
           try {
-            dnaApi.patchRoleParts(r.baseName, { outfitDetails: st.cleaned }, {
+            const res = dnaApi.patchRoleParts(r.baseName, { outfitDetails: st.cleaned }, {
               formName: r.formName || '', createIfAbsent: false, skipLockedFields: true,
             });
+            if (res?.ok) WardrobeDnaBridge.invalidateCache(false);
           } catch {}
         }
       }
       // 迁移 ⑤：纯本名老衣柜分裂多形态时无损继承至 原形
       inheritPureBaseWardrobeToOrigForm(store, dnaApi);
+      WardrobeDnaBridge.consumeInheritDirty?.();
       store.dnaMigrationRev = MIGRATION_REV_613;
       return true;
     }
 
-    async function load(chatKey) {
+    async function loadInternal(chatKey = currentKey()) {
       await ensureReady();
       let store = cache.get(chatKey);
       let needSave = false;
@@ -398,7 +402,7 @@
         const dnaApi = WardrobeDnaBridge.getDnaApi();
         if (dnaApi) {
           if (runDnaMigration613(store, dnaApi)) needSave = true;
-          else if (inheritPureBaseWardrobeToOrigForm(store, dnaApi)) needSave = true;
+          else if (WardrobeDnaBridge.consumeInheritDirty?.() && inheritPureBaseWardrobeToOrigForm(store, dnaApi)) needSave = true;
         }
       }
       if (store && needSave) await save(store);
@@ -406,7 +410,11 @@
         chatLru = [chatKey, ...chatLru.filter(k => k !== chatKey)];
         await persist(null);
       }
-      return createChatStore(chatKey, store);
+      return store || createChatStore(chatKey);
+    }
+
+    async function load(chatKey) {
+      return createChatStore(chatKey, await loadInternal(chatKey));
     }
 
     async function save(store) {
@@ -493,6 +501,7 @@
         }
         snapshot.floorSnapshots = WardrobeSnapshots.normalizeFloorSnapshots(snapshot.floorSnapshots);
         skinPlanCache.clear();
+        WardrobeDnaBridge.invalidateCache?.(false);
         await save(snapshot);
         if (!isDestroyed && snapshot.chatKey === currentKey()) scheduleSync(80, '衣柜造型同步', false);
         return createChatStore(snapshot.chatKey, snapshot);
@@ -502,16 +511,18 @@
     const captureCandidateMap = k => { const s = cache.get(k); return s ? { ...s.activeCandidateMap } : null; };
     const captureCandidateRules = k => { const s = cache.get(k); return s ? { ...s.activeCandidateRules } : null; };
 
-    function captureCandidateSnapshot(chatKey, floorOrPayload = null) {
+    function captureCandidateSnapshot(chatKey = currentKey(), floorOrPayload = null, previous = null) {
       const payload = floorOrPayload && typeof floorOrPayload === 'object' ? floorOrPayload : null;
       const requestId = String(payload?.id ?? payload?.requestId ?? '');
-      const frames = S.timeline(), latest = S.detectLatestAiFloorId();
+      const ctx = stAdapter.getContext(), frames = S.timeline(ctx), latest = S.detectLatestAiFloorId(ctx);
       observedTimeline = frames;
       const explicit = toFloor(payload ? payload.floorId ?? payload.messageId ?? payload.mesId : floorOrPayload);
       const store = cache.get(chatKey) || createChatStore(chatKey);
-      const operation = verifiedTarget?.chatKey === chatKey && verifiedTarget.revision === timelineRevision ? verifiedTarget : null;
-      const located = payload ? C.locate(payload, frames, explicit, operation) : { targetFloorId: explicit, confidence: 'direct' };
-      if (payload) verifiedTarget = null;
+      // 同一请求在生图前同步后会重新采样，不能二次消耗下一次操作的凭证。
+      const operation = previous ? (previous.requestId === requestId && previous.confidence === 'operation' && requestValid(previous, chatKey) ? previous : null)
+        : verifiedTarget && verifiedTarget.chatKey === chatKey && verifiedTarget.revision === timelineRevision ? verifiedTarget : null;
+      const located = payload ? C.locate(payload, frames, explicit, operation, ctx) : { targetFloorId: explicit, confidence: 'direct' };
+      if (payload && !previous) verifiedTarget = null;
       // 旧单核调用只有 id，没有智绘姬 prompt。真实 prompt 一律要求已验证的楼层。
       const legacy = payload && !('prompt' in payload) && explicit === null && !WardrobeDnaBridge.isDnaSendEnabled();
       if (legacy && located.targetFloorId === null) Object.assign(located, { targetFloorId: latest, confidence: 'legacy' });
@@ -899,12 +910,16 @@
 
     function filterGreenlightHits(chatKey, rawHits, dna = readChatu8DnaRecords(), floors) {
       return serial(async () => {
-        const store = await load(chatKey);
+        const store = await loadInternal(chatKey);
         const traits = rawHits.length && floors?.length ? detectPresentAndNewRoles(store, '', floors, rawHits, dna).traits : null;
         const { hits, mutedHits, changed } = classifyHits(store, rawHits, dna, traits);
         if (changed) await save(store);
         return { hits, mutedHits };
       });
+    }
+
+    function getChatStoryMode(chatKey = currentKey()) {
+      return serial(() => loadInternal(chatKey).then(s => s?.storyMode || 'fanwork', () => 'fanwork'));
     }
 
     function buildCastingExclusionSets(store, currentGreenlightHits = []) {
@@ -1337,6 +1352,19 @@
       return gen > 0 && gen < 29 ? 8 : ttl;
     }
 
+    function resolveLiveSceneSummary(store, frames = null) {
+      const ttl = sceneTtl();
+      if (!store) return { scenePrompt: '', confirmedFloorId: null, age: 0, expired: false, sceneTtl: ttl };
+      if (store.sceneState?.isLocked) {
+        return { scenePrompt: store.latestScenePrompt || '', confirmedFloorId: store.sceneState.confirmedFloorId ?? store.latestSceneFloorId, age: 0, expired: false, sceneTtl: ttl };
+      }
+      const latestAiFloorId = S.detectLatestAiFloorId();
+      if (latestAiFloorId === null) return { scenePrompt: '', confirmedFloorId: null, age: 0, expired: false, sceneTtl: ttl };
+      const tl = frames || S.timeline();
+      const rows = C.history(store, latestAiFloorId, tl);
+      return { ...C.sceneAt(store, rows, latestAiFloorId, tl, ttl, true), sceneTtl: ttl };
+    }
+
     function resolveFloorContinuityPlan(chatKey = currentKey(), rawTargetFloorId = null, modeOverride = '', genderOverride = '',
         store = cache.get(chatKey), frames = S.timeline()) {
       if (!store) return null;
@@ -1406,7 +1434,7 @@
       }
       return {
         chatKey, targetFloorId, latestAiFloorId, modeState, isHistoricalReroll, isSameLatestReroll,
-        ...scene, sceneState: { ...store.sceneState }, sceneTtl: ttl, activeDnaForms, roles: rolesPlan,
+        ...scene, latestScenePrompt: store.latestScenePrompt || '', sceneState: { ...store.sceneState }, sceneTtl: ttl, activeDnaForms, roles: rolesPlan,
       };
     }
     WardrobeDnaBridge.setContinuityPlanResolver(resolveFloorContinuityPlan);
@@ -1698,7 +1726,8 @@
           }
         }
       }
-      const continuityPlan = resolveFloorContinuityPlan(chatKey, parsedExplicit, effMode, effGender, store);
+      const frames = S.timeline(stCtx);
+      const continuityPlan = resolveFloorContinuityPlan(chatKey, parsedExplicit, effMode, effGender, store, frames);
 
       const occupiedSubByHanger = new Map();
       const bumpSubCount = (hk, sub) => {
@@ -1908,6 +1937,7 @@
       const dnaApi = chatKey === currentKey() ? WardrobeDnaBridge.getDnaApi() : null;
 
       return serial(async () => {
+        WardrobeDnaBridge.invalidateCache?.(false);
         const store = await load(chatKey);
         const hits = recentHits(chatKey);
         const candidates = requestSnapshot?.candidates || requestCandidates || store.activeCandidateMap;
@@ -1956,6 +1986,8 @@
           const existing = store.roles[name], saved = roleRevisions?.[name];
           if (roleRevisions && !!saved !== existingNames.has(name)) continue;
           if (saved && saved.intentRev !== existing?.intentRev) continue;
+          // 在本包写入之前校验版本，避免同包的 @look 或 @prop 自增 rev 后误拒 @cast。
+          if (saved && (item.kind === 'canon' || item.kind === 'cast') && saved.rev !== existing.rev) continue;
           const hit = WardrobeDnaBridge.getDnaRole(identity.base, dnaApi, identity.form || undefined);
           if (hit?.isSealed || dnaForm(item.name).status === '永久封印') continue;
           if (item.kind === 'save') {
@@ -1976,7 +2008,7 @@
         }
 
         const { rawMode: effGlobalMode, gender: effGlobalGender } = resolveEffectiveGlobalMode(store);
-        const events = [], changes = new Map(), genTouchedRoles = new Set();
+        const events = [], changes = new Map(), genTouchedRoles = new Set(), settledCasts = new Set();
         const note = (name, field) => {
           if (!changes.has(name)) changes.set(name, new Set());
           changes.get(name).add(field);
@@ -1986,6 +2018,7 @@
           : { floorId: targetFloorId, sourceFloorId: targetFloorId, activeDnaForms: {}, roles: {} };
         Object.assign(snapEntry, S.identity(frame));
         let snapTouched = false, sceneTouched = false;
+        const prevAtlasScene = store.latestScenePrompt || '';
         const plan = requestSnapshot?.continuityPlan || resolveFloorContinuityPlan(chatKey, targetFloorId, '', '', store, frames);
         snapEntry.activeDnaForms = { ...plan.activeDnaForms };
         function snapRole(name, role, hk) {
@@ -2050,8 +2083,7 @@
             }
           }
           const saved = roleRevisions?.[name];
-          if (roleRevisions && !!saved !== existingNames.has(name)) continue;
-          if ((kind === 'canon' || kind === 'cast') && saved && saved.rev !== role.rev) continue;
+          if ((kind === 'canon' || kind === 'cast') && settledCasts.has(name)) continue;
 
           if (kind === 'canon') {
             if (!idToIdx.has(value) || original(role) || role.skinSource === 'manual' || store.storyMode === 'original' ||
@@ -2064,6 +2096,8 @@
             store.roles[name] = role;
             note(name, 'canon');
             const evicted = await evict(store, value, hits);
+            settledCasts.add(name);
+            for (const n of evicted) settledCasts.add(n);
             if (!same || evicted.length) events.push({ kind, name, cid: value, evicted });
           } else if (kind === 'cast') {
             if (!cfg.wardrobeAutoAudition || store.storyMode === 'original' || !own(rules, name) || role.skinSource === 'manual' || role.identityMode === 'cos_oc' || role.needsReselect || role.castReason === 'manual_native') continue;
@@ -2089,6 +2123,7 @@
             Object.assign(role, { castStatus: status, skinSource: 'auto', boundCanonCid: '', castReason: native ? 'no_match' : '', castingPrimaryCid: cid, rev: (role.rev || 0) + 1 });
             if (cid) { captureRoleBoundFormAndHeadHash(name, role, dna?.[name]); rememberCast(cid); }
             store.roles[name] = role;
+            settledCasts.add(name);
             events.push({ kind, name, cid, status });
           } else if (kind === 'alias') {
             const prevAlias = role.aliasText || '';
@@ -2233,7 +2268,7 @@
             }
           }
           if (dnaApi && autoArchiveOn && sceneTouched) {
-            WardrobeDnaBridge.syncSceneToDna(store.latestScenePrompt, targetFloorId, dnaApi, store.sceneState, valid);
+            WardrobeDnaBridge.syncSceneToDna(store.latestScenePrompt, targetFloorId, dnaApi, store.sceneState, valid, { prevAtlasScene });
           }
           for (const [name, fields] of changes) {
             const role = store.roles[name];
@@ -2278,6 +2313,7 @@
                 const best = forms.filter(f => !f.isCurrent).map(f => ({ f, sc: scoreForm(f) })).sort((a, b) => b.sc - a.sc)[0];
                 if (best && best.sc > curScore && best.sc >= 1 && valid()) {
                   if (dnaApi.setCurrentForm(base, best.f.formName)?.ok) {
+                    WardrobeDnaBridge.invalidateCache();
                     snapEntry.activeDnaForms[base] = best.f.formName;
                     snapTouched = true;
                   }
@@ -2460,7 +2496,7 @@
               const res = dnaApi.patchRoleParts(item.baseName, { fanwork: '' }, {
                 formName: item.formName || '', createIfAbsent: false, skipLockedFields: true,
               });
-              if (res?.ok) dnaCleared++;
+              if (res?.ok) { dnaCleared++; WardrobeDnaBridge.invalidateCache(false); }
             } catch {}
           }
         }
@@ -2601,6 +2637,7 @@
         const res = dnaApi.setCurrentForm(baseName, formName || '');
         if (!res?.ok) return { ok: false, reason: res?.reason || 'failed' };
         skinPlanCache.clear();
+        WardrobeDnaBridge.invalidateCache?.(true);
         const store = await load(chatKey);
         store.activeDnaForms ||= {};
         store.activeDnaForms[baseName] = formName || '';
@@ -2613,7 +2650,7 @@
 
     function resolveBoundCanonHits(chatKey = currentKey(), scanText = '', dnaRecords = null) {
       return serial(async () => {
-        const store = await load(chatKey), text = String(scanText || '');
+        const store = await loadInternal(chatKey), text = String(scanText || '');
         const mentioned = mentionedDnaNames(text, dnaRecords, dnaNameIndex(dnaRecords));
         const out = [];
         for (const [name, role] of Object.entries(store.roles || {})) {
@@ -2739,20 +2776,22 @@
       });
     }
 
-    function reconcileTimeline(chatKey = currentKey(), reason = 'change') {
+    function reconcileTimeline(chatKey = currentKey(), reason = 'change', notifyOnly = false) {
+      // 后台事件无需取回整份衣柜，外部调用则不能拿到可直接篡改的缓存引用。
+      const result = store => notifyOnly ? undefined : createChatStore(chatKey, store);
       const ctx = stAdapter.getContext(), frames = S.timeline(ctx);
       const latest = S.detectLatestAiFloorId(ctx), previous = observedTimeline;
       const unchanged = previous && previous.size === frames.size &&
         [...frames].every(([id, frame]) => frame.branchFingerprint === previous.get(id)?.branchFingerprint);
       // 宿主插入图片也会报 EDITED。正文和 swipe 身份都没变时，请求仍然有效。
-      if (reason === 'edit' && unchanged) return loadChatStore(chatKey);
+      if (reason === 'edit' && unchanged) return serial(async () => result(await loadInternal(chatKey)));
       observedTimeline = frames;
       verifiedTarget = null;
       const revision = ++timelineRevision, epoch = chatSessionEpoch;
       const valid = () => !isDestroyed && chatKey === currentKey() && epoch === chatSessionEpoch && revision === timelineRevision;
       return serial(async () => {
-        const store = await load(chatKey);
-        if (!valid() || !Array.isArray(ctx?.chat)) return store;
+        const store = await loadInternal(chatKey);
+        if (!valid() || !Array.isArray(ctx?.chat)) return result(store);
         let changed = false;
         const removed = new Set();
         for (const [key, snap] of Object.entries(store.floorSnapshots)) {
@@ -2784,11 +2823,12 @@
           const scene = row && !row.sceneCleared && S.age(frames, row.confirmedFloorId, latest) < sceneTtl() ? row.scene : '';
           const confirmed = row?.confirmedFloorId ?? -1;
           if (scene !== store.latestScenePrompt || confirmed !== store.latestSceneFloorId) {
+            const prevScene = store.latestScenePrompt || '';
             store.latestScenePrompt = scene;
             store.latestSceneFloorId = confirmed;
             store.sceneState.confirmedFloorId = confirmed;
             changed = true;
-            if (valid()) WardrobeDnaBridge.syncSceneToDna(scene, latest, api, store.sceneState, valid);
+            if (valid()) WardrobeDnaBridge.syncSceneToDna(scene, latest, api, store.sceneState, valid, { prevAtlasScene: prevScene });
           }
         }
         for (const [name, role] of Object.entries(store.roles)) {
@@ -2818,11 +2858,11 @@
           }
         }
         if (changed && valid()) await save(store);
-        return createChatStore(chatKey, store);
+        return result(store);
       });
     }
 
-    function onChatChanged(chatKey = currentKey()) {
+    function onChatChanged(chatKey = currentKey(), notifyOnly = false) {
       skinPlanCache.clear();
       WardrobeDnaBridge.resetForms();
       WardrobeDnaBridge.clearLoreCache?.();
@@ -2830,7 +2870,7 @@
       WardrobeDnaBridge.getDnaApi();
       lastRelay = null;
       observedTimeline = null;
-      return reconcileTimeline(chatKey, 'chat');
+      return reconcileTimeline(chatKey, 'chat', notifyOnly);
     }
 
     return {
@@ -2861,7 +2901,7 @@
             outfitOverride: r.outfitOverride || 'follow',
           };
         });
-        const livePlan = store ? resolveFloorContinuityPlan(key, null, '', '', store) : null;
+        const liveScene = store ? resolveLiveSceneSummary(store) : null;
         const activeProps = Object.entries(roles).filter(([, r]) => r?.lastPropPrompt).map(([n, r]) => ({ name: n, prop: r.lastPropPrompt }));
         return { present: names?.length, presentNames: names ? names.slice() : null, records: Object.keys(roles).length,
           exceptions: names?.filter(n => roles[n] && roles[n].outfitOverride !== 'follow').length,
@@ -2869,11 +2909,11 @@
           storyMode: store?.storyMode || 'fanwork',
           globalHangerMode: store?.globalHangerMode || '',
           globalWardrobeGender: store?.globalWardrobeGender || '',
-          scenePrompt: livePlan?.scenePrompt || '',
+          scenePrompt: liveScene?.scenePrompt || '',
           sceneLocked: Boolean(store?.sceneState?.isLocked || WardrobeDnaBridge.getDnaApi()?.getScene?.()?.isLocked),
           activeProps };
       },
-      invalidateDna: () => skinPlanCache.clear(), getConfig, updateConfig, createRole, createChatStore, loadChatStore, saveChatStore, onChatChanged, reconcileTimeline, closeDb, getRecentCastLru,
+      invalidateDna: () => { skinPlanCache.clear(); WardrobeDnaBridge.invalidateCache?.(true); }, getConfig, updateConfig, createRole, createChatStore, loadChatStore, getChatStoryMode, saveChatStore, onChatChanged, reconcileTimeline, closeDb, getRecentCastLru,
       syncChatGlobalFromPreset, resetAllOverridesToFollow, redrawGlobalActiveHangers, clearGlobalRandomOverrides,
       countLegacyUnupgradedHangers, confirmLegacyPaletteUpgrade, redrawAllUnlockedNonBaseHangers,
       markUnlockedNonBaseDirty, setGlobalPaletteColors, setRolePaletteOrSubType,
@@ -2886,7 +2926,7 @@
       sampleCastingCandidates, queryCastingCatalog, listWorkCategories, searchWorksForCasting, updateCastingFilter,
       readChatu8DnaRecords, computeCoarseGarmentHash, computeRoleStoryGarmentHash,
       buildFacePlan, readSkins, faceFor, actorCid, currentCard, hairMaskOf, dnaNameIndex, outfitChoice, recommendFaces, validName,
-      resolveFloorContinuityPlan, isRoleFormAppearanceChanged, importLocalRolesToDna,
+      resolveLiveSceneSummary, resolveFloorContinuityPlan, isRoleFormAppearanceChanged, importLocalRolesToDna,
       canonicalizeReturnedRoleName, addRoleAlias, renameRole, syncDnaLedger, markLedgerRead, undoLedgerOutfit,
       getCurrentHits: () => hitHistory.get(currentKey())?.hits || [],
       detectPresentAndNewRoles, buildWardrobeRelayPayloadAsync, parseAndApplyWardrobeSave,

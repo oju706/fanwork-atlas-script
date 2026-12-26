@@ -7,6 +7,8 @@
     try { if (typeof PersistStore !== 'undefined') { PersistStore.flushAll(); PersistStore.cancelAll(); } } catch {}
     try { if (typeof OverlayStack !== 'undefined') OverlayStack.clear(); } catch {}
     isDestroyed = true;
+    cleanedFloorCache.clear();
+    previousWindow = blockedScanCache = outfitScanCache = null;
     cleanupDirector();
     DirectorProfiles.cleanup();
     try { lifecycleAbort.abort(); } catch {}

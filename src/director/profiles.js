@@ -53,6 +53,8 @@
           !input.payload || Array.isArray(input.payload) || typeof input.payload !== 'object') fail();
       const { adapter,sourceGen } = input;
       let payload = clone(input.payload);
+      const tools = C.toolKeys.filter(k => Object.hasOwn(payload,k));
+      if (tools.some(k => typeof payload[k] !== 'boolean') || (payload.toolCallGuide === false && payload.forcedTool)) fail();
       if (adapter === 'dual-core') {
         if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 30 || !payload.mode) fail();
         for (const [old,k] of Object.entries({climaxCount:'climax', polaroidTier:'polaroidStyle', mixPref:'mix'})) {
@@ -68,7 +70,7 @@
         if (payload.eggAutoRotate && payload.eggMode && !D.CONCRETE_EGG_MODES.includes(payload.eggMode)) fail();
       } else {
         const a = payload.controls;
-        if (sourceGen !== 0 || Object.keys(payload).length !== 1 || !Array.isArray(a) || !a.length || a.length > 12 ||
+        if (sourceGen !== 0 || Object.keys(payload).length !== 1 + tools.length || !Array.isArray(a) || (!a.length && !tools.length) || a.length > 12 ||
             !a.every(C.safeControl) || new Set(a.map(C.signature)).size !== a.length) fail();
       }
       const p = { schemaVersion:1, name:cleanName(input.name), adapter, sourceGen, payload };
@@ -106,9 +108,15 @@
     }
     function optionsOf(v) {
       if (!v.connected) fail(v.reason);
+      // 半开没有可复用的布尔值，不能在保存时替玩家决定开启或关闭。
+      const tools = {};
+      if (v.toolCallGuide && v.toolCallGuide !== 'partial') {
+        tools.toolCallGuide = v.toolCallGuide === 'on';
+        if (v.forcedTool != null) tools.forcedTool = tools.toolCallGuide && v.forcedTool;
+      }
       if (v.adapter !== 'dual-core') {
         const mapped = v.controls.map(C.portable).filter(Boolean);
-        return { controls:mapped.filter(c => C.safeControl(c) && mapped.filter(x => C.signature(c) === C.signature(x)).length === 1) };
+        return { ...tools, controls:mapped.filter(c => C.safeControl(c) && mapped.filter(x => C.signature(c) === C.signature(x)).length === 1) };
       }
       const p = Object.fromEntries(Object.keys(D.fields).filter(k => v[k] != null).map(k => [k,v[k]]));
       if (v.polaroidCustom) delete p.polaroidStyle;
@@ -119,7 +127,7 @@
         const cm = Object.keys(live).length ? live : D.sanitizeCarrierTextMap(v.carrierTextMap);
         if (Object.keys(cm).length) p.carrierTextMap = cm;
       }
-      return p;
+      return { ...p, ...tools };
     }
     function snapshot(name,view) {
       const flushed = flushDirectorPending();
@@ -177,6 +185,7 @@
       if (!p) fail();
       const {schemaVersion,name,adapter,sourceGen} = p;
       const keys = adapter === 'dual-core' ? [...Object.keys(D.fields),'mix','eggAutoRotate','carrierTextMap'] : ['controls'];
+      keys.push(...C.toolKeys);
       const payload = Object.fromEntries(keys.filter(k=>Object.hasOwn(p.payload,k)).map(k=>[k,p.payload[k]]));
       const safe = validate({schemaVersion,name,adapter,sourceGen,payload});
       const bytes = new TextEncoder().encode(JSON.stringify(safe));
@@ -213,7 +222,8 @@
       if (a.controls) return a.controls.filter(c => !b.controls.some(x =>
         C.signature(x) === C.signature(c) && JSON.stringify(x.value) === JSON.stringify(c.value)))
         .concat(updating ? b.controls.filter(c => !a.controls.some(x => C.signature(x) === C.signature(c))) : [])
-        .map(c => c.label || c.variable || c.stable || '模式选择').concat(local);
+        .map(c => c.label || c.variable || c.stable || '模式选择')
+        .concat(C.toolKeys.filter(k => (updating || Object.hasOwn(a,k)) && a[k] !== b[k]).map(F.label), local);
       return fields(a,b).filter(k => {
         if (k === 'eggMode' && a.eggAutoRotate && b.eggAutoRotate) return false;
         if (k === 'mix') return fields(a.mix || {},b.mix).some(x => JSON.stringify(a.mix?.[x]) !== JSON.stringify(b.mix?.[x]));
@@ -237,6 +247,14 @@
         const normalized = validate(profile);
         const {adapter,payload} = normalized;
         if (adapter !== v.adapter) fail('预设类型不同');
+        for (const k of C.toolKeys) {
+          if (!Object.hasOwn(payload,k)) continue;
+          if (v[k] == null || (k === 'forcedTool' && payload.toolCallGuide == null && v.toolCallGuide !== 'on')) {
+            skipped.push(F.label(k) + '不可用');
+            delete payload[k];
+          }
+        }
+        if (payload.controls && !payload.controls.length && !C.toolKeys.some(k => Object.hasOwn(payload,k))) fail(skipped.join('、'));
         if (adapter === 'dual-core') {
           if (!D.supportsMode(payload.mode,v.gen)) fail('当前版本没有主画面模式');
           for (const k of Object.keys(payload)) {

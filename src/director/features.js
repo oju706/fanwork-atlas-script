@@ -23,6 +23,7 @@
       ['eggMode', 'egg', 'card_egg_main', '', '彩蛋张数与 10 种载体', '末尾 1~5 张彩蛋，支持 10 种视觉载体与逐张指定不同载体。', '彩蛋 彩蛋张数 彩蛋载体 彩蛋拍立得 末尾彩蛋 逐张指定 混抽 小漫 杂志 明信片 推文 手札 笔记 轮抽', 'ctrl_egg_mode'],
       ['materials', 'egg', 'card_egg_materials', '', '图鉴彩蛋素材库', '管理彩蛋灵感池，也可给单条素材绑定专属推荐载体。', '彩蛋池 注入 题材 单条载体 推荐载体', 'ctrl_egg'],
       ['repair', 'tools', 'card_tools_repair', '', '预设内部开关自检与修复', '核对 46/113 条开关一致性，一键归位冲突项。', '门控 互斥 46 体检 重新检查 修复', 'overview'],
+      ['toolCallGuide', 'tools', 'card_tools_toolcall', '', 'ToolCall 工具调用外壳', '全关可减少引导文本，全开可兼容依赖工具调用的渠道。', '工具 提速 toolcall 强制工具 #01 兼容', 'overview'],
     ].map(([id, workspace, cardId, parentCardId, label, shortHelp, aliases, helpKey]) => ({
       id, workspace, cardId, parentCardId,
       group: WORKSPACES.find(w => w.id === workspace)?.label || workspace,
@@ -43,7 +44,7 @@
     const modes = engine => D.MODES.filter(m => !engine || m.engine === engine)
       .sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
     const mode = key => D.MODES.find(m => m.key === key);
-    const list = (view = {}) => [...catalog, ...(view.controls || []).map(c => ({
+    const list = view => [...catalog.filter(f => f.id !== 'toolCallGuide' || !view || view.toolCallGuide), ...(view?.controls || []).map(c => ({
       id: 'control_' + c.id, workspace: 'visual', cardId: 'dir_gen_grid', group: '当前预设控件',
       label: c.label, shortHelp: c.variable || '当前预设提供的选项', controlId: c.id,
     }))];
@@ -120,6 +121,8 @@
       add('crew', true, true, roles, '预设页直接挑脸与单人免改', '', true);
       add('recognition', true, config.wardrobeAutoAudition, '自动配脸' + (config.wardrobeAutoAudition ? '开' : '关') + ' · 存原装' + (config.wardrobeLockBaseWhenNoDna !== false ? '开' : '关'), '全剧组统一规则', '', true);
       add('repair', dual, v.repairs, dual ? (v.repairs ? v.repairs + ' 条待修复' : '正常') : '', '查看详情', '双核互斥组检查');
+      add('toolCallGuide', v.toolCallGuide, v.toolCallGuide === 'on', v.toolCallGuide === 'partial'
+        ? '⚠️ 半开异常 (' + v.toolGuideCount + '/7)' : v.toolCallGuide === 'on' ? '全开 (7/7)' : '全关 (0/7)', '只切换启用状态');
       for (const [id, k] of [['count', 'count'], ['bubble', 'bubble'], ['egg', 'egg']]) {
         const alt = v.controls?.find(c => id === 'count' ? c.kind === 'count' && !c.isEggCount : id === 'egg' && c.isEgg);
         const value = v[k] ?? alt?.value ?? (alt?.enabled == null ? '' : alt.enabled ? '开' : '关');
@@ -143,10 +146,12 @@
         eggCarrierSummary(v)].filter(Boolean).join(' · ');
     }
     function label(key) {
+      if (key === 'forcedTool') return '#01 强制工具';
       return [...catalog, ...commands].find(x => x.id === key)?.label ||
         ({ mode: '画面', engine: '引擎', eggCount: '彩蛋数量', eggAutoRotate: '自动轮抽', wardrobeGender: '适用角色', carrierTextMap: '单载体独立控字', v23: '穿衣/彩蛋细调' })[key] || key;
     }
     function actionLabel(a, v) {
+      if (DirectorControls.toolKeys.includes(a.kind)) return label(a.kind) + (a.value ? '开启' : '关闭');
       if (a.kind.startsWith('ctrl-')) return v.controls?.find(c => c.id === a.id)?.label || '预设选项';
       if (a.kind === 'mode') return mode(v.mode)?.short;
       if (a.kind === 'count') return v.count + (v.engine === '多格' ? ' 页' : ' 张');

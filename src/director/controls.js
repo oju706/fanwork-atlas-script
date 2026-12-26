@@ -22,8 +22,13 @@
     const EGG_COUNT_CHIPS = ['1', '2', '3', '4', '5'];
     const MACRO_FORBIDDEN_RE = /\{@|@\}|\{\{|\}\}|::|[\r\n]/;
 
+    const GUIDE_IDS = 'sys req ack act tool-desc field-desc tool-return'.split(' ').map(s => 'ate-toolcall-guide-' + s);
+    const FORCED_ID = 'entry_ide_forced_tool_switch';
+    const toolKeys = Object.freeze(['toolCallGuide', 'forcedTool']);
     function isAlwaysEntry(entry) {
-      return Boolean(entry && typeof entry === 'object' && (!entry.triggerMode || entry.triggerMode === 'always'));
+      // 工具条目只允许整组切换，不能再被通用宏或 Schema 当成独立的写入目标。
+      return Boolean(entry && typeof entry === 'object' && !GUIDE_IDS.includes(entry.id) && entry.id !== FORCED_ID &&
+        (!entry.triggerMode || entry.triggerMode === 'always'));
     }
     function isEnabledAlways(entry) {
       return isAlwaysEntry(entry) && entry.enabled !== false;
@@ -182,6 +187,53 @@
       return { map, dupes };
     }
 
+    function detectToolCallBundle(entries) {
+      if (!Array.isArray(entries)) return null;
+      const { map, dupes } = buildEntryIndex(entries);
+      const snapshot = id => {
+        const item = map.get(id);
+        if (!item || dupes.has(id) || typeof item.enabled !== 'boolean') return null;
+        if (item.triggerMode !== 'always' && !(id === FORCED_ID && item.triggerMode == null)) return null;
+        return { item, id, enabled: item.enabled, content: item.content, index: entries.indexOf(item) };
+      };
+      const toolGuideEntries = GUIDE_IDS.map(snapshot), forcedToolEntry = snapshot(FORCED_ID);
+      if (toolGuideEntries.includes(null) || (map.has(FORCED_ID) && !forcedToolEntry)) return null;
+      const enabledCount = toolGuideEntries.filter(e => e.enabled).length;
+      return { toolGuideEntries, forcedToolEntry, enabledCount, state: enabledCount === 7 ? 'on' : enabledCount ? 'partial' : 'off' };
+    }
+
+    function attachToolCallBundle(target, bundle) {
+      if (bundle) {
+        const { toolGuideEntries, forcedToolEntry, state, enabledCount } = bundle;
+        Object.assign(target, { toolGuideEntries, forcedToolEntry });
+        Object.assign(target.state, { toolCallGuide: state, toolGuideCount: enabledCount });
+        if (forcedToolEntry) target.state.forcedTool = forcedToolEntry.enabled;
+      }
+      return target;
+    }
+
+    // 单击和方案批量应用共用一次写入计划。不经过配置中心、宏替换或门控修复。
+    function planToolCallBundle(bundle, action) {
+      const patch = action.kind ? { [action.kind]: action.value } : action;
+      const keys = toolKeys.filter(k => Object.hasOwn(patch, k));
+      const changes = [];
+      if (!keys.length) return { changes, matched: 0 };
+      const { toolGuideEntries: guides, forcedToolEntry: forced } = bundle || {};
+      if (!guides || keys.some(k => typeof patch[k] !== 'boolean') || (keys.includes('forcedTool') && !forced))
+        throw new Error('当前预设不支持此工具开关。');
+      const set = (entry, value) => {
+        if (entry.enabled !== value) changes.push({ item: entry.item, key: 'enabled', value });
+      };
+      const guide = keys.includes('toolCallGuide') ? patch.toolCallGuide : null;
+      if (guide != null) for (const e of guides) set(e, guide);
+      if (guide === false && forced) set(forced, false);
+      else if (keys.includes('forcedTool')) {
+        if (!guide && !guides.every(e => e.enabled)) throw new Error('请先全开 ToolCall 引导。');
+        set(forced, patch.forcedTool);
+      }
+      return { changes, matched: keys.length };
+    }
+
     // ==================== 第二档：Director Schema v1 ====================
     const schemaAdapter = {
       id: 'schema-v1',
@@ -299,7 +351,7 @@
 
         const watched = collectWatched(watchedItems);
         const publicControls = controls.map(c => ({ ...toPublicControl(c), stable: c.stable, entryId: c.entry?.id }));
-        return {
+        return attachToolCallBundle({
           watched,
           controls,
           schemaEntry,
@@ -312,7 +364,7 @@
             eggState: resolveEggStateFromControls(publicControls),
             skippedControls: skipped,
           },
-        };
+        }, detectToolCallBundle(entries));
       },
       plan: planControls, planBatch,
     };
@@ -560,13 +612,14 @@
           watchedItems.push(e);
         }
 
-        if (!controls.length) {
+        const bundle = detectToolCallBundle(entries);
+        if (!controls.length && !bundle) {
           return { error: '当前预设没有可识别的快捷配置。' };
         }
 
         const watched = collectWatched(watchedItems);
         const publicControls = controls.map(toPublicControl);
-        return {
+        return attachToolCallBundle({
           watched,
           controls,
           state: {
@@ -577,7 +630,7 @@
             eggState: resolveEggStateFromControls(publicControls),
             ...(detectedWardrobeMode ? { wardrobeMode: detectedWardrobeMode, wardrobeGender: detectedWardrobeGender } : {}),
           },
-        };
+        }, bundle);
       },
       plan: planControls, planBatch,
     };
@@ -628,6 +681,7 @@
 
     function planControls(target, action) {
       if (!action || typeof action !== 'object') throw new Error('未知预设操作。');
+      if (toolKeys.includes(action.kind)) return planToolCallBundle(target, action);
       const ctrl = target.controls.find(c => c.id === action.id);
       if (!ctrl) throw new Error('目标控件已不存在，请刷新当前预设。');
 
@@ -776,8 +830,9 @@
       return typeof v === 'boolean' && (c.kind === 'toggle' ? len === 2 && !!c.variable : !len);
     }
     function planBatch(target, payload) {
-      const skipped = [], records = [], changes = [], edits = new Map(), desired = payload?.controls;
-      if (!Array.isArray(desired) || !desired.length) throw new Error('没有可安全映射的控件。');
+      const { changes, matched } = planToolCallBundle(target, payload);
+      const skipped = [], records = [], edits = new Map(), desired = payload?.controls ?? [];
+      if (!Array.isArray(desired) || (!desired.length && !matched)) throw new Error('没有可安全映射的控件。');
       const available = target.state.controls.map(portable);
       const candidates = [];
       for (const src of desired) {
@@ -826,9 +881,10 @@
         for (const e of list.sort((a,b) => b.slot.valStart - a.slot.valStart)) value = replaceMacroSpan(value, e.slot, e.value);
         changes.push({ item, key:'content', value });
       }
-      return { changes, skipped, records, matched: desired.length - skipped.length };
+      return { changes, skipped, records, matched: matched + desired.length - skipped.length };
     }
     return { portable, signature, safeControl, planBatch,
+      detectToolCallBundle, attachToolCallBundle, planToolCallBundle, toolKeys,
       SCHEMA_KEY,
       MAX_SCHEMA_CONTROLS,
       isSafeMacroValue,

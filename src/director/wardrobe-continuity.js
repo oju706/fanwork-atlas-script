@@ -53,16 +53,50 @@
       }
       return copy;
     }
-    function locate(payload, frames, explicit, verified) {
+    function matchesBody(frame, body, len, hash, chat) {
+      if (!frame) return false;
+      if (frame.body !== undefined) return frame.body === body;
+      if (frame.bodyLen !== len || frame.bodyHash !== hash) return false;
+      const m = chat?.[frame.floorId];
+      return !!m && S.messageBody(m.mes) === body;
+    }
+    function locate(payload, frames, explicit, verified, ctx = stAdapter.getContext()) {
       if (frames.has(explicit)) return { targetFloorId: explicit, confidence: 'explicit' };
-      const body = S.messageBody(sourceText(payload.prompt));
-      if (body) {
-        const hits = [...frames.values()].filter(f => f.body === body);
-        if (hits.length === 1) return { targetFloorId: hits[0].floorId, confidence: 'unique' };
+      const unknown = { targetFloorId: null, confidence: 'unknown' };
+      const op = verified && S.matchesFrame(verified, frames.get(verified.floorId))
+        ? { targetFloorId: verified.floorId, confidence: 'operation' } : null;
+      // 先整体去掉可能跨行的思考、图片与存档块，再保留归一化后的自然段边界。
+      const parts = S.messageBody(sourceText(payload.prompt), true).split('\n').filter(Boolean);
+      const body = parts.join('');
+      if (!body) return op || unknown;
+      const len = body.length, hash = S.fnv1aHex8(body), chat = ctx?.chat;
+      const hits = new Set();
+      const decide = confidence => hits.size === 1 ? { targetFloorId: hits.values().next().value, confidence }
+        : op && hits.has(op.targetFloorId) ? op : unknown;
+      for (const f of frames.values()) if (matchesBody(f, body, len, hash, chat)) hits.add(f.floorId);
+      if (hits.size) return decide('unique');
+      for (const [id, rawRx] of cachedRegexFloors(chat)) {
+        if (frames.has(id) && S.messageBody(rawRx) === body) hits.add(id);
       }
-      if (verified && S.matchesFrame(verified, frames.get(verified.floorId)) &&
-          (!body || body === frames.get(verified.floorId).body)) return { targetFloorId: verified.floorId, confidence: 'operation' };
-      return { targetFloorId: null, confidence: 'unknown' };
+      if (hits.size) return decide('regex_cache');
+      if (len < 16) return unknown;
+      // 允许正则删去段间折叠块。最新楼也须排除历史重复，只有已核验的操作可消歧。
+      const order = new Set([op?.targetFloorId, S.detectLatestAiFloorId(ctx), ...frames.keys()]);
+      for (const id of order) {
+        const f = frames.get(id);
+        if (!f || f.bodyLen < len) continue;
+        const text = f.body ?? S.messageBody(chat?.[id]?.mes);
+        let pos = 0;
+        for (const part of parts) {
+          pos = text.indexOf(part, pos);
+          if (pos < 0) break;
+          pos += part.length;
+        }
+        if (pos < 0) continue;
+        hits.add(id);
+        if (hits.size > 1) break;
+      }
+      return decide('regex_subset');
     }
 
     function history(store, target, frames) {

@@ -27,9 +27,41 @@
     function isFormQueued(base, form) {
       return Boolean(base && form && forcedForms.has(JSON.stringify([base, form])));
     }
+    const DNA_CACHE_TTL_MS = 400;
+    let dnaCache = null, changeApi = null;
+    let dnaInheritDirty = true;
+    function invalidateCache(markInheritDirty = true) {
+      dnaCache = null;
+      if (markInheritDirty) dnaInheritDirty = true;
+    }
+    function consumeInheritDirty() {
+      if (!dnaInheritDirty) return false;
+      dnaInheritDirty = false;
+      return true;
+    }
+    function ensureDnaIndex(api) {
+      if (!api) return null;
+      const now = Date.now();
+      if (dnaCache && dnaCache.api === api && now >= dnaCache.ts && now - dnaCache.ts < DNA_CACHE_TTL_MS) return dnaCache;
+      let list = [];
+      try { list = api.listRoles?.(); } catch {}
+      if (!Array.isArray(list)) list = [];
+      const knownBases = new Set(), currentForms = {};
+      for (const r of list) {
+        if (!r?.baseName) continue;
+        knownBases.add(r.baseName);
+        if (!Object.hasOwn(Object.prototype, r.baseName) && !r.isSealed && !(api.apiVersion >= 2 && !r.isCurrent)) {
+          currentForms[r.baseName] = r.formName || '';
+        }
+      }
+      dnaCache = { api, ts: now, list, knownBases, currentForms, roleCache: new Map(), canCacheRoles: api === changeApi };
+      return dnaCache;
+    }
+
     function resetForms() {
       forcedForms.clear();
       customKeywords.clear();
+      invalidateCache(true);
     }
     let activeGenContext = { chatKey: '', targetFloorId: null };
     const loreExcerptCache = new Map();
@@ -49,16 +81,11 @@
     }
 
     function listRoles(api) {
-      try { return api?.listRoles?.() || []; } catch { return []; }
+      return ensureDnaIndex(api)?.list || [];
     }
 
     function currentForms(api) {
-      const forms = {};
-      for (const r of listRoles(api)) {
-        if (!r?.baseName || Object.hasOwn(Object.prototype, r.baseName) || r.isSealed || (api.apiVersion >= 2 && !r.isCurrent)) continue;
-        forms[r.baseName] = r.formName || '';
-      }
-      return forms;
+      return { ...(ensureDnaIndex(api)?.currentForms || {}) };
     }
 
     function getDnaApi() {
@@ -77,14 +104,23 @@
     function getDnaRole(roleName, api = getDnaApi(), formOverride) {
       if (!api?.getRole || !roleName) return null;
       try {
-        const known = roleName.includes('·') ? new Set(listRoles(api).map(r => r.baseName)) : null;
+        const idx = ensureDnaIndex(api);
+        const known = roleName.includes('·') ? idx?.knownBases : null;
         const { base, form } = splitRoleForm(roleName, known);
         const selected = formOverride ?? form;
+        const ck = idx?.canCacheRoles
+          ? `${base}\0${formOverride !== undefined ? '\x01' + String(selected) : (selected ? '\x01' + selected : '')}`
+          : '';
+        if (ck && idx.roleCache.has(ck)) return idx.roleCache.get(ck);
+        let hit = null;
         if (selected || formOverride !== undefined) {
-          const hit = api.getRole(base, selected);
-          return hit && (!selected || hit.formName === selected) ? hit : null;
+          const raw = api.getRole(base, selected);
+          hit = raw && (!selected || raw.formName === selected) ? raw : null;
+        } else {
+          hit = api.getRole(base) || null;
         }
-        return api.getRole(base) || null;
+        if (ck) idx.roleCache.set(ck, hit);
+        return hit;
       } catch { return null; }
     }
 
@@ -231,13 +267,15 @@
         const chatKey = liveKey || activeGenContext.chatKey;
         const fl = toFloor(ctx?.floorId) ?? (activeGenContext.chatKey === chatKey ? activeGenContext.targetFloorId : null);
         if (sending && (sending.chatKey !== chatKey || sending.chatEpoch !== chatSessionEpoch)) return;
+        if (!sending) invalidateCache(false);
         const plan = sending?.continuityPlan || planResolver(chatKey, fl);
         if (!plan || !isDnaSendEnabled()) return;
         const api = registeredApi || getDnaApi();
         if (ctx.scene && !ctx.scene.isLocked) {
           const owner = plan.sceneState?.owner || '';
-          const owned = !owner || (owner === HOOK_ID && ctx.scene.env === plan.sceneState.lastMirroredValue);
-          if (owned || !ctx.scene.env) ctx.scene.env = plan.scenePrompt || '';
+          const legacyMatch = !owner && ctx.scene.env && ctx.scene.env === plan.latestScenePrompt;
+          const owned = (owner === HOOK_ID && ctx.scene.env === plan.sceneState.lastMirroredValue) || legacyMatch;
+          if (owned || (!owner && !ctx.scene.env)) ctx.scene.env = plan.scenePrompt || '';
         }
         if (!Array.isArray(ctx.entries)) return;
         const effective = new Map(), primary = new Set();
@@ -331,7 +369,9 @@
       if (registeredApi === api) return true;
       if (registeredApi) unregisterHook();
       try { api.registerBeforeSend(HOOK_ID, runBeforeSendHook); registeredApi = api; } catch { return false; }
-      try { api.registerOnChange?.(HOOK_ID, () => WardrobeCasting.invalidateDna()); } catch {}
+      try {
+        if (typeof api.registerOnChange === 'function' && api.registerOnChange(HOOK_ID, () => WardrobeCasting.invalidateDna()) !== false) changeApi = api;
+      } catch {}
       return true;
     }
 
@@ -342,7 +382,7 @@
       } catch {}
       try { registeredApi?.unregisterOnChange?.(HOOK_ID); } catch {}
       resetForms();
-      registeredApi = null;
+      registeredApi = changeApi = null;
     }
 
     const GENERIC_ALIAS_RE = /^(?:少女|少年|女人|男人|女生|男生|女孩|男孩|女子|男子|老板|妈妈|母亲|爸爸|父亲|主人|老师|医生|护士|学生|女仆|管家|小姐|少爷|师尊|师父|师兄|师姐|师弟|师妹|前辈|后辈|大人|殿下|陛下|公主|王子|骑士|勇者|魔王|玩家|主角|路人|服务员|店员|经理|主任|部长|局长|校长|班长|同学|朋友|闺蜜|女友|男友|妻子|丈夫|老公|老婆|姐姐|妹妹|哥哥|弟弟|阿姨|大叔|老头|老婆婆|大妈|她|他|它|我|你|您)$/;
@@ -391,7 +431,7 @@
       if (mergedAlias) role.aliasText = mergedAlias;
       try {
         if (!valid()) return { ok: false, reason: 'stale' };
-        return api.patchRoleParts(target, {
+        const res = api.patchRoleParts(target, {
           fanwork: role.identityMode === 'fanwork' && role.canonTag ? role.canonTag : '无',
           species: inferSpeciesFromLook(lp),
           genderAge: inferChineseGenderAge(lp.upperBody, role.genderHint),
@@ -408,6 +448,8 @@
           ...(b.details ? { outfitDetails: b.details } : {}),
           ...(role.lastPropPrompt && role.lastPropPrompt !== 'none' ? { roleProps: role.lastPropPrompt } : {}),
         }, { formName: form, createIfAbsent: true, makeCurrent: Boolean(form), skipLockedFields: true });
+        if (res?.ok) invalidateCache(true);
+        return res;
       } catch (err) { return { ok: false, reason: String(err?.message || err) }; }
     }
 
@@ -437,10 +479,13 @@
             formName: form || hit?.formName || '', createIfAbsent: !hit, makeCurrent: !hit && switchForm, skipLockedFields: true,
           });
           if (!result?.ok) return false;
+          invalidateCache(true);
         }
         if (hit && switchForm && api.apiVersion >= 2 && !hit.isCurrent && api.setCurrentForm) {
           if (!valid()) return false;
-          return api.setCurrentForm(hit.formName ? hit.baseName : hit.fullKey, hit.formName || '')?.ok;
+          const sw = api.setCurrentForm(hit.formName ? hit.baseName : hit.fullKey, hit.formName || '')?.ok;
+          if (sw) invalidateCache(true);
+          return sw;
         }
         return true;
       } catch { return false; }
@@ -454,8 +499,11 @@
       const oldAlias = hit.fields?.['别称'] || '';
       const merged = mergeAliasText(base, oldAlias, aliasText);
       if (!merged || merged === mergeAliasText(base, oldAlias)) return { ok: true, unchanged: true, alias: merged };
-      try { return api.patchRoleParts(base, { alias: merged }, { formName: hit.formName || '', createIfAbsent: false }); }
-      catch (err) { return { ok: false, reason: String(err?.message || err) }; }
+      try {
+        const res = api.patchRoleParts(base, { alias: merged }, { formName: hit.formName || '', createIfAbsent: false });
+        if (res?.ok) invalidateCache(false);
+        return res;
+      } catch (err) { return { ok: false, reason: String(err?.message || err) }; }
     }
 
     function patchExistingDna(roleName, patch, api = getDnaApi()) {
@@ -463,8 +511,11 @@
       if (!api?.patchRoleParts) return { ok: false, reason: 'no_api' };
       const hit = getDnaRole(roleName, api);
       if (!hit) return { ok: false, reason: 'not_found' };
-      try { return api.patchRoleParts(hit.baseName || splitRoleForm(roleName).base, patch, { formName: hit.formName || '', createIfAbsent: false }); }
-      catch (err) { return { ok: false, reason: String(err?.message || err) }; }
+      try {
+        const res = api.patchRoleParts(hit.baseName || splitRoleForm(roleName).base, patch, { formName: hit.formName || '', createIfAbsent: false });
+        if (res?.ok) invalidateCache(false);
+        return res;
+      } catch (err) { return { ok: false, reason: String(err?.message || err) }; }
     }
 
     const syncExistingRoleBaseToDna = (n, b, api) => b ? patchExistingDna(n, {
@@ -480,23 +531,29 @@
       const cur = cleanSlotVal(hit.fields?.['同人标签']);
       if (!cur || /^(?:无|none|-)$/i.test(cur)) return { ok: true, unchanged: true };
       try {
-        return api.patchRoleParts(hit.baseName || splitRoleForm(roleName).base, { fanwork: '' }, {
+        const res = api.patchRoleParts(hit.baseName || splitRoleForm(roleName).base, { fanwork: '' }, {
           formName: hit.formName || '', createIfAbsent: false, skipLockedFields: true,
         });
+        if (res?.ok) invalidateCache(false);
+        return res;
       } catch (err) { return { ok: false, reason: String(err?.message || err) }; }
     }
-    function syncSceneToDna(scenePrompt, floorId, api = getDnaApi(), state = {}, valid = () => true) {
+    function syncSceneToDna(scenePrompt, floorId, api = getDnaApi(), state = {}, valid = () => true, { allowClaimLegacy = false, prevAtlasScene = '' } = {}) {
       if (cfg.wardrobeLockBaseWhenNoDna === false || !api?.patchScene || !api?.getScene) return false;
       try {
         const live = api.getScene();
         if (!live || live.isLocked) return false;
         const owner = state.owner || '';
-        const owned = !owner || (owner === HOOK_ID && live.env === state.lastMirroredValue);
-        if (!owned) {
+        if (owner === 'external') return false;
+        if (!owner) {
+          if (live.env && !allowClaimLegacy && live.env !== prevAtlasScene) {
+            state.owner = 'external';
+            return false;
+          }
+        } else if (owner !== HOOK_ID || live.env !== state.lastMirroredValue) {
           if (owner === HOOK_ID) state.owner = 'external';
           return false;
         }
-        if (owner === 'external') return false;
         if (live.env === scenePrompt && live.updatedFloorId === floorId) {
           state.owner = HOOK_ID;
           state.lastMirroredValue = scenePrompt;
@@ -680,7 +737,7 @@
 
     return {
       HOOK_ID, cleanSlotVal, toFloor, splitRoleForm, APPEARANCE_EVIDENCE_RE,
-      getDnaApi, getDnaRole, isDnaSendEnabled, listRoles, currentForms, withRequest, queueForm, toggleQueuedForm, isFormQueued, setFormKeywords, resetForms, ensureHookRegistered, unregisterHook,
+      getDnaApi, getDnaRole, isDnaSendEnabled, listRoles, currentForms, invalidateCache, consumeInheritDirty, withRequest, queueForm, toggleQueuedForm, isFormQueued, setFormKeywords, resetForms, ensureHookRegistered, unregisterHook,
       setActiveGenContext, getActiveGenContext, setContinuityPlanResolver,
       computeHeadAppearanceHash, inferSpeciesFromLook, inferChineseGenderAge,
       commitRole, autoUpsertRoleToDna, syncExistingRoleBaseToDna, syncRolePropToDna, syncCanonFanworkToDna, clearRoleFanworkInDna, syncSceneToDna,

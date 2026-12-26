@@ -45,7 +45,9 @@
       plan: DirectorDualCore.plan, planBatch: DirectorDualCore.planBatch,
     };
 
+    const toolEntries = t => t.toolGuideEntries ? t.toolGuideEntries.concat(t.forcedToolEntry || []) : [];
     function hasReadOnlyTarget(adapterId, target) {
+      if (toolEntries(target).some(e => !Object.getOwnPropertyDescriptor(e.item, 'enabled')?.writable)) return true;
       if (adapterId === 'dual-core') {
         return !Object.getOwnPropertyDescriptor(target.center, 'content')?.writable ||
           target.gates.some(g => !Object.getOwnPropertyDescriptor(g.item, 'enabled')?.writable);
@@ -172,6 +174,9 @@
           before.view.profileName !== after.view.profileName || before.view.presetName !== after.view.presetName) {
         return false;
       }
+      const ta = toolEntries(a), tb = toolEntries(b);
+      if (ta.length !== tb.length || ta.some((x, i) => x.item !== tb[i].item || x.index !== tb[i].index ||
+          x.id !== tb[i].id || x.enabled !== tb[i].enabled || x.content !== tb[i].content)) return false;
       if (before.adapter.id === 'dual-core') {
         return a.center === b.center && a.id === b.id && a.content === b.content && a.gates.length === b.gates.length &&
           a.gates.every((g, i) => g.item === b.gates[i].item && g.id === b.gates[i].id && g.enabled === b.gates[i].enabled);

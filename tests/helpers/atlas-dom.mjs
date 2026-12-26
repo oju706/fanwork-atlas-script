@@ -70,6 +70,7 @@ export function setupTestDom() {
           const ch = makeEl(m[1]); if (idM) ch.id = idM[1];
           for (const [, name, value] of m[2].matchAll(/\b(data-[\w-]+)="([^"]*)"/g)) ch.setAttribute(name, value);
           if (/\shidden\b/.test(m[2])) ch.hidden = true;
+          if (/\sdisabled(?:\s|=|$)/.test(m[2])) ch.disabled = true;
           const cm = m[2].match(/\bclass="([^"]+)"/); if (cm) { ch.className = cm[1]; cm[1].split(/\s+/).filter(Boolean).forEach((c) => ch.classList.add(c)); }
           this.appendChild(ch);
         }

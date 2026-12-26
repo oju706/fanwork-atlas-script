@@ -2270,38 +2270,14 @@
     const d = payload.data !== undefined ? payload.data : payload;
     if (typeof d === 'string') return d;
     if (d && typeof d === 'object') {
-      if (typeof d.reply === 'string' && d.reply) return d.reply;
-      if (typeof d.content === 'string' && d.content) return d.content;
-      if (typeof d.text === 'string' && d.text) return d.text;
-      if (typeof d.result === 'string' && d.result) return d.result;
-      const msg = d.choices && d.choices[0] && d.choices[0].message;
+      const msg = d.choices?.[0]?.message;
+      const hasTools = Array.isArray(msg?.tool_calls) && msg.tool_calls.length;
+      if (!hasTools) {
+        for (const k of ['reply', 'content', 'text', 'result']) if (typeof d[k] === 'string' && d[k]) return d[k];
+      }
       if (msg && typeof msg === 'object') {
         const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content : '';
-        let content = typeof msg.content === 'string' ? msg.content : '';
-        if (!content && Array.isArray(msg.tool_calls) && msg.tool_calls.length) {
-          const allowKeys = ['buffer_content', 'content', 'reply', 'text', 'output', 'result', 'xml', 'payload', 'message'];
-          content = msg.tool_calls
-            .map((tc) => {
-              const rawArgs = tc && tc.function && typeof tc.function.arguments === 'string' ? tc.function.arguments : '';
-              const trimmed = rawArgs.trim();
-              if (trimmed.startsWith('{')) {
-                try {
-                  const parsed = JSON.parse(trimmed);
-                  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-                    const vals = allowKeys.map(k => (typeof parsed[k] === 'string' && parsed[k].trim() ? parsed[k] : '')).filter(Boolean);
-                    if (vals.length) return vals.join('\n\n');
-                  }
-                } catch {
-                  return typeof Chatu8SnsProtocol !== 'undefined' && Chatu8SnsProtocol.extractFallbackToolArgString
-                    ? Chatu8SnsProtocol.extractFallbackToolArgString(trimmed)
-                    : rawArgs;
-                }
-              }
-              return rawArgs;
-            })
-            .filter(Boolean)
-            .join('\n\n');
-        }
+        const content = !hasTools && typeof msg.content === 'string' ? msg.content : Chatu8SnsRuntime.messageText(msg, true);
         if (reasoning && content) return `${reasoning}\n\n${content}`;
         return reasoning || content || '';
       }

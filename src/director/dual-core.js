@@ -1115,7 +1115,8 @@
         ...(cap.mix ? readMix(slots, count, pref, gen) : { mix: null, custom: [] }),
       };
       state.repairs = syncContainerGatesFromEntry0(gates, state).length;
-      return { entries, center, id: center.id, content, slots, gates, state };
+      return DirectorControls.attachToolCallBundle({ entries, center, id: center.id, content, slots, gates, state },
+        DirectorControls.detectToolCallBundle(entries));
     }
 
     function changeMix(mix, scope, value, gen = 8) {
@@ -1225,7 +1226,7 @@
         }
         if (k === 'mode') {
           if (!supportsMode(v, gen) || (p.engine !== undefined && p.engine !== MODE_MAP.get(v).engine)) bad();
-        } else if (k === 'eggAutoRotate') {
+        } else if (k === 'eggAutoRotate' || DirectorControls.toolKeys.includes(k)) {
           if (typeof v !== 'boolean') bad();
         } else if (['count','climax','eggCount'].includes(k)) {
           if (!Number.isInteger(v) || v < (k === 'climax' ? 0 : 1) || v > (k === 'count' ? 30 : k === 'climax' ? 15 : 5)) bad();
@@ -1238,6 +1239,9 @@
     function planBatch(target, payload, { reset, replaceStyle = false, v23 = null, forceWardrobe = false, forceEgg = false, forceCarrierText = false, rotIdx = 0 } = {}) {
       const { state: st, center, slots, gates, content } = target;
       const p = normalizePayload(payload, st.gen);
+      const tools = DirectorControls.planToolCallBundle(target, p);
+      if (tools.matched === Object.keys(p).length && tools.matched) return tools;
+      for (const k of DirectorControls.toolKeys) delete p[k];
       const n = { ...st, ...p };
       n.engine = MODE_MAP.get(n.mode).engine;
       if (p.engine && p.engine !== n.engine) throw new Error(invalid);
@@ -1310,6 +1314,7 @@
         assign(buildSingleProtocolVars(n.mix, n.bubble, n.mode, n.folioLayout || '双格手札', n.gen, effCarrierTextMap));
       const updated = replaceValues(content, slots, patch);
       const changes = syncContainerGatesFromEntry0(gates, n);
+      changes.push(...tools.changes);
       if (updated !== content) changes.unshift({ item: center, key: 'content', value: updated });
       // 预演不修改宿主，不依赖配置中心在数组中的位置。
       if (changes.length) {
@@ -1322,6 +1327,7 @@
 
     function plan(target, { kind, value, scope, v23, forceWardrobe, forceEgg, forceCarrierText, rotIdx }) {
       const s = target.state;
+      if (DirectorControls.toolKeys.includes(kind)) return DirectorControls.planToolCallBundle(target, { kind, value });
       if (kind === 'repair') return planBatch(target, {}, { v23, rotIdx });
       if (kind === 'mode' && value === '单格_杂志' && s.gen < 5) throw new Error('当前预设不含杂志条目。');
       if (kind === 'mix' && s.mix && Object.hasOwn(engines,scope)) {

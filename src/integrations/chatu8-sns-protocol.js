@@ -345,7 +345,7 @@
       const autoVelvet = typeof cfg === 'undefined' ? true : (cfg.folioAutoVelvet !== false);
       const blocks = [];
       // 兼容模型偶尔把 <sns_replies> 或 <folio_note>（含属性或未闭合）紧跟写在 </image> 之后的情况
-      const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>(?:\s*(<(?:sns_replies|folio_note)\b[^>]*>[\s\S]*?(?:<\/(?:sns_replies|folio_note)>|(?=<image\b)|$)))?/gi;
+      const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>(?:\s*(?:<\/images>\s*)?(<(?:sns_replies|folio_note)\b[^>]*>[\s\S]*?(?:<\/(?:sns_replies|folio_note)>|(?=<image\b)|$)))?/gi;
       let m;
       let sourceIndex = 0;
       while ((m = imgRe.exec(targetText)) !== null) {
@@ -413,6 +413,7 @@
     return {
       FOLIO_SKINS,
       HAS_INTERACTIVE_CARD_RE,
+      stripCommentsAndThinking,
       extractFallbackToolArgString,
       fnv1aHex,
       normalizeChatu8PromptTag,

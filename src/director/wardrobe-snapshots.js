@@ -233,10 +233,10 @@
       return kept.filter(Boolean).join(', ');
     }
 
-    function messageBody(text) {
+    function messageBody(text, keepLines = false) {
       return cleanTavernText(String(text || '')
         .replace(/(?:<font\b[^>]*>\[[^\]]*\]<\/font>\s*)?(?:<Tag_think>[\s\S]*?<\/Tag_think>\s*)?<(images?)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-        .replace(/image###[\s\S]*?###/gi, '')).replace(/\s+/g, '');
+        .replace(/image###[\s\S]*?###/gi, '')).replace(keepLines ? /[^\S\n]+/g : /\s+/g, '');
     }
 
     function isValidAi(m) {
@@ -250,19 +250,60 @@
       return null;
     }
 
+    const msgMetaCache = new WeakMap();
+    let lastTl = null;
+    function inspectMessage(m) {
+      const swipeId = m.swipe_id ?? m.swipeId ?? 0;
+      const validAi = isValidAi(m);
+      const prev = msgMetaCache.get(m);
+      if (prev && prev.rawMes === m.mes && prev.swipeId === swipeId && prev.name === m.name &&
+          prev.sendDate === m.send_date && prev.isUser === m.is_user && prev.isSystem === m.is_system &&
+          prev.validAi === validAi) {
+        return prev;
+      }
+      const body = messageBody(m.mes);
+      const bodyLen = body.length;
+      const bodyHash = fnv1aHex8(body);
+      const messageFingerprint = fnv1aHex8(JSON.stringify([m.name, m.send_date, m.is_user, m.is_system, body]));
+      const meta = { m, rawMes: m.mes, swipeId, name: m.name, sendDate: m.send_date, isUser: m.is_user, isSystem: m.is_system, validAi, bodyLen, bodyHash, messageFingerprint };
+      msgMetaCache.set(m, meta);
+      return meta;
+    }
+
     // 前缀指纹使中间删除、编辑和切分支后的后续快照同时失效。补插图片不改变正文身份。
     function timeline(ctx = stAdapter.getContext()) {
       const chat = ctx?.chat;
-      const frames = new Map();
-      let branch = '';
-      if (Array.isArray(chat)) for (let i = 0; i < chat.length; i++) {
-        const m = chat[i];
-        if (!m) continue;
-        const body = messageBody(m.mes), swipeId = m.swipe_id ?? m.swipeId ?? 0;
-        const messageFingerprint = fnv1aHex8(JSON.stringify([m.name, m.send_date, m.is_user, m.is_system, body]));
-        branch = fnv1aHex8([branch, i, swipeId, messageFingerprint].join('/'));
-        if (isValidAi(m)) frames.set(i, { floorId: i, swipeId, messageFingerprint, branchFingerprint: branch, body, ordinal: frames.size });
+      if (!Array.isArray(chat)) { lastTl = null; return new Map(); }
+      const len = chat.length;
+      if (lastTl && lastTl.chat === chat && lastTl.len === len) {
+        let same = true;
+        for (let i = 0; i < len; i++) {
+          const m = chat[i], prev = lastTl.metas[i];
+          if (!m || typeof m !== 'object') { if (prev) { same = false; break; } continue; }
+          if (!prev || prev.m !== m || prev.rawMes !== m.mes || prev.swipeId !== (m.swipe_id ?? m.swipeId ?? 0) ||
+              prev.name !== m.name || prev.sendDate !== m.send_date || prev.isUser !== m.is_user ||
+              prev.isSystem !== m.is_system || prev.validAi !== isValidAi(m)) {
+            same = false; break;
+          }
+        }
+        if (same) return lastTl.frames;
       }
+      const frames = new Map(), metas = new Array(len);
+      let branch = '';
+      for (let i = 0; i < len; i++) {
+        const m = chat[i];
+        if (!m || typeof m !== 'object') continue;
+        const meta = inspectMessage(m);
+        metas[i] = meta;
+        branch = fnv1aHex8([branch, i, meta.swipeId, meta.messageFingerprint].join('/'));
+        if (meta.validAi) {
+          frames.set(i, {
+            floorId: i, swipeId: meta.swipeId, messageFingerprint: meta.messageFingerprint,
+            branchFingerprint: branch, bodyLen: meta.bodyLen, bodyHash: meta.bodyHash, ordinal: frames.size,
+          });
+        }
+      }
+      lastTl = { chat, len, metas, frames };
       return frames;
     }
 
@@ -294,6 +335,6 @@
       computeLocalBaseHash, pruneRoleHangers, syncLegacyPromptsFromHangers, migrateLegacyRole,
       cleanPropPrompt, cleanScenePrompt, normalizeFloorSnapshots, findNearestSnapshotAtOrBefore,
       buildStandaloneLookPrompt, resolveCarryOverProp, detectLatestAiFloorId,
-      messageBody, isValidAi, timeline, identity, matchesFrame, age,
+      messageBody, isValidAi, timeline, identity, matchesFrame, age, clearTimeline: () => { lastTl = null; },
     };
   })();

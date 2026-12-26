@@ -1,3 +1,28 @@
+# v6.13.2 长对话提速、衣柜回传修复与 ToolCall 开关
+
+- **【P0】消除 UI 点击/切页卡顿（`chatSummary` 零角色推演 / 零 DNA 查询）**（`src/director/wardrobe-casting.js` / `wardrobe-ui.js`）：
+  - 新增轻量只读 `resolveLiveSceneSummary(store)` 专供 `chatSummary()` 与衣柜背景卡使用，不再调用全量 `resolveFloorContinuityPlan`，400 楼 + 60 多形态规模下单次耗时由 `69~109 ms` 降至 `< 2 ms`，`Chatu8DNA.listRoles / getRole` 调用均为 `0` 次。
+- **【P0】`WardrobeSnapshots.timeline()` 增量缓存 + 移除常驻整楼大文本**（`src/director/wardrobe-snapshots.js` / `wardrobe-continuity.js` / `wardrobe-casting.js`）：
+  - 引入单楼 `WeakMap` 增量指纹缓存与整表复用，未改动楼层直接 O(1) 复用指纹；移除 `frame.body` 常驻内存改为 `bodyLen + bodyHash` 惰性回读核对；同轮内透传复用 `frames`。
+- **【P0】DNA 多形态索引短期缓存与迁移时机收敛**（`src/director/wardrobe-dna-bridge.js` / `wardrobe-casting.js`）：
+  - 在 `WardrobeDnaBridge` 增加 `400 ms` 短期版本化索引缓存（写入、`onChange`、切聊天自动失效），收敛 `inheritPureBaseWardrobeToOrigForm` 触发时机，单轮后台同步 `Chatu8DNA.listRoles` 调用由 `44 次` 降至 `≤ 2 次`。
+- **【P1】拆分 `loadInternal` 消除单轮 4~5 次全店深拷贝**（`src/director/wardrobe-casting.js` / `sync-controller.js`）：
+  - `getChatStoryMode`、`filterGreenlightHits`、`resolveBoundCanonHits` 及 `reconcileTimeline` 改用内部归一化缓存引用，外部 `loadChatStore` 保持防御性深拷贝。
+- **【P1】搜索输入 `120 ms` 防抖 + IME 组词保护 + 衣柜列表局部重绘**（`src/director/wardrobe-ui.js` / `panel.js`）：
+  - `#fg_wd_search` 与 `[data-dir-qc-filter]` 接入 `120 ms` 防抖与 `isComposing / compositionend` 保护；衣柜搜索仅局部更新 `#fg_wd_crew_list` 而不销毁重建整个弹窗 DOM。
+- **【P2】两处边界加固**（`src/director/wardrobe-casting.js` / `wardrobe-dna-bridge.js`）：
+  - `captureCandidateSnapshot` 补齐 `chatKey = currentKey()` 默认值与 `verifiedTarget` 判空；
+  - 新建空聊天直接初始化 `migrationRev / dnaMigrationRev = 613`，`reconcileLegacyDnaSceneOwnership` 仅对旧档一次性执行；全新 `613` 空档中玩家先于 `@scene` 在 DNA 手填的未锁背景不再被静默清空。
+  - 复核后补齐楼层缓存释放、DNA 形态切换后的失效处理、返回副本隔离和搜索框焦点保护。输入法组词或关闭抽屉会取消待执行的旧搜索。
+- **问题 08 · P0 · 修复 ToolCall 混合回包吞档**
+  - 当正文只有 `<think>` 时，全文查看器、衣柜、推文与手札仍可读取工具参数中的 `buffer_content`。重叠正文会去重，独立推理字段只供查看。兼容紧跟 `</images>` 的评论块。
+- **问题 09 · P0 · 兼容智绘姬裁剪状态栏后的楼层定位**
+  - 未传楼号时，按原文清洗全等、智绘姬正则缓存全等、自然段顺序匹配依次查找。最后一级要求至少 16 字，重复楼层须有经过校验的操作目标才能写入。最新楼正常同步衣柜与 DNA，历史楼只更新快照。
+  - 修复同一回包先写外貌、道具再选角时，前一条指令使后一条被误判为过期的问题。请求发出后的手动修改仍受保护。
+- **功能 10 · P1 · 导演台跨预设 ToolCall 7＋1 开关**
+  - 在「💾 方案与工具」切换全开兼容或全关提速，通用预设也有快捷按钮。只修改 7 条固定引导的 `enabled`，全关时同时关闭可选的 #01 强制工具。全开后可单独切换 #01。
+  - 半开时显示黄色告警，可一键归位。条目不完整或不符合识别条件时隐藏。支持一步撤销、保存方案和分享导入，旧方案不会改变工具状态。搜索「工具」「提速」「ToolCall」「强制工具」可直达。
+
 # v6.13.1 红队热修 + `pri双核全体验29` 原生对齐
 
 - **修复生图前拦截门控时序反转（P0）**（`src/integrations/chatu8.js` / `src/director/wardrobe-casting.js` / `src/director/wardrobe-continuity.js`）：
