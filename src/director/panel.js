@@ -195,6 +195,16 @@
             </div>
             <p class="fg-dir-note">只覆写当前这一种载体；「📖仅互动卡」画内不写字、画外仍照常输出翻页手札或评论楼。</p>
           </div>
+          <div class="fg-dir-subbox" id="fg_sub_universal_attach" data-dir-cap="universalAttachments">
+            <div class="fg-dir-row"><strong>🔄 画外双互动挂件（翻面卡背盲盒 &amp; 跨载体评论楼）</strong>${question('ctrl_universal_attach')}</div>
+            <p class="fg-dir-note">全载体可翻面看盲盒背签或挂载评论楼（非推文图绝不拆 Q 版小头像槽，0 额外生图 Token）。</p>
+            <div class="fg-dir-row"><span class="fg-dir-muted">翻面背签范围：</span></div>
+            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope', x.key, x.label)).join('')}</div>
+            <div class="fg-dir-row"><span class="fg-dir-muted">卡背盲盒风味：</span></div>
+            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_FLAVORS.map(x => button('v23-pb-flavor', x.key, x.label)).join('')}</div>
+            <div class="fg-dir-row"><span class="fg-dir-muted">评论楼范围：</span></div>
+            <div class="fg-dir-pol-tiers">${D.SNS_ATTACHMENT_SCOPES.map(x => button('v23-sns-scope', x.key, x.label)).join('')}${button('v23-pb-ornament', 'toggle', '✨ 正面轻角饰')}</div>
+          </div>
           <p data-dir-text="textHint" class="fg-dir-note"></p>
           ${button('interaction', '', '', 'class="fg-dir-link" data-dir-text="interaction"')}
         </section>
@@ -912,6 +922,10 @@
         'v23-lingerie-flavor': v23.lingerieFlavor,
         'v23-egg-assign': v23.eggAssignMode,
         'v23-ctext-set': curStandaloneState,
+        'v23-pb-scope': v23.polaroidBackScope,
+        'v23-pb-flavor': v23.polaroidBackFlavor,
+        'v23-sns-scope': v23.snsAttachmentScope,
+        'v23-pb-ornament': v23.polaroidFrontOrnament !== false,
         'dir-story-mode': wdSummary.storyMode || 'fanwork',
       };
       const ctextMeta = {
@@ -1257,6 +1271,15 @@
         else nextMap[value] = nextSt;
         const stLbl = { follow: '随全局', on: '有字', card_only: '仅互动卡', off: '无字' }[nextSt];
         return apply({ kind: 'v23', patch: { carrierTextMap: nextMap }, forceCarrierText: true, label: `${D.CARRIER_TEXT_LABELS[value] || value}·${stLbl}` });
+      }
+      if (kind === 'v23-pb-scope') return apply({ kind: 'v23', patch: { polaroidBackScope: value }, forceUniversal: true, label: '翻面背签范围' });
+      if (kind === 'v23-pb-flavor') return apply({ kind: 'v23', patch: { polaroidBackFlavor: value }, forceUniversal: true, label: '卡背盲盒风味' });
+      if (kind === 'v23-sns-scope') return apply({ kind: 'v23', patch: { snsAttachmentScope: value }, forceUniversal: true, label: '画外评论楼范围' });
+      if (kind === 'v23-pb-ornament') {
+        const nextShow = v23.polaroidFrontOrnament === false;
+        const res = apply({ kind: 'v23', patch: { polaroidFrontOrnament: nextShow }, label: '正面轻角饰' });
+        if (res?.ok && typeof Chatu8PolaroidBackRuntime !== 'undefined') Chatu8PolaroidBackRuntime.syncOrnamentVisibility(nextShow);
+        return res;
       }
       if (kind === 'v23-ctext-set') {
         const key = D.MODE_TO_CARRIER_KEY[view?.mode];

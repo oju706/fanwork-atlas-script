@@ -306,6 +306,8 @@
       return box;
     }
 
+    const hasCardPayload = x => Boolean(x && (x.folio || x.sns || x.polaroidBack));
+
     function mountCardOnContainer(img, container, card, ctx, mesId) {
       if (!img || !container || !card) return false;
       const mountFolio = card.folio && typeof Chatu8FolioRuntime !== 'undefined';
@@ -314,7 +316,15 @@
         if (ok) { container.setAttribute('data-fg-card-id', card.id); watchBoundSpan(container.closest?.('.st-chatu8-image-span')); stats.mounts++; }
         return ok;
       }
-      if (!card.sns) return false;
+      let mountedBack = false;
+      if (card.polaroidBack && typeof Chatu8PolaroidBackRuntime !== 'undefined') {
+        mountedBack = Chatu8PolaroidBackRuntime.mountPolaroidBackOnContainer(img, container, card, ctx, mesId);
+        if (mountedBack) {
+          watchBoundSpan(container.closest?.('.st-chatu8-image-span'));
+          if (!card.sns) stats.mounts++;
+        }
+      }
+      if (!card.sns) return mountedBack;
       const doc = container.ownerDocument || topDoc; ensureHostStyle(doc);
       const imgSrc = img.currentSrc || img.src || '', existing = boundContainers.get(container);
       if (existing && existing.cardId === card.id && existing.threadEl?.isConnected && existing.threadEl.parentNode === container) {
@@ -331,9 +341,9 @@
 
       const threadEl = buildThreadElement(doc, card, {
         imgSrc,
-        getImgEl: () => container.querySelector?.(':scope > img') || img,
+        getImgEl: () => container.querySelector?.('.fg-face-front > img, :scope > img') || img,
         getImgSrc() {
-          const live = container.querySelector?.(':scope > img') || img;
+          const live = container.querySelector?.('.fg-face-front > img, :scope > img') || img;
           return String(live?.currentSrc || live?.src || '').trim();
         },
       });
@@ -489,7 +499,7 @@
         if (batch.chatKey && chatKey && batch.chatKey !== chatKey) continue;
         if (batch.targetFloorId != null && Number.isInteger(mesId) && mesId >= 0 && batch.targetFloorId !== mesId) continue;
         for (const b of batch.blocks) {
-          if (!b.bound && b.isBonusEgg && (b.folio || b.sns) && !b.ambiguous) {
+          if (!b.bound && b.isBonusEgg && hasCardPayload(b) && !b.ambiguous) {
             unmountedPendingEggs.push(b);
           }
         }
@@ -537,11 +547,11 @@
       if (fb) {
         const { btnIndex = -1, totalBtns = 0, btn = null } = fb;
         if (btnIndex >= 0 && totalBtns > 0) {
-          const h = freeCards.filter(c => c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns) && (c.folio || c.sns));
+          const h = freeCards.filter(c => c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns) && hasCardPayload(c));
           if (h.length === 1) return h[0];
         }
         if (btn || mesEl) {
-          const h = freeCards.filter(c => c.anchorText && (c.folio || c.sns) && !(c.sourceIndex >= 0 && btnIndex >= 0 && c.sourceIndex !== btnIndex) && btnMatchesAnchorText(btn, mesEl, c.anchorText, totalBtns));
+          const h = freeCards.filter(c => c.anchorText && hasCardPayload(c) && !(c.sourceIndex >= 0 && btnIndex >= 0 && c.sourceIndex !== btnIndex) && btnMatchesAnchorText(btn, mesEl, c.anchorText, totalBtns));
           if (h.length === 1) return h[0];
         }
       }
@@ -566,7 +576,7 @@
       const cands = ex.length ? ex : sc;
       if (cands.length) {
         if (cands.some(c => c.block.ambiguous) || new Set(cands.map(c => c.block.snsSig)).size > 1) return { block: null, ambiguous: true };
-        const chosen = cands.find(c => c.block.folio || c.block.sns);
+        const chosen = cands.find(c => hasCardPayload(c.block));
         return { block: chosen?.block || null, batch: chosen?.batch || null, ambiguous: false };
       }
       if (fb && batches.length) {
@@ -575,10 +585,10 @@
           const batch = batches[i];
           if (btnIndex >= 0 && totalBtns > 0 && batch.blocks.length === totalBtns) {
             const b = batch.blocks[btnIndex];
-            if (b && !b.bound && !b.ambiguous && (b.folio || b.sns)) return { block: b, batch, ambiguous: false };
+            if (b && !b.bound && !b.ambiguous && hasCardPayload(b)) return { block: b, batch, ambiguous: false };
           }
           if (btn || mesEl) {
-            const hits = batch.blocks.filter(b => !b.bound && !b.ambiguous && (b.folio || b.sns) && b.anchorText && btnMatchesAnchorText(btn, mesEl, b.anchorText, totalBtns));
+            const hits = batch.blocks.filter(b => !b.bound && !b.ambiguous && hasCardPayload(b) && b.anchorText && btnMatchesAnchorText(btn, mesEl, b.anchorText, totalBtns));
             if (hits.length === 1) return { block: hits[0], batch, ambiguous: false };
             const ord = hits.length > 1 && btnIndex >= 0 && hits.find(b => b.sourceIndex === btnIndex);
             if (ord) return { block: ord, batch, ambiguous: false };
@@ -589,13 +599,15 @@
     }
 
     const createCardFromBlock = (b, bd = null, totalBlocks = 0) => ({
-      id: (b.folio ? 'f_' : 'c_') + (b.looseDigest || b.normDigest || b.tagDigest || String(b.sourceIndex ?? '0')).slice(0, 12),
+      id: (b.folio ? 'f_' : (b.polaroidBack && !b.sns ? 'b_' : 'c_')) + (b.looseDigest || b.normDigest || b.tagDigest || String(b.sourceIndex ?? '0')).slice(0, 12),
       tagDigest: b.tagDigest, normDigest: b.normDigest, rawTagDigest: b.rawTagDigest || '', rawNormDigest: b.rawNormDigest || '',
       looseDigest: b.looseDigest || '', boundLinkDigest: bd?.looseDigest || bd?.normDigest || '', sceneDigest: b.sceneDigest || '',
       anchorDigest: b.anchorDigest, anchorText: b.anchorText || '', sourceIndex: Number.isInteger(b.sourceIndex) ? b.sourceIndex : -1,
       totalBlocks: Number.isInteger(totalBlocks) && totalBlocks > 0 ? totalBlocks : 0,
       size: b.size, isBonusEgg: Boolean(b.isBonusEgg), theme: '', skinOverride: '', timeOverride: '',
-      folio: b.folio || null, sns: b.folio ? null : (b.sns || null),
+      folio: b.folio || null,
+      polaroidBack: b.folio ? null : (b.polaroidBack || null),
+      sns: b.folio ? null : (b.sns || null),
     });
 
     function prebindButtonsInDoc(rootEl, mesId, ctx, chatKey) {
@@ -616,7 +628,7 @@
         if (matchCardInList(persisted, digests, fallbackCtx)) continue;
         const matched = matchPendingBlock(digests, chatKey, snsEpoch, fallbackCtx);
         if (matched.ambiguous) { stats.ignoredAmbiguous++; continue; }
-        if (matched.block && (matched.block.folio || matched.block.sns)) {
+        if (matched.block && hasCardPayload(matched.block)) {
           const card = createCardFromBlock(matched.block, digests, matched.batch?.blocks?.length || 0);
           matched.block.bound = true;
           Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, persist: true });
@@ -648,6 +660,10 @@
       if (container.classList.contains('fg-folio-bound') && typeof Chatu8FolioRuntime !== 'undefined' && Chatu8FolioRuntime.isContainerBoundWith?.(container, img)) {
         return true;
       }
+      if (container.classList.contains('fg-polaroid-back-bound') && !container.classList.contains('fg-sns-bound') &&
+          typeof Chatu8PolaroidBackRuntime !== 'undefined' && Chatu8PolaroidBackRuntime.isContainerBoundWith?.(container, img)) {
+        return true;
+      }
       const existingSns = boundContainers.get(container);
       const curSrc = img.currentSrc || img.src || '';
       if (existingSns && existingSns.imgEl === img && existingSns.boundSrc === curSrc && existingSns.threadEl?.isConnected && existingSns.threadEl.parentNode === container) {
@@ -663,7 +679,7 @@
       const fallbackCtx = { btn, btnIndex, totalBtns, mesEl, container, mesId };
       if (!rawLink) {
         const byOrder = matchPendingBlock(null, chatKey, snsEpoch, fallbackCtx);
-        if (byOrder.block && (byOrder.block.folio || byOrder.block.sns)) {
+        if (byOrder.block && hasCardPayload(byOrder.block)) {
           const card = createCardFromBlock(byOrder.block, null, byOrder.batch?.blocks?.length || 0);
           byOrder.block.bound = true;
           if (msg && mesId >= 0) Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, persist: true });
@@ -919,7 +935,7 @@
       }
 
       const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(answer);
-      if (!blocks.some(b => (b.folio || b.sns) && !b.ambiguous)) {
+      if (!blocks.some(b => hasCardPayload(b) && !b.ambiguous)) {
         if (blocks.some(b => b.ambiguous)) stats.ignoredAmbiguous++;
         if (hasImageXml) scheduleAutoEggRotate();
         return wardrobeSave;

@@ -64,8 +64,10 @@
         return { k: 'f', ...base, sk: c.skinOverride || '', to: c.timeOverride != null ? c.timeOverride : '', fo };
       }
       const p = c.sns?.poster;
+      const pb = c.polaroidBack ? [c.polaroidBack.mode || 'story', c.polaroidBack.skin || 'warm', c.polaroidBack.tier || 'UR', c.polaroidBack.badge || '', c.polaroidBack.author || '', c.polaroidBack.line1 || '', c.polaroidBack.line2 || '', c.polaroidBack.foot || ''] : null;
       return { ...base, th: c.theme || '', p: p ? [p.name, p.handle, p.verified ? 1 : 0, p.time, p.stats] : null,
-        r: (c.sns?.replies || []).map(r => [r.name, r.handle, r.verified ? 1 : 0, r.time, r.replyTo, r.text, r.likesNum]) };
+        r: (c.sns?.replies || []).map(r => [r.name, r.handle, r.verified ? 1 : 0, r.time, r.replyTo, r.text, r.likesNum]),
+        ...(pb ? { pb } : {}) };
     }
 
     function decodeCardFromExtra(raw) {
@@ -83,15 +85,20 @@
           lowerSub: S(fo[7], '下半页 · 夹页私语'), lowerParas: Array.isArray(fo[8]) ? fo[8].map(String) : [],
           letterParas: lp, signName: S(fo[13], author), ps: S(fo[9]), stamp: S(fo[10]) };
         if (!folio.upperParas.length && !folio.lowerParas.length && !lp.length) return null;
-        return { id: S(raw.id, 'f_' + (raw.ld || raw.nd || raw.td || raw.bd).slice(0, 10)), ...base, skinOverride: S(raw.sk), timeOverride: S(raw.to), folio, sns: null };
+        return { id: S(raw.id, 'f_' + (raw.ld || raw.nd || raw.td || raw.bd).slice(0, 10)), ...base, skinOverride: S(raw.sk), timeOverride: S(raw.to), folio, polaroidBack: null, sns: null };
       }
       const poster = Array.isArray(raw.p) ? { name: S(raw.p[0], '匿名用户'), handle: S(raw.p[1]), verified: Boolean(raw.p[2]), time: S(raw.p[3], '刚刚'), stats: S(raw.p[4]) } : null;
       const replies = Array.isArray(raw.r) ? raw.r.filter(Array.isArray).map(x => ({
         name: S(x[0], '吃瓜路人'), handle: S(x[1]), verified: Boolean(x[2]), time: S(x[3]), replyTo: S(x[4]), text: S(x[5]),
         likesNum: Number.isFinite(Number(x[6])) ? Number(x[6]) : 16,
       })) : [];
-      if (!poster && !replies.length) return null;
-      return { id: S(raw.id, 'c_' + (raw.ld || raw.nd || raw.td || raw.bd).slice(0, 10)), ...base, theme: raw.th === 'dark' || raw.th === 'light' ? raw.th : '', folio: null, sns: { poster, replies } };
+      const polaroidBack = Array.isArray(raw.pb) && (raw.pb[5] || raw.pb[6]) ? {
+        mode: S(raw.pb[0], 'story'), skin: S(raw.pb[1], 'warm'), tier: S(raw.pb[2], 'UR'),
+        badge: S(raw.pb[3]), author: S(raw.pb[4]), line1: S(raw.pb[5]), line2: S(raw.pb[6]), foot: S(raw.pb[7]),
+      } : null;
+      const sns = (poster || replies.length) ? { poster, replies } : null;
+      if (!sns && !polaroidBack) return null;
+      return { id: S(raw.id, (polaroidBack && !sns ? 'b_' : 'c_') + (raw.ld || raw.nd || raw.td || raw.bd).slice(0, 10)), ...base, theme: raw.th === 'dark' || raw.th === 'light' ? raw.th : '', folio: null, polaroidBack, sns };
     }
 
     function readMessageCards(msg) {

@@ -5,6 +5,8 @@
     const REQUIRED_DUAL_VARS = ['引擎', '创作模式', '生图数量', '气泡开关', '彩蛋开关'];
     const CARRIER_TEXT_FIELD = '载体独立控字专规';
     const CARRIER_TEXT_DEFAULT = '当前各载体画内文字状态均跟随全局文字开关（未单独覆写单载体有字/无字；⑤风味杂志固定跟随全局文字开关）。';
+    const UNIVERSAL_ATTACH_FIELD = '通用画外互动挂件协议';
+    const UNIVERSAL_ATTACH_DEFAULT = '<!-- 当前未开启跨载体画外挂件 -->';
     const POLAROID_CARRIER_OFF_TEXT = '⚠️当前已单独指定【①拍立得=🔇画内无字】：凡抽中拍立得相卡时 100% 严禁写 `chinese text / Text:`，且该图全员 `<uc>` 必加 `text, chinese text, english text`';
     const CARRIER_TEXT_LABELS = Object.freeze({
       s_base: '纯净无框原画底盘',
@@ -50,7 +52,7 @@
       { key: '仅男角', label: '只改男角' },
       { key: '男女全员', label: '男女都改' },
     ];
-    const MULTILINE_FIELDS = new Set([...PROTOCOL_FIELDS, '单格手札内页规则说明', '单格手札前端附加协议', '彩蛋形式与前端互动专规', '服装演出全局专规']);
+    const MULTILINE_FIELDS = new Set([...PROTOCOL_FIELDS, UNIVERSAL_ATTACH_FIELD, '单格手札内页规则说明', '单格手札前端附加协议', '彩蛋形式与前端互动专规', '服装演出全局专规']);
     const MODES = [
       ['单格_轮换','🎲','自选轮换','普通插画之间穿插你选择的照片、手札等画面。','定制轮换'],
       ['单格_推文','🐦','动态推文','做成社交动态，开启文字与互动显示后可看评论。','动态推文帖'],
@@ -72,11 +74,31 @@
     });
 
     const POLAROID_TIERS = [
+      { key: '随剧情自动切', label: '🎭 随剧情自动切', toast: '🎭日常轻表情 / 战斗严肃自动切冷峻钢笔' },
+      { key: '正剧锋芒', label: '✒️ 正剧锋芒', toast: '✒️0贴纸冷峻钢笔正剧相卡' },
       { key: '轻小表情', label: '✨ 轻小表情', toast: '✨轻小表情+字（清爽默认）' },
       { key: '浓Emo贴纸', label: '💖 浓Emo', toast: '💖浓JK·Emo多表情贴纸+字' },
       { key: '纯净无字', label: '🤍 纯无字', toast: '🤍纯净无字无涂鸦白框' },
     ];
     const POLAROID_TIER_KEYS = POLAROID_TIERS.map(t => t.key);
+
+    const POLAROID_BACK_SCOPES = [
+      { key: 'off', label: '关闭' },
+      { key: 'polaroid', label: '仅拍立得' },
+      { key: 'selected', label: '全载体精选(1~2张)' },
+      { key: 'all', label: '全载体全挂' },
+    ];
+    const POLAROID_BACK_FLAVORS = [
+      { key: 'random', label: '🎲 三档随机轮流' },
+      { key: 'story', label: '💗 正经走心' },
+      { key: 'funny', label: '💬 搞笑互怼' },
+      { key: 'wild', label: '🎪 脑洞整活' },
+    ];
+    const SNS_ATTACHMENT_SCOPES = [
+      { key: 'tweet', label: '仅推文卡' },
+      { key: 'selected', label: '全载体精选(1~2张)' },
+      { key: 'all', label: '全载体全挂' },
+    ];
 
     const FOLIO_LAYOUT_TIERS = [
       { key: '双格手札', label: '📖 双格手札', toast: '📖上下双格反差手札（100~180字）' },
@@ -204,6 +226,10 @@
         eggPoolCarriers: ['拍立得', '番外推文', '双格手札', '整页笔记', '分格小漫'],
         eggPerSlotCarriers: ['拍立得', '番外推文', '整页笔记', '分格小漫', '杂志封面'],
         carrierTextMap: {},
+        polaroidBackScope: 'polaroid',
+        polaroidBackFlavor: 'random',
+        snsAttachmentScope: 'tweet',
+        polaroidFrontOrnament: true,
       };
     }
     function normalizeV23Pref(raw) {
@@ -225,6 +251,10 @@
         eggPoolCarriers: validPool.length ? validPool : def.eggPoolCarriers.slice(),
         eggPerSlotCarriers: validSlots,
         carrierTextMap: sanitizeCarrierTextMap(raw.carrierTextMap),
+        polaroidBackScope: POLAROID_BACK_SCOPES.some(x => x.key === raw.polaroidBackScope) ? raw.polaroidBackScope : def.polaroidBackScope,
+        polaroidBackFlavor: POLAROID_BACK_FLAVORS.some(x => x.key === raw.polaroidBackFlavor) ? raw.polaroidBackFlavor : def.polaroidBackFlavor,
+        snsAttachmentScope: SNS_ATTACHMENT_SCOPES.some(x => x.key === raw.snsAttachmentScope) ? raw.snsAttachmentScope : def.snsAttachmentScope,
+        polaroidFrontOrnament: raw.polaroidFrontOrnament !== false,
       };
     }
     function resolvePeekQuotaCount(totalCountNum, v23Raw) {
@@ -308,6 +338,7 @@
         wardrobePeek: gen >= 22,
         v23: gen >= 23,
         perCarrierText: gen >= 27,
+        universalAttachments: gen >= 31,
       };
     }
 
@@ -376,6 +407,24 @@
     }
 
     function buildPolaroidFlavorVars(tierKey, forceText = false) {
+      if (tierKey === '随剧情自动切') {
+        return {
+          '拍立得风味档位': '随剧情自动切',
+          '拍立得导演风味说明': '【当前拍立得款式：🎭随剧情自动切（日常轻小表情 / 战斗严肃自动切正剧锋芒）】按单张图气氛动态二选一：日常轻松图套用「✨轻小表情」（角落 1~2 处轻巧荧光简笔+活泼手写句）；一旦本图含战斗交锋、流血负伤、潜行追捕、拔剑对峙、悬疑压迫或沉重悲情，立即切为「✒️正剧锋芒」（0贴纸干净微旧白边+冷峻深炭钢笔字，严禁 ☆♡~ 卖萌语气、爱心、猫耳胡须与荧光涂鸦）',
+          '拍立得正向风味Tag': 'clean vintage off-white polaroid border (subtle minimal glowing corner doodle accent ONLY for lighthearted daily scenes; strictly zero stickers or cute doodles for combat, stealth, injury, suspense or serious confrontation),',
+          '拍立得轮换文字指令': '开启文字时在主串尾写 `, chinese text, text. Text: 6~14字贴合气氛短句`；日常轻松图焦点 1 槽尾接 `. Glowing neon handwritten script with a tiny cute corner doodle accent on the wide bottom white polaroid margin. Text: ...`；战斗/潜行/悬疑/悲情图强制改接 `. Sharp dark charcoal fountain-pen handwritten script clearly written on the clean wide bottom white polaroid margin, no stickers or cute icons. Text: 6~14字冷峻台词或战地批注`（严禁 ☆♡~ 与颜文字）',
+          '拍立得负面追加Tag': 'cluttered stickers, heavy film grain, drawn whiskers on face; (combat/serious scenes additionally suppress: doodles, stickers, emoji, kaomoji, drawn heart, drawn cat ears, cute icons, pastel neon doodles, sparkles, barcode)',
+        };
+      }
+      if (tierKey === '正剧锋芒') {
+        return {
+          '拍立得风味档位': '正剧锋芒',
+          '拍立得导演风味说明': '【当前拍立得款式：✒️正剧锋芒（0贴纸冷峻钢笔硬核档）】保持干净克制的复古象牙白拍立得相纸框，严禁任何贴纸、爱心、猫耳胡须、颜文字与荧光涂鸦；底边手写字一律采用凌厉深炭黑钢笔笔迹，内容锁定冷冽交锋狠话、宿命独白或「时地·战况」战地纪实短句，全程硬禁 ☆♡~ 与卖萌语气',
+          '拍立得正向风味Tag': 'clean minimalist vintage off-white polaroid border without any stickers or cute doodles,',
+          '拍立得轮换文字指令': '开启文字时在主串尾写 `, chinese text, text. Text: 6~14字冷峻台词或战地批注`，焦点 1 槽尾接纯英文零引号句 `. Sharp dark charcoal fountain-pen handwritten script clearly written on the clean wide bottom white polaroid margin, no stickers or cute icons. Text: 6~14字冷峻台词或战地批注`',
+          '拍立得负面追加Tag': 'doodles, stickers, emoji, kaomoji, drawn heart, drawn cat ears, drawn whiskers, cute icons, pastel neon doodles, sparkles, barcode',
+        };
+      }
       if (tierKey === '浓Emo贴纸') {
         return {
           '拍立得风味档位': '浓Emo贴纸',
@@ -388,10 +437,10 @@
       if (tierKey === '纯净无字') {
         return {
           '拍立得风味档位': '纯净无字',
-          '拍立得导演风味说明': forceText ? '【纯白框·独立有字】保持三窄一宽纯白相纸外框与清透原画，仅在底边按文字指令写手写短句。'
+          '拍立得导演风味说明': forceText ? '【纯白框·独立有字】保持三窄一宽纯白相纸外框与清透原画，仅在底边写干净深色钢笔手写短句（无任何贴纸涂鸦）。'
             : '【当前拍立得款式：🤍纯净无字纯白框】100% 保持极简干净的三窄一宽纯白拍立得相纸外框与清透原画，严禁添加任何荧光涂鸦、小表情贴纸、猫耳胡须，且拍立得底边 100% 严禁写任何文字或 Text:',
           '拍立得正向风味Tag': 'clean minimalist plain white polaroid border without any doodles or stickers,',
-          '拍立得轮换文字指令': forceText ? buildPolaroidFlavorVars('轻小表情')['拍立得轮换文字指令']
+          '拍立得轮换文字指令': forceText ? buildPolaroidFlavorVars('正剧锋芒')['拍立得轮换文字指令']
             : '⚠️当前拍立得已锁定【纯净无字版】！即使本轮其他载体有文字，凡抽中拍立得相卡时 100% 严禁写 `chinese text / Text:`，且该图全员 `<uc>` 必加 `text, chinese text, english text`',
           '拍立得负面追加Tag': 'doodles, stickers, emoji, drawn heart, drawn cat ears, drawn whiskers, neon doodles' + (forceText ? '' : ', text, chinese text, english text'),
         };
@@ -405,13 +454,55 @@
       };
     }
 
-    function enforceTweetDualMixRule(mixObj, gen = 14) {
+    function buildUniversalAttachmentProtocol(v23Raw, bubbleFlag = '开', activeMode = '单格_轮换', gen = 31) {
+      if (gen < 31 || bubbleFlag === '关') return UNIVERSAL_ATTACH_DEFAULT;
+      const p = normalizeV23Pref(v23Raw);
+      const backOn = p.polaroidBackScope !== 'off';
+      const snsOn = p.snsAttachmentScope !== 'tweet';
+      if (!backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
+      const parts = [];
+      if (backOn) {
+        const scopeDesc = p.polaroidBackScope === 'polaroid'
+          ? '仅拍立得相卡挂载（遇 <folio_note> 手札图自动让路不叠挂）'
+          : p.polaroidBackScope === 'selected'
+            ? '全载体精选 1~2 张代表画面挂载（纯插图/拍立得/明信片/电影黑边等均可，遇 <folio_note> 手札图自动让路）'
+            : '除 <folio_note> 手札图外的全载体画面均可挂载';
+        const flavorDesc = p.polaroidBackFlavor === 'story'
+          ? '锁定【💗正经走心档】`story`（镜头外道具私密来历/快门前小插曲 + `~~涂黑真心话~~`）'
+          : p.polaroidBackFlavor === 'funny'
+            ? '锁定【💬搞笑拆台档】在 `duet`（双人同卡抢笔双色互怼 + 涂黑软话）与 `ng`（片场喊咔破功花絮）间交替'
+            : p.polaroidBackFlavor === 'wild'
+              ? '锁定【🎪脑洞整活档】在 `tcg`（UR/SSR 闪卡与非杂兵魔物习性/掉宝鉴定）、`market`（异界闲鱼急出贴）、`scratch`（命运刮刮乐暗签）间交替'
+              : '【🎲三档随机轮流】同轮多张卡背必须在 `story / duet / ng / tcg / market / scratch` 三档 6 款间随机轮流打散穿插，严禁同轮连刷同一种款式（非杂兵怪物图优先 `tcg` 掉宝鉴定；双人同框优先 `duet` 双色抢笔互怼）';
+        parts.push(
+          `【🔄 画外整卡斜翻盲盒背签 <polaroid_back>】范围：${scopeDesc}；风味：${flavorDesc}。` +
+          `铁律：总字数 45~110 字，100% 写正文未直接写出的场外新料/双人互拆/脑洞彩蛋，严禁复述本楼已写正文！` +
+          `在 </prompts> 后、</image> 前（若同图带 <sns_replies> 则排在其前）输出 4 行：\n` +
+          `<polaroid_back>\n@mode|story(或duet/ng/tcg/market/scratch)|角标小戳或UR/SSR稀有度|执笔或关联方\n` +
+          `@line1|第一段主内容(支持 **重点划线**)\n@line2|第二段接力/反转/掉宝或 ~~点击透光涂黑真心话/刮刮乐暗签~~\n@foot|右下角手写落款或黑市估值\n</polaroid_back>`
+        );
+      }
+      if (snsOn) {
+        const snsScopeDesc = p.snsAttachmentScope === 'selected'
+          ? '本轮精选 1~2 张画面在 </prompts> 后挂载 <sns_replies> 围观评论楼'
+          : '本轮除 <folio_note> 外全载体画面均可挂载 <sns_replies> 围观评论楼';
+        parts.push(
+          `【💬 画外全载体评论楼 <sns_replies>】范围：${snsScopeDesc}（可与 <polaroid_back> 同图并存）。` +
+          `【免拆槽铁律】非 ⑦动态推文卡 的纯插图/拍立得/明信片/电影黑边/ADV/杂志图严禁拆左上 Q 版小头像槽、严禁写 \`chibi inset\` 或 \`fake phone screenshot\`，0 额外生图 Token，100% 保住正比角色槽位！` +
+          `直接在 </prompts> 后输出标准 @poster + 2~4 条 @reply 评论楼即可。`
+        );
+      }
+      return parts.join('\n');
+    }
+
+    function enforceTweetDualMixRule(mixObj, gen = 14, opts = null) {
       if (!mixObj || !Array.isArray(mixObj.sCarriers)) return mixObj;
       const allowed = new Set(getSingleCatalog(gen).map(c => c.id));
       mixObj.sCarriers = [...new Set(mixObj.sCarriers.filter(id => allowed.has(id)))];
+      const allowCoexist = gen >= 31 && opts?.snsAttachmentScope && opts.snsAttachmentScope !== 'tweet';
       if (gen < 14) {
         mixObj.sCarriers = mixObj.sCarriers.filter(id => id !== 'tweet');
-      } else if (mixObj.sCarriers.includes('tweet') && mixObj.sCarriers.includes('folio')) {
+      } else if (!allowCoexist && mixObj.sCarriers.includes('tweet') && mixObj.sCarriers.includes('folio')) {
         // 推文与秘藏手札(<folio_note>)严格单前端协议互斥：保留 tweet，剥离 folio
         mixObj.sCarriers = mixObj.sCarriers.filter(id => id !== 'folio');
       }
@@ -621,7 +712,7 @@
       };
     }
 
-    function buildSingleProtocolVars(mix, bubbleFlag = '开', activeMode = '单格_轮换', folioLayoutKey = '双格手札', gen = 15, carrierTextMap = null) {
+    function buildSingleProtocolVars(mix, bubbleFlag = '开', activeMode = '单格_轮换', folioLayoutKey = '双格手札', gen = 15, carrierTextMap = null, v23Raw = null) {
       const cMap = gen >= 27 ? sanitizeCarrierTextMap(carrierTextMap) : null;
       const tweetEff = resolveCarrierTextState('tweet', bubbleFlag, cMap);
       const folioEff = resolveCarrierTextState('folio', bubbleFlag, cMap);
@@ -686,6 +777,14 @@
         out['单格手札内页规则说明'] = tpl.rule14;
         out['单格手札思维链提示'] = tpl.cot17;
         out['单格手札前端附加协议'] = tpl.xmlBlock;
+      }
+      if (gen >= 31 && v23Raw) {
+        const univ = buildUniversalAttachmentProtocol(v23Raw, bubbleFlag, activeMode, gen);
+        out[UNIVERSAL_ATTACH_FIELD] = univ;
+        if (univ !== UNIVERSAL_ATTACH_DEFAULT) {
+          if (!out['单格轮换前端附加协议'].includes(univ)) out['单格轮换前端附加协议'] += '\n' + univ;
+          if (!out['多格轮换前端附加协议'].includes(univ)) out['多格轮换前端附加协议'] += '\n' + univ;
+        }
       }
       return out;
     }
@@ -849,6 +948,7 @@
       if (!Array.isArray(entriesArr)) return 0;
       const mModernGen = typeof entry0Content === 'string' ? entry0Content.match(/pri双核全体验\s*(\d+)\b/) : null;
       const parsedGen = mModernGen ? parseInt(mModernGen[1], 10) : 0;
+      if (typeof entry0Content === 'string' && entry0Content.includes(SV_OPEN + UNIVERSAL_ATTACH_FIELD + '::')) return Math.max(31, parsedGen);
       if (typeof entry0Content === 'string' && entry0Content.includes(SV_OPEN + '服装演出模式::')) return Math.max(19, parsedGen);
       const hasV17Var = typeof entry0Content === 'string' &&
         (entry0Content.includes(SV_OPEN + '手札内页版式::') || entry0Content.includes(SV_OPEN + '彩蛋互动形态::'));
@@ -878,7 +978,7 @@
     const mixKeys = scope => ['轮换配比说明', '允许载体白名单', '禁用载体黑名单'].map(suffix => engines[scope] + suffix);
     const MIX_FIELDS = [...mixKeys('s'), ...mixKeys('m')];
     const ALL_FIELDS = [
-      ...REQUIRED_DUAL_VARS, CARRIER_TEXT_FIELD, '高潮页数量', '彩蛋数量',
+      ...REQUIRED_DUAL_VARS, CARRIER_TEXT_FIELD, UNIVERSAL_ATTACH_FIELD, '高潮页数量', '彩蛋数量',
       ...EGG_MODE_FIELDS, ...MIX_FIELDS, ...POLAROID_FIELDS,
       ...FOLIO_LAYOUT_FIELDS, ...PROTOCOL_FIELDS, ...WARDROBE_FIELDS,
     ];
@@ -1081,12 +1181,13 @@
       if (cap.polaroidStyle) {
         polaroidStyle = value('拍立得风味档位');
         if (!POLAROID_TIER_KEYS.includes(polaroidStyle)) return { error: invalid };
+        const curPolTxt = value('拍立得轮换文字指令');
         const forceText = cap.perCarrierText && polaroidStyle === '纯净无字' &&
-          value('拍立得轮换文字指令') === buildPolaroidFlavorVars('轻小表情')['拍立得轮换文字指令'];
+          (curPolTxt === buildPolaroidFlavorVars('正剧锋芒')['拍立得轮换文字指令'] || curPolTxt === buildPolaroidFlavorVars('轻小表情')['拍立得轮换文字指令']);
         const expectedPol = buildPolaroidFlavorVars(polaroidStyle, forceText);
         polaroidCustom = POLAROID_FIELDS.some(k => {
           const val = value(k);
-          if (k === '拍立得轮换文字指令' && val === POLAROID_CARRIER_OFF_TEXT) return false;
+          if (k === '拍立得轮换文字指令' && (val === POLAROID_CARRIER_OFF_TEXT || (forceText && val === buildPolaroidFlavorVars('轻小表情')['拍立得轮换文字指令']))) return false;
           return val !== expectedPol[k];
         });
       }
@@ -1236,7 +1337,7 @@
       return out;
     }
 
-    function planBatch(target, payload, { reset, replaceStyle = false, v23 = null, forceWardrobe = false, forceEgg = false, forceCarrierText = false, rotIdx = 0 } = {}) {
+    function planBatch(target, payload, { reset, replaceStyle = false, v23 = null, forceWardrobe = false, forceEgg = false, forceCarrierText = false, forceUniversal = false, rotIdx = 0 } = {}) {
       const { state: st, center, slots, gates, content } = target;
       const p = normalizePayload(payload, st.gen);
       const tools = DirectorControls.planToolCallBundle(target, p);
@@ -1310,8 +1411,11 @@
         assign(buildEggFrontendVars(n.eggMode, n.bubble, n.eggCount || 1, n.polaroidStyle || '轻小表情', useV23Egg ? v23 : null, rotIdx, effCarrierTextMap));
         if (patch['彩蛋互动形态']) n.eggMode = patch['彩蛋互动形态'];
       }
-      if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout') || carrierTextChanged))
-        assign(buildSingleProtocolVars(n.mix, n.bubble, n.mode, n.folioLayout || '双格手札', n.gen, effCarrierTextMap));
+      if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout') || carrierTextChanged || forceUniversal))
+        assign(buildSingleProtocolVars(n.mix, n.bubble, n.mode, n.folioLayout || '双格手札', n.gen, effCarrierTextMap, v23));
+      if (st.gen >= 31 && slots.has(UNIVERSAL_ATTACH_FIELD) && (forceUniversal || changed('bubble') || changed('mode') || mixChanged)) {
+        patch[UNIVERSAL_ATTACH_FIELD] = buildUniversalAttachmentProtocol(v23, n.bubble, n.mode, n.gen);
+      }
       const updated = replaceValues(content, slots, patch);
       const changes = syncContainerGatesFromEntry0(gates, n);
       changes.push(...tools.changes);
@@ -1325,7 +1429,7 @@
       return { changes, mix: mixChanged ? n.mix : null, state: n };
     }
 
-    function plan(target, { kind, value, scope, v23, forceWardrobe, forceEgg, forceCarrierText, rotIdx }) {
+    function plan(target, { kind, value, scope, v23, forceWardrobe, forceEgg, forceCarrierText, forceUniversal, rotIdx }) {
       const s = target.state;
       if (DirectorControls.toolKeys.includes(kind)) return DirectorControls.planToolCallBundle(target, { kind, value });
       if (kind === 'repair') return planBatch(target, {}, { v23, rotIdx });
@@ -1338,20 +1442,22 @@
       }
       if (kind === 'egg' || kind === 'bubble') value = s[kind] === '开' ? '关' : '开';
       if (kind === 'polaroid') return planBatch(target, { polaroidStyle: value }, { replaceStyle: s.polaroidCustom, v23, rotIdx });
-      if (kind === 'v23') return planBatch(target, {}, { v23, forceWardrobe, forceEgg, forceCarrierText, rotIdx });
+      if (kind === 'v23') return planBatch(target, {}, { v23, forceWardrobe, forceEgg, forceCarrierText, forceUniversal, rotIdx });
       if (!Object.hasOwn(fields,kind) || kind === 'engine') throw new Error(invalid);
       if (['count','climax','eggCount'].includes(kind)) {
         if (!Number.isInteger(value)) throw new Error('请输入整数。');
         value = Math.max(kind === 'climax' ? 0 : 1, Math.min(kind === 'count' ? 30 : kind === 'climax' ? 15 : 5, value));
       }
-      return planBatch(target, { [kind]: value }, { v23, forceWardrobe, forceEgg, forceCarrierText, rotIdx });
+      return planBatch(target, { [kind]: value }, { v23, forceWardrobe, forceEgg, forceCarrierText, forceUniversal, rotIdx });
     }
 
-    return { MODES, POLAROID_TIERS, FOLIO_LAYOUT_TIERS, EGG_INTERACT_TIERS, EGG_ROTATION_POOL,
+    return { MODES, POLAROID_TIERS, POLAROID_BACK_SCOPES, POLAROID_BACK_FLAVORS, SNS_ATTACHMENT_SCOPES,
+      FOLIO_LAYOUT_TIERS, EGG_INTERACT_TIERS, EGG_ROTATION_POOL,
       PEEK_QUOTA_PRESETS, LINGERIE_FLAVORS, EGG_CARRIER_CATALOG, EGG_ASSIGN_MODES, CONCRETE_EGG_MODES,
-      CARRIER_TEXT_FIELD, CARRIER_TEXT_DEFAULT, CARRIER_TEXT_LABELS, CARRIER_TEXT_KEYS, CARD_TEXT_CARRIERS,
+      CARRIER_TEXT_FIELD, CARRIER_TEXT_DEFAULT, UNIVERSAL_ATTACH_FIELD, UNIVERSAL_ATTACH_DEFAULT,
+      CARRIER_TEXT_LABELS, CARRIER_TEXT_KEYS, CARD_TEXT_CARRIERS,
       MODE_TO_CARRIER_KEY, EGG_CARRIER_TO_TEXT_KEY, sanitizeCarrierTextMap, resolveCarrierTextState,
-      parseCarrierTextRuleText, buildCarrierTextRuleText,
+      parseCarrierTextRuleText, buildCarrierTextRuleText, buildUniversalAttachmentProtocol,
       sanitizeLingerieCustom, defaultV23Pref, normalizeV23Pref, resolvePeekQuotaCount,
       pickShuffledCarriers, resolveEggSlotCarriers, describeSingleEggCarrierSpec,
       WARDROBE_FIELDS, WARDROBE_MODE_TIERS, WARDROBE_GENDER_TIERS, buildWardrobeGlobalVars, LINGERIE_RULE_ANCHOR,

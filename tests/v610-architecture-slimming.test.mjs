@@ -231,7 +231,7 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   const distJsPath = path.join(ROOT, 'dist', `同人图鉴_v${meta.version}_绿灯动态联动.js`);
   const distContent = fs.readFileSync(distJsPath, 'utf8');
   // 对 v6.3 导演台、v6.5 推文评论、v6.6 手札相册与更新提醒分模块独立核算。按实际内联字节扣除，仍严格限制原图鉴核心净瘦身。
-  const { slimJsSafe, minifyCssSafe, readSnsStyles, readFolioStyles, MODULE_MANIFEST } = require('../src/assembler.js');
+  const { slimJsSafe, minifyCssSafe, readSnsStyles, readFolioStyles, readPolaroidBackStyle, MODULE_MANIFEST } = require('../src/assembler.js');
   const source = rel => fs.readFileSync(path.join(ROOT, 'src', rel), 'utf8').replace(/\r\n/g, '\n');
   const dnaChunk = slimJsSafe(source('integrations/chatu8-dna.js'), { compact: true });
   assert.ok(dnaChunk.length && distContent.includes(dnaChunk), '只能扣除实际内联的 DNA 档案读取模块');
@@ -278,17 +278,23 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   for (const chunk of folioChunks) assert.ok(chunk.length && distContent.includes(chunk), '只能扣除实际内联的手札与相册模块代码');
   const folioBytes = Buffer.byteLength(folioChunks.join(''), 'utf8');
 
+  const pbCss = readPolaroidBackStyle(path.join(ROOT, 'src'), { minify: true });
+  const pbChunk = slimJsSafe(source('integrations/chatu8-polaroid-back.js').replace('__INJECTED_POLAROID_BACK_CSS__', () => JSON.stringify(pbCss)), { compact: true });
+  assert.ok(pbChunk.length && distContent.includes(pbChunk), '只能扣除实际内联的斜翻卡背盲盒模块代码');
+  const polaroidBackBytes = Buffer.byteLength(pbChunk, 'utf8');
+
   const updatesChunk = slimJsSafe(source('ui/updates.js'), { compact: true });
   assert.ok(updatesChunk.length && distContent.includes(updatesChunk), '只能扣除实际内联的更新提醒模块代码');
   const updatesBytes = Buffer.byteLength(updatesChunk, 'utf8');
 
   const distBytes = Buffer.byteLength(distContent, 'utf8');
-  const savedBytes = V600_BASELINE_BYTES - (distBytes - dnaBytes - directorBytes - wardrobeBytes - snsBytes - folioBytes - updatesBytes);
-  context.diagnostic(Object.entries({ savedBytes,wardrobeBytes,dnaBytes,directorBytes,snsBytes,folioBytes,updatesBytes }).map(([name,bytes]) => `${name}=${(bytes/1024).toFixed(2)} KiB`).join(' · '));
-  assert.ok(wardrobeBytes <= 402 * 1024, '独立选角与多衣架引擎+DNA桥+快照+双Tab抽屉UI（含请求隔离、楼层裁决、增量缓存与 6134 迁移）预算 402 KiB，实际 ' + wardrobeBytes);
-  assert.ok(directorBytes <= 340 * 1024, '导演台（含双核 19–32、单载体独立控字、四工作区、10 载体彩蛋、功能清单、常用方案、通用适配、Schema v1、ToolCall 7+1 和样式）预算 340 KiB，实际 ' + directorBytes);
-  assert.ok(snsBytes <= 84 * 1024, 'SNS+手札协议与存储模块（含整页信笺、番外特典、同楼门禁与四级回溯防掉卡）预算 84 KB，实际 ' + snsBytes);
+  const savedBytes = V600_BASELINE_BYTES - (distBytes - dnaBytes - directorBytes - wardrobeBytes - snsBytes - folioBytes - polaroidBackBytes - updatesBytes);
+  context.diagnostic(Object.entries({ savedBytes,wardrobeBytes,dnaBytes,directorBytes,snsBytes,folioBytes,polaroidBackBytes,updatesBytes }).map(([name,bytes]) => `${name}=${(bytes/1024).toFixed(2)} KiB`).join(' · '));
+  assert.ok(wardrobeBytes <= 408 * 1024, '独立选角与多衣架引擎+DNA桥+快照+双Tab抽屉UI（含非杂兵怪物建档双豁免与 6134 迁移）预算 408 KiB，实际 ' + wardrobeBytes);
+  assert.ok(directorBytes <= 352 * 1024, '导演台（含双核 19–32、拍立得五档、全载体双挂件协议、四工作区、10 载体彩蛋、ToolCall 7+1 和样式）预算 352 KiB，实际 ' + directorBytes);
+  assert.ok(snsBytes <= 90 * 1024, 'SNS+手札+卡背协议与存储模块（含同图双挂、同楼门禁与四级回溯防掉卡）预算 90 KB，实际 ' + snsBytes);
   assert.ok(folioBytes <= 72 * 1024, '三页手札 7 皮肤自动吸色融合/整页信笺/历史切图同步 + 极简图文绑定相册预算 72 KB，实际 ' + folioBytes);
+  assert.ok(polaroidBackBytes <= 28 * 1024, '全载体曲面斜翻盲盒卡背引擎（6款盲盒+正面轻角饰）预算 28 KB，实际 ' + polaroidBackBytes);
   assert.ok(updatesBytes <= 16 * 1024, '更新检查与主动提醒模块预算 16 KB，实际 ' + updatesBytes);
   assert.ok(savedBytes >= 180 * 1024, `原图鉴应较 v6.0.0 至少瘦身 180 KB，实际 ${(savedBytes / 1024).toFixed(1)} KB`);
 

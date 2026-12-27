@@ -136,7 +136,7 @@ test('01/02/05/09 · 隐藏预设静默同步、只修 #00、可撤销，28 版�
   assert.equal(B.capture().polaroidCustom, false);
   assert.equal(D.effectiveBubble(B.capture()), '开');
   const center = preset.entries.find(e => e.id === 'center');
-  assert.ok(center.content.includes(D.buildPolaroidFlavorVars('轻小表情').拍立得轮换文字指令));
+  assert.ok(center.content.includes(D.buildPolaroidFlavorVars('正剧锋芒').拍立得轮换文字指令));
   assert.equal(P.optionsOf({ ...B.capture(), carrierTextMap: { polaroid: 'off' } }).carrierTextMap.polaroid, 'on');
   assert.ok(B.commit(B.capture(), { kind: 'eggMode', value: '拍立得' }).ok);
   assert.equal(P.saveCurrent('保存控字').payload.carrierTextMap.polaroid, 'on');

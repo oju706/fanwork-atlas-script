@@ -1,0 +1,483 @@
+/* 全载体画外斜翻卡背盲盒 (<polaroid_back>) 样式：零毛玻璃 · 零常驻合成层 */
+.st-chatu8-image-container.fg-polaroid-back-bound {
+  position: relative !important;
+  overflow: visible !important;
+}
+.fg-pb-stage {
+  position: relative;
+  width: 100%;
+  user-select: none;
+  overflow: visible;
+  z-index: 6;
+  border-radius: 12px;
+}
+.st-chatu8-image-container.fg-sns-bound .fg-pb-stage {
+  border-radius: 16px 16px 0 0;
+}
+.fg-pb-ground-shadow {
+  position: absolute;
+  inset: 4px;
+  border-radius: inherit;
+  background: radial-gradient(ellipse at 52% 54%, #06060a80 0%, #06060a38 56%, #06060a00 84%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.fg-flip-inner {
+  position: relative;
+  width: 100%;
+  z-index: 2;
+  overflow: hidden;
+  border-radius: inherit;
+  transform: none;
+  transform-origin: center;
+}
+.fg-face-front {
+  position: relative;
+  width: 100%;
+}
+.fg-face-front > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  -webkit-user-drag: none;
+}
+.fg-front-ornament {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --orn-stroke: #f3e0b5;
+  --orn-shadow: #120d0852;
+  --orn-line-op: .36;
+  --orn-corner-op: .74;
+}
+.fg-front-ornament[data-tone="polaroid"] {
+  --orn-stroke: #9c8257;
+  --orn-shadow: #ffffff66;
+  --orn-line-op: .24;
+  --orn-corner-op: .46;
+}
+.fg-front-ornament[hidden] { display: none; }
+.fg-front-ornament::before {
+  content: '';
+  position: absolute;
+  inset: 10px;
+  border-radius: 7px;
+  border: 1px solid var(--orn-stroke);
+  opacity: var(--orn-line-op);
+  box-shadow: inset 0 0 0 1px var(--orn-shadow);
+}
+.fg-orn-corner {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  opacity: var(--orn-corner-op);
+  color: var(--orn-stroke);
+}
+.fg-orn-corner.tl { top: 6px; left: 6px; }
+.fg-orn-corner.tr { top: 6px; right: 6px; transform: scaleX(-1); }
+.fg-orn-corner.bl { bottom: 6px; left: 6px; transform: scaleY(-1); }
+.fg-pb-stage:hover .fg-front-ornament .fg-orn-corner { opacity: .9; }
+.fg-pb-stage:hover .fg-front-ornament[data-tone="polaroid"] .fg-orn-corner { opacity: .64; }
+
+.fg-face-back {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  visibility: hidden;
+  box-sizing: border-box;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  text-align: left;
+  line-height: 1.6;
+}
+.fg-face-back.skin-instax {
+  padding: 4.5% 4.5% 0;
+  background: linear-gradient(148deg, #fbf9f2 0%, #eae3d5 72%, #dfd6c4 100%);
+  color: #3a3228;
+  --pb-ink: #efeadd;
+  --pb-sub: #b5afa2;
+  --pb-line: #fff3d62e;
+  --pb-accent: #f3c978;
+}
+.fg-face-back.skin-warm {
+  padding: 4.5% 4.5% 0;
+  background:
+    repeating-linear-gradient(0deg, transparent, transparent 27px, #8b73551c 28px),
+    linear-gradient(155deg, #fcf9f2 0%, #f1e9d8 100%);
+  color: #2f261d;
+  --pb-ink: #2c231a;
+  --pb-sub: #6c5b48;
+  --pb-line: #78624838;
+  --pb-accent: #a64b2a;
+}
+.fg-pb-paper {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 6px;
+  overflow: hidden;
+  position: relative;
+}
+.fg-face-back.skin-instax .fg-pb-paper {
+  background: linear-gradient(180deg, #27292e 0%, #1c1e22 100%);
+  border: 1px solid #0e0f1299;
+  box-shadow: inset 0 2px 10px #00000080;
+  color: var(--pb-ink);
+}
+.fg-face-back.skin-warm .fg-pb-paper {
+  background: #fffcf6cc;
+  border: 1px dashed #7862484d;
+  color: var(--pb-ink);
+}
+.fg-pb-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 15px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fg-pb-serial {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--pb-sub);
+  border-bottom: 1px dashed var(--pb-line);
+  padding: 0 0 6px 18px;
+}
+.fg-pb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 5px;
+  border: 1px solid #d9534f66;
+  background: #d9534f1f;
+  color: #f48c84;
+  transform: rotate(-1deg);
+}
+.fg-face-back.skin-warm .fg-pb-badge {
+  color: #9e2a2b;
+  background: #9e2a2b14;
+  border-color: #9e2a2b4d;
+}
+.fg-pb-author {
+  font-size: 11.5px;
+  color: var(--pb-sub);
+  font-weight: 600;
+}
+.fg-pb-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: "KaiTi", "STKaiti", "Kaiti SC", "Songti SC", Georgia, serif;
+  font-size: 14.5px;
+  line-height: 1.78;
+}
+.fg-pb-line { margin: 0; word-break: break-word; }
+.fg-back-hl {
+  background: #f5c24938;
+  color: inherit;
+  padding: 0 3px;
+  border-radius: 3px;
+  border-bottom: 1.5px solid #e0a82e8c;
+}
+/* 双人抢笔互怼 duet：双色墨水 + 相反微倾 */
+.fg-face-back[data-mode="duet"] .fg-pb-line-1 {
+  color: #8cc8ff;
+  border-left: 2.5px solid #5aa8ff99;
+  padding-left: 9px;
+  transform: rotate(-.7deg);
+}
+.fg-face-back[data-mode="duet"] .fg-pb-line-2 {
+  color: #ff9eb5;
+  border-right: 2.5px solid #f4729099;
+  padding-right: 9px;
+  text-align: right;
+  transform: rotate(.8deg);
+}
+.fg-face-back.skin-warm[data-mode="duet"] .fg-pb-line-1 { color: #1d4e89; border-left-color: #1d4e8988; }
+.fg-face-back.skin-warm[data-mode="duet"] .fg-pb-line-2 { color: #a41623; border-right-color: #a4162388; }
+
+/* 片场喊咔花絮 ng：场记斜纹条 + 咔嚓红戳 */
+.fg-pb-clapper {
+  height: 12px;
+  margin: -16px -15px 4px;
+  background: repeating-linear-gradient(-55deg, #15161a 0 11px, #f2ede2 11px 22px);
+  border-bottom: 2px solid #d9382e;
+}
+.fg-face-back[data-mode="ng"] .fg-pb-badge {
+  background: #d9382e26;
+  border-color: #ef535080;
+  color: #ff7a70;
+  letter-spacing: .06em;
+}
+.fg-face-back.skin-warm[data-mode="ng"] .fg-pb-badge { color: #b71c1c; }
+
+/* 集换闪卡 tcg：UR 虹彩 / SSR 鎏金双线边框 */
+.fg-face-back[data-mode="tcg"] .fg-pb-paper {
+  border: 2px solid #d4a64a;
+  box-shadow: inset 0 0 0 2px #f6e09e40, 0 0 0 1px #7c5c1f66;
+}
+.fg-face-back[data-mode="tcg"][data-tier="UR"] .fg-pb-paper {
+  border-color: #c084fc;
+  box-shadow: inset 0 0 0 2px #7dd3fc4d, 0 0 0 1px #f472b666;
+}
+.fg-pb-tcg-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.fg-pb-tcg-rank {
+  appearance: none;
+  cursor: pointer;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  padding: 3px 9px;
+  border-radius: 99px;
+  border: 1px solid #f5d06199;
+  background: linear-gradient(120deg, #b6842c, #f3d77c, #b6842c);
+  color: #211604;
+}
+.fg-face-back[data-tier="UR"] .fg-pb-tcg-rank {
+  border-color: #e9d5ff;
+  background: linear-gradient(120deg, #a855f7, #38bdf8, #f472b6);
+  color: #ffffff;
+}
+.fg-face-back[data-mode="tcg"] .fg-pb-body {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13.5px;
+}
+.fg-face-back[data-mode="tcg"] .fg-pb-line {
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: #ffffff0f;
+  border: 1px solid var(--pb-line);
+}
+.fg-face-back.skin-warm[data-mode="tcg"] .fg-pb-line { background: #b6842c12; }
+
+/* 异界闲鱼 market：虚线撕票标价签 */
+.fg-face-back[data-mode="market"] .fg-pb-badge {
+  background: #f59e0b24;
+  border-style: dashed;
+  border-color: #f59e0b99;
+  color: #fbbf24;
+  transform: none;
+}
+.fg-face-back.skin-warm[data-mode="market"] .fg-pb-badge { color: #b45309; }
+.fg-face-back[data-mode="market"] .fg-pb-line-2 {
+  font-size: 13px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px dashed var(--pb-line);
+  background: #00000014;
+}
+.fg-face-back.skin-warm[data-mode="market"] .fg-pb-line-2 { background: #a8793212; }
+
+/* 涂黑透光真心话 & 命运刮刮乐银粉涂层（纯 DOM/CSS 零重绘零输入框耦合） */
+.redacted-ink {
+  position: relative;
+  display: inline;
+  appearance: none;
+  border: 0;
+  margin: 0 2px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: inherit;
+}
+.redacted-ink .ink-mask {
+  position: absolute;
+  inset: -1px -2px;
+  border-radius: 4px;
+  background: repeating-linear-gradient(-9deg, #14151a 0 4px, #24262e 4px 8px);
+  opacity: 1;
+  transition: opacity .28s ease;
+}
+.fg-face-back.skin-instax .redacted-ink .ink-mask {
+  background: repeating-linear-gradient(-9deg, #d7d0c3 0 4px, #bfb6a5 4px 8px);
+}
+.redacted-ink.is-revealed .ink-mask { opacity: .13; pointer-events: none; }
+.redacted-ink .ink-secret {
+  position: relative;
+  z-index: 1;
+  font-weight: 700;
+  color: #fca5a5;
+  opacity: 0;
+  transition: opacity .24s ease;
+}
+.fg-face-back.skin-warm .redacted-ink .ink-secret { color: #9e2a2b; }
+.redacted-ink.is-revealed .ink-secret { opacity: 1; }
+
+.fg-scratch-strip {
+  position: relative;
+  display: block;
+  width: 100%;
+  appearance: none;
+  border: 1px solid #cbd5e166;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #ffffff12;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+.fg-scratch-foil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: #334155;
+  background: repeating-linear-gradient(125deg, #d8dee6 0 7px, #eef2f6 7px 14px, #c0c9d4 14px 21px);
+  opacity: 1;
+  transition: opacity .34s ease;
+}
+.fg-scratch-strip.is-revealed .fg-scratch-foil { opacity: 0; pointer-events: none; }
+.fg-scratch-secret {
+  position: relative;
+  z-index: 1;
+  font-weight: 700;
+  color: #fde68a;
+  opacity: 0;
+  transition: opacity .28s ease;
+}
+.fg-face-back.skin-warm .fg-scratch-secret { color: #b45309; }
+.fg-scratch-strip.is-revealed .fg-scratch-secret { opacity: 1; }
+
+.fg-pb-foot-note {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px dashed var(--pb-line);
+  font-family: "KaiTi", "STKaiti", "Kaiti SC", serif;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: right;
+  color: var(--pb-accent);
+}
+.fg-pb-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 4px 10px;
+}
+.fg-pb-return-btn {
+  appearance: none;
+  border: 1px solid #0000002e;
+  background: #ffffffcc;
+  color: #1f2937;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 99px;
+  cursor: pointer;
+}
+.fg-pb-hint {
+  font-size: 11px;
+  color: #5c5346;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fg-card-shade,
+.fg-card-sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  opacity: 0;
+  pointer-events: none;
+}
+.fg-card-shade { background: linear-gradient(315deg, #16111b 0%, #081322c9 70%, #18162380); }
+.fg-card-sheen {
+  background:
+    linear-gradient(315deg, transparent 29%, #eee4cb12 41%, #fff6e49c 49%, #f5eadc57 52%, transparent 60%),
+    linear-gradient(315deg, transparent 51%, #eff9ff4d 57%, #f8fdff21 60%, transparent 66%);
+  background-size: 260% 260%;
+}
+.fg-peel-svg {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 136px;
+  height: 136px;
+  z-index: 5;
+  transform: rotate(180deg);
+  pointer-events: none;
+}
+.fg-peel-svg.at-back {
+  inset: 0 auto auto 0;
+  transform: none;
+}
+.fg-curl-mark {
+  fill: #8f7754;
+  fill-opacity: .36;
+  stroke: #fff8e7;
+  stroke-opacity: .42;
+  stroke-width: .5;
+}
+.fg-corner-peel,
+.fg-corner-return-tl {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 56px;
+  height: 56px;
+  z-index: 7;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  touch-action: none;
+  cursor: grab;
+}
+.fg-corner-return-tl {
+  inset: 0 auto auto 0;
+  display: none;
+}
+.fg-corner-peel:active,
+.fg-corner-return-tl:active { cursor: grabbing; }
+.fg-peel-tip {
+  position: absolute;
+  bottom: 16.2%;
+  right: 10px;
+  z-index: 6;
+  font-size: 11px;
+  font-weight: 600;
+  background: #17191edb;
+  color: #fff5e4;
+  border: 1px solid #fff3d52e;
+  border-radius: 8px 8px 2px 8px;
+  padding: 4px 9px;
+  box-shadow: 0 3px 10px #20190f26;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .22s ease;
+}
+.fg-pb-stage:hover .fg-peel-tip:not([hidden]) { opacity: 1; }
+.fg-pb-stage.moving .fg-peel-tip { opacity: 0; }
+.fg-pb-stage.moving .fg-flip-inner { pointer-events: none; }

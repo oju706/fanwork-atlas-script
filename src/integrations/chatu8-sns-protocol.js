@@ -4,6 +4,9 @@
     const MAX_TEXT_LEN = 400;
     const MAX_FIELD_LEN = 120;
     const MAX_CARD_BYTES = 16 * 1024;
+    const MAX_BACK_BYTES = 8 * 1024;
+    const POLAROID_BACK_MODES = ['story', 'duet', 'ng', 'tcg', 'market', 'scratch'];
+    const POLAROID_BACK_MODE_SET = new Set(POLAROID_BACK_MODES);
     const FOLIO_SKINS = ['note', 'wax', 'talisman', 'classified', 'sakura', 'lavender', 'velvet'];
     const FOLIO_SKIN_SET = new Set(FOLIO_SKINS);
     const FOLIO_SKIN_ALIASES = {
@@ -13,8 +16,8 @@
     };
     const FOLIO_NSFW_RE = /(?:^|[\s,;>])(?:nsfw|explicit|rating:\s*explicit)(?:[\s,;<]|$)/i;
     const LOOSE_FW_MAP = { '；': ';', '：': ':', '，': ',', '（': '(', '）': ')', '！': '!', '？': '?', '《': '<', '》': '>' };
-    const HAS_INTERACTIVE_CARD_RE = /<(?:sns_replies|folio_note)\b[^>]*>|^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:cover|upper|lower|p[1-4]|sign|seal|poster|reply)\s*[|｜:：]/im;
-    const XML_TAG_LINE_RE = /^<\/?(?:image|prompts|scene_composition|character_\d+|prompt|centers|uc|size|regex|title_styled|sns_replies|folio_note|wardrobe_save|Tag_think|think|thinking|reasoning|director_thinking)\b[^>]*>$/i;
+    const HAS_INTERACTIVE_CARD_RE = /<(?:sns_replies|folio_note|polaroid_back)\b[^>]*>|^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:cover|upper|lower|p[1-4]|sign|seal|poster|reply|mode|line1|line2|foot|stamp|note)\s*[|｜:：]/im;
+    const XML_TAG_LINE_RE = /^<\/?(?:image|prompts|scene_composition|character_\d+|prompt|centers|uc|size|regex|title_styled|sns_replies|folio_note|polaroid_back|wardrobe_save|Tag_think|think|thinking|reasoning|director_thinking)\b[^>]*>$/i;
 
     const cleanDirectiveLine = r => String(r || '').trim().replace(/^(?:[-*•·]|\d+[.)、])\s*/, '').trim().replace(/^`+|`+$/g, '').trim();
     const unescapeBodyNewlines = r => { const s = String(r || ''); return s && /\\n\s*(?:[-*•·]|\d+[.)、])?\s*`?@/i.test(s) ? s.replace(/\\r\\n|\\n/g, '\n') : s; };
@@ -73,7 +76,7 @@
       const x = String(xml || ''), sizeRaw = (x.match(/<size>([\s\S]*?)<\/size>/i)?.[1] || '').trim();
       const sizeLast = extractLastSizeSegment(sizeRaw), rawLast = splitSizeParts(sizeRaw).at(-1) || '';
       const orient = parseOrientFromSize(sizeLast || rawLast || sizeRaw);
-      const pRaw = (x.match(/<prompts>([\s\S]*?)(?:<\/prompts>|<(?:folio_note|sns_replies)\b|$)/i)?.[1] || '').trim();
+      const pRaw = (x.match(/<prompts>([\s\S]*?)(?:<\/prompts>|<(?:folio_note|sns_replies|polaroid_back)\b|$)/i)?.[1] || '').trim();
       if (!pRaw) return { canonicalTag:'', tagDigest:'', normDigest:'', rawTagDigest:'', rawNormDigest:'', looseDigest:'', sceneDigest:'', size: sizeLast || sizeRaw, orient };
       const ct = buildCanonicalTagFromPrompts(pRaw, sizeLast);
       const rt = rawLast && rawLast !== sizeLast ? buildCanonicalTagFromPrompts(pRaw, rawLast) : ct;
@@ -334,6 +337,73 @@
       ].join('\n'));
     }
 
+    function parsePolaroidBackFromXml(rawInput, { requireAfterPrompts = true, rawPromptsXml = '' } = {}) {
+      if (typeof rawInput !== 'string' || !rawInput) return null;
+      const bareRe = /^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:mode|line1|line2|foot|stamp|note)\s*[|｜:：]/im;
+      const { bodyRaw } = extractScopedCardBody(rawInput, 'polaroid_back', bareRe, requireAfterPrompts);
+      const body = unescapeBodyNewlines(bodyRaw);
+      if (!body.trim()) return null;
+
+      const isPolaroid = /\bpolaroid\b|拍立得/i.test(String(rawPromptsXml || ''));
+      const data = { mode: 'story', skin: isPolaroid ? 'instax' : 'warm', tier: 'UR', badge: '', author: '', line1: '', line2: '', foot: '' };
+      let approxBytes = 0, activeKey = '';
+      for (const rawLine of body.replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)) {
+        const line = cleanDirectiveLine(rawLine);
+        if (!line) continue;
+        if (XML_TAG_LINE_RE.test(line)) { activeKey = ''; continue; }
+        const dm = line.match(/^(@(?:mode|line1|line2|foot|stamp|note|sign))\s*([|｜:：])([\s\S]*)$/i);
+        if (dm) {
+          activeKey = '';
+          const kind = dm[1].toLowerCase();
+          const parts = dm[3].split(/[|｜]/).map(s => s.trim());
+          if (kind === '@mode') {
+            const rawMode = String(parts[0] || '').toLowerCase().replace(/[^a-z]/g, '');
+            data.mode = POLAROID_BACK_MODE_SET.has(rawMode) ? rawMode : 'story';
+            data.badge = trimCap(parts[1] || '', MAX_FIELD_LEN);
+            data.author = trimCap(parts.slice(2).join(' · '), MAX_FIELD_LEN);
+            if (data.mode === 'tcg') data.tier = /\bSSR\b/i.test(data.badge) ? 'SSR' : 'UR';
+            approxBytes += 120;
+          } else if (kind === '@stamp') {
+            data.badge = trimCap(parts[0] || '', MAX_FIELD_LEN);
+            data.author = trimCap(parts.slice(1).join(' · '), MAX_FIELD_LEN);
+            approxBytes += 100;
+          } else if (kind === '@line1' || kind === '@note') {
+            const v = trimCap(parts.join(' | '), MAX_TEXT_LEN);
+            if (v && v !== '-') { data.line1 = v; activeKey = 'line1'; approxBytes += v.length * 3; }
+          } else if (kind === '@line2') {
+            const v = trimCap(parts.join(' | '), MAX_TEXT_LEN);
+            if (v && v !== '-') { data.line2 = v; activeKey = 'line2'; approxBytes += v.length * 3; }
+          } else if (kind === '@foot' || kind === '@sign') {
+            const v = trimCap(parts.join(' | '), MAX_FIELD_LEN);
+            if (v && v !== '-') { data.foot = v; approxBytes += v.length * 3; }
+          }
+          if (approxBytes > MAX_BACK_BYTES) break;
+        } else if (!line.startsWith('@') && activeKey) {
+          const next = trimCap(data[activeKey] + '\n' + line, MAX_TEXT_LEN);
+          approxBytes += Math.max(0, next.length - data[activeKey].length) * 3;
+          if (approxBytes <= MAX_BACK_BYTES) data[activeKey] = next;
+        }
+      }
+      if (!data.line1 && !data.line2) return null;
+      return data;
+    }
+
+    function serializePolaroidBackToXml(pb) {
+      if (!pb) return '';
+      const lines = [
+        `@mode|${pb.mode || 'story'}|${pb.badge || '-'}|${pb.author || '-'}`,
+        ...(pb.line1 ? [`@line1|${pb.line1}`] : []),
+        ...(pb.line2 ? [`@line2|${pb.line2}`] : []),
+        ...(pb.foot ? [`@foot|${pb.foot}`] : []),
+      ];
+      return `<polaroid_back>\n${lines.join('\n')}\n</polaroid_back>`;
+    }
+
+    function polaroidBackSignature(pb) {
+      if (!pb) return '';
+      return fnv1aHex([pb.mode, pb.badge, pb.author, pb.line1, pb.line2, pb.foot].join('\n'));
+    }
+
     function isBonusEggTitle(titleStyled) {
       return /(?:^[\[【（(]*\s*(?:[🎲🎁]\s*)?(?:番外(?:[·\s]*(?:彩蛋|特典|推文|手札|笔记))?|彩蛋)|[🎲🎁]\s*(?:番外|彩蛋|特典)|番外(?:彩蛋|特典|推文))/i.test(String(titleStyled || '').trim());
     }
@@ -344,8 +414,8 @@
       const targetText = cleaned;
       const autoVelvet = typeof cfg === 'undefined' ? true : (cfg.folioAutoVelvet !== false);
       const blocks = [];
-      // 兼容模型偶尔把 <sns_replies> 或 <folio_note>（含属性或未闭合）紧跟写在 </image> 之后的情况
-      const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>(?:\s*(?:<\/images>\s*)?(<(?:sns_replies|folio_note)\b[^>]*>[\s\S]*?(?:<\/(?:sns_replies|folio_note)>|(?=<image\b)|$)))?/gi;
+      // 兼容模型偶尔把 <polaroid_back>、<sns_replies> 或 <folio_note> 紧跟写在 </image> 之后（允许 <polaroid_back> + <sns_replies> 同图双挂）
+      const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>((?:\s*(?:<\/images>\s*)?<(?:polaroid_back|sns_replies|folio_note)\b[^>]*>[\s\S]*?(?:<\/(?:polaroid_back|sns_replies|folio_note)>|(?=<(?:image|polaroid_back|sns_replies|folio_note)\b)|$)){0,2})/gi;
       let m;
       let sourceIndex = 0;
       while ((m = imgRe.exec(targetText)) !== null) {
@@ -357,7 +427,14 @@
         const isBonusEgg = isBonusEggTitle(title);
         const proj = projectChatu8ImageBlock(inner);
         const folio = parseFolioNoteFromXml(combined, { requireAfterPrompts: true, rawPromptsXml: inner, autoVelvet });
+        const polaroidBack = folio ? null : parsePolaroidBackFromXml(combined, { requireAfterPrompts: true, rawPromptsXml: inner });
         const sns = folio ? null : parseSnsRepliesFromXml(combined, { requireAfterPrompts: true });
+        const sigParts = [];
+        if (folio) sigParts.push('f:' + folioSignature(folio));
+        else {
+          if (polaroidBack) sigParts.push('b:' + polaroidBackSignature(polaroidBack));
+          if (sns) sigParts.push('s:' + snsSignature(sns));
+        }
         blocks.push({
           sourceIndex,
           anchorText,
@@ -374,8 +451,9 @@
           looseDigest: proj.looseDigest,
           sceneDigest: proj.sceneDigest,
           folio,
+          polaroidBack,
           sns,
-          snsSig: folio ? ('f:' + folioSignature(folio)) : (sns ? ('s:' + snsSignature(sns)) : ''),
+          snsSig: sigParts.join('+'),
           ambiguous: false,
         });
         sourceIndex++;
@@ -412,6 +490,7 @@
 
     return {
       FOLIO_SKINS,
+      POLAROID_BACK_MODES,
       HAS_INTERACTIVE_CARD_RE,
       stripCommentsAndThinking,
       extractFallbackToolArgString,
@@ -424,12 +503,15 @@
       parseSnsRepliesFromXml,
       resolveFolioSkin,
       parseFolioNoteFromXml,
+      parsePolaroidBackFromXml,
       serializeFolioNoteToXml,
       serializeSnsRepliesToXml,
+      serializePolaroidBackToXml,
       extractChatu8ImageBlocks,
       digestChatu8ButtonLink,
       snsSignature,
       folioSignature,
+      polaroidBackSignature,
       isBonusEggTitle,
     };
   })();

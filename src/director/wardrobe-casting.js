@@ -723,8 +723,9 @@
       pruneGlobalRandomOverridesByGender(store, gender, dna);
       const eligible = unique(roleNames).filter(rn => {
         if (isRetiredPureBaseKey(rn, store?.roles, store?.activeDnaForms, dna)) return false;
-        if (gender === '男女全员') return true;
         const rec = dna?.[rn] || WardrobeDnaBridge.getDnaRole(rn)?.fields || null;
+        if (store?.roles?.[rn]?.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(store?.roles?.[rn]?.lookParts, rec)) return false;
+        if (gender === '男女全员') return true;
         return resolveRoleGenderBit(store?.roles?.[rn], rec) === want;
       });
       if (eligible.length >= 2) {
@@ -1270,10 +1271,12 @@
       }
       return pruned;
     }
-    const validName = name => safeKey(name) && !/^(?:系统.*|任务.*|状态栏|提示|时间|日期|地点|场景|心声|旁白|天气.*|环境|描述|章节|众人|所有人|群聊|消息|内容|对话|他|她|我|你|角色|user|char|system|assistant|narrator|\d+)$/i.test(name);
+    const FODDER_MOB_NAME_RE = /^(?:(?:一只|一群|数只|几名|多名|成群)?(?:哥布林|史莱姆|骷髅兵?|僵尸|丧尸|魔物|怪物|野狼|灰狼|魔狼|毒蛛|蜘蛛|蝙蝠|老鼠|强盗|山贼|盗贼|土匪|喽啰|杂兵|小怪|士兵|卫兵|守卫|骑士兵|佣兵|步兵|弓手|兽人兵?|蜥蜴人|食尸鬼|触手怪|虫族|亡灵)(?:[甲乙丙丁戊己庚辛壬癸A-Z0-9一二三四五六七八九十]+|们|群|队|众|兵|小队)?)$/i;
+    const MONSTER_EPITHET_TAIL_RE = /(?:巨龙|魔龙|古龙|骨龙|冰龙|火龙|黑龙|白龙|邪龙|幼龙|巨像|石像|骨像|魔像|狼王|狮王|蛛皇|蛛后|母皇|蛇王|魔兽|异兽|巨兽|凶兽|妖兽|古兽|神兽|魔神|领主|霸主|巨蟒|大蛇|触手魔|深渊魔|机甲|构装体|守门巨像|守门兽|暴君|吞噬者|主宰)$/;
+    const validName = name => safeKey(name) && !FODDER_MOB_NAME_RE.test(String(name || '').trim()) && !/^(?:系统.*|任务.*|状态栏|提示|时间|日期|地点|场景|心声|旁白|天气.*|环境|描述|章节|众人|所有人|群聊|消息|内容|对话|他|她|我|你|角色|user|char|system|assistant|narrator|\d+)$/i.test(name);
     const original = role => ['oc', 'cos_oc'].includes(role?.identityMode);
     function detectPresentAndNewRoles(store, scanText, recentFloors, greenlightHits = [], dnaRecords = null) {
-      const roles = store.roles || {}, names = dnaNameIndex(dnaRecords), confirmed = new Set(), uncertain = new Set(), taggedNames = new Set();
+      const roles = store.roles || {}, names = dnaNameIndex(dnaRecords), confirmed = new Set(), uncertain = new Set(), taggedNames = new Set(), monsterNames = new Set();
       const ctx = stAdapter.getContext(), card = currentCard(ctx);
       const opening = !recentFloors?.length && !scanText || recentFloors?.length === 1 && Number(recentFloors[0]?.id) === 0;
       const text = recentText(scanText || (opening && ctx?.chat?.length === 1 ? ctx.chat[0].mes : ''), recentFloors);
@@ -1301,6 +1304,22 @@
         const mapped = names.get(n) || n;
         if (validName(mapped)) taggedNames.add(mapped);
       }
+      for (const m of text.matchAll(/[【「《]([^【】「」《》\n]{2,26})[】」》]/g)) {
+        const n = m[1].trim();
+        if (!validName(n) || FODDER_MOB_NAME_RE.test(n)) continue;
+        if (MONSTER_EPITHET_TAIL_RE.test(n) || (n.includes('·') && MONSTER_EPITHET_TAIL_RE.test(n.split('·')[0].trim()))) {
+          register(n);
+          const mapped = names.get(n) || n;
+          if (validName(mapped)) monsterNames.add(mapped);
+        }
+      }
+      for (const m of text.matchAll(/(?:^|[\n。！？；，、\s])([\u3400-\u9fff·]{1,10}?(?:巨龙|魔龙|古龙|骨龙|冰龙|火龙|黑龙|白龙|邪龙|幼龙|巨像|石像|骨像|魔像|狼王|狮王|蛛皇|蛛后|母皇|蛇王|魔兽|异兽|巨兽|凶兽|妖兽|古兽|神兽|魔神|领主|霸主|巨蟒|大蛇|触手魔|深渊魔|机甲|构装体|守门巨像|守门兽|暴君|吞噬者|主宰))([^。\n！？；]{0,18})(咆哮|嘶吼|低吼|怒吼|扑击|挥爪|甩尾|吐息|喷吐|盘踞|振翼|凝视|锁定|威压|破土而出|显露真身)/g)) {
+        const cand = m[1].trim().replace(/^(?:那头|这头|那只|这只|一头|一只|巨大的|庞大的|可怕的)/, '');
+        if (!cand || cand.length < 3 || !validName(cand) || FODDER_MOB_NAME_RE.test(cand)) continue;
+        register(cand);
+        const mapped = names.get(cand) || cand;
+        if (validName(mapped)) monsterNames.add(mapped);
+      }
       for (const m of text.matchAll(/(?:^|[\n。！？；，」』”「『“])\s*([\u3400-\u9fff·]{2,9}?)(?:(?:低声|轻声|小声|大声|笑着|缓缓|忽然|轻轻|冷冷|开口|转身|轻笑着|微笑着|低头|推门进来|走进来|跑进来|走过来)+道|(?:低声|轻声|小声|大声|笑着|缓缓|忽然|轻轻|冷冷|开口|转身|轻笑着|微笑着|低头|推门进来|走进来|跑进来|走过来)*?(?:说道|问道|答道|喊道|喊了一声|笑道|低语|回答|说|问)|道(?=\s*[:：]\s*[「『“"]))\s*[:：]?\s*(?=[「『“"])/g)) {
         if (isPlausibleUntaggedSpeaker(m[1])) register(m[1]);
       }
@@ -1316,9 +1335,12 @@
       const mappedUser = uName ? (names.get(uName) || (own(roles, uName) ? uName : '')) : '';
       if (mappedUser && own(roles, mappedUser) && (/你/.test(text) || (Array.isArray(recentFloors) && recentFloors.some(f => f?.role === 'user')))) present.add(mappedUser);
       if (opening && validName(card.name) && names.get(card.name)) present.add(names.get(card.name));
+      for (const mn of monsterNames) if (validName(mn)) present.add(mn);
       const descriptions = collectDescriptions(text, names), traits = new Map(), eligibleNames = [], presentNames = [...present].filter(validName);
       for (const name of presentNames) {
         const role = roles[name], dna = dnaRecords?.[name];
+        const isMonster = Boolean(monsterNames.has(name) || role?.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(role?.lookParts, dna));
+        if (isMonster) monsterNames.add(name);
         const hints = auditionHints(name, role, dna, text, { names, card, descriptions });
         if (role?.lookParts) {
           hints.genderMask ||= resolveRoleGenderBit(role, dna);
@@ -1332,12 +1354,12 @@
         traits.set(name, hints);
         if (role?.identityMode === 'fanwork' || role?.castStatus === 'canon' || !original(role) && dnaHasFanworkIp(dna)) confirmed.add(name);
         if (confirmed.has(name)) uncertain.delete(name);
-        if (cfg.wardrobeAutoAudition && store.storyMode !== 'original' && CastingMatch.canMatch(hints) && !confirmed.has(name) && !uncertain.has(name) && role?.skinSource !== 'manual' &&
+        if (!isMonster && cfg.wardrobeAutoAudition && store.storyMode !== 'original' && CastingMatch.canMatch(hints) && !confirmed.has(name) && !uncertain.has(name) && role?.skinSource !== 'manual' &&
             !role?.needsReselect && role?.castStatus !== 'native_bo' && role?.identityMode !== 'cos_oc' &&
             (!role?.castingPrimaryCid || role.skinSource === 'auto' && skinMismatch(role, hints))) eligibleNames.push(name);
       }
       if (presentNames.length && store?.chatKey && store.chatKey === currentKey()) lastPresent = { chatKey: store.chatKey, names: presentNames.slice() };
-      return { presentNames, eligibleNames, pendingNames: eligibleNames, traits, confirmed, uncertain, taggedNames, text, card, names, descriptions };
+      return { presentNames, eligibleNames, pendingNames: eligibleNames, traits, confirmed, uncertain, taggedNames, monsterNames, text, card, names, descriptions };
     }
 
     const misses = new Set();
@@ -1406,11 +1428,12 @@
 
     function outfitChoice(role, isCanon, dna, mode, gender, trait) {
       const override = role?.outfitOverride || 'follow';
+      const isMonster = Boolean(role?.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(role?.lookParts, dna));
       const genderBit = resolveRoleGenderBit(role, dna, trait);
       const gm = mapModeToHangerAndEffective(mode), globalIsTheme = WardrobeThemes.isThemeHanger(gm.hangerKey);
-      const applies = gender === '男女全员' || genderBit === (gender === '仅男角' ? 2 : 1) || (globalIsTheme && genderBit === 0);
+      const applies = !isMonster && (gender === '男女全员' || genderBit === (gender === '仅男角' ? 2 : 1) || (globalIsTheme && genderBit === 0));
       const om = override !== 'follow' ? mapModeToHangerAndEffective(override) : null;
-      const protect = override === 'original' || override === 'base' || (override === 'follow' && isCanon && cfg.wardrobeProtectCanonOutfit && !globalIsTheme);
+      const protect = override === 'original' || override === 'base' || (override === 'follow' && isMonster) || (override === 'follow' && isCanon && cfg.wardrobeProtectCanonOutfit && !globalIsTheme);
       const effectiveMode = protect ? 'original' : om ? om.effectiveMode : applies ? gm.effectiveMode : 'original';
       const hangerKey = effectiveMode === 'original' ? 'base'
         : effectiveMode === 'lingerie_peek' ? 'lingerie_peek'
@@ -1541,8 +1564,9 @@
         const st = getRoleHangerPromptAndState(role, choice.hangerKey, choice.slot);
         const decision = C.decide(role, choice, st, rows, name, formName, targetFloorId, frames,
           isHistoricalReroll || isSameLatestReroll, dnaRole, dnaRole ? computeCoarseGarmentHash(dnaRole.fields) : '');
-        const pausedOriginalAuto = store.storyMode === 'original' && role.skinSource !== 'manual';
-        const hasLockedSkin = Boolean(!isCanon && !pausedOriginalAuto && role.castingPrimaryCid && role.castStatus === 'bound');
+        const isMonster = Boolean(role.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(role.lookParts, dnaRec));
+        const pausedOriginalAuto = (store.storyMode === 'original' || isMonster) && role.skinSource !== 'manual';
+        const hasLockedSkin = Boolean(!isCanon && !isMonster && !pausedOriginalAuto && role.castingPrimaryCid && role.castStatus === 'bound');
         const roleHints = getRoleTraitHints(role, dnaRec);
         const fallbackHairColor = role.lookParts?.hairColor || CastingMatch.maskToHairTag(roleHints.hairMask, CastingMatch.toneOf(role.hairHint));
         const fallbackHairStyle = role.lookParts?.hairStyle || CastingMatch.maskToStyleTag(role.hairLengthHint || '', role.hairStyleHint && role.hairStyleHint !== 'ignore' ? Number(role.hairStyleHint) : 0);
@@ -1553,8 +1577,8 @@
           : null;
         const { actorEyes, actorHairColor } = hasLockedSkin ? CastingMatch.extractActorEyeAndHairTags(skinSnap, skinIdx !== undefined ? traitAt(skinIdx) : 0) : { actorEyes: '', actorHairColor: '' };
         rolesPlan[name] = {
-          ...decision, name, baseName: base, explicitOriginal: !isCanon && !hasLockedSkin &&
-            (original(role) || role.castStatus === 'native_bo' || role.castReason === 'manual_native' || store.storyMode === 'original'),
+          ...decision, name, baseName: base, isNonHumanMonster: isMonster, explicitOriginal: !isCanon && !hasLockedSkin &&
+            (isMonster || original(role) || role.castStatus === 'native_bo' || role.castReason === 'manual_native' || store.storyMode === 'original'),
           isCanon, canonFanworkPrompt: isCanon && (role.boundCanonCid || role.canonTag) ? (role.canonTag || resolveSyncSkinPositive(role, true, dnaRec, name)) : '',
           hasLockedSkin, skinFanworkPrompt: hasLockedSkin ? resolveSyncSkinPositive(role, false, dnaRec, name) : '',
           castingBoundForm: role.castingBoundForm, castingBoundHeadHash: role.castingBoundHeadHash,
@@ -1810,16 +1834,22 @@
         const isCardOrUser = Boolean((card?.name && name === card.name) || (mappedUser && name === mappedUser));
         const hints = traits.get(name);
         let grounding = { grounded: true, excerpt: '', via: 'existing' };
+        const isMonster = Boolean(found.monsterNames?.has(name) || existing?.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(existing?.lookParts, dnaRecords?.[name]));
         if (!inDna && !existing?.lookParts && !existing?.hangers?.base && !hasHit) {
-          const cached = WardrobeDnaBridge.hasCachedLoreExcerpt?.(name, stCtx, chatKey);
-          const skipLore = !isCardOrUser && !cached && coldLoreLookups >= 4;
-          if (!cached && !skipLore) coldLoreLookups++;
-          grounding = WardrobeDnaBridge.inspectNewRoleGrounding(name, { descriptions, hints, floorText: cleanedFloorText, stCtx, chatKey, skipLore });
+          if (isMonster) {
+            grounding = { grounded: true, excerpt: descriptions.get(name)?.join('；').slice(0, 100) || '', via: 'monster' };
+          } else {
+            const cached = WardrobeDnaBridge.hasCachedLoreExcerpt?.(name, stCtx, chatKey);
+            const skipLore = !isCardOrUser && !cached && coldLoreLookups >= 4;
+            if (!cached && !skipLore) coldLoreLookups++;
+            grounding = WardrobeDnaBridge.inspectNewRoleGrounding(name, { descriptions, hints, floorText: cleanedFloorText, stCtx, chatKey, skipLore });
+          }
         }
         groundingMap.set(name, grounding);
-        if (!existing && !inDna && !hasHit && !isCardOrUser && !taggedNames.has(name) && !grounding.grounded) continue;
+        if (!existing && !inDna && !hasHit && !isCardOrUser && !taggedNames.has(name) && !isMonster && !grounding.grounded) continue;
         let role = existing;
-        if (!role) { role = store.roles[name] = createRole(); storeDirty = true; }
+        if (!role) { role = store.roles[name] = createRole(isMonster ? { identityMode: 'oc', isNonHumanMonster: true } : {}); storeDirty = true; }
+        else if (isMonster && (!role.isNonHumanMonster || role.identityMode === 'auto')) { role.isNonHumanMonster = true; if (role.identityMode === 'auto') role.identityMode = 'oc'; storeDirty = true; }
         if ((hints?.genderMask === 1 || hints?.genderMask === 2) && role.inferredGenderBit !== hints.genderMask) {
           role.inferredGenderBit = hints.genderMask;
           storeDirty = true;
@@ -2295,6 +2325,10 @@
             const parsedLook = WardrobeSnapshots.parseSevenPartLook(value, targetFloorId, 'auto_grounded');
             if (!parsedLook) continue;
             role.lookParts = parsedLook;
+            if (WardrobeDnaBridge.isNonHumanMonsterLook(parsedLook)) {
+              role.isNonHumanMonster = true;
+              if (role.identityMode === 'auto') role.identityMode = 'oc';
+            }
             const autoAlias = WardrobeDnaBridge.deriveSafeAliases(name, rawName, role.aliasText);
             if (autoAlias) role.aliasText = autoAlias;
             role.rev = (role.rev || 0) + 1;
@@ -3134,7 +3168,7 @@
       buildCastingExclusionSets, evictCollidingOcSkinsWhenCanonArrives, filterGreenlightHits,
       sampleCastingCandidates, queryCastingCatalog, listWorkCategories, searchWorksForCasting, updateCastingFilter,
       readChatu8DnaRecords, computeCoarseGarmentHash, computeRoleStoryGarmentHash,
-      buildFacePlan, readSkins, faceFor, actorCid, currentCard, hairMaskOf, dnaNameIndex, outfitChoice, recommendFaces, validName,
+      buildFacePlan, readSkins, faceFor, actorCid, currentCard, hairMaskOf, dnaNameIndex, outfitChoice, recommendFaces, validName, FODDER_MOB_NAME_RE,
       resolveLiveSceneSummary, resolveFloorContinuityPlan, isRoleFormAppearanceChanged, importLocalRolesToDna,
       canonicalizeReturnedRoleName, addRoleAlias, renameRole, syncDnaLedger, markLedgerRead, undoLedgerOutfit,
       getCurrentHits: () => hitHistory.get(currentKey())?.hits || [],

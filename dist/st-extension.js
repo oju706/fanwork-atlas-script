@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.13.4';
+const SCRIPT_VERSION = '6.14.0';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -5785,6 +5785,8 @@ const SV_CLOSE = '@}';
 const REQUIRED_DUAL_VARS = ['引擎','创作模式','生图数量','气泡开关','彩蛋开关'];
 const CARRIER_TEXT_FIELD = '载体独立控字专规';
 const CARRIER_TEXT_DEFAULT = '当前各载体画内文字状态均跟随全局文字开关（未单独覆写单载体有字/无字；⑤风味杂志固定跟随全局文字开关）。';
+const UNIVERSAL_ATTACH_FIELD = '通用画外互动挂件协议';
+const UNIVERSAL_ATTACH_DEFAULT = '<!-- 当前未开启跨载体画外挂件 -->';
 const POLAROID_CARRIER_OFF_TEXT = '⚠️当前已单独指定【①拍立得=🔇画内无字】：凡抽中拍立得相卡时 100% 严禁写 `chinese text / Text:`，且该图全员 `<uc>` 必加 `text, chinese text, english text`';
 const CARRIER_TEXT_LABELS = Object.freeze({
 s_base:'纯净无框原画底盘',
@@ -5830,7 +5832,7 @@ const WARDROBE_GENDER_TIERS = [
 {key:'仅男角',label:'只改男角'},
 {key:'男女全员',label:'男女都改'},
 ];
-const MULTILINE_FIELDS = new Set([...PROTOCOL_FIELDS,'单格手札内页规则说明','单格手札前端附加协议','彩蛋形式与前端互动专规','服装演出全局专规']);
+const MULTILINE_FIELDS = new Set([...PROTOCOL_FIELDS,UNIVERSAL_ATTACH_FIELD,'单格手札内页规则说明','单格手札前端附加协议','彩蛋形式与前端互动专规','服装演出全局专规']);
 const MODES = [
 ['单格_轮换','🎲','自选轮换','普通插画之间穿插你选择的照片、手札等画面。','定制轮换'],
 ['单格_推文','🐦','动态推文','做成社交动态，开启文字与互动显示后可看评论。','动态推文帖'],
@@ -5851,11 +5853,30 @@ const engine = key.split('_')[0];
 return {key,engine,group:engine,icon,label,desc,alias,short:engine + '·' + label};
 });
 const POLAROID_TIERS = [
+{key:'随剧情自动切',label:'🎭 随剧情自动切',toast:'🎭日常轻表情 / 战斗严肃自动切冷峻钢笔'},
+{key:'正剧锋芒',label:'✒️ 正剧锋芒',toast:'✒️0贴纸冷峻钢笔正剧相卡'},
 {key:'轻小表情',label:'✨ 轻小表情',toast:'✨轻小表情+字（清爽默认）'},
 {key:'浓Emo贴纸',label:'💖 浓Emo',toast:'💖浓JK·Emo多表情贴纸+字'},
 {key:'纯净无字',label:'🤍 纯无字',toast:'🤍纯净无字无涂鸦白框'},
 ];
 const POLAROID_TIER_KEYS = POLAROID_TIERS.map(t => t.key);
+const POLAROID_BACK_SCOPES = [
+{key:'off',label:'关闭'},
+{key:'polaroid',label:'仅拍立得'},
+{key:'selected',label:'全载体精选(1~2张)'},
+{key:'all',label:'全载体全挂'},
+];
+const POLAROID_BACK_FLAVORS = [
+{key:'random',label:'🎲 三档随机轮流'},
+{key:'story',label:'💗 正经走心'},
+{key:'funny',label:'💬 搞笑互怼'},
+{key:'wild',label:'🎪 脑洞整活'},
+];
+const SNS_ATTACHMENT_SCOPES = [
+{key:'tweet',label:'仅推文卡'},
+{key:'selected',label:'全载体精选(1~2张)'},
+{key:'all',label:'全载体全挂'},
+];
 const FOLIO_LAYOUT_TIERS = [
 {key:'双格手札',label:'📖 双格手札',toast:'📖上下双格反差手札（100~180字）'},
 {key:'整页笔记',label:'✒️ 整页笔记',toast:'✒️整页连贯信笺笔记（150~350字）'},
@@ -5980,6 +6001,10 @@ eggUnifiedCarrier:'纯画作',
 eggPoolCarriers:['拍立得','番外推文','双格手札','整页笔记','分格小漫'],
 eggPerSlotCarriers:['拍立得','番外推文','整页笔记','分格小漫','杂志封面'],
 carrierTextMap:{},
+polaroidBackScope:'polaroid',
+polaroidBackFlavor:'random',
+snsAttachmentScope:'tweet',
+polaroidFrontOrnament:true,
 };
 }
 function normalizeV23Pref(raw) {
@@ -6001,6 +6026,10 @@ eggUnifiedCarrier:EGG_CARRIER_MAP.has(raw.eggUnifiedCarrier) ? raw.eggUnifiedCar
 eggPoolCarriers:validPool.length ? validPool :def.eggPoolCarriers.slice(),
 eggPerSlotCarriers:validSlots,
 carrierTextMap:sanitizeCarrierTextMap(raw.carrierTextMap),
+polaroidBackScope:POLAROID_BACK_SCOPES.some(x => x.key === raw.polaroidBackScope) ? raw.polaroidBackScope :def.polaroidBackScope,
+polaroidBackFlavor:POLAROID_BACK_FLAVORS.some(x => x.key === raw.polaroidBackFlavor) ? raw.polaroidBackFlavor :def.polaroidBackFlavor,
+snsAttachmentScope:SNS_ATTACHMENT_SCOPES.some(x => x.key === raw.snsAttachmentScope) ? raw.snsAttachmentScope :def.snsAttachmentScope,
+polaroidFrontOrnament:raw.polaroidFrontOrnament !== false,
 };
 }
 function resolvePeekQuotaCount(totalCountNum,v23Raw) {
@@ -6080,6 +6109,7 @@ wardrobe:gen >= 19,
 wardrobePeek:gen >= 22,
 v23:gen >= 23,
 perCarrierText:gen >= 27,
+universalAttachments:gen >= 31,
 };
 }
 function buildWardrobeGlobalVars(modeKey = '原装',genderKey = '仅女角',totalCountNum = 7,v23Raw = null) {
@@ -6144,6 +6174,24 @@ function getMangaCatalog(gen) {
 return gen >= 15 ? MANGA_MIX_CATALOG :MANGA_MIX_CATALOG_V14;
 }
 function buildPolaroidFlavorVars(tierKey,forceText = false) {
+if (tierKey === '随剧情自动切') {
+return {
+'拍立得风味档位':'随剧情自动切',
+'拍立得导演风味说明':'【当前拍立得款式：🎭随剧情自动切（日常轻小表情 / 战斗严肃自动切正剧锋芒）】按单张图气氛动态二选一：日常轻松图套用「✨轻小表情」（角落 1~2 处轻巧荧光简笔+活泼手写句）；一旦本图含战斗交锋、流血负伤、潜行追捕、拔剑对峙、悬疑压迫或沉重悲情，立即切为「✒️正剧锋芒」（0贴纸干净微旧白边+冷峻深炭钢笔字，严禁 ☆♡~ 卖萌语气、爱心、猫耳胡须与荧光涂鸦）',
+'拍立得正向风味Tag':'clean vintage off-white polaroid border (subtle minimal glowing corner doodle accent ONLY for lighthearted daily scenes; strictly zero stickers or cute doodles for combat, stealth, injury, suspense or serious confrontation),',
+'拍立得轮换文字指令':'开启文字时在主串尾写 `, chinese text, text. Text: 6~14字贴合气氛短句`；日常轻松图焦点 1 槽尾接 `. Glowing neon handwritten script with a tiny cute corner doodle accent on the wide bottom white polaroid margin. Text: ...`；战斗/潜行/悬疑/悲情图强制改接 `. Sharp dark charcoal fountain-pen handwritten script clearly written on the clean wide bottom white polaroid margin, no stickers or cute icons. Text: 6~14字冷峻台词或战地批注`（严禁 ☆♡~ 与颜文字）',
+'拍立得负面追加Tag':'cluttered stickers, heavy film grain, drawn whiskers on face; (combat/serious scenes additionally suppress: doodles, stickers, emoji, kaomoji, drawn heart, drawn cat ears, cute icons, pastel neon doodles, sparkles, barcode)',
+};
+}
+if (tierKey === '正剧锋芒') {
+return {
+'拍立得风味档位':'正剧锋芒',
+'拍立得导演风味说明':'【当前拍立得款式：✒️正剧锋芒（0贴纸冷峻钢笔硬核档）】保持干净克制的复古象牙白拍立得相纸框，严禁任何贴纸、爱心、猫耳胡须、颜文字与荧光涂鸦；底边手写字一律采用凌厉深炭黑钢笔笔迹，内容锁定冷冽交锋狠话、宿命独白或「时地·战况」战地纪实短句，全程硬禁 ☆♡~ 与卖萌语气',
+'拍立得正向风味Tag':'clean minimalist vintage off-white polaroid border without any stickers or cute doodles,',
+'拍立得轮换文字指令':'开启文字时在主串尾写 `, chinese text, text. Text: 6~14字冷峻台词或战地批注`，焦点 1 槽尾接纯英文零引号句 `. Sharp dark charcoal fountain-pen handwritten script clearly written on the clean wide bottom white polaroid margin, no stickers or cute icons. Text: 6~14字冷峻台词或战地批注`',
+'拍立得负面追加Tag':'doodles, stickers, emoji, kaomoji, drawn heart, drawn cat ears, drawn whiskers, cute icons, pastel neon doodles, sparkles, barcode',
+};
+}
 if (tierKey === '浓Emo贴纸') {
 return {
 '拍立得风味档位':'浓Emo贴纸',
@@ -6156,10 +6204,10 @@ return {
 if (tierKey === '纯净无字') {
 return {
 '拍立得风味档位':'纯净无字',
-'拍立得导演风味说明':forceText ? '【纯白框·独立有字】保持三窄一宽纯白相纸外框与清透原画，仅在底边按文字指令写手写短句。'
+'拍立得导演风味说明':forceText ? '【纯白框·独立有字】保持三窄一宽纯白相纸外框与清透原画，仅在底边写干净深色钢笔手写短句（无任何贴纸涂鸦）。'
 :'【当前拍立得款式：🤍纯净无字纯白框】100% 保持极简干净的三窄一宽纯白拍立得相纸外框与清透原画，严禁添加任何荧光涂鸦、小表情贴纸、猫耳胡须，且拍立得底边 100% 严禁写任何文字或 Text:',
 '拍立得正向风味Tag':'clean minimalist plain white polaroid border without any doodles or stickers,',
-'拍立得轮换文字指令':forceText ? buildPolaroidFlavorVars('轻小表情')['拍立得轮换文字指令']
+'拍立得轮换文字指令':forceText ? buildPolaroidFlavorVars('正剧锋芒')['拍立得轮换文字指令']
 :'⚠️当前拍立得已锁定【纯净无字版】！即使本轮其他载体有文字，凡抽中拍立得相卡时 100% 严禁写 `chinese text / Text:`，且该图全员 `<uc>` 必加 `text, chinese text, english text`',
 '拍立得负面追加Tag':'doodles, stickers, emoji, drawn heart, drawn cat ears, drawn whiskers, neon doodles' + (forceText ? '' :', text, chinese text, english text'),
 };
@@ -6172,13 +6220,54 @@ return {
 '拍立得负面追加Tag':'cluttered stickers, heavy film grain, drawn whiskers on face',
 };
 }
-function enforceTweetDualMixRule(mixObj,gen = 14) {
+function buildUniversalAttachmentProtocol(v23Raw,bubbleFlag = '开',activeMode = '单格_轮换',gen = 31) {
+if (gen < 31 || bubbleFlag === '关') return UNIVERSAL_ATTACH_DEFAULT;
+const p = normalizeV23Pref(v23Raw);
+const backOn = p.polaroidBackScope !== 'off';
+const snsOn = p.snsAttachmentScope !== 'tweet';
+if (!backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
+const parts = [];
+if (backOn) {
+const scopeDesc = p.polaroidBackScope === 'polaroid'
+? '仅拍立得相卡挂载（遇 <folio_note> 手札图自动让路不叠挂）'
+:p.polaroidBackScope === 'selected'
+? '全载体精选 1~2 张代表画面挂载（纯插图/拍立得/明信片/电影黑边等均可，遇 <folio_note> 手札图自动让路）'
+:'除 <folio_note> 手札图外的全载体画面均可挂载';
+const flavorDesc = p.polaroidBackFlavor === 'story'
+? '锁定【💗正经走心档】`story`（镜头外道具私密来历/快门前小插曲 + `~~涂黑真心话~~`）'
+:p.polaroidBackFlavor === 'funny'
+? '锁定【💬搞笑拆台档】在 `duet`（双人同卡抢笔双色互怼 + 涂黑软话）与 `ng`（片场喊咔破功花絮）间交替'
+:p.polaroidBackFlavor === 'wild'
+? '锁定【🎪脑洞整活档】在 `tcg`（UR/SSR 闪卡与非杂兵魔物习性/掉宝鉴定）、`market`（异界闲鱼急出贴）、`scratch`（命运刮刮乐暗签）间交替'
+:'【🎲三档随机轮流】同轮多张卡背必须在 `story / duet / ng / tcg / market / scratch` 三档 6 款间随机轮流打散穿插，严禁同轮连刷同一种款式（非杂兵怪物图优先 `tcg` 掉宝鉴定；双人同框优先 `duet` 双色抢笔互怼）';
+parts.push(
+`【🔄 画外整卡斜翻盲盒背签 <polaroid_back>】范围：${scopeDesc}；风味：${flavorDesc}。` +
+`铁律：总字数 45~110 字，100% 写正文未直接写出的场外新料/双人互拆/脑洞彩蛋，严禁复述本楼已写正文！` +
+`在 </prompts> 后、</image> 前（若同图带 <sns_replies> 则排在其前）输出 4 行：\n` +
+`<polaroid_back>\n@mode|story(或duet/ng/tcg/market/scratch)|角标小戳或UR/SSR稀有度|执笔或关联方\n` +
+`@line1|第一段主内容(支持 **重点划线**)\n@line2|第二段接力/反转/掉宝或 ~~点击透光涂黑真心话/刮刮乐暗签~~\n@foot|右下角手写落款或黑市估值\n</polaroid_back>`
+);
+}
+if (snsOn) {
+const snsScopeDesc = p.snsAttachmentScope === 'selected'
+? '本轮精选 1~2 张画面在 </prompts> 后挂载 <sns_replies> 围观评论楼'
+:'本轮除 <folio_note> 外全载体画面均可挂载 <sns_replies> 围观评论楼';
+parts.push(
+`【💬 画外全载体评论楼 <sns_replies>】范围：${snsScopeDesc}（可与 <polaroid_back> 同图并存）。` +
+`【免拆槽铁律】非 ⑦动态推文卡 的纯插图/拍立得/明信片/电影黑边/ADV/杂志图严禁拆左上 Q 版小头像槽、严禁写 \`chibi inset\` 或 \`fake phone screenshot\`，0 额外生图 Token，100% 保住正比角色槽位！` +
+`直接在 </prompts> 后输出标准 @poster + 2~4 条 @reply 评论楼即可。`
+);
+}
+return parts.join('\n');
+}
+function enforceTweetDualMixRule(mixObj,gen = 14,opts = null) {
 if (!mixObj || !Array.isArray(mixObj.sCarriers)) return mixObj;
 const allowed = new Set(getSingleCatalog(gen).map(c => c.id));
 mixObj.sCarriers = [...new Set(mixObj.sCarriers.filter(id => allowed.has(id)))];
+const allowCoexist = gen >= 31 && opts?.snsAttachmentScope && opts.snsAttachmentScope !== 'tweet';
 if (gen < 14) {
 mixObj.sCarriers = mixObj.sCarriers.filter(id => id !== 'tweet');
-} else if (mixObj.sCarriers.includes('tweet') && mixObj.sCarriers.includes('folio')) {
+} else if (!allowCoexist && mixObj.sCarriers.includes('tweet') && mixObj.sCarriers.includes('folio')) {
 mixObj.sCarriers = mixObj.sCarriers.filter(id => id !== 'folio');
 }
 if (!mixObj.sBase && mixObj.sCarriers.length === 0) mixObj.sBase = true;
@@ -6376,7 +6465,7 @@ return {
 '彩蛋形式与前端互动专规':lines.join('\n'),
 };
 }
-function buildSingleProtocolVars(mix,bubbleFlag = '开',activeMode = '单格_轮换',folioLayoutKey = '双格手札',gen = 15,carrierTextMap = null) {
+function buildSingleProtocolVars(mix,bubbleFlag = '开',activeMode = '单格_轮换',folioLayoutKey = '双格手札',gen = 15,carrierTextMap = null,v23Raw = null) {
 const cMap = gen >= 27 ? sanitizeCarrierTextMap(carrierTextMap) :null;
 const tweetEff = resolveCarrierTextState('tweet',bubbleFlag,cMap);
 const folioEff = resolveCarrierTextState('folio',bubbleFlag,cMap);
@@ -6441,6 +6530,14 @@ out['手札内页版式'] = tpl.layout;
 out['单格手札内页规则说明'] = tpl.rule14;
 out['单格手札思维链提示'] = tpl.cot17;
 out['单格手札前端附加协议'] = tpl.xmlBlock;
+}
+if (gen >= 31 && v23Raw) {
+const univ = buildUniversalAttachmentProtocol(v23Raw,bubbleFlag,activeMode,gen);
+out[UNIVERSAL_ATTACH_FIELD] = univ;
+if (univ !== UNIVERSAL_ATTACH_DEFAULT) {
+if (!out['单格轮换前端附加协议'].includes(univ)) out['单格轮换前端附加协议'] += '\n' + univ;
+if (!out['多格轮换前端附加协议'].includes(univ)) out['多格轮换前端附加协议'] += '\n' + univ;
+}
 }
 return out;
 }
@@ -6592,6 +6689,7 @@ function detectContainerGen(entriesArr,entry0Content) {
 if (!Array.isArray(entriesArr)) return 0;
 const mModernGen = typeof entry0Content === 'string' ? entry0Content.match(/pri双核全体验\s*(\d+)\b/) :null;
 const parsedGen = mModernGen ? parseInt(mModernGen[1],10) :0;
+if (typeof entry0Content === 'string' && entry0Content.includes(SV_OPEN + UNIVERSAL_ATTACH_FIELD + '::')) return Math.max(31,parsedGen);
 if (typeof entry0Content === 'string' && entry0Content.includes(SV_OPEN + '服装演出模式::')) return Math.max(19,parsedGen);
 const hasV17Var = typeof entry0Content === 'string' &&
 (entry0Content.includes(SV_OPEN + '手札内页版式::') || entry0Content.includes(SV_OPEN + '彩蛋互动形态::'));
@@ -6620,7 +6718,7 @@ const engines = {s:'单格',m:'多格'};
 const mixKeys = scope => ['轮换配比说明','允许载体白名单','禁用载体黑名单'].map(suffix => engines[scope] + suffix);
 const MIX_FIELDS = [...mixKeys('s'),...mixKeys('m')];
 const ALL_FIELDS = [
-...REQUIRED_DUAL_VARS,CARRIER_TEXT_FIELD,'高潮页数量','彩蛋数量',
+...REQUIRED_DUAL_VARS,CARRIER_TEXT_FIELD,UNIVERSAL_ATTACH_FIELD,'高潮页数量','彩蛋数量',
 ...EGG_MODE_FIELDS,...MIX_FIELDS,...POLAROID_FIELDS,
 ...FOLIO_LAYOUT_FIELDS,...PROTOCOL_FIELDS,...WARDROBE_FIELDS,
 ];
@@ -6812,12 +6910,13 @@ let polaroidCustom = false;
 if (cap.polaroidStyle) {
 polaroidStyle = value('拍立得风味档位');
 if (!POLAROID_TIER_KEYS.includes(polaroidStyle)) return {error:invalid};
+const curPolTxt = value('拍立得轮换文字指令');
 const forceText = cap.perCarrierText && polaroidStyle === '纯净无字' &&
-value('拍立得轮换文字指令') === buildPolaroidFlavorVars('轻小表情')['拍立得轮换文字指令'];
+(curPolTxt === buildPolaroidFlavorVars('正剧锋芒')['拍立得轮换文字指令'] || curPolTxt === buildPolaroidFlavorVars('轻小表情')['拍立得轮换文字指令']);
 const expectedPol = buildPolaroidFlavorVars(polaroidStyle,forceText);
 polaroidCustom = POLAROID_FIELDS.some(k => {
 const val = value(k);
-if (k === '拍立得轮换文字指令' && val === POLAROID_CARRIER_OFF_TEXT) return false;
+if (k === '拍立得轮换文字指令' && (val === POLAROID_CARRIER_OFF_TEXT || (forceText && val === buildPolaroidFlavorVars('轻小表情')['拍立得轮换文字指令']))) return false;
 return val !== expectedPol[k];
 });
 }
@@ -6957,7 +7056,7 @@ out[k] = v;
 }
 return out;
 }
-function planBatch(target,payload,{reset,replaceStyle = false,v23 = null,forceWardrobe = false,forceEgg = false,forceCarrierText = false,rotIdx = 0} = {}) {
+function planBatch(target,payload,{reset,replaceStyle = false,v23 = null,forceWardrobe = false,forceEgg = false,forceCarrierText = false,forceUniversal = false,rotIdx = 0} = {}) {
 const {state:st,center,slots,gates,content} = target;
 const p = normalizePayload(payload,st.gen);
 const tools = DirectorControls.planToolCallBundle(target,p);
@@ -7031,8 +7130,11 @@ if (st.eggMode && (changed('bubble') || changed('eggMode') || forceEgg || carrie
 assign(buildEggFrontendVars(n.eggMode,n.bubble,n.eggCount || 1,n.polaroidStyle || '轻小表情',useV23Egg ? v23 :null,rotIdx,effCarrierTextMap));
 if (patch['彩蛋互动形态']) n.eggMode = patch['彩蛋互动形态'];
 }
-if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout') || carrierTextChanged))
-assign(buildSingleProtocolVars(n.mix,n.bubble,n.mode,n.folioLayout || '双格手札',n.gen,effCarrierTextMap));
+if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout') || carrierTextChanged || forceUniversal))
+assign(buildSingleProtocolVars(n.mix,n.bubble,n.mode,n.folioLayout || '双格手札',n.gen,effCarrierTextMap,v23));
+if (st.gen >= 31 && slots.has(UNIVERSAL_ATTACH_FIELD) && (forceUniversal || changed('bubble') || changed('mode') || mixChanged)) {
+patch[UNIVERSAL_ATTACH_FIELD] = buildUniversalAttachmentProtocol(v23,n.bubble,n.mode,n.gen);
+}
 const updated = replaceValues(content,slots,patch);
 const changes = syncContainerGatesFromEntry0(gates,n);
 changes.push(...tools.changes);
@@ -7044,7 +7146,7 @@ if (check.error || check.state.repairs) throw new Error(invalid);
 }
 return {changes,mix:mixChanged ? n.mix :null,state:n};
 }
-function plan(target,{kind,value,scope,v23,forceWardrobe,forceEgg,forceCarrierText,rotIdx}) {
+function plan(target,{kind,value,scope,v23,forceWardrobe,forceEgg,forceCarrierText,forceUniversal,rotIdx}) {
 const s = target.state;
 if (DirectorControls.toolKeys.includes(kind)) return DirectorControls.planToolCallBundle(target,{kind,value});
 if (kind === 'repair') return planBatch(target,{},{v23,rotIdx});
@@ -7057,19 +7159,21 @@ return planBatch(target,{mix:Object.fromEntries(Object.entries(mix).filter(([k])
 }
 if (kind === 'egg' || kind === 'bubble') value = s[kind] === '开' ? '关' :'开';
 if (kind === 'polaroid') return planBatch(target,{polaroidStyle:value},{replaceStyle:s.polaroidCustom,v23,rotIdx});
-if (kind === 'v23') return planBatch(target,{},{v23,forceWardrobe,forceEgg,forceCarrierText,rotIdx});
+if (kind === 'v23') return planBatch(target,{},{v23,forceWardrobe,forceEgg,forceCarrierText,forceUniversal,rotIdx});
 if (!Object.hasOwn(fields,kind) || kind === 'engine') throw new Error(invalid);
 if (['count','climax','eggCount'].includes(kind)) {
 if (!Number.isInteger(value)) throw new Error('请输入整数。');
 value = Math.max(kind === 'climax' ? 0 :1,Math.min(kind === 'count' ? 30 :kind === 'climax' ? 15 :5,value));
 }
-return planBatch(target,{[kind]:value},{v23,forceWardrobe,forceEgg,forceCarrierText,rotIdx});
+return planBatch(target,{[kind]:value},{v23,forceWardrobe,forceEgg,forceCarrierText,forceUniversal,rotIdx});
 }
-return {MODES,POLAROID_TIERS,FOLIO_LAYOUT_TIERS,EGG_INTERACT_TIERS,EGG_ROTATION_POOL,
+return {MODES,POLAROID_TIERS,POLAROID_BACK_SCOPES,POLAROID_BACK_FLAVORS,SNS_ATTACHMENT_SCOPES,
+FOLIO_LAYOUT_TIERS,EGG_INTERACT_TIERS,EGG_ROTATION_POOL,
 PEEK_QUOTA_PRESETS,LINGERIE_FLAVORS,EGG_CARRIER_CATALOG,EGG_ASSIGN_MODES,CONCRETE_EGG_MODES,
-CARRIER_TEXT_FIELD,CARRIER_TEXT_DEFAULT,CARRIER_TEXT_LABELS,CARRIER_TEXT_KEYS,CARD_TEXT_CARRIERS,
+CARRIER_TEXT_FIELD,CARRIER_TEXT_DEFAULT,UNIVERSAL_ATTACH_FIELD,UNIVERSAL_ATTACH_DEFAULT,
+CARRIER_TEXT_LABELS,CARRIER_TEXT_KEYS,CARD_TEXT_CARRIERS,
 MODE_TO_CARRIER_KEY,EGG_CARRIER_TO_TEXT_KEY,sanitizeCarrierTextMap,resolveCarrierTextState,
-parseCarrierTextRuleText,buildCarrierTextRuleText,
+parseCarrierTextRuleText,buildCarrierTextRuleText,buildUniversalAttachmentProtocol,
 sanitizeLingerieCustom,defaultV23Pref,normalizeV23Pref,resolvePeekQuotaCount,
 pickShuffledCarriers,resolveEggSlotCarriers,describeSingleEggCarrierSpec,
 WARDROBE_FIELDS,WARDROBE_MODE_TIERS,WARDROBE_GENDER_TIERS,buildWardrobeGlobalVars,LINGERIE_RULE_ANCHOR,
@@ -7927,7 +8031,8 @@ const groups = WORKSPACES.map(w => w.label);
 const wardrobeHelp = '按剧情正常穿保留日常装。🎀内衣走光默认外衣仅微短一点点（70→50cm）防内衣外穿，两档真空走光与内衣走光均支持自定义每轮几张图拍走光；20 款二游皮肤与泳装均遵守「只改女角 / 只改男角 / 男女都改」性别筛选，未命中性别保持原装，单人选「锁正常穿」即可豁免。';
 const FEATURE_CARDS = [
 ['mix','visual','card_visual_mode','','轮换种类与比例','自选普通画面与特殊画面的穿插种类和配比。','混搭池 配比 载体 推文双拼 自选轮换 封杀','mix_pool'],
-['polaroidStyle','visual','card_visual_mode','mix','拍立得款式','选轻小表情、浓贴纸或纯净无字白框。','照片 白框 浓Emo 风味 拍立得 贴纸','ctrl_polaroid'],
+['polaroidStyle','visual','card_visual_mode','mix','拍立得款式','选随剧情自动切、正剧锋芒、轻小表情、浓贴纸或纯净无字白框。','照片 白框 浓Emo 风味 拍立得 贴纸 正剧锋芒 钢笔 自动切','ctrl_polaroid'],
+['universalAttach','visual','card_visual_count','','画外双互动挂件（翻面卡背与评论楼）','全载体开放斜翻盲盒背签（6款随机轮流）与免拆槽评论楼。','翻面 卷页 背签 盲盒 刮刮乐 闪卡 评论楼 挂件 正面角饰','ctrl_universal_attach'],
 ['folioLayout','visual','card_visual_mode','mix','翻页手札内页','选上下两段反差、整页长信日记或交替混排。','日记 手账 内页 信笺 秘藏手札 长信','ctrl_folio_layout'],
 ['climax','visual','card_visual_count','','漫画整页大图特写','在多格漫画里留几页画一整页大画面。','漫画大图 高潮页 单格页 整页特写','ctrl_climax'],
 ['wardrobeMode','wardrobe','card_wd_global','','全员默认穿衣与二游皮肤','日常、内衣走光、两档真空走光与 20 款男女双版二游皮肤。','服装演出 穿衣 衣服 正常穿 内衣走光 真空擦边 真空直球 色气暴改 二游皮肤 泳装 适用性别 不换衣服 恢复全局 全员跟随','ctrl_wardrobe_mode'],
@@ -8020,6 +8125,9 @@ add('mix',pool,rotating && pool && !v.custom?.includes(scope),v.custom?.length ?
 rotating ? '抽到时生效' :'切到自选轮换后使用','自选轮换池需要双核 8 及以上');
 add('polaroidStyle',v.polaroidStyle,v.polaroidStyle && hit('拍立得','polaroid'),v.polaroidCustom ? '作者自定义款式' :v.polaroidStyle?.replace('浓Emo贴纸','浓贴纸'),
 hit('拍立得','polaroid') ? (rotating ? '抽到时生效' :'当前使用') :'选拍立得后生效','款式需要双核 14 及以上');
+add('universalAttach',v.gen >= 31,v.gen >= 31 && (v23.polaroidBackScope !== 'off' || v23.snsAttachmentScope !== 'tweet'),
+v23.polaroidBackScope === 'off' && v23.snsAttachmentScope === 'tweet' ? '未开启跨载体' :'已开启挂件',
+'全载体免拆槽画外互动','全载体双挂件需要双核 31 及以上');
 add('folioLayout',v.folioLayout,v.folioLayout && hit('手札','folio') && text && config.enableSnsReplies !== false,v.folioLayout,!hit('手札','folio') ? '选手札并开文字后生效' :
 !text ? '开启画面文字才有内页' :config.enableSnsReplies === false ? '互动显示已关' :rotating ? '抽到时生效' :'当前使用',
 '版式需要双核 17 或对应字段，双核 15 可画手札');
@@ -8221,10 +8329,39 @@ return false;
 syncHiddenPreset(ctx,view.presetName);
 return true;
 }
+function refreshUniversalAttach({view,target,ctx}) {
+if (!view?.writable || view.adapter !== 'dual-core' || view.gen < 31 || view.bubble !== '开') return false;
+const slot = target?.slots?.get(DirectorDualCore.UNIVERSAL_ATTACH_FIELD);
+if (!slot || slot.value !== DirectorDualCore.UNIVERSAL_ATTACH_DEFAULT) return false;
+const v23 = DirectorDualCore.normalizeV23Pref(cfg.directorV23);
+const next = DirectorDualCore.buildUniversalAttachmentProtocol(v23,view.bubble,view.mode,view.gen);
+if (!next || next === slot.value) return false;
+const {center,content} = target;
+try {
+const proto = DirectorDualCore.buildSingleProtocolVars(view.mix,view.bubble,view.mode,view.folioLayout || '双格手札',view.gen,v23.carrierTextMap,v23);
+const edits = [];
+for (const k of [DirectorDualCore.UNIVERSAL_ATTACH_FIELD,'单格轮换前端附加协议','多格轮换前端附加协议']) {
+const sl = target.slots.get(k);
+if (sl && proto[k] && sl.value !== proto[k]) edits.push({...sl,value:proto[k]});
+}
+if (!edits.length) return false;
+let updated = content;
+for (const ed of edits.sort((a,b) => b.start - a.start)) {
+updated = updated.slice(0,ed.start) + ed.value + updated.slice(ed.end);
+}
+center.content = updated;
+stAdapter.saveSettings(ctx);
+} catch {
+center.content = content;
+return false;
+}
+syncHiddenPreset(ctx,view.presetName);
+return true;
+}
 function capture(opts) {
 try {
 let snapshot = locate(opts);
-if (!opts?.skipEditorCheck && refreshLingerieRule(snapshot)) snapshot = locate(opts);
+if (!opts?.skipEditorCheck && (refreshLingerieRule(snapshot) || refreshUniversalAttach(snapshot))) snapshot = locate(opts);
 const {view} = snapshot;
 if (view.writable) snapshots.set(view,snapshot);
 return view;
@@ -8357,7 +8494,9 @@ const fe = !!action.forceEgg || nextV23.eggAssignMode !== curV23.eggAssignMode |
 JSON.stringify(nextV23.eggPoolCarriers) !== JSON.stringify(curV23.eggPoolCarriers) ||
 JSON.stringify(nextV23.eggPerSlotCarriers) !== JSON.stringify(curV23.eggPerSlotCarriers) || !!action.advanceRot;
 const fct = !!action.forceCarrierText || JSON.stringify(nextV23.carrierTextMap || {}) !== JSON.stringify(curV23.carrierTextMap || {});
-plan = after.adapter.plan(after.target,{kind:'v23',v23:nextV23,forceWardrobe:fw,forceEgg:fe,forceCarrierText:fct,rotIdx:nextRot});
+const fu = !!action.forceUniversal || nextV23.polaroidBackScope !== curV23.polaroidBackScope ||
+nextV23.polaroidBackFlavor !== curV23.polaroidBackFlavor || nextV23.snsAttachmentScope !== curV23.snsAttachmentScope;
+plan = after.adapter.plan(after.target,{kind:'v23',v23:nextV23,forceWardrobe:fw,forceEgg:fe,forceCarrierText:fct,forceUniversal:fu,rotIdx:nextRot});
 plan.local = {...(plan.local || {}),directorV23:nextV23,directorEggAutoRotate:autoRot,directorEggRotIdx:nextRot};
 } else {
 const curV23 = after.adapter.id === 'dual-core' ? DirectorDualCore.normalizeV23Pref(cfg.directorV23) :null;
@@ -8516,7 +8655,7 @@ const DirectorProfiles = (() => {
 const D = DirectorDualCore,C = DirectorControls,B = DirectorBridge,F = DirectorFeatures;
 const prefix = '同人图鉴生图方案v1::',limit = 32768;
 const storageWarning = '本机设置未保存，当前只在本次打开期间有效，请复制分享码备份。';
-const defaults = {schemaVersion:1,adapter:'dual-core',sourceGen:30};
+const defaults = {schemaVersion:1,adapter:'dual-core',sourceGen:31};
 const builtin = (id,name,payload) => ({...defaults,id:'builtin_'+id,name,
 payload:{engine:payload.mode.slice(0,2),egg:'关',wardrobeMode:'原装',bubble:'开',...payload}});
 const builtins = [
@@ -8987,7 +9126,8 @@ const items = [
 ['ctrl_egg_mode','彩蛋 10 载体与逐张指定','支持纯插画、分格小漫、拍立得、明信片、电影黑边、ADV框、杂志封面、番外推文、双格手札、整页笔记共 10 种载体。','可选统一同一种、每轮自动换、同轮不重样混抽，或按第 1~5 张逐张分别指定不同载体；单条彩蛋素材还能绑定专属推荐载体。','把彩蛋设为 2~3 张并开启逐张指定或同轮混抽，片尾像开特典盲盒一样爽。'],
 ['ctrl_folio_layout','手札版式','双格分上下两段，整页连续书写，混排则交替出现。','双核 15 可画手札，17 起可以切换文字内页。','正片和轮换共用版式，彩蛋手札单独选。'],
 ['ctrl_count','正片张数','单格 1–30 张或漫画基准 1–30 页。','长剧情可能扩页，数量变化同时重算两组轮换配额。','作者自定义配方会暂停重算，先检查对应组。'],
-['ctrl_polaroid','拍立得款式','双核 14 起可选轻小表情、浓贴纸和纯净无字。','纯净无字只让单格拍立得静默，轮换时只影响抽到的照片。','保留全局文字偏好，多格沿用自己的协议。'],
+['ctrl_polaroid','拍立得款式','双核 14 起可选轻小表情、浓贴纸和纯净无字；v6.14.0 新增随剧情自动切与正剧锋芒（0贴纸冷峻钢笔字）。','纯净无字只让单格拍立得静默，强制有字时回退至无贴纸正剧锋芒钢笔字。','正剧/战斗卡推荐选「🎭 随剧情自动切」或「✒️ 正剧锋芒」。'],
+['ctrl_universal_attach','画外双互动挂件','全载体开放斜对角整卡翻面盲盒背签（6款随机轮流）与免拆槽画外评论楼，并支持可开关正面轻角饰。','双核 31 起在 #00 注入通用画外互动挂件协议；非推文载体挂载评论楼绝不拆左上 Q 版小头像槽，遇秘藏手札自动让路。','默认「仅拍立得 + 三档随机轮流」，切换「全载体精选」可让纯插图与电影黑边也带翻面盲盒或评论楼。'],
 ['ctrl_climax','漫画整页特写','为漫画关键场面预留一整页大画面。','计入基准页数，上限为总页数的一半向上取整。','从七页调到三页时，最多保留两页特写。'],
 ];
 HELP_CATALOG.push(...items.map(a => row(...a)));
@@ -9012,6 +9152,10 @@ const manga = helpKey.startsWith('mode_') ? helpKey === 'mode_多格_轮换' :st
 if (st.custom.includes(manga ? 'm' :'s')) return '当前使用自定义配方，已暂停自动重算。';
 const preview = buildMixVariablesAndPreview(st.count,st.mix,st.gen);
 return manga ? preview.mPreview :preview.sPreview;
+}
+if (helpKey === 'ctrl_universal_attach') {
+const v23 = DirectorDualCore.normalizeV23Pref(cfg.directorV23);
+return st.gen >= 31 ? `🔄 翻面背签：${v23.polaroidBackScope} · 风味：${v23.polaroidBackFlavor} · 评论楼：${v23.snsAttachmentScope}` :'当前预设版本低于双核 31，请升级至 pri双核全体验31 解锁全载体画外双挂件。';
 }
 if (helpKey === 'ctrl_polaroid') {
 return st.polaroidStyle ? `📸 当前拍立得款式：${st.polaroidStyle}${st.polaroidCustom ? '（含自定义风味词）' :''}` :'当前预设为旧版双核，不含拍立得三档变量。';
@@ -9234,6 +9378,16 @@ pane.innerHTML = `<div class="fg-dir-flow">
               ${button('v23-ctext-set','off','🔇 强制无字')}
             </div>
             <p class="fg-dir-note">只覆写当前这一种载体；「📖仅互动卡」画内不写字、画外仍照常输出翻页手札或评论楼。</p>
+          </div>
+          <div class="fg-dir-subbox" id="fg_sub_universal_attach" data-dir-cap="universalAttachments">
+            <div class="fg-dir-row"><strong>🔄 画外双互动挂件（翻面卡背盲盒 &amp; 跨载体评论楼）</strong>${question('ctrl_universal_attach')}</div>
+            <p class="fg-dir-note">全载体可翻面看盲盒背签或挂载评论楼（非推文图绝不拆 Q 版小头像槽，0 额外生图 Token）。</p>
+            <div class="fg-dir-row"><span class="fg-dir-muted">翻面背签范围：</span></div>
+            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope',x.key,x.label)).join('')}</div>
+            <div class="fg-dir-row"><span class="fg-dir-muted">卡背盲盒风味：</span></div>
+            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_FLAVORS.map(x => button('v23-pb-flavor',x.key,x.label)).join('')}</div>
+            <div class="fg-dir-row"><span class="fg-dir-muted">评论楼范围：</span></div>
+            <div class="fg-dir-pol-tiers">${D.SNS_ATTACHMENT_SCOPES.map(x => button('v23-sns-scope',x.key,x.label)).join('')}${button('v23-pb-ornament','toggle','✨ 正面轻角饰')}</div>
           </div>
           <p data-dir-text="textHint" class="fg-dir-note"></p>
           ${button('interaction','','','class="fg-dir-link" data-dir-text="interaction"')}
@@ -9934,6 +10088,10 @@ count:String(count),materials:eggCfg.enabled,
 'v23-lingerie-flavor':v23.lingerieFlavor,
 'v23-egg-assign':v23.eggAssignMode,
 'v23-ctext-set':curStandaloneState,
+'v23-pb-scope':v23.polaroidBackScope,
+'v23-pb-flavor':v23.polaroidBackFlavor,
+'v23-sns-scope':v23.snsAttachmentScope,
+'v23-pb-ornament':v23.polaroidFrontOrnament !== false,
 'dir-story-mode':wdSummary.storyMode || 'fanwork',
 };
 const ctextMeta = {
@@ -10274,6 +10432,15 @@ if (nextSt === 'follow') delete nextMap[value];
 else nextMap[value] = nextSt;
 const stLbl = {follow:'随全局',on:'有字',card_only:'仅互动卡',off:'无字'}[nextSt];
 return apply({kind:'v23',patch:{carrierTextMap:nextMap},forceCarrierText:true,label:`${D.CARRIER_TEXT_LABELS[value] || value}·${stLbl}`});
+}
+if (kind === 'v23-pb-scope') return apply({kind:'v23',patch:{polaroidBackScope:value},forceUniversal:true,label:'翻面背签范围'});
+if (kind === 'v23-pb-flavor') return apply({kind:'v23',patch:{polaroidBackFlavor:value},forceUniversal:true,label:'卡背盲盒风味'});
+if (kind === 'v23-sns-scope') return apply({kind:'v23',patch:{snsAttachmentScope:value},forceUniversal:true,label:'画外评论楼范围'});
+if (kind === 'v23-pb-ornament') {
+const nextShow = v23.polaroidFrontOrnament === false;
+const res = apply({kind:'v23',patch:{polaroidFrontOrnament:nextShow},label:'正面轻角饰'});
+if (res?.ok && typeof Chatu8PolaroidBackRuntime !== 'undefined') Chatu8PolaroidBackRuntime.syncOrnamentVisibility(nextShow);
+return res;
 }
 if (kind === 'v23-ctext-set') {
 const key = D.MODE_TO_CARRIER_KEY[view?.mode];
@@ -12335,7 +12502,7 @@ modal.innerHTML = `
               <label><input id="fg_chatu8_regex" type="checkbox" /> 优先用智绘姬正则洗正文</label>
               <label title="纯只读监听智绘姬官方事件，绕过测试页 3 万字预览截断（不改智绘姬任何代码与设置，默认关闭）"><input id="fg_chatu8_full_reply" type="checkbox" /> 智绘姬 AI 回复看全文</label>
               <label title="不改智绘姬源码：在 NovelAI 发图出口自动恢复 Text:/teXt: 后的双换行空行、修复 .Text: 粘连，并将误拼在 Text: 后的画风/质量后缀移回 Text: 之前"><input id="fg_fix_nai_text" type="checkbox" /> NAI Text: 换行修复</label>
-              <label title="不改智绘姬：按 <sns_replies> / <folio_note> 无侵入渲染推文评论区与三页掀页手札（无标签时零开销）"><input id="fg_enable_sns_replies" type="checkbox" /> 推文评论 & 三页手札</label>
+              <label title="不改智绘姬：按 <sns_replies> / <folio_note> / <polaroid_back> 无侵入渲染推文评论区、三页掀页手札与翻面盲盒背签（无标签时零开销）"><input id="fg_enable_sns_replies" type="checkbox" /> 推文评论 · 手札 · 翻面背签</label>
               <label title="当默认手札（note）对应的生图提示词含 nsfw / explicit 时自动升级为绯夜丝绒蕾丝皮肤"><input id="fg_folio_auto_velvet" type="checkbox" /> 福利图自动丝绒手札</label>
               <button id="fg_clear_sns_cache_btn" type="button" class="fg-btn" style="padding:2px 8px;font-size:12px;">清推文缓存</button>
               <label><input id="fg_clean_text" type="checkbox" /> 清洗思维链/HTML</label>
@@ -31072,6 +31239,9 @@ const MAX_REPLIES = 30;
 const MAX_TEXT_LEN = 400;
 const MAX_FIELD_LEN = 120;
 const MAX_CARD_BYTES = 16 * 1024;
+const MAX_BACK_BYTES = 8 * 1024;
+const POLAROID_BACK_MODES = ['story','duet','ng','tcg','market','scratch'];
+const POLAROID_BACK_MODE_SET = new Set(POLAROID_BACK_MODES);
 const FOLIO_SKINS = ['note','wax','talisman','classified','sakura','lavender','velvet'];
 const FOLIO_SKIN_SET = new Set(FOLIO_SKINS);
 const FOLIO_SKIN_ALIASES = {
@@ -31081,8 +31251,8 @@ rose:'velvet',nsfw:'velvet',boudoir:'velvet',lace:'velvet',secret:'velvet',
 };
 const FOLIO_NSFW_RE = /(?:^|[\s,;>])(?:nsfw|explicit|rating:\s*explicit)(?:[\s,;<]|$)/i;
 const LOOSE_FW_MAP = {'；':';','：':':','，':',','（':'(','）':')','！':'!','？':'?','《':'<','》':'>'};
-const HAS_INTERACTIVE_CARD_RE = /<(?:sns_replies|folio_note)\b[^>]*>|^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:cover|upper|lower|p[1-4]|sign|seal|poster|reply)\s*[|｜:：]/im;
-const XML_TAG_LINE_RE = /^<\/?(?:image|prompts|scene_composition|character_\d+|prompt|centers|uc|size|regex|title_styled|sns_replies|folio_note|wardrobe_save|Tag_think|think|thinking|reasoning|director_thinking)\b[^>]*>$/i;
+const HAS_INTERACTIVE_CARD_RE = /<(?:sns_replies|folio_note|polaroid_back)\b[^>]*>|^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:cover|upper|lower|p[1-4]|sign|seal|poster|reply|mode|line1|line2|foot|stamp|note)\s*[|｜:：]/im;
+const XML_TAG_LINE_RE = /^<\/?(?:image|prompts|scene_composition|character_\d+|prompt|centers|uc|size|regex|title_styled|sns_replies|folio_note|polaroid_back|wardrobe_save|Tag_think|think|thinking|reasoning|director_thinking)\b[^>]*>$/i;
 const cleanDirectiveLine = r => String(r || '').trim().replace(/^(?:[-*•·]|\d+[.)、])\s*/,'').trim().replace(/^`+|`+$/g,'').trim();
 const unescapeBodyNewlines = r => {const s = String(r || '');return s && /\\n\s*(?:[-*•·]|\d+[.)、])?\s*`?@/i.test(s) ? s.replace(/\\r\\n|\\n/g,'\n') :s;};
 function fnv1aHex(str) {
@@ -31140,7 +31310,7 @@ function projectChatu8ImageBlock(xml) {
 const x = String(xml || ''),sizeRaw = (x.match(/<size>([\s\S]*?)<\/size>/i)?.[1] || '').trim();
 const sizeLast = extractLastSizeSegment(sizeRaw),rawLast = splitSizeParts(sizeRaw).at(-1) || '';
 const orient = parseOrientFromSize(sizeLast || rawLast || sizeRaw);
-const pRaw = (x.match(/<prompts>([\s\S]*?)(?:<\/prompts>|<(?:folio_note|sns_replies)\b|$)/i)?.[1] || '').trim();
+const pRaw = (x.match(/<prompts>([\s\S]*?)(?:<\/prompts>|<(?:folio_note|sns_replies|polaroid_back)\b|$)/i)?.[1] || '').trim();
 if (!pRaw) return {canonicalTag:'',tagDigest:'',normDigest:'',rawTagDigest:'',rawNormDigest:'',looseDigest:'',sceneDigest:'',size:sizeLast || sizeRaw,orient};
 const ct = buildCanonicalTagFromPrompts(pRaw,sizeLast);
 const rt = rawLast && rawLast !== sizeLast ? buildCanonicalTagFromPrompts(pRaw,rawLast) :ct;
@@ -31387,6 +31557,69 @@ folio.title,
 folio.signName || '',
 ].join('\n'));
 }
+function parsePolaroidBackFromXml(rawInput,{requireAfterPrompts = true,rawPromptsXml = ''} = {}) {
+if (typeof rawInput !== 'string' || !rawInput) return null;
+const bareRe = /^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:mode|line1|line2|foot|stamp|note)\s*[|｜:：]/im;
+const {bodyRaw} = extractScopedCardBody(rawInput,'polaroid_back',bareRe,requireAfterPrompts);
+const body = unescapeBodyNewlines(bodyRaw);
+if (!body.trim()) return null;
+const isPolaroid = /\bpolaroid\b|拍立得/i.test(String(rawPromptsXml || ''));
+const data = {mode:'story',skin:isPolaroid ? 'instax' :'warm',tier:'UR',badge:'',author:'',line1:'',line2:'',foot:''};
+let approxBytes = 0,activeKey = '';
+for (const rawLine of body.replace(/<!--[\s\S]*?-->/g,'').split(/\r?\n/)) {
+const line = cleanDirectiveLine(rawLine);
+if (!line) continue;
+if (XML_TAG_LINE_RE.test(line)) {activeKey = '';continue;}
+const dm = line.match(/^(@(?:mode|line1|line2|foot|stamp|note|sign))\s*([|｜:：])([\s\S]*)$/i);
+if (dm) {
+activeKey = '';
+const kind = dm[1].toLowerCase();
+const parts = dm[3].split(/[|｜]/).map(s => s.trim());
+if (kind === '@mode') {
+const rawMode = String(parts[0] || '').toLowerCase().replace(/[^a-z]/g,'');
+data.mode = POLAROID_BACK_MODE_SET.has(rawMode) ? rawMode :'story';
+data.badge = trimCap(parts[1] || '',MAX_FIELD_LEN);
+data.author = trimCap(parts.slice(2).join(' · '),MAX_FIELD_LEN);
+if (data.mode === 'tcg') data.tier = /\bSSR\b/i.test(data.badge) ? 'SSR' :'UR';
+approxBytes += 120;
+} else if (kind === '@stamp') {
+data.badge = trimCap(parts[0] || '',MAX_FIELD_LEN);
+data.author = trimCap(parts.slice(1).join(' · '),MAX_FIELD_LEN);
+approxBytes += 100;
+} else if (kind === '@line1' || kind === '@note') {
+const v = trimCap(parts.join(' | '),MAX_TEXT_LEN);
+if (v && v !== '-') {data.line1 = v;activeKey = 'line1';approxBytes += v.length * 3;}
+} else if (kind === '@line2') {
+const v = trimCap(parts.join(' | '),MAX_TEXT_LEN);
+if (v && v !== '-') {data.line2 = v;activeKey = 'line2';approxBytes += v.length * 3;}
+} else if (kind === '@foot' || kind === '@sign') {
+const v = trimCap(parts.join(' | '),MAX_FIELD_LEN);
+if (v && v !== '-') {data.foot = v;approxBytes += v.length * 3;}
+}
+if (approxBytes > MAX_BACK_BYTES) break;
+} else if (!line.startsWith('@') && activeKey) {
+const next = trimCap(data[activeKey] + '\n' + line,MAX_TEXT_LEN);
+approxBytes += Math.max(0,next.length - data[activeKey].length) * 3;
+if (approxBytes <= MAX_BACK_BYTES) data[activeKey] = next;
+}
+}
+if (!data.line1 && !data.line2) return null;
+return data;
+}
+function serializePolaroidBackToXml(pb) {
+if (!pb) return '';
+const lines = [
+`@mode|${pb.mode || 'story'}|${pb.badge || '-'}|${pb.author || '-'}`,
+...(pb.line1 ? [`@line1|${pb.line1}`] :[]),
+...(pb.line2 ? [`@line2|${pb.line2}`] :[]),
+...(pb.foot ? [`@foot|${pb.foot}`] :[]),
+];
+return `<polaroid_back>\n${lines.join('\n')}\n</polaroid_back>`;
+}
+function polaroidBackSignature(pb) {
+if (!pb) return '';
+return fnv1aHex([pb.mode,pb.badge,pb.author,pb.line1,pb.line2,pb.foot].join('\n'));
+}
 function isBonusEggTitle(titleStyled) {
 return /(?:^[\[【（(]*\s*(?:[🎲🎁]\s*)?(?:番外(?:[·\s]*(?:彩蛋|特典|推文|手札|笔记))?|彩蛋)|[🎲🎁]\s*(?:番外|彩蛋|特典)|番外(?:彩蛋|特典|推文))/i.test(String(titleStyled || '').trim());
 }
@@ -31396,7 +31629,7 @@ const cleaned = stripCommentsAndThinking(rawLlmText);
 const targetText = cleaned;
 const autoVelvet = typeof cfg === 'undefined' ? true :(cfg.folioAutoVelvet !== false);
 const blocks = [];
-const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>(?:\s*(?:<\/images>\s*)?(<(?:sns_replies|folio_note)\b[^>]*>[\s\S]*?(?:<\/(?:sns_replies|folio_note)>|(?=<image\b)|$)))?/gi;
+const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>((?:\s*(?:<\/images>\s*)?<(?:polaroid_back|sns_replies|folio_note)\b[^>]*>[\s\S]*?(?:<\/(?:polaroid_back|sns_replies|folio_note)>|(?=<(?:image|polaroid_back|sns_replies|folio_note)\b)|$)){0,2})/gi;
 let m;
 let sourceIndex = 0;
 while ((m = imgRe.exec(targetText)) !== null) {
@@ -31408,7 +31641,14 @@ const title = trimCap(inner.match(/<title_styled>([\s\S]*?)<\/title_styled>/i)?.
 const isBonusEgg = isBonusEggTitle(title);
 const proj = projectChatu8ImageBlock(inner);
 const folio = parseFolioNoteFromXml(combined,{requireAfterPrompts:true,rawPromptsXml:inner,autoVelvet});
+const polaroidBack = folio ? null :parsePolaroidBackFromXml(combined,{requireAfterPrompts:true,rawPromptsXml:inner});
 const sns = folio ? null :parseSnsRepliesFromXml(combined,{requireAfterPrompts:true});
+const sigParts = [];
+if (folio) sigParts.push('f:' + folioSignature(folio));
+else {
+if (polaroidBack) sigParts.push('b:' + polaroidBackSignature(polaroidBack));
+if (sns) sigParts.push('s:' + snsSignature(sns));
+}
 blocks.push({
 sourceIndex,
 anchorText,
@@ -31425,8 +31665,9 @@ rawNormDigest:proj.rawNormDigest,
 looseDigest:proj.looseDigest,
 sceneDigest:proj.sceneDigest,
 folio,
+polaroidBack,
 sns,
-snsSig:folio ? ('f:' + folioSignature(folio)) :(sns ? ('s:' + snsSignature(sns)) :''),
+snsSig:sigParts.join('+'),
 ambiguous:false,
 });
 sourceIndex++;
@@ -31460,6 +31701,7 @@ sceneDigest:extractSceneCoreDigest(canonical),
 }
 return {
 FOLIO_SKINS,
+POLAROID_BACK_MODES,
 HAS_INTERACTIVE_CARD_RE,
 stripCommentsAndThinking,
 extractFallbackToolArgString,
@@ -31472,12 +31714,15 @@ projectChatu8ImageBlock,
 parseSnsRepliesFromXml,
 resolveFolioSkin,
 parseFolioNoteFromXml,
+parsePolaroidBackFromXml,
 serializeFolioNoteToXml,
 serializeSnsRepliesToXml,
+serializePolaroidBackToXml,
 extractChatu8ImageBlocks,
 digestChatu8ButtonLink,
 snsSignature,
 folioSignature,
+polaroidBackSignature,
 isBonusEggTitle,
 };
 })();
@@ -31538,8 +31783,10 @@ if (f.layout === 'letter' || f.letterParas?.length) fo.push(f.layout || 'letter'
 return {k:'f',...base,sk:c.skinOverride || '',to:c.timeOverride != null ? c.timeOverride :'',fo};
 }
 const p = c.sns?.poster;
+const pb = c.polaroidBack ? [c.polaroidBack.mode || 'story',c.polaroidBack.skin || 'warm',c.polaroidBack.tier || 'UR',c.polaroidBack.badge || '',c.polaroidBack.author || '',c.polaroidBack.line1 || '',c.polaroidBack.line2 || '',c.polaroidBack.foot || ''] :null;
 return {...base,th:c.theme || '',p:p ? [p.name,p.handle,p.verified ? 1 :0,p.time,p.stats] :null,
-r:(c.sns?.replies || []).map(r => [r.name,r.handle,r.verified ? 1 :0,r.time,r.replyTo,r.text,r.likesNum])};
+r:(c.sns?.replies || []).map(r => [r.name,r.handle,r.verified ? 1 :0,r.time,r.replyTo,r.text,r.likesNum]),
+...(pb ? {pb} :{})};
 }
 function decodeCardFromExtra(raw) {
 if (!raw || typeof raw !== 'object' || (!raw.td && !raw.nd && !raw.ld && !raw.bd)) return null;
@@ -31556,15 +31803,20 @@ title:S(fo[3],'秘藏观察手札'),author,upperSub:S(fo[5],'上半页 · 现场
 lowerSub:S(fo[7],'下半页 · 夹页私语'),lowerParas:Array.isArray(fo[8]) ? fo[8].map(String) :[],
 letterParas:lp,signName:S(fo[13],author),ps:S(fo[9]),stamp:S(fo[10])};
 if (!folio.upperParas.length && !folio.lowerParas.length && !lp.length) return null;
-return {id:S(raw.id,'f_' + (raw.ld || raw.nd || raw.td || raw.bd).slice(0,10)),...base,skinOverride:S(raw.sk),timeOverride:S(raw.to),folio,sns:null};
+return {id:S(raw.id,'f_' + (raw.ld || raw.nd || raw.td || raw.bd).slice(0,10)),...base,skinOverride:S(raw.sk),timeOverride:S(raw.to),folio,polaroidBack:null,sns:null};
 }
 const poster = Array.isArray(raw.p) ? {name:S(raw.p[0],'匿名用户'),handle:S(raw.p[1]),verified:Boolean(raw.p[2]),time:S(raw.p[3],'刚刚'),stats:S(raw.p[4])} :null;
 const replies = Array.isArray(raw.r) ? raw.r.filter(Array.isArray).map(x => ({
 name:S(x[0],'吃瓜路人'),handle:S(x[1]),verified:Boolean(x[2]),time:S(x[3]),replyTo:S(x[4]),text:S(x[5]),
 likesNum:Number.isFinite(Number(x[6])) ? Number(x[6]) :16,
 })) :[];
-if (!poster && !replies.length) return null;
-return {id:S(raw.id,'c_' + (raw.ld || raw.nd || raw.td || raw.bd).slice(0,10)),...base,theme:raw.th === 'dark' || raw.th === 'light' ? raw.th :'',folio:null,sns:{poster,replies}};
+const polaroidBack = Array.isArray(raw.pb) && (raw.pb[5] || raw.pb[6]) ? {
+mode:S(raw.pb[0],'story'),skin:S(raw.pb[1],'warm'),tier:S(raw.pb[2],'UR'),
+badge:S(raw.pb[3]),author:S(raw.pb[4]),line1:S(raw.pb[5]),line2:S(raw.pb[6]),foot:S(raw.pb[7]),
+} :null;
+const sns = (poster || replies.length) ? {poster,replies} :null;
+if (!sns && !polaroidBack) return null;
+return {id:S(raw.id,(polaroidBack && !sns ? 'b_' :'c_') + (raw.ld || raw.nd || raw.td || raw.bd).slice(0,10)),...base,theme:raw.th === 'dark' || raw.th === 'light' ? raw.th :'',folio:null,polaroidBack,sns};
 }
 function readMessageCards(msg) {
 if (!msg || typeof msg !== 'object') return [];
@@ -34187,7 +34439,7 @@ invalidateCache(true);
 let activeGenContext = {chatKey:'',targetFloorId:null};
 const loreExcerptCache = new Map();
 const clearLoreCache = () => loreExcerptCache.clear();
-const APPEARANCE_EVIDENCE_RE = /(?:[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩亚麻乌墨银白粉红橘](?:色|系)?(?:的)?(?:长|短|中长|及腰|齐肩|披肩|卷|直|盘|碎|双马尾|马尾|丸子头|麻花辫|辫|刘海)?[发髮]|黑长直|(?:蓝|红|紫|金|绿|黑|棕|琥珀|灰|银|粉|异色|双色|竖|猫|狐|圆|丹凤|桃花)(?:色)?(?:瞳|眸|眼)|(?:少女|少年|女子|男子|女人|男人|女孩|男孩|青年|妇人|老者|大叔|萝莉|御姐|高挑|娇小|纤细|修长|丰满|魁梧|消瘦|白皙|小麦色|古铜色|冷白皮)|(?:身穿|穿着|披着|换上|一袭|一身|戴着|系着|套着|西装|衬衫|连衣裙|长裙|短裙|校服|制服|长袍|风衣|外套|夹克|卫衣|毛衣|旗袍|和服|铠甲|盔甲|长裤|短裤|牛仔裤|丝袜|长靴|高跟鞋|眼镜|发卡|发带|耳环|项链|领带)|\b(?:hair|eyes|tall|petite|slender|curvy|shirt|dress|skirt|jacket|coat|uniform|glasses)\b)/i;
+const APPEARANCE_EVIDENCE_RE = /(?:[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩亚麻乌墨银白粉红橘](?:色|系)?(?:的)?(?:长|短|中长|及腰|齐肩|披肩|卷|直|盘|碎|双马尾|马尾|丸子头|麻花辫|辫|刘海)?[发髮]|黑长直|(?:蓝|红|紫|金|绿|黑|棕|琥珀|灰|银|粉|异色|双色|竖|猫|狐|圆|丹凤|桃花|兽|复|独|血)(?:色)?(?:瞳|眸|眼)|(?:少女|少年|女子|男子|女人|男人|女孩|男孩|青年|妇人|老者|大叔|萝莉|御姐|高挑|娇小|纤细|修长|丰满|魁梧|消瘦|白皙|小麦色|古铜色|冷白皮)|(?:鳞片|龙鳞|甲壳|骨甲|外骨骼|龙角|犄角|弯角|利爪|兽爪|骨翼|肉翼|羽翼|巨翼|触手|獠牙|巨口|毛皮|鬃毛|巨躯|尾刃|长尾|蛇尾|魔纹|发光核心|机甲|机械臂)|(?:身穿|穿着|披着|换上|一袭|一身|戴着|系着|套着|西装|衬衫|连衣裙|长裙|短裙|校服|制服|长袍|风衣|外套|夹克|卫衣|毛衣|旗袍|和服|铠甲|盔甲|长裤|短裤|牛仔裤|丝袜|长靴|高跟鞋|眼镜|发卡|发带|耳环|项链|领带)|\b(?:hair|eyes|tall|petite|slender|curvy|shirt|dress|skirt|jacket|coat|uniform|glasses|scales|carapace|exoskeleton|horns|antlers|claws|talons|wings|tentacles|fangs|maw|snout|slit pupils|compound eyes|fur|mane|tail|mecha)\b)/i;
 const FORM_TAIL_RE = /^(?:日常|默认|普通|常服|白天|夜间|夜晚|战斗|觉醒|幼年|成年|人形|兽形|本体|原初|变身|黑化|睡衣|泳装)$|形态$/;
 function splitRoleForm(roleName,knownBases) {
 const raw = String(roleName || '').trim();
@@ -34293,8 +34545,29 @@ String(f['物种'] || f.species || '').trim().toLowerCase(),
 ].join('|');
 return j.replace(/\|/g,'') ? WardrobeSnapshots.fnv1aHex8(j) :'';
 }
+const HUMAN_BODY_RE = /\b(?:1?girl|1?boy|woman|man|female|male|catgirl|kemonomimi|succubus|loli|shota)\b/i;
+const MONSTER_BODY_RE = /\b(?:1?other|no humans|non[- ]human|monster|dragon|wyvern|drake|beast|creature|golem|slime|undead|skeleton|lich|insectoid|arachnid|mecha|mech|automaton|kaiju|behemoth|serpent|hydra|chimera)\b/i;
+const MONSTER_SPECIES_SET = new Set(['龙族','魔兽/异兽','魔物/异形','亡灵/骨骸','虫族/甲壳种','元素/粘液生命','机械生命/机甲']);
+function isNonHumanMonsterLook(lp = null,dnaRec = null) {
+const body = [lp?.upperBody,lp?.lowerBody,dnaRec?.['上半身DNA'],dnaRec?.['下半身DNA']].filter(Boolean).join(', ');
+if (HUMAN_BODY_RE.test(body)) return false;
+const ga = String(dnaRec?.['性别/年龄'] || dnaRec?.['性别'] || '').trim();
+if (/[男女]/.test(ga) && !/无性别|异种/.test(ga)) return false;
+if (MONSTER_BODY_RE.test(body)) return true;
+const sp = String(dnaRec?.['物种'] || '').trim();
+return Boolean(sp && MONSTER_SPECIES_SET.has(sp));
+}
 function inferSpeciesFromLook(lp = {}) {
-const all = [lp.hairStyle,lp.eyes,lp.faceMarks,lp.upperBody,lp.lowerBody].filter(Boolean).join(', ').toLowerCase();
+const all = [lp.hairColor,lp.hairStyle,lp.eyes,lp.faceBone,lp.faceMarks,lp.upperBody,lp.lowerBody].filter(Boolean).join(', ').toLowerCase();
+if (isNonHumanMonsterLook(lp)) {
+if (/\b(?:dragon|wyvern|drake|dragon scales|dragon wings|bone dragon)\b/.test(all)) return '龙族';
+if (/\b(?:skeleton|undead|bone|skull|lich|zombie|ribcage|skeletal)\b/.test(all)) return '亡灵/骨骸';
+if (/\b(?:carapace|exoskeleton|insect|insectoid|arachnid|spider|beetle|mantis|compound eyes|chitin)\b/.test(all)) return '虫族/甲壳种';
+if (/\b(?:slime|elemental|ooze|gelatinous|liquid body|energy body|flame body)\b/.test(all)) return '元素/粘液生命';
+if (/\b(?:mecha|mech|robot|automaton|golem|mechanical arm|armor plating|glowing core)\b/.test(all)) return '机械生命/机甲';
+if (/\b(?:wolf|lion|tiger|bear|fox|serpent|griffin|behemoth|beast|fur|mane|paws|hooves|snout|fangs)\b/.test(all)) return '魔兽/异兽';
+return '魔物/异形';
+}
 for (const [re,sp] of [
 [/\b(?:elf|pointy ears|pointed ears)\b/,'精灵'],[/\b(?:cat ears|cat tail|nekomimi)\b/,'猫兽人'],
 [/\b(?:fox ears|fox tail|kitsune)\b/,'狐兽人'],[/\b(?:wolf ears|dog ears|wolf tail)\b/,'犬狼兽人'],
@@ -34311,7 +34584,8 @@ const g = (/\b(?:1?girl|woman|female)\b/.test(s) || /^(?:1|f|female|女)/.test(g
 const age = /\b(?:child|loli|shota|little)\b/.test(s) ? '幼年' :/\b(?:teen|schoolgirl|schoolboy)\b/.test(s) ? '少年'
 :/\b(?:mature|middle[- ]aged|milf)\b/.test(s) ? '成熟' :/\b(?:elderly|old)\b/.test(s) ? '老年'
 :/\b(?:young woman|young man|young adult)\b/.test(s) ? '青年' :'';
-return (g && age) ? `${g}/${age}` :(g || age || '未知');
+if (g || age) return (g && age) ? `${g}/${age}` :(g || age);
+return MONSTER_BODY_RE.test(s) ? '无性别/异种' :'未知';
 }
 function addForms(ctx,api,plan) {
 if (!(api?.apiVersion >= 2) || typeof ctx.includeForm !== 'function') return;
@@ -34839,7 +35113,7 @@ return {
 HOOK_ID,cleanSlotVal,toFloor,splitRoleForm,APPEARANCE_EVIDENCE_RE,
 getDnaApi,getDnaRole,isDnaSendEnabled,listRoles,currentForms,invalidateCache,consumeInheritDirty,withRequest,queueForm,toggleQueuedForm,isFormQueued,setFormKeywords,resetForms,ensureHookRegistered,unregisterHook,
 setActiveGenContext,getActiveGenContext,setContinuityPlanResolver,
-computeHeadAppearanceHash,inferSpeciesFromLook,inferChineseGenderAge,
+computeHeadAppearanceHash,isNonHumanMonsterLook,inferSpeciesFromLook,inferChineseGenderAge,
 commitRole,autoUpsertRoleToDna,syncExistingRoleBaseToDna,syncRolePropToDna,syncCanonFanworkToDna,clearRoleFanworkInDna,syncSceneToDna,
 mergeAliasText,deriveSafeAliases,syncRoleAliasesToDna,
 collectBoundLoreExcerpt,hasCachedLoreExcerpt,clearLoreCache,inspectNewRoleGrounding,buildEffectiveSendPreview,
@@ -35526,8 +35800,9 @@ const want = gender === '仅男角' ? 2 :1;
 pruneGlobalRandomOverridesByGender(store,gender,dna);
 const eligible = unique(roleNames).filter(rn => {
 if (isRetiredPureBaseKey(rn,store?.roles,store?.activeDnaForms,dna)) return false;
-if (gender === '男女全员') return true;
 const rec = dna?.[rn] || WardrobeDnaBridge.getDnaRole(rn)?.fields || null;
+if (store?.roles?.[rn]?.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(store?.roles?.[rn]?.lookParts,rec)) return false;
+if (gender === '男女全员') return true;
 return resolveRoleGenderBit(store?.roles?.[rn],rec) === want;
 });
 if (eligible.length >= 2) {
@@ -36048,10 +36323,12 @@ pruned++;
 }
 return pruned;
 }
-const validName = name => safeKey(name) && !/^(?:系统.*|任务.*|状态栏|提示|时间|日期|地点|场景|心声|旁白|天气.*|环境|描述|章节|众人|所有人|群聊|消息|内容|对话|他|她|我|你|角色|user|char|system|assistant|narrator|\d+)$/i.test(name);
+const FODDER_MOB_NAME_RE = /^(?:(?:一只|一群|数只|几名|多名|成群)?(?:哥布林|史莱姆|骷髅兵?|僵尸|丧尸|魔物|怪物|野狼|灰狼|魔狼|毒蛛|蜘蛛|蝙蝠|老鼠|强盗|山贼|盗贼|土匪|喽啰|杂兵|小怪|士兵|卫兵|守卫|骑士兵|佣兵|步兵|弓手|兽人兵?|蜥蜴人|食尸鬼|触手怪|虫族|亡灵)(?:[甲乙丙丁戊己庚辛壬癸A-Z0-9一二三四五六七八九十]+|们|群|队|众|兵|小队)?)$/i;
+const MONSTER_EPITHET_TAIL_RE = /(?:巨龙|魔龙|古龙|骨龙|冰龙|火龙|黑龙|白龙|邪龙|幼龙|巨像|石像|骨像|魔像|狼王|狮王|蛛皇|蛛后|母皇|蛇王|魔兽|异兽|巨兽|凶兽|妖兽|古兽|神兽|魔神|领主|霸主|巨蟒|大蛇|触手魔|深渊魔|机甲|构装体|守门巨像|守门兽|暴君|吞噬者|主宰)$/;
+const validName = name => safeKey(name) && !FODDER_MOB_NAME_RE.test(String(name || '').trim()) && !/^(?:系统.*|任务.*|状态栏|提示|时间|日期|地点|场景|心声|旁白|天气.*|环境|描述|章节|众人|所有人|群聊|消息|内容|对话|他|她|我|你|角色|user|char|system|assistant|narrator|\d+)$/i.test(name);
 const original = role => ['oc','cos_oc'].includes(role?.identityMode);
 function detectPresentAndNewRoles(store,scanText,recentFloors,greenlightHits = [],dnaRecords = null) {
-const roles = store.roles || {},names = dnaNameIndex(dnaRecords),confirmed = new Set(),uncertain = new Set(),taggedNames = new Set();
+const roles = store.roles || {},names = dnaNameIndex(dnaRecords),confirmed = new Set(),uncertain = new Set(),taggedNames = new Set(),monsterNames = new Set();
 const ctx = stAdapter.getContext(),card = currentCard(ctx);
 const opening = !recentFloors?.length && !scanText || recentFloors?.length === 1 && Number(recentFloors[0]?.id) === 0;
 const text = recentText(scanText || (opening && ctx?.chat?.length === 1 ? ctx.chat[0].mes :''),recentFloors);
@@ -36079,6 +36356,22 @@ register(n);
 const mapped = names.get(n) || n;
 if (validName(mapped)) taggedNames.add(mapped);
 }
+for (const m of text.matchAll(/[【「《]([^【】「」《》\n]{2,26})[】」》]/g)) {
+const n = m[1].trim();
+if (!validName(n) || FODDER_MOB_NAME_RE.test(n)) continue;
+if (MONSTER_EPITHET_TAIL_RE.test(n) || (n.includes('·') && MONSTER_EPITHET_TAIL_RE.test(n.split('·')[0].trim()))) {
+register(n);
+const mapped = names.get(n) || n;
+if (validName(mapped)) monsterNames.add(mapped);
+}
+}
+for (const m of text.matchAll(/(?:^|[\n。！？；，、\s])([\u3400-\u9fff·]{1,10}?(?:巨龙|魔龙|古龙|骨龙|冰龙|火龙|黑龙|白龙|邪龙|幼龙|巨像|石像|骨像|魔像|狼王|狮王|蛛皇|蛛后|母皇|蛇王|魔兽|异兽|巨兽|凶兽|妖兽|古兽|神兽|魔神|领主|霸主|巨蟒|大蛇|触手魔|深渊魔|机甲|构装体|守门巨像|守门兽|暴君|吞噬者|主宰))([^。\n！？；]{0,18})(咆哮|嘶吼|低吼|怒吼|扑击|挥爪|甩尾|吐息|喷吐|盘踞|振翼|凝视|锁定|威压|破土而出|显露真身)/g)) {
+const cand = m[1].trim().replace(/^(?:那头|这头|那只|这只|一头|一只|巨大的|庞大的|可怕的)/,'');
+if (!cand || cand.length < 3 || !validName(cand) || FODDER_MOB_NAME_RE.test(cand)) continue;
+register(cand);
+const mapped = names.get(cand) || cand;
+if (validName(mapped)) monsterNames.add(mapped);
+}
 for (const m of text.matchAll(/(?:^|[\n。！？；，」』”「『“])\s*([\u3400-\u9fff·]{2,9}?)(?:(?:低声|轻声|小声|大声|笑着|缓缓|忽然|轻轻|冷冷|开口|转身|轻笑着|微笑着|低头|推门进来|走进来|跑进来|走过来)+道|(?:低声|轻声|小声|大声|笑着|缓缓|忽然|轻轻|冷冷|开口|转身|轻笑着|微笑着|低头|推门进来|走进来|跑进来|走过来)*?(?:说道|问道|答道|喊道|喊了一声|笑道|低语|回答|说|问)|道(?=\s*[:：]\s*[「『“"]))\s*[:：]?\s*(?=[「『“"])/g)) {
 if (isPlausibleUntaggedSpeaker(m[1])) register(m[1]);
 }
@@ -36094,9 +36387,12 @@ const uName = String(ctx?.name1 || ctx?.userName || '').trim();
 const mappedUser = uName ? (names.get(uName) || (own(roles,uName) ? uName :'')) :'';
 if (mappedUser && own(roles,mappedUser) && (/你/.test(text) || (Array.isArray(recentFloors) && recentFloors.some(f => f?.role === 'user')))) present.add(mappedUser);
 if (opening && validName(card.name) && names.get(card.name)) present.add(names.get(card.name));
+for (const mn of monsterNames) if (validName(mn)) present.add(mn);
 const descriptions = collectDescriptions(text,names),traits = new Map(),eligibleNames = [],presentNames = [...present].filter(validName);
 for (const name of presentNames) {
 const role = roles[name],dna = dnaRecords?.[name];
+const isMonster = Boolean(monsterNames.has(name) || role?.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(role?.lookParts,dna));
+if (isMonster) monsterNames.add(name);
 const hints = auditionHints(name,role,dna,text,{names,card,descriptions});
 if (role?.lookParts) {
 hints.genderMask ||= resolveRoleGenderBit(role,dna);
@@ -36110,12 +36406,12 @@ for (const field of ['genderMask','primaryHairBit','hairMask','eyeMask']) if (!h
 traits.set(name,hints);
 if (role?.identityMode === 'fanwork' || role?.castStatus === 'canon' || !original(role) && dnaHasFanworkIp(dna)) confirmed.add(name);
 if (confirmed.has(name)) uncertain.delete(name);
-if (cfg.wardrobeAutoAudition && store.storyMode !== 'original' && CastingMatch.canMatch(hints) && !confirmed.has(name) && !uncertain.has(name) && role?.skinSource !== 'manual' &&
+if (!isMonster && cfg.wardrobeAutoAudition && store.storyMode !== 'original' && CastingMatch.canMatch(hints) && !confirmed.has(name) && !uncertain.has(name) && role?.skinSource !== 'manual' &&
 !role?.needsReselect && role?.castStatus !== 'native_bo' && role?.identityMode !== 'cos_oc' &&
 (!role?.castingPrimaryCid || role.skinSource === 'auto' && skinMismatch(role,hints))) eligibleNames.push(name);
 }
 if (presentNames.length && store?.chatKey && store.chatKey === currentKey()) lastPresent = {chatKey:store.chatKey,names:presentNames.slice()};
-return {presentNames,eligibleNames,pendingNames:eligibleNames,traits,confirmed,uncertain,taggedNames,text,card,names,descriptions};
+return {presentNames,eligibleNames,pendingNames:eligibleNames,traits,confirmed,uncertain,taggedNames,monsterNames,text,card,names,descriptions};
 }
 const misses = new Set();
 let postsForMisses;
@@ -36181,11 +36477,12 @@ role.castingBoundHeadHash = WardrobeDnaBridge.computeHeadAppearanceHash(dnaRec);
 }
 function outfitChoice(role,isCanon,dna,mode,gender,trait) {
 const override = role?.outfitOverride || 'follow';
+const isMonster = Boolean(role?.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(role?.lookParts,dna));
 const genderBit = resolveRoleGenderBit(role,dna,trait);
 const gm = mapModeToHangerAndEffective(mode),globalIsTheme = WardrobeThemes.isThemeHanger(gm.hangerKey);
-const applies = gender === '男女全员' || genderBit === (gender === '仅男角' ? 2 :1) || (globalIsTheme && genderBit === 0);
+const applies = !isMonster && (gender === '男女全员' || genderBit === (gender === '仅男角' ? 2 :1) || (globalIsTheme && genderBit === 0));
 const om = override !== 'follow' ? mapModeToHangerAndEffective(override) :null;
-const protect = override === 'original' || override === 'base' || (override === 'follow' && isCanon && cfg.wardrobeProtectCanonOutfit && !globalIsTheme);
+const protect = override === 'original' || override === 'base' || (override === 'follow' && isMonster) || (override === 'follow' && isCanon && cfg.wardrobeProtectCanonOutfit && !globalIsTheme);
 const effectiveMode = protect ? 'original' :om ? om.effectiveMode :applies ? gm.effectiveMode :'original';
 const hangerKey = effectiveMode === 'original' ? 'base'
 :effectiveMode === 'lingerie_peek' ? 'lingerie_peek'
@@ -36307,8 +36604,9 @@ const choice = outfitChoice(role,isCanon,dnaRec,modeOverride || rawMode,genderOv
 const st = getRoleHangerPromptAndState(role,choice.hangerKey,choice.slot);
 const decision = C.decide(role,choice,st,rows,name,formName,targetFloorId,frames,
 isHistoricalReroll || isSameLatestReroll,dnaRole,dnaRole ? computeCoarseGarmentHash(dnaRole.fields) :'');
-const pausedOriginalAuto = store.storyMode === 'original' && role.skinSource !== 'manual';
-const hasLockedSkin = Boolean(!isCanon && !pausedOriginalAuto && role.castingPrimaryCid && role.castStatus === 'bound');
+const isMonster = Boolean(role.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(role.lookParts,dnaRec));
+const pausedOriginalAuto = (store.storyMode === 'original' || isMonster) && role.skinSource !== 'manual';
+const hasLockedSkin = Boolean(!isCanon && !isMonster && !pausedOriginalAuto && role.castingPrimaryCid && role.castStatus === 'bound');
 const roleHints = getRoleTraitHints(role,dnaRec);
 const fallbackHairColor = role.lookParts?.hairColor || CastingMatch.maskToHairTag(roleHints.hairMask,CastingMatch.toneOf(role.hairHint));
 const fallbackHairStyle = role.lookParts?.hairStyle || CastingMatch.maskToStyleTag(role.hairLengthHint || '',role.hairStyleHint && role.hairStyleHint !== 'ignore' ? Number(role.hairStyleHint) :0);
@@ -36319,8 +36617,8 @@ const skinSnap = hasLockedSkin
 :null;
 const {actorEyes,actorHairColor} = hasLockedSkin ? CastingMatch.extractActorEyeAndHairTags(skinSnap,skinIdx !== undefined ? traitAt(skinIdx) :0) :{actorEyes:'',actorHairColor:''};
 rolesPlan[name] = {
-...decision,name,baseName:base,explicitOriginal:!isCanon && !hasLockedSkin &&
-(original(role) || role.castStatus === 'native_bo' || role.castReason === 'manual_native' || store.storyMode === 'original'),
+...decision,name,baseName:base,isNonHumanMonster:isMonster,explicitOriginal:!isCanon && !hasLockedSkin &&
+(isMonster || original(role) || role.castStatus === 'native_bo' || role.castReason === 'manual_native' || store.storyMode === 'original'),
 isCanon,canonFanworkPrompt:isCanon && (role.boundCanonCid || role.canonTag) ? (role.canonTag || resolveSyncSkinPositive(role,true,dnaRec,name)) :'',
 hasLockedSkin,skinFanworkPrompt:hasLockedSkin ? resolveSyncSkinPositive(role,false,dnaRec,name) :'',
 castingBoundForm:role.castingBoundForm,castingBoundHeadHash:role.castingBoundHeadHash,
@@ -36562,16 +36860,22 @@ const hasHit = confirmed.has(name) || uncertain.has(name) || hitByName.has(name)
 const isCardOrUser = Boolean((card?.name && name === card.name) || (mappedUser && name === mappedUser));
 const hints = traits.get(name);
 let grounding = {grounded:true,excerpt:'',via:'existing'};
+const isMonster = Boolean(found.monsterNames?.has(name) || existing?.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(existing?.lookParts,dnaRecords?.[name]));
 if (!inDna && !existing?.lookParts && !existing?.hangers?.base && !hasHit) {
+if (isMonster) {
+grounding = {grounded:true,excerpt:descriptions.get(name)?.join('；').slice(0,100) || '',via:'monster'};
+} else {
 const cached = WardrobeDnaBridge.hasCachedLoreExcerpt?.(name,stCtx,chatKey);
 const skipLore = !isCardOrUser && !cached && coldLoreLookups >= 4;
 if (!cached && !skipLore) coldLoreLookups++;
 grounding = WardrobeDnaBridge.inspectNewRoleGrounding(name,{descriptions,hints,floorText:cleanedFloorText,stCtx,chatKey,skipLore});
 }
+}
 groundingMap.set(name,grounding);
-if (!existing && !inDna && !hasHit && !isCardOrUser && !taggedNames.has(name) && !grounding.grounded) continue;
+if (!existing && !inDna && !hasHit && !isCardOrUser && !taggedNames.has(name) && !isMonster && !grounding.grounded) continue;
 let role = existing;
-if (!role) {role = store.roles[name] = createRole();storeDirty = true;}
+if (!role) {role = store.roles[name] = createRole(isMonster ? {identityMode:'oc',isNonHumanMonster:true} :{});storeDirty = true;}
+else if (isMonster && (!role.isNonHumanMonster || role.identityMode === 'auto')) {role.isNonHumanMonster = true;if (role.identityMode === 'auto') role.identityMode = 'oc';storeDirty = true;}
 if ((hints?.genderMask === 1 || hints?.genderMask === 2) && role.inferredGenderBit !== hints.genderMask) {
 role.inferredGenderBit = hints.genderMask;
 storeDirty = true;
@@ -37026,6 +37330,10 @@ if ((isHistoricalReroll || (roleRevisions && !saved && existingNames.has(name)))
 const parsedLook = WardrobeSnapshots.parseSevenPartLook(value,targetFloorId,'auto_grounded');
 if (!parsedLook) continue;
 role.lookParts = parsedLook;
+if (WardrobeDnaBridge.isNonHumanMonsterLook(parsedLook)) {
+role.isNonHumanMonster = true;
+if (role.identityMode === 'auto') role.identityMode = 'oc';
+}
 const autoAlias = WardrobeDnaBridge.deriveSafeAliases(name,rawName,role.aliasText);
 if (autoAlias) role.aliasText = autoAlias;
 role.rev = (role.rev || 0) + 1;
@@ -37835,7 +38143,7 @@ readDnaLibrary,dnaForm,dnaHasFanworkIp,auditionHints,matchesTraits,skinMismatch,
 buildCastingExclusionSets,evictCollidingOcSkinsWhenCanonArrives,filterGreenlightHits,
 sampleCastingCandidates,queryCastingCatalog,listWorkCategories,searchWorksForCasting,updateCastingFilter,
 readChatu8DnaRecords,computeCoarseGarmentHash,computeRoleStoryGarmentHash,
-buildFacePlan,readSkins,faceFor,actorCid,currentCard,hairMaskOf,dnaNameIndex,outfitChoice,recommendFaces,validName,
+buildFacePlan,readSkins,faceFor,actorCid,currentCard,hairMaskOf,dnaNameIndex,outfitChoice,recommendFaces,validName,FODDER_MOB_NAME_RE,
 resolveLiveSceneSummary,resolveFloorContinuityPlan,isRoleFormAppearanceChanged,importLocalRolesToDna,
 canonicalizeReturnedRoleName,addRoleAlias,renameRole,syncDnaLedger,markLedgerRead,undoLedgerOutfit,
 getCurrentHits:() => hitHistory.get(currentKey())?.hits || [],
@@ -40466,6 +40774,396 @@ openBoundAlbumModal,
 closeBoundAlbumModal,
 };
 })();
+const Chatu8PolaroidBackRuntime = (() => {
+const PB_CSS = ".st-chatu8-image-container.fg-polaroid-back-bound{position: relative !important;overflow: visible !important}.fg-pb-stage{position: relative;width: 100%;user-select: none;overflow: visible;z-index: 6;border-radius: 12px}.st-chatu8-image-container.fg-sns-bound .fg-pb-stage{border-radius: 16px 16px 0 0}.fg-pb-ground-shadow{position: absolute;inset: 4px;border-radius: inherit;background: radial-gradient(ellipse at 52% 54%,#06060a80 0%,#06060a38 56%,#06060a00 84%);opacity: 0;pointer-events: none;z-index: 0}.fg-flip-inner{position: relative;width: 100%;z-index: 2;overflow: hidden;border-radius: inherit;transform: none;transform-origin: center}.fg-face-front{position: relative;width: 100%}.fg-face-front > img{display: block;width: 100%;height: auto;-webkit-user-drag: none}.fg-front-ornament{position: absolute;inset: 0;pointer-events: none;--orn-stroke: #f3e0b5;--orn-shadow: #120d0852;--orn-line-op: .36;--orn-corner-op: .74}.fg-front-ornament[data-tone=\"polaroid\"]{--orn-stroke: #9c8257;--orn-shadow: #ffffff66;--orn-line-op: .24;--orn-corner-op: .46}.fg-front-ornament[hidden]{display: none}.fg-front-ornament::before{content: '';position: absolute;inset: 10px;border-radius: 7px;border: 1px solid var(--orn-stroke);opacity: var(--orn-line-op);box-shadow: inset 0 0 0 1px var(--orn-shadow)}.fg-orn-corner{position: absolute;width: 24px;height: 24px;opacity: var(--orn-corner-op);color: var(--orn-stroke)}.fg-orn-corner.tl{top: 6px;left: 6px}.fg-orn-corner.tr{top: 6px;right: 6px;transform: scaleX(-1)}.fg-orn-corner.bl{bottom: 6px;left: 6px;transform: scaleY(-1)}.fg-pb-stage:hover .fg-front-ornament .fg-orn-corner{opacity: .9}.fg-pb-stage:hover .fg-front-ornament[data-tone=\"polaroid\"] .fg-orn-corner{opacity: .64}.fg-face-back{position: absolute;inset: 0;display: flex;flex-direction: column;visibility: hidden;box-sizing: border-box;overflow: hidden;font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.6}.fg-face-back.skin-instax{padding: 4.5% 4.5% 0;background: linear-gradient(148deg,#fbf9f2 0%,#eae3d5 72%,#dfd6c4 100%);color: #3a3228;--pb-ink: #efeadd;--pb-sub: #b5afa2;--pb-line: #fff3d62e;--pb-accent: #f3c978}.fg-face-back.skin-warm{padding: 4.5% 4.5% 0;background: repeating-linear-gradient(0deg,transparent,transparent 27px,#8b73551c 28px),linear-gradient(155deg,#fcf9f2 0%,#f1e9d8 100%);color: #2f261d;--pb-ink: #2c231a;--pb-sub: #6c5b48;--pb-line: #78624838;--pb-accent: #a64b2a}.fg-pb-paper{flex: 1;min-height: 0;display: flex;flex-direction: column;border-radius: 6px;overflow: hidden;position: relative}.fg-face-back.skin-instax .fg-pb-paper{background: linear-gradient(180deg,#27292e 0%,#1c1e22 100%);border: 1px solid #0e0f1299;box-shadow: inset 0 2px 10px #00000080;color: var(--pb-ink)}.fg-face-back.skin-warm .fg-pb-paper{background: #fffcf6cc;border: 1px dashed #7862484d;color: var(--pb-ink)}.fg-pb-scroll{flex: 1;min-height: 0;overflow-y: auto;padding: 16px 15px 14px;display: flex;flex-direction: column;gap: 10px}.fg-pb-serial{display: flex;justify-content: space-between;align-items: center;gap: 8px;font-family: ui-monospace,SFMono-Regular,Consolas,monospace;font-size: 10px;letter-spacing: .12em;text-transform: uppercase;color: var(--pb-sub);border-bottom: 1px dashed var(--pb-line);padding: 0 0 6px 18px}.fg-pb-badge{display: inline-flex;align-items: center;gap: 5px;align-self: flex-start;font-size: 11.5px;font-weight: 700;padding: 3px 9px;border-radius: 5px;border: 1px solid #d9534f66;background: #d9534f1f;color: #f48c84;transform: rotate(-1deg)}.fg-face-back.skin-warm .fg-pb-badge{color: #9e2a2b;background: #9e2a2b14;border-color: #9e2a2b4d}.fg-pb-author{font-size: 11.5px;color: var(--pb-sub);font-weight: 600}.fg-pb-body{display: flex;flex-direction: column;gap: 10px;font-family: \"KaiTi\",\"STKaiti\",\"Kaiti SC\",\"Songti SC\",Georgia,serif;font-size: 14.5px;line-height: 1.78}.fg-pb-line{margin: 0;word-break: break-word}.fg-back-hl{background: #f5c24938;color: inherit;padding: 0 3px;border-radius: 3px;border-bottom: 1.5px solid #e0a82e8c} .fg-face-back[data-mode=\"duet\"] .fg-pb-line-1{color: #8cc8ff;border-left: 2.5px solid #5aa8ff99;padding-left: 9px;transform: rotate(-.7deg)}.fg-face-back[data-mode=\"duet\"] .fg-pb-line-2{color: #ff9eb5;border-right: 2.5px solid #f4729099;padding-right: 9px;text-align: right;transform: rotate(.8deg)}.fg-face-back.skin-warm[data-mode=\"duet\"] .fg-pb-line-1{color: #1d4e89;border-left-color: #1d4e8988}.fg-face-back.skin-warm[data-mode=\"duet\"] .fg-pb-line-2{color: #a41623;border-right-color: #a4162388} .fg-pb-clapper{height: 12px;margin: -16px -15px 4px;background: repeating-linear-gradient(-55deg,#15161a 0 11px,#f2ede2 11px 22px);border-bottom: 2px solid #d9382e}.fg-face-back[data-mode=\"ng\"] .fg-pb-badge{background: #d9382e26;border-color: #ef535080;color: #ff7a70;letter-spacing: .06em}.fg-face-back.skin-warm[data-mode=\"ng\"] .fg-pb-badge{color: #b71c1c} .fg-face-back[data-mode=\"tcg\"] .fg-pb-paper{border: 2px solid #d4a64a;box-shadow: inset 0 0 0 2px #f6e09e40,0 0 0 1px #7c5c1f66}.fg-face-back[data-mode=\"tcg\"][data-tier=\"UR\"] .fg-pb-paper{border-color: #c084fc;box-shadow: inset 0 0 0 2px #7dd3fc4d,0 0 0 1px #f472b666}.fg-pb-tcg-head{display: flex;justify-content: space-between;align-items: center;gap: 8px}.fg-pb-tcg-rank{appearance: none;cursor: pointer;font-family: ui-monospace,Consolas,monospace;font-size: 11px;font-weight: 700;letter-spacing: .1em;padding: 3px 9px;border-radius: 99px;border: 1px solid #f5d06199;background: linear-gradient(120deg,#b6842c,#f3d77c,#b6842c);color: #211604}.fg-face-back[data-tier=\"UR\"] .fg-pb-tcg-rank{border-color: #e9d5ff;background: linear-gradient(120deg,#a855f7,#38bdf8,#f472b6);color: #ffffff}.fg-face-back[data-mode=\"tcg\"] .fg-pb-body{font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;font-size: 13.5px}.fg-face-back[data-mode=\"tcg\"] .fg-pb-line{padding: 7px 10px;border-radius: 6px;background: #ffffff0f;border: 1px solid var(--pb-line)}.fg-face-back.skin-warm[data-mode=\"tcg\"] .fg-pb-line{background: #b6842c12} .fg-face-back[data-mode=\"market\"] .fg-pb-badge{background: #f59e0b24;border-style: dashed;border-color: #f59e0b99;color: #fbbf24;transform: none}.fg-face-back.skin-warm[data-mode=\"market\"] .fg-pb-badge{color: #b45309}.fg-face-back[data-mode=\"market\"] .fg-pb-line-2{font-size: 13px;padding: 6px 9px;border-radius: 6px;border: 1px dashed var(--pb-line);background: #00000014}.fg-face-back.skin-warm[data-mode=\"market\"] .fg-pb-line-2{background: #a8793212} .redacted-ink{position: relative;display: inline;appearance: none;border: 0;margin: 0 2px;padding: 1px 5px;border-radius: 4px;background: transparent;font: inherit;color: inherit;cursor: pointer;text-align: inherit}.redacted-ink .ink-mask{position: absolute;inset: -1px -2px;border-radius: 4px;background: repeating-linear-gradient(-9deg,#14151a 0 4px,#24262e 4px 8px);opacity: 1;transition: opacity .28s ease}.fg-face-back.skin-instax .redacted-ink .ink-mask{background: repeating-linear-gradient(-9deg,#d7d0c3 0 4px,#bfb6a5 4px 8px)}.redacted-ink.is-revealed .ink-mask{opacity: .13;pointer-events: none}.redacted-ink .ink-secret{position: relative;z-index: 1;font-weight: 700;color: #fca5a5;opacity: 0;transition: opacity .24s ease}.fg-face-back.skin-warm .redacted-ink .ink-secret{color: #9e2a2b}.redacted-ink.is-revealed .ink-secret{opacity: 1}.fg-scratch-strip{position: relative;display: block;width: 100%;appearance: none;border: 1px solid #cbd5e166;border-radius: 8px;padding: 10px 12px;background: #ffffff12;color: inherit;font: inherit;text-align: left;cursor: pointer;overflow: hidden}.fg-scratch-foil{position: absolute;inset: 0;display: flex;align-items: center;justify-content: center;font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif;font-size: 12px;font-weight: 700;letter-spacing: .04em;color: #334155;background: repeating-linear-gradient(125deg,#d8dee6 0 7px,#eef2f6 7px 14px,#c0c9d4 14px 21px);opacity: 1;transition: opacity .34s ease}.fg-scratch-strip.is-revealed .fg-scratch-foil{opacity: 0;pointer-events: none}.fg-scratch-secret{position: relative;z-index: 1;font-weight: 700;color: #fde68a;opacity: 0;transition: opacity .28s ease}.fg-face-back.skin-warm .fg-scratch-secret{color: #b45309}.fg-scratch-strip.is-revealed .fg-scratch-secret{opacity: 1}.fg-pb-foot-note{margin-top: auto;padding-top: 8px;border-top: 1px dashed var(--pb-line);font-family: \"KaiTi\",\"STKaiti\",\"Kaiti SC\",serif;font-size: 13px;font-weight: 700;text-align: right;color: var(--pb-accent)}.fg-pb-footer{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 4px 10px}.fg-pb-return-btn{appearance: none;border: 1px solid #0000002e;background: #ffffffcc;color: #1f2937;font-size: 11.5px;font-weight: 700;padding: 4px 10px;border-radius: 99px;cursor: pointer}.fg-pb-hint{font-size: 11px;color: #5c5346;overflow: hidden;text-overflow: ellipsis;white-space: nowrap}.fg-card-shade,.fg-card-sheen{position: absolute;inset: 0;z-index: 4;opacity: 0;pointer-events: none}.fg-card-shade{background: linear-gradient(315deg,#16111b 0%,#081322c9 70%,#18162380)}.fg-card-sheen{background: linear-gradient(315deg,transparent 29%,#eee4cb12 41%,#fff6e49c 49%,#f5eadc57 52%,transparent 60%),linear-gradient(315deg,transparent 51%,#eff9ff4d 57%,#f8fdff21 60%,transparent 66%);background-size: 260% 260%}.fg-peel-svg{position: absolute;right: 0;bottom: 0;width: 136px;height: 136px;z-index: 5;transform: rotate(180deg);pointer-events: none}.fg-peel-svg.at-back{inset: 0 auto auto 0;transform: none}.fg-curl-mark{fill: #8f7754;fill-opacity: .36;stroke: #fff8e7;stroke-opacity: .42;stroke-width: .5}.fg-corner-peel,.fg-corner-return-tl{position: absolute;right: 0;bottom: 0;width: 56px;height: 56px;z-index: 7;border: 0;padding: 0;background: transparent;touch-action: none;cursor: grab}.fg-corner-return-tl{inset: 0 auto auto 0;display: none}.fg-corner-peel:active,.fg-corner-return-tl:active{cursor: grabbing}.fg-peel-tip{position: absolute;bottom: 16.2%;right: 10px;z-index: 6;font-size: 11px;font-weight: 600;background: #17191edb;color: #fff5e4;border: 1px solid #fff3d52e;border-radius: 8px 8px 2px 8px;padding: 4px 9px;box-shadow: 0 3px 10px #20190f26;pointer-events: none;opacity: 0;transition: opacity .22s ease}.fg-pb-stage:hover .fg-peel-tip:not([hidden]){opacity: 1}.fg-pb-stage.moving .fg-peel-tip{opacity: 0}.fg-pb-stage.moving .fg-flip-inner{pointer-events: none}";
+const STYLE_ID = 'fg_polaroid_back_style_v1';
+const styledDocs = new Set();
+const boundStages = new WeakMap();
+const MODE_META = Object.freeze({
+story:{serial:'BACK-NOTE · STORY',defaultBadge:'📌 镜头外微缩故事',hint:'点黑条透光看真心话'},
+duet:{serial:'DUET · TWO-INK BANTER',defaultBadge:'💬 双人抢笔互怼',hint:'双色笔迹 · 点黑条显字'},
+ng:{serial:'NG CUT · BEHIND THE SCENES',defaultBadge:'🎬 片场喊咔花絮',hint:'幕后破功实录'},
+tcg:{serial:'COLLECTOR FOIL · APPRAISAL',defaultBadge:'✨ SSR·闪卡鉴定',hint:'点角标切换 UR/SSR'},
+market:{serial:'FLEAMARKET · URGENT SALE',defaultBadge:'🏷️ 异界闲鱼急出',hint:'黑市二手鉴定贴'},
+scratch:{serial:'LUCKY TICKET · SCRATCH',defaultBadge:'🪙 命运刮刮乐暗签',hint:'点击或轻划刮开银粉'},
+});
+const CORNER_SVG = '<path d="M4 22V6.8C4 5.2 5.2 4 6.8 4H22" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>' +
+'<path d="M8.5 16.5V9.5C8.5 8.9 8.9 8.5 9.5 8.5H16.5" fill="none" stroke="currentColor" stroke-width=".75" stroke-opacity=".68" stroke-linecap="round"/>' +
+'<path d="M10.5 7.2L11.4 9.6L13.8 10.5L11.4 11.4L10.5 13.8L9.6 11.4L7.2 10.5L9.6 9.6Z" fill="currentColor" fill-opacity=".82"/>';
+const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
+const smoothstep = (e0,e1,x) => {
+const t = clamp((x - e0) / Math.max(1e-5,e1 - e0),0,1);
+return t * t * (3 - 2 * t);
+};
+function ensureStyle(doc) {
+if (!doc || styledDocs.has(doc)) return;
+try {
+if (doc.getElementById?.(STYLE_ID)) {styledDocs.add(doc);return;}
+const st = doc.createElement('style');
+st.id = STYLE_ID;
+st.textContent = PB_CSS;
+(doc.head || doc.documentElement || doc.body)?.appendChild(st);
+styledDocs.add(doc);
+} catch {}
+}
+function formatRichBackText(raw,isScratchLine = false) {
+const safe = escapeHtml(String(raw || ''));
+if (isScratchLine && !safe.includes('~~')) {
+return `<button type="button" class="fg-scratch-strip" aria-pressed="false">` +
+`<span class="fg-scratch-foil">🪙 点击或轻划刮开银粉涂层</span>` +
+`<span class="fg-scratch-secret">${safe.replace(/\*\*([^*]+)\*\*/g,'<mark class="fg-back-hl">$1</mark>')}</span>` +
+`</button>`;
+}
+return safe
+.replace(/~~([^~]+)~~/g,(_,inner) => isScratchLine
+? `<button type="button" class="fg-scratch-strip" aria-pressed="false"><span class="fg-scratch-foil">🪙 点击或轻划刮开银粉涂层</span><span class="fg-scratch-secret">${inner}</span></button>`
+:`<button type="button" class="redacted-ink" aria-pressed="false" title="点击透光显字"><span class="ink-mask"></span><span class="ink-secret">${inner}</span></button>`)
+.replace(/\*\*([^*]+)\*\*/g,'<mark class="fg-back-hl">$1</mark>');
+}
+function buildBackHtml(pb) {
+const mode = MODE_META[pb.mode] ? pb.mode :'story';
+const meta = MODE_META[mode];
+const tier = mode === 'tcg' ? (pb.tier === 'SSR' ? 'SSR' :'UR') :'';
+const badge = pb.badge || meta.defaultBadge;
+const author = pb.author ? `<div class="fg-pb-author">${escapeHtml(pb.author)}</div>` :'';
+const header = mode === 'ng' ? '<div class="fg-pb-clapper" aria-hidden="true"></div>' :'';
+const badgeRow = mode === 'tcg'
+? `<div class="fg-pb-tcg-head"><span class="fg-pb-badge">${escapeHtml(badge)}</span><button type="button" class="fg-pb-tcg-rank" title="点击切换 UR / SSR 闪框">${tier} · FOIL</button></div>`
+:`<div class="fg-pb-badge">${escapeHtml(badge)}</div>`;
+const l1 = pb.line1 ? `<p class="fg-pb-line fg-pb-line-1">${formatRichBackText(pb.line1,false)}</p>` :'';
+const l2 = pb.line2 ? `<div class="fg-pb-line fg-pb-line-2">${formatRichBackText(pb.line2,mode === 'scratch')}</div>` :'';
+const foot = pb.foot ? `<div class="fg-pb-foot-note">${escapeHtml(pb.foot)}</div>` :'';
+return `<div class="fg-pb-paper"><div class="fg-pb-scroll">` +
+header +
+`<div class="fg-pb-serial"><span>${meta.serial}</span><span>NO.BACK</span></div>` +
+badgeRow + author +
+`<div class="fg-pb-body">${l1}${l2}</div>` +
+foot +
+`</div></div>` +
+`<div class="fg-pb-footer"><button type="button" class="fg-pb-return-btn">↘ 翻回正面</button><span class="fg-pb-hint">${meta.hint}</span></div>`;
+}
+function createFlipController(stage,els) {
+const {inner,front,back,shade,sheen,shadow,peelSvg,curlGeom,btnFront,btnBack,tip} = els;
+let progress = 0,hoverBoost = 0,targetHover = 0,rafId = 0,hoverRaf = 0;
+let dragging = false,animating = false,cachedRect = null,pendingP = null,dragRaf = 0;
+const raf = topWin?.requestAnimationFrame || (fn => setTimeout(() => fn(Date.now()),16));
+const caf = topWin?.cancelAnimationFrame || clearTimeout;
+function applyCurlGeometry(sizePx,atBack) {
+const s = clamp(sizePx,0,128);
+if (s < 1.5) {
+peelSvg.style.display = 'none';
+front.style.clipPath = 'none';
+back.style.clipPath = 'none';
+return;
+}
+peelSvg.style.display = 'block';
+peelSvg.classList.toggle('at-back',atBack);
+const scale = (s / 100).toFixed(3);
+curlGeom.setAttribute('transform',`scale(${scale})`);
+const clip = s.toFixed(1) + 'px';
+if (!atBack) {
+front.style.clipPath = `polygon(0 0, 100% 0, 100% calc(100% - ${clip}), calc(100% - ${clip}) 100%, 0 100%)`;
+back.style.clipPath = 'none';
+} else {
+back.style.clipPath = `polygon(${clip} 0, 100% 0, 100% 100%, 0 100%, 0 ${clip})`;
+front.style.clipPath = 'none';
+}
+}
+function paint(p) {
+const W = cachedRect?.width || stage.clientWidth || 380;
+const H = cachedRect?.height || stage.clientHeight || 540;
+const moving = animating || dragging || (p > 0.001 && p < 0.999);
+stage.classList.toggle('moving',moving);
+if (p <= 0.001 || p >= 0.999) {
+const onBack = p >= 0.5;
+inner.style.transform = 'none';
+inner.style.boxShadow = '';
+shade.style.opacity = '0';
+sheen.style.opacity = '0';
+shadow.style.opacity = '0';
+front.style.visibility = onBack ? 'hidden' :'visible';
+front.style.pointerEvents = onBack ? 'none' :'auto';
+back.style.visibility = onBack ? 'visible' :'hidden';
+back.setAttribute('aria-hidden',String(!onBack));
+btnFront.style.display = onBack ? 'none' :'block';
+btnBack.style.display = onBack ? 'block' :'none';
+if (tip) tip.hidden = onBack;
+applyCurlGeometry((onBack ? 28 :28) + 12 * hoverBoost,onBack);
+return;
+}
+const u = clamp((p - 0.12) / 0.80,0,1);
+const flightT = u < 0.5 ? 2 * u * u :1 - Math.pow(-2 * u + 2,2) / 2;
+const theta = 180 * flightT;
+const showBack = theta >= 90;
+const diagAngle = showBack ? -(180 - theta) :theta;
+const spinArc = Math.sin(Math.PI * flightT);
+const liftArc = Math.sin(Math.PI * p);
+const tx = (-14 * spinArc).toFixed(2);
+const ty = (-14 * spinArc).toFixed(2);
+const sc = (1 + 0.045 * spinArc).toFixed(4);
+inner.style.transform = `perspective(1480px) translate3d(${tx}px, ${ty}px, 0px) scale(${sc}) rotate3d(${W.toFixed(1)}, ${(-H).toFixed(1)}, 0, ${diagAngle.toFixed(2)}deg)`;
+const edgeGlow = Math.pow(spinArc,5);
+if (edgeGlow > 0.04) {
+const d = showBack ? '-2px -2px' :'2px 2px';
+inner.style.boxShadow = `${d} 0 #f6f1e6${Math.round(edgeGlow * 220).toString(16).padStart(2,'0')}, 0 16px 32px #00000048`;
+} else {
+inner.style.boxShadow = '';
+}
+shade.style.opacity = (0.28 * spinArc).toFixed(3);
+sheen.style.opacity = (0.76 * spinArc).toFixed(3);
+const sp = (-10 + 120 * flightT).toFixed(1);
+sheen.style.backgroundPosition = `${sp}% ${sp}%`;
+shadow.style.opacity = (0.82 * liftArc).toFixed(3);
+shadow.style.transform = `translate3d(${(12 * liftArc).toFixed(1)}px, ${(24 * liftArc).toFixed(1)}px, 0) scale(${(0.96 - 0.07 * spinArc).toFixed(3)})`;
+if (!showBack) {
+front.style.visibility = 'visible';
+front.style.pointerEvents = 'none';
+const pullGrow = smoothstep(0,0.16,p);
+const airRelease = 1 - smoothstep(0.18,0.40,p);
+const earPx = (28 + 68 * pullGrow) * airRelease;
+back.style.visibility = earPx > 1.5 ? 'visible' :'hidden';
+applyCurlGeometry(earPx,false);
+} else {
+front.style.visibility = 'hidden';
+front.style.pointerEvents = 'none';
+back.style.visibility = 'visible';
+const tlEar = 28 * smoothstep(0.84,1.0,p);
+applyCurlGeometry(tlEar,true);
+}
+}
+function animateTo(targetP) {
+if (rafId) {caf(rafId);rafId = 0;}
+const startP = progress,delta = targetP - startP;
+if (Math.abs(delta) < 0.002) {
+progress = targetP;
+animating = false;
+cachedRect = null;
+paint(progress);
+return;
+}
+cachedRect = stage.getBoundingClientRect?.() || cachedRect;
+const dur = Math.max(260,Math.round(620 * Math.abs(delta)));
+const t0 = typeof performance !== 'undefined' ? performance.now() :Date.now();
+animating = true;
+function step(now) {
+const u = clamp(((now || Date.now()) - t0) / dur,0,1);
+const eased = u < 0.5 ? 4 * u * u * u :1 - Math.pow(-2 * u + 2,3) / 2;
+progress = startP + delta * eased;
+paint(progress);
+if (u < 1) {
+rafId = raf(step);
+} else {
+rafId = 0;
+progress = targetP;
+animating = false;
+cachedRect = null;
+paint(progress);
+}
+}
+rafId = raf(step);
+}
+function setHover(v) {
+targetHover = v ? 1 :0;
+if (hoverRaf || animating || dragging) return;
+function tick() {
+hoverBoost += (targetHover - hoverBoost) * 0.25;
+if (Math.abs(targetHover - hoverBoost) < 0.02) {
+hoverBoost = targetHover;
+hoverRaf = 0;
+} else {
+hoverRaf = raf(tick);
+}
+if (!animating && !dragging) paint(progress);
+}
+hoverRaf = raf(tick);
+}
+function bindCorner(btn,fromBack) {
+let activeId = null,sx = 0,sy = 0,moved = false;
+btn.addEventListener('pointerenter',() => setHover(true));
+btn.addEventListener('pointerleave',() => setHover(false));
+btn.addEventListener('pointerdown',e => {
+e.preventDefault();
+e.stopPropagation();
+if (rafId) {caf(rafId);rafId = 0;}
+activeId = e.pointerId;
+sx = e.clientX;sy = e.clientY;moved = false;
+dragging = true;
+cachedRect = stage.getBoundingClientRect?.() || {left:0,top:0,width:380,height:540};
+try {btn.setPointerCapture?.(activeId);} catch {}
+});
+btn.addEventListener('pointermove',e => {
+if (activeId === null || e.pointerId !== activeId) return;
+if (Math.hypot(e.clientX - sx,e.clientY - sy) > 6) moved = true;
+if (!moved || !cachedRect) return;
+const W = cachedRect.width || 380,H = cachedRect.height || 540;
+const lx = clamp(e.clientX - cachedRect.left,0,W);
+const ly = clamp(e.clientY - cachedRect.top,0,H);
+pendingP = clamp(1 - (lx + ly) / Math.max(1,W + H),0.01,0.99);
+if (!dragRaf) {
+dragRaf = raf(() => {
+dragRaf = 0;
+if (pendingP != null && dragging) {progress = pendingP;paint(progress);}
+});
+}
+});
+const finish = e => {
+if (activeId === null || e.pointerId !== activeId) return;
+try {btn.releasePointerCapture?.(activeId);} catch {}
+activeId = null;
+dragging = false;
+if (!moved) animateTo(fromBack ? 0 :1);
+else animateTo(progress >= (fromBack ? 0.72 :0.28) ? 1 :0);
+};
+btn.addEventListener('pointerup',finish);
+btn.addEventListener('pointercancel',finish);
+btn.addEventListener('click',e => {
+e.stopPropagation();
+if (!dragging && !animating && activeId === null && !moved) {
+animateTo(fromBack ? 0 :1);
+}
+});
+}
+bindCorner(btnFront,false);
+bindCorner(btnBack,true);
+paint(0);
+return {
+flipTo:v => animateTo(v ? 1 :0),
+isFlipped:() => progress >= 0.5,
+getProgress:() => progress,
+destroy() {if (rafId) caf(rafId);if (hoverRaf) caf(hoverRaf);if (dragRaf) caf(dragRaf);},
+};
+}
+function isContainerBoundWith(container,img,cardId = '') {
+const rec = boundStages.get(container);
+if (!rec || !rec.stageEl?.isConnected) return false;
+if (cardId && rec.cardId !== cardId) return false;
+return !img || rec.imgEl === img;
+}
+function mountPolaroidBackOnContainer(img,container,card) {
+if (!img || !container || !card?.polaroidBack) return false;
+const pb = card.polaroidBack;
+const doc = container.ownerDocument || topDoc;
+ensureStyle(doc);
+const existing = boundStages.get(container);
+if (existing && existing.cardId === card.id && existing.imgEl === img && existing.stageEl?.isConnected) {
+return true;
+}
+if (existing?.stageEl?.isConnected) {
+try {existing.api?.destroy?.();} catch {}
+try {
+if (img.parentNode !== container) container.insertBefore(img,existing.stageEl);
+existing.stageEl.remove();
+} catch {}
+}
+const mk = (tag,cls) => {const el = doc.createElement(tag);if (cls) for (const c of cls.split(' ')) if (c) el.classList.add(c);return el;};
+const stage = mk('div','fg-pb-stage');
+stage.setAttribute('data-fg-pb-mode',pb.mode || 'story');
+const shadow = mk('div','fg-pb-ground-shadow');
+shadow.setAttribute('aria-hidden','true');
+const inner = mk('div','fg-flip-inner');
+const front = mk('div','fg-face-front');
+const v23 = typeof DirectorDualCore !== 'undefined' ? DirectorDualCore.normalizeV23Pref(cfg?.directorV23) :null;
+const showOrn = v23 ? v23.polaroidFrontOrnament !== false :true;
+const ornament = mk('div','fg-front-ornament');
+ornament.setAttribute('data-tone',pb.skin === 'instax' ? 'polaroid' :'pure');
+ornament.setAttribute('aria-hidden','true');
+ornament.hidden = !showOrn;
+ornament.innerHTML = ['tl','tr','bl'].map(c => `<svg class="fg-orn-corner ${c}" viewBox="0 0 28 28">${CORNER_SVG}</svg>`).join('');
+const back = mk('div',`fg-face-back ${pb.skin === 'instax' ? 'skin-instax' :'skin-warm'}`);
+back.setAttribute('data-mode',pb.mode || 'story');
+if (pb.mode === 'tcg') back.setAttribute('data-tier',pb.tier === 'SSR' ? 'SSR' :'UR');
+back.setAttribute('aria-hidden','true');
+back.innerHTML = buildBackHtml(pb);
+const shade = mk('div','fg-card-shade');
+shade.setAttribute('aria-hidden','true');
+const sheen = mk('div','fg-card-sheen');
+sheen.setAttribute('aria-hidden','true');
+const uid = 'fgpb_' + Chatu8SnsProtocol.fnv1aHex(card.id || String(Date.now())).slice(0,8);
+const peelSvg = doc.createElementNS ? doc.createElementNS('http://www.w3.org/2000/svg','svg') :doc.createElement('svg');
+peelSvg.setAttribute('class','fg-peel-svg');
+peelSvg.setAttribute('viewBox','0 0 136 136');
+peelSvg.setAttribute('aria-hidden','true');
+peelSvg.innerHTML = `<defs>` +
+`<linearGradient id="${uid}_p" gradientUnits="userSpaceOnUse" x1="41" y1="42" x2="82" y2="85">` +
+`<stop stop-color="#7d756b"/><stop offset=".19" stop-color="#efe9dc"/><stop offset=".34" stop-color="#fffffb"/>` +
+`<stop offset=".7" stop-color="#dbd7ce"/><stop offset="1" stop-color="#e7e1d2"/></linearGradient>` +
+`<radialGradient id="${uid}_s"><stop stop-color="#140f0b" stop-opacity=".55"/><stop offset=".6" stop-color="#21190f" stop-opacity=".22"/><stop offset="1" stop-color="#291c0f" stop-opacity="0"/></radialGradient>` +
+`</defs><g data-fg-curl-g="1">` +
+`<ellipse cx="65" cy="66" rx="63" ry="47" fill="url(#${uid}_s)" transform="rotate(-45 65 66)"/>` +
+`<path d="M0 100C9 68 68 9 100 0C87 14 79 52 86 80Q88 88 80 86C48 79 15 86 0 100Z" fill="url(#${uid}_p)"/>` +
+`<path class="fg-curl-mark" d="M62 53L64.2 59.8L71 62L64.2 64.2L62 71L59.8 64.2L53 62L59.8 59.8Z"/>` +
+`<path d="M0 100C9 68 68 9 100 0" fill="none" stroke="#fff8e7" stroke-opacity=".66" stroke-width=".8"/>` +
+`</g>`;
+const curlGeom = peelSvg.querySelector('[data-fg-curl-g]') || peelSvg;
+const btnFront = mk('button','fg-corner-peel');
+btnFront.type = 'button';
+btnFront.title = '点击或向左上拖拽翻看背签';
+btnFront.setAttribute('aria-label','翻看卡背盲盒');
+const btnBack = mk('button','fg-corner-return-tl');
+btnBack.type = 'button';
+btnBack.title = '点击或向右下拖拽翻回正面';
+btnBack.setAttribute('aria-label','翻回图片正面');
+const tip = mk('span','fg-peel-tip');
+tip.textContent = '右下角翻看背签 ↖';
+const anchorNext = img.nextSibling;
+front.appendChild(img);
+front.appendChild(ornament);
+inner.appendChild(front);
+inner.appendChild(back);
+inner.appendChild(shade);
+inner.appendChild(sheen);
+inner.appendChild(peelSvg);
+stage.appendChild(shadow);
+stage.appendChild(inner);
+stage.appendChild(tip);
+stage.appendChild(btnFront);
+stage.appendChild(btnBack);
+if (anchorNext && anchorNext.parentNode === container) container.insertBefore(stage,anchorNext);
+else if (container.firstChild) container.insertBefore(stage,container.firstChild);
+else container.appendChild(stage);
+container.classList.add('fg-polaroid-back-bound');
+container.setAttribute('data-fg-card-id',card.id);
+const api = createFlipController(stage,{inner,front,back,shade,sheen,shadow,peelSvg,curlGeom,btnFront,btnBack,tip});
+back.addEventListener('click',e => {
+e.stopPropagation();
+const t = e.target;
+const retBtn = t?.closest?.('.fg-pb-return-btn');
+if (retBtn) {api.flipTo(false);return;}
+const rankBtn = t?.closest?.('.fg-pb-tcg-rank');
+if (rankBtn) {
+const next = back.getAttribute('data-tier') === 'UR' ? 'SSR' :'UR';
+back.setAttribute('data-tier',next);
+rankBtn.textContent = `${next} · FOIL`;
+return;
+}
+const secret = t?.closest?.('.redacted-ink, .fg-scratch-strip');
+if (secret) {
+const on = secret.classList.toggle('is-revealed');
+secret.setAttribute('aria-pressed',String(on));
+}
+});
+boundStages.set(container,{cardId:card.id,imgEl:img,stageEl:stage,api});
+return true;
+}
+function syncOrnamentVisibility(show) {
+try {
+const docs = [topDoc];
+if (typeof document !== 'undefined' && document !== topDoc) docs.push(document);
+for (const d of docs) {
+if (!d?.querySelectorAll) continue;
+for (const el of d.querySelectorAll('.fg-front-ornament')) el.hidden = !show;
+}
+} catch {}
+}
+return {
+MODE_META,
+mountPolaroidBackOnContainer,
+isContainerBoundWith,
+syncOrnamentVisibility,
+buildBackHtml,
+formatRichBackText,
+};
+})();
 const Chatu8SnsRuntime = (() => {
 const SNS_HOST_CSS = ".st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{--sns-bg: #ffffff;--sns-fg: #0f1419;--sns-sub: #536471;--sns-border: #eff3f4;--sns-accent: #1d9bf0;--sns-like: #f91880;--sns-hover: rgba(15,20,25,0.035);box-sizing: border-box !important;display: flex !important;flex-direction: column !important;width: 100% !important;max-width: 100% !important;min-width: 0 !important;min-height: 0 !important;height: auto !important;margin: 10px auto !important;padding: 0 !important;border-radius: 16px !important;overflow: hidden !important;background: var(--sns-bg) !important;color: var(--sns-fg) !important;border: 1px solid rgba(128,128,128,0.22) !important;box-shadow: 0 8px 26px rgba(0,0,0,0.18) !important;text-align: left !important;line-height: normal !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::before,.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::after{content: none !important;display: none !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card.theme-dark{--sns-bg: #0f1419;--sns-fg: #e7e9ea;--sns-sub: #71767b;--sns-border: #2f3336;--sns-hover: rgba(255,255,255,0.035);border-color: #2f3336 !important;box-shadow: 0 10px 30px rgba(0,0,0,0.52) !important}@media (min-width: 640px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"portrait\"]{width: min(100%,430px) !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"landscape\"]{width: min(100%,580px) !important}}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > img{display: block !important;width: 100% !important;max-width: 100% !important;max-height: none !important;height: auto !important;margin: 0 !important;padding: 0 !important;border: 0 !important;border-radius: 0 !important;box-shadow: none !important;box-sizing: border-box !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > .fg-sns-thread{display: block;width: 100%;margin: 0;padding: 0;box-sizing: border-box}.st-chatu8-collapse-wrapper.fg-sns-collapse[data-collapsed=\"false\"] > .st-chatu8-collapse-content{max-height: none !important}@media (max-width: 480px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{border-radius: 13px !important;margin: 8px 0 !important}}";
 const SNS_THREAD_CSS = ":host{display: block;width: 100%;box-sizing: border-box;background: var(--sns-bg,#ffffff);color: var(--sns-fg,#0f1419);font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Microsoft YaHei UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Noto Sans CJK SC\",\"Microsoft YaHei\",sans-serif;text-align: left;text-shadow: none;letter-spacing: normal;word-spacing: normal;line-height: 1.45}*{box-sizing: border-box}.sns-meta{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 14px;border-top: 1px solid var(--sns-border,#eff3f4);border-bottom: 1px solid var(--sns-border,#eff3f4);font-size: 12.5px;color: var(--sns-sub,#536471);flex-wrap: wrap}.sns-poster{display: inline-flex;align-items: center;gap: 4px;min-width: 0;max-width: 100%}.sns-bonus-pill{display: inline-flex;align-items: center;padding: 1px 6px;border-radius: 99px;font-size: 10.5px;font-weight: 700;letter-spacing: 0.02em;background: rgba(245,158,11,0.16);color: #b45309;border: 1px solid rgba(245,158,11,0.36);white-space: nowrap;flex-shrink: 0}:host-context(.theme-dark) .sns-bonus-pill{background: rgba(251,191,36,0.16);color: #fcd34d;border-color: rgba(251,191,36,0.36)}.sns-name{font-weight: 700;color: var(--sns-fg,#0f1419);white-space: nowrap;flex-shrink: 0}.sns-handle{color: var(--sns-sub,#536471);overflow: hidden;text-overflow: ellipsis;white-space: nowrap;min-width: 0;flex-shrink: 1}.sns-v{width: 15px;height: 15px;flex-shrink: 0;fill: var(--sns-accent,#1d9bf0)}.sns-list{display: flex;flex-direction: column}.sns-item{padding: 10px 14px;border-bottom: 1px solid var(--sns-border,#eff3f4);transition: background-color 0.14s ease}.sns-item:last-child{border-bottom: none}.sns-item:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}.sns-item.is-folded{display: none}.sns-head{display: flex;align-items: center;gap: 5px;font-size: 13.5px;min-width: 0}.sns-dot,.sns-time{color: var(--sns-sub,#536471);font-size: 12.5px;white-space: nowrap;flex-shrink: 0}.sns-replyto{font-size: 12px;color: var(--sns-sub,#536471);margin-top: 1px}.sns-replyto span{color: var(--sns-accent,#1d9bf0)}.sns-body{margin-top: 4px;font-size: 14px;color: var(--sns-fg,#0f1419);word-break: break-word;white-space: pre-wrap}.sns-acts{display: flex;align-items: center;gap: 22px;margin-top: 6px;font-size: 12px;color: var(--sns-sub,#536471);user-select: none}.sns-likebtn,.sns-toolbtn{all: unset;cursor: pointer;display: inline-flex;align-items: center;gap: 4px;color: var(--sns-sub,#536471);transition: color 0.14s ease,transform 0.12s ease}.sns-toolbtn{padding: 2px 7px;min-height: 24px;border-radius: 99px;font-size: 11.5px;border: 1px solid var(--sns-border,#eff3f4);background: var(--sns-hover,rgba(128,128,128,0.08))}.sns-toolbtn:hover{color: var(--sns-fg,#0f1419);transform: scale(1.04)}.sns-toolbtn.is-saved{color: #f59e0b;border-color: rgba(245,158,11,0.55);background: rgba(245,158,11,0.16);font-weight: 700}.sns-likebtn:hover,.sns-likebtn.liked{color: var(--sns-like,#f91880)}.sns-likebtn.liked{font-weight: 600}.sns-likebtn.liked:active{transform: scale(1.16)}.sns-more{all: unset;box-sizing: border-box;width: 100%;padding: 9px 14px;font-size: 13px;color: var(--sns-accent,#1d9bf0);cursor: pointer;border-top: 1px solid var(--sns-border,#eff3f4)}.sns-more:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}@media (max-width: 480px){.sns-meta,.sns-item{padding: 8px 11px}.sns-head{font-size: 13px}.sns-body{font-size: 13.5px}}";
@@ -40749,6 +41447,7 @@ box.appendChild(buildThreadElement(doc,{id:'al_' + Chatu8SnsProtocol.fnv1aHex(im
 }
 return box;
 }
+const hasCardPayload = x => Boolean(x && (x.folio || x.sns || x.polaroidBack));
 function mountCardOnContainer(img,container,card,ctx,mesId) {
 if (!img || !container || !card) return false;
 const mountFolio = card.folio && typeof Chatu8FolioRuntime !== 'undefined';
@@ -40757,7 +41456,15 @@ const ok = Chatu8FolioRuntime.mountFolioOnContainer(img,container,card,ctx,mesId
 if (ok) {container.setAttribute('data-fg-card-id',card.id);watchBoundSpan(container.closest?.('.st-chatu8-image-span'));stats.mounts++;}
 return ok;
 }
-if (!card.sns) return false;
+let mountedBack = false;
+if (card.polaroidBack && typeof Chatu8PolaroidBackRuntime !== 'undefined') {
+mountedBack = Chatu8PolaroidBackRuntime.mountPolaroidBackOnContainer(img,container,card,ctx,mesId);
+if (mountedBack) {
+watchBoundSpan(container.closest?.('.st-chatu8-image-span'));
+if (!card.sns) stats.mounts++;
+}
+}
+if (!card.sns) return mountedBack;
 const doc = container.ownerDocument || topDoc;ensureHostStyle(doc);
 const imgSrc = img.currentSrc || img.src || '',existing = boundContainers.get(container);
 if (existing && existing.cardId === card.id && existing.threadEl?.isConnected && existing.threadEl.parentNode === container) {
@@ -40773,9 +41480,9 @@ container.setAttribute('data-orient',initOrient);
 container.closest?.('.st-chatu8-collapse-wrapper')?.classList?.add('fg-sns-collapse');
 const threadEl = buildThreadElement(doc,card,{
 imgSrc,
-getImgEl:() => container.querySelector?.(':scope > img') || img,
+getImgEl:() => container.querySelector?.('.fg-face-front > img, :scope > img') || img,
 getImgSrc() {
-const live = container.querySelector?.(':scope > img') || img;
+const live = container.querySelector?.('.fg-face-front > img, :scope > img') || img;
 return String(live?.currentSrc || live?.src || '').trim();
 },
 });
@@ -40920,7 +41627,7 @@ if (batch.epoch !== snsEpoch) continue;
 if (batch.chatKey && chatKey && batch.chatKey !== chatKey) continue;
 if (batch.targetFloorId != null && Number.isInteger(mesId) && mesId >= 0 && batch.targetFloorId !== mesId) continue;
 for (const b of batch.blocks) {
-if (!b.bound && b.isBonusEgg && (b.folio || b.sns) && !b.ambiguous) {
+if (!b.bound && b.isBonusEgg && hasCardPayload(b) && !b.ambiguous) {
 unmountedPendingEggs.push(b);
 }
 }
@@ -40964,11 +41671,11 @@ if (d.sceneDigest) {const h = freeCards.filter(c => c.sceneDigest === d.sceneDig
 if (fb) {
 const {btnIndex = -1,totalBtns = 0,btn = null} = fb;
 if (btnIndex >= 0 && totalBtns > 0) {
-const h = freeCards.filter(c => c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns) && (c.folio || c.sns));
+const h = freeCards.filter(c => c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns) && hasCardPayload(c));
 if (h.length === 1) return h[0];
 }
 if (btn || mesEl) {
-const h = freeCards.filter(c => c.anchorText && (c.folio || c.sns) && !(c.sourceIndex >= 0 && btnIndex >= 0 && c.sourceIndex !== btnIndex) && btnMatchesAnchorText(btn,mesEl,c.anchorText,totalBtns));
+const h = freeCards.filter(c => c.anchorText && hasCardPayload(c) && !(c.sourceIndex >= 0 && btnIndex >= 0 && c.sourceIndex !== btnIndex) && btnMatchesAnchorText(btn,mesEl,c.anchorText,totalBtns));
 if (h.length === 1) return h[0];
 }
 }
@@ -40992,7 +41699,7 @@ else if (d.sceneDigest && b.sceneDigest === d.sceneDigest) sc.push({batch,block:
 const cands = ex.length ? ex :sc;
 if (cands.length) {
 if (cands.some(c => c.block.ambiguous) || new Set(cands.map(c => c.block.snsSig)).size > 1) return {block:null,ambiguous:true};
-const chosen = cands.find(c => c.block.folio || c.block.sns);
+const chosen = cands.find(c => hasCardPayload(c.block));
 return {block:chosen?.block || null,batch:chosen?.batch || null,ambiguous:false};
 }
 if (fb && batches.length) {
@@ -41001,10 +41708,10 @@ for (let i = batches.length - 1;i >= 0;i--) {
 const batch = batches[i];
 if (btnIndex >= 0 && totalBtns > 0 && batch.blocks.length === totalBtns) {
 const b = batch.blocks[btnIndex];
-if (b && !b.bound && !b.ambiguous && (b.folio || b.sns)) return {block:b,batch,ambiguous:false};
+if (b && !b.bound && !b.ambiguous && hasCardPayload(b)) return {block:b,batch,ambiguous:false};
 }
 if (btn || mesEl) {
-const hits = batch.blocks.filter(b => !b.bound && !b.ambiguous && (b.folio || b.sns) && b.anchorText && btnMatchesAnchorText(btn,mesEl,b.anchorText,totalBtns));
+const hits = batch.blocks.filter(b => !b.bound && !b.ambiguous && hasCardPayload(b) && b.anchorText && btnMatchesAnchorText(btn,mesEl,b.anchorText,totalBtns));
 if (hits.length === 1) return {block:hits[0],batch,ambiguous:false};
 const ord = hits.length > 1 && btnIndex >= 0 && hits.find(b => b.sourceIndex === btnIndex);
 if (ord) return {block:ord,batch,ambiguous:false};
@@ -41014,13 +41721,15 @@ if (ord) return {block:ord,batch,ambiguous:false};
 return {block:null,ambiguous:false};
 }
 const createCardFromBlock = (b,bd = null,totalBlocks = 0) => ({
-id:(b.folio ? 'f_' :'c_') + (b.looseDigest || b.normDigest || b.tagDigest || String(b.sourceIndex ?? '0')).slice(0,12),
+id:(b.folio ? 'f_' :(b.polaroidBack && !b.sns ? 'b_' :'c_')) + (b.looseDigest || b.normDigest || b.tagDigest || String(b.sourceIndex ?? '0')).slice(0,12),
 tagDigest:b.tagDigest,normDigest:b.normDigest,rawTagDigest:b.rawTagDigest || '',rawNormDigest:b.rawNormDigest || '',
 looseDigest:b.looseDigest || '',boundLinkDigest:bd?.looseDigest || bd?.normDigest || '',sceneDigest:b.sceneDigest || '',
 anchorDigest:b.anchorDigest,anchorText:b.anchorText || '',sourceIndex:Number.isInteger(b.sourceIndex) ? b.sourceIndex :-1,
 totalBlocks:Number.isInteger(totalBlocks) && totalBlocks > 0 ? totalBlocks :0,
 size:b.size,isBonusEgg:Boolean(b.isBonusEgg),theme:'',skinOverride:'',timeOverride:'',
-folio:b.folio || null,sns:b.folio ? null :(b.sns || null),
+folio:b.folio || null,
+polaroidBack:b.folio ? null :(b.polaroidBack || null),
+sns:b.folio ? null :(b.sns || null),
 });
 function prebindButtonsInDoc(rootEl,mesId,ctx,chatKey) {
 if (!rootEl) return 0;
@@ -41040,7 +41749,7 @@ const persisted = Chatu8SnsStore.readMessageCards(msg);
 if (matchCardInList(persisted,digests,fallbackCtx)) continue;
 const matched = matchPendingBlock(digests,chatKey,snsEpoch,fallbackCtx);
 if (matched.ambiguous) {stats.ignoredAmbiguous++;continue;}
-if (matched.block && (matched.block.folio || matched.block.sns)) {
+if (matched.block && hasCardPayload(matched.block)) {
 const card = createCardFromBlock(matched.block,digests,matched.batch?.blocks?.length || 0);
 matched.block.bound = true;
 Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
@@ -41068,6 +41777,10 @@ if (!container) return false;
 if (container.classList.contains('fg-folio-bound') && typeof Chatu8FolioRuntime !== 'undefined' && Chatu8FolioRuntime.isContainerBoundWith?.(container,img)) {
 return true;
 }
+if (container.classList.contains('fg-polaroid-back-bound') && !container.classList.contains('fg-sns-bound') &&
+typeof Chatu8PolaroidBackRuntime !== 'undefined' && Chatu8PolaroidBackRuntime.isContainerBoundWith?.(container,img)) {
+return true;
+}
 const existingSns = boundContainers.get(container);
 const curSrc = img.currentSrc || img.src || '';
 if (existingSns && existingSns.imgEl === img && existingSns.boundSrc === curSrc && existingSns.threadEl?.isConnected && existingSns.threadEl.parentNode === container) {
@@ -41083,7 +41796,7 @@ const totalBtns = allBtns.length || (mesEl ? (mesEl.querySelectorAll?.('.st-chat
 const fallbackCtx = {btn,btnIndex,totalBtns,mesEl,container,mesId};
 if (!rawLink) {
 const byOrder = matchPendingBlock(null,chatKey,snsEpoch,fallbackCtx);
-if (byOrder.block && (byOrder.block.folio || byOrder.block.sns)) {
+if (byOrder.block && hasCardPayload(byOrder.block)) {
 const card = createCardFromBlock(byOrder.block,null,byOrder.batch?.blocks?.length || 0);
 byOrder.block.bound = true;
 if (msg && mesId >= 0) Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
@@ -41311,7 +42024,7 @@ if (hasImageXml) scheduleAutoEggRotate();
 return wardrobeSave;
 }
 const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(answer);
-if (!blocks.some(b => (b.folio || b.sns) && !b.ambiguous)) {
+if (!blocks.some(b => hasCardPayload(b) && !b.ambiguous)) {
 if (blocks.some(b => b.ambiguous)) stats.ignoredAmbiguous++;
 if (hasImageXml) scheduleAutoEggRotate();
 return wardrobeSave;
@@ -43043,6 +43756,7 @@ setChatu8FullReplyViewerEnabled,
 mountChatu8FullReplyBar,
 openChatu8FullReplyModal,
 closeChatu8FullReplyModal,
+Chatu8PolaroidBackRuntime,
 };
 } else {
 topWin[CTRL_KEY] = atlasController;

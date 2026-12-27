@@ -12,7 +12,8 @@
     // 声明式 FeatureCard 注册表：以后新增功能只需追加一项，搜索、跳转、工作区归属自动生效
     const FEATURE_CARDS = [
       ['mix', 'visual', 'card_visual_mode', '', '轮换种类与比例', '自选普通画面与特殊画面的穿插种类和配比。', '混搭池 配比 载体 推文双拼 自选轮换 封杀', 'mix_pool'],
-      ['polaroidStyle', 'visual', 'card_visual_mode', 'mix', '拍立得款式', '选轻小表情、浓贴纸或纯净无字白框。', '照片 白框 浓Emo 风味 拍立得 贴纸', 'ctrl_polaroid'],
+      ['polaroidStyle', 'visual', 'card_visual_mode', 'mix', '拍立得款式', '选随剧情自动切、正剧锋芒、轻小表情、浓贴纸或纯净无字白框。', '照片 白框 浓Emo 风味 拍立得 贴纸 正剧锋芒 钢笔 自动切', 'ctrl_polaroid'],
+      ['universalAttach', 'visual', 'card_visual_count', '', '画外双互动挂件（翻面卡背与评论楼）', '全载体开放斜翻盲盒背签（6款随机轮流）与免拆槽评论楼。', '翻面 卷页 背签 盲盒 刮刮乐 闪卡 评论楼 挂件 正面角饰', 'ctrl_universal_attach'],
       ['folioLayout', 'visual', 'card_visual_mode', 'mix', '翻页手札内页', '选上下两段反差、整页长信日记或交替混排。', '日记 手账 内页 信笺 秘藏手札 长信', 'ctrl_folio_layout'],
       ['climax', 'visual', 'card_visual_count', '', '漫画整页大图特写', '在多格漫画里留几页画一整页大画面。', '漫画大图 高潮页 单格页 整页特写', 'ctrl_climax'],
       ['wardrobeMode', 'wardrobe', 'card_wd_global', '', '全员默认穿衣与二游皮肤', '日常、内衣走光、两档真空走光与 20 款男女双版二游皮肤。', '服装演出 穿衣 衣服 正常穿 内衣走光 真空擦边 真空直球 色气暴改 二游皮肤 泳装 适用性别 不换衣服 恢复全局 全员跟随', 'ctrl_wardrobe_mode'],
@@ -105,6 +106,9 @@
         rotating ? '抽到时生效' : '切到自选轮换后使用', '自选轮换池需要双核 8 及以上');
       add('polaroidStyle', v.polaroidStyle, v.polaroidStyle && hit('拍立得', 'polaroid'), v.polaroidCustom ? '作者自定义款式' : v.polaroidStyle?.replace('浓Emo贴纸', '浓贴纸'),
         hit('拍立得', 'polaroid') ? (rotating ? '抽到时生效' : '当前使用') : '选拍立得后生效', '款式需要双核 14 及以上');
+      add('universalAttach', v.gen >= 31, v.gen >= 31 && (v23.polaroidBackScope !== 'off' || v23.snsAttachmentScope !== 'tweet'),
+        v23.polaroidBackScope === 'off' && v23.snsAttachmentScope === 'tweet' ? '未开启跨载体' : '已开启挂件',
+        '全载体免拆槽画外互动', '全载体双挂件需要双核 31 及以上');
       add('folioLayout', v.folioLayout, v.folioLayout && hit('手札', 'folio') && text && config.enableSnsReplies !== false, v.folioLayout, !hit('手札', 'folio') ? '选手札并开文字后生效' :
         !text ? '开启画面文字才有内页' : config.enableSnsReplies === false ? '互动显示已关' : rotating ? '抽到时生效' : '当前使用',
         '版式需要双核 17 或对应字段，双核 15 可画手札');

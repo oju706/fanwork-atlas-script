@@ -309,6 +309,7 @@
       mountChatu8FullReplyBar,
       openChatu8FullReplyModal,
       closeChatu8FullReplyModal,
+      Chatu8PolaroidBackRuntime,
     };
   } else {
     topWin[CTRL_KEY] = atlasController;

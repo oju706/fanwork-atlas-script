@@ -1,3 +1,16 @@
+# v6.14.0 全载体双互动挂件（曲面斜翻 6 款卡背盲盒 + 免拆槽评论楼）、拍立得正剧五档与非杂兵怪物建档（联动 pri双核全体验31）
+
+- **【特性一】全载体画外双互动挂件（`<polaroid_back>` 盲盒背签 + 免拆槽 `<sns_replies>` 评论楼）**（新增 `src/integrations/chatu8-polaroid-back.js` / `.css`，更新 `chatu8-sns-protocol.js` / `chatu8-sns.js` / `sns-store.js` / `dual-core.js` / `panel.js`）：
+  - 移植精修版「贝塞尔曲面卷角 ➔ 斜对角轴整卡 3D 腾空翻面」物理引擎与极简正面轻角饰（支持点击与跟手拖拽，静止态 `transform: none` 0 常驻 3D 合成层、0 `backdrop-filter`、0 `#send_textarea` 耦合）；
+  - 完整落地 `story / duet / ng / tcg / market / scratch` 6 款差异化盲盒皮肤（黑芯相纸背 + 暖白亚麻背签双纸底、`duet` 双色微倾抢笔互怼、`tcg` UR/SSR 切换、`~~涂黑透光~~` 与银粉刮刮乐卡内闭环），默认「🎲 三档随机轮流」禁同轮连刷与复述正文；
+  - `<polaroid_back>` 与 `<sns_replies>` 支持全载体同图双挂（遇 `<folio_note>` 自动让路），非推文卡 0 `chibi inset` 拆槽。
+- **【特性二】拍立得「✒️ 正剧锋芒」与「🎭 随剧情自动切」五档体系**（`src/director/dual-core.js`）：
+  - 扩充 `POLAROID_TIERS` 至 5 档，战斗/潜行/悬疑/悲情自动切无贴纸深炭钢笔字；「纯净无字」单独开字时回退至无贴纸「正剧锋芒」钢笔字。
+- **【特性三】非杂兵怪物保底抓人、Mode O 7 槽非人 DNA 建档与双豁免**（`src/director/wardrobe-casting.js` / `wardrobe-dna-bridge.js`）：
+  - 支持定名框与唯一称号+威压动词抓取不说话的 BOSS/契约巨兽，硬过滤量产杂兵；扩展非人解剖取证词、7 类非人物种精准归类与「无性别/异种」推断；纯非人怪物自动跳过动漫配脸并豁免二游皮肤/泳装/走光（不误伤猫耳娘等 `1girl/1boy` 亚人）。
+- **【特性四】原生联动 `pri双核全体验31.json`**（`dual-core.js` / `panel.js` / `features.js`）：
+  - 接通 `{@setvar::通用画外互动挂件协议::...@}` 宏槽位，通过 56 组合门控守恒（`46 / 39` 条，`repairs: 0`）验证。
+
 # v6.13.4 后台并发/旧楼补画建档、二游皮肤性别过滤、多形态别称归口与 DNA 权威接管收官版
 
 - **【P0 · 根因 01～03】后台生图并发推进新楼 & 翻回旧楼补画不再丢档**（`src/director/wardrobe-casting.js` / `wardrobe-dna-bridge.js`）：

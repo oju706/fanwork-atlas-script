@@ -67,7 +67,7 @@
     const loreExcerptCache = new Map();
     const clearLoreCache = () => loreExcerptCache.clear();
 
-    const APPEARANCE_EVIDENCE_RE = /(?:[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩亚麻乌墨银白粉红橘](?:色|系)?(?:的)?(?:长|短|中长|及腰|齐肩|披肩|卷|直|盘|碎|双马尾|马尾|丸子头|麻花辫|辫|刘海)?[发髮]|黑长直|(?:蓝|红|紫|金|绿|黑|棕|琥珀|灰|银|粉|异色|双色|竖|猫|狐|圆|丹凤|桃花)(?:色)?(?:瞳|眸|眼)|(?:少女|少年|女子|男子|女人|男人|女孩|男孩|青年|妇人|老者|大叔|萝莉|御姐|高挑|娇小|纤细|修长|丰满|魁梧|消瘦|白皙|小麦色|古铜色|冷白皮)|(?:身穿|穿着|披着|换上|一袭|一身|戴着|系着|套着|西装|衬衫|连衣裙|长裙|短裙|校服|制服|长袍|风衣|外套|夹克|卫衣|毛衣|旗袍|和服|铠甲|盔甲|长裤|短裤|牛仔裤|丝袜|长靴|高跟鞋|眼镜|发卡|发带|耳环|项链|领带)|\b(?:hair|eyes|tall|petite|slender|curvy|shirt|dress|skirt|jacket|coat|uniform|glasses)\b)/i;
+    const APPEARANCE_EVIDENCE_RE = /(?:[黑棕褐栗茶金黄白银灰蓝青粉红赤紫绿橙彩亚麻乌墨银白粉红橘](?:色|系)?(?:的)?(?:长|短|中长|及腰|齐肩|披肩|卷|直|盘|碎|双马尾|马尾|丸子头|麻花辫|辫|刘海)?[发髮]|黑长直|(?:蓝|红|紫|金|绿|黑|棕|琥珀|灰|银|粉|异色|双色|竖|猫|狐|圆|丹凤|桃花|兽|复|独|血)(?:色)?(?:瞳|眸|眼)|(?:少女|少年|女子|男子|女人|男人|女孩|男孩|青年|妇人|老者|大叔|萝莉|御姐|高挑|娇小|纤细|修长|丰满|魁梧|消瘦|白皙|小麦色|古铜色|冷白皮)|(?:鳞片|龙鳞|甲壳|骨甲|外骨骼|龙角|犄角|弯角|利爪|兽爪|骨翼|肉翼|羽翼|巨翼|触手|獠牙|巨口|毛皮|鬃毛|巨躯|尾刃|长尾|蛇尾|魔纹|发光核心|机甲|机械臂)|(?:身穿|穿着|披着|换上|一袭|一身|戴着|系着|套着|西装|衬衫|连衣裙|长裙|短裙|校服|制服|长袍|风衣|外套|夹克|卫衣|毛衣|旗袍|和服|铠甲|盔甲|长裤|短裤|牛仔裤|丝袜|长靴|高跟鞋|眼镜|发卡|发带|耳环|项链|领带)|\b(?:hair|eyes|tall|petite|slender|curvy|shirt|dress|skirt|jacket|coat|uniform|glasses|scales|carapace|exoskeleton|horns|antlers|claws|talons|wings|tentacles|fangs|maw|snout|slit pupils|compound eyes|fur|mane|tail|mecha)\b)/i;
 
     const FORM_TAIL_RE = /^(?:日常|默认|普通|常服|白天|夜间|夜晚|战斗|觉醒|幼年|成年|人形|兽形|本体|原初|变身|黑化|睡衣|泳装)$|形态$/;
     function splitRoleForm(roleName, knownBases) {
@@ -182,8 +182,31 @@
       return j.replace(/\|/g, '') ? WardrobeSnapshots.fnv1aHex8(j) : '';
     }
 
+    const HUMAN_BODY_RE = /\b(?:1?girl|1?boy|woman|man|female|male|catgirl|kemonomimi|succubus|loli|shota)\b/i;
+    const MONSTER_BODY_RE = /\b(?:1?other|no humans|non[- ]human|monster|dragon|wyvern|drake|beast|creature|golem|slime|undead|skeleton|lich|insectoid|arachnid|mecha|mech|automaton|kaiju|behemoth|serpent|hydra|chimera)\b/i;
+    const MONSTER_SPECIES_SET = new Set(['龙族', '魔兽/异兽', '魔物/异形', '亡灵/骨骸', '虫族/甲壳种', '元素/粘液生命', '机械生命/机甲']);
+
+    function isNonHumanMonsterLook(lp = null, dnaRec = null) {
+      const body = [lp?.upperBody, lp?.lowerBody, dnaRec?.['上半身DNA'], dnaRec?.['下半身DNA']].filter(Boolean).join(', ');
+      if (HUMAN_BODY_RE.test(body)) return false;
+      const ga = String(dnaRec?.['性别/年龄'] || dnaRec?.['性别'] || '').trim();
+      if (/[男女]/.test(ga) && !/无性别|异种/.test(ga)) return false;
+      if (MONSTER_BODY_RE.test(body)) return true;
+      const sp = String(dnaRec?.['物种'] || '').trim();
+      return Boolean(sp && MONSTER_SPECIES_SET.has(sp));
+    }
+
     function inferSpeciesFromLook(lp = {}) {
-      const all = [lp.hairStyle, lp.eyes, lp.faceMarks, lp.upperBody, lp.lowerBody].filter(Boolean).join(', ').toLowerCase();
+      const all = [lp.hairColor, lp.hairStyle, lp.eyes, lp.faceBone, lp.faceMarks, lp.upperBody, lp.lowerBody].filter(Boolean).join(', ').toLowerCase();
+      if (isNonHumanMonsterLook(lp)) {
+        if (/\b(?:dragon|wyvern|drake|dragon scales|dragon wings|bone dragon)\b/.test(all)) return '龙族';
+        if (/\b(?:skeleton|undead|bone|skull|lich|zombie|ribcage|skeletal)\b/.test(all)) return '亡灵/骨骸';
+        if (/\b(?:carapace|exoskeleton|insect|insectoid|arachnid|spider|beetle|mantis|compound eyes|chitin)\b/.test(all)) return '虫族/甲壳种';
+        if (/\b(?:slime|elemental|ooze|gelatinous|liquid body|energy body|flame body)\b/.test(all)) return '元素/粘液生命';
+        if (/\b(?:mecha|mech|robot|automaton|golem|mechanical arm|armor plating|glowing core)\b/.test(all)) return '机械生命/机甲';
+        if (/\b(?:wolf|lion|tiger|bear|fox|serpent|griffin|behemoth|beast|fur|mane|paws|hooves|snout|fangs)\b/.test(all)) return '魔兽/异兽';
+        return '魔物/异形';
+      }
       for (const [re, sp] of [
         [/\b(?:elf|pointy ears|pointed ears)\b/, '精灵'], [/\b(?:cat ears|cat tail|nekomimi)\b/, '猫兽人'],
         [/\b(?:fox ears|fox tail|kitsune)\b/, '狐兽人'], [/\b(?:wolf ears|dog ears|wolf tail)\b/, '犬狼兽人'],
@@ -201,7 +224,8 @@
       const age = /\b(?:child|loli|shota|little)\b/.test(s) ? '幼年' : /\b(?:teen|schoolgirl|schoolboy)\b/.test(s) ? '少年'
         : /\b(?:mature|middle[- ]aged|milf)\b/.test(s) ? '成熟' : /\b(?:elderly|old)\b/.test(s) ? '老年'
         : /\b(?:young woman|young man|young adult)\b/.test(s) ? '青年' : '';
-      return (g && age) ? `${g}/${age}` : (g || age || '未知');
+      if (g || age) return (g && age) ? `${g}/${age}` : (g || age);
+      return MONSTER_BODY_RE.test(s) ? '无性别/异种' : '未知';
     }
 
     function addForms(ctx, api, plan) {
@@ -752,7 +776,7 @@
       HOOK_ID, cleanSlotVal, toFloor, splitRoleForm, APPEARANCE_EVIDENCE_RE,
       getDnaApi, getDnaRole, isDnaSendEnabled, listRoles, currentForms, invalidateCache, consumeInheritDirty, withRequest, queueForm, toggleQueuedForm, isFormQueued, setFormKeywords, resetForms, ensureHookRegistered, unregisterHook,
       setActiveGenContext, getActiveGenContext, setContinuityPlanResolver,
-      computeHeadAppearanceHash, inferSpeciesFromLook, inferChineseGenderAge,
+      computeHeadAppearanceHash, isNonHumanMonsterLook, inferSpeciesFromLook, inferChineseGenderAge,
       commitRole, autoUpsertRoleToDna, syncExistingRoleBaseToDna, syncRolePropToDna, syncCanonFanworkToDna, clearRoleFanworkInDna, syncSceneToDna,
       mergeAliasText, deriveSafeAliases, syncRoleAliasesToDna,
       collectBoundLoreExcerpt, hasCachedLoreExcerpt, clearLoreCache, inspectNewRoleGrounding, buildEffectiveSendPreview,
