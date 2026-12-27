@@ -360,7 +360,7 @@
       } else if (!action.auto && !action.rotation && (undo.length || action.kind === 'batch')) DirectorProfiles.manual();
       const eggCount = v => v.eggCount ?? v.controls?.find(c => c.isEggCount)?.value;
       const modeChanged = current.wardrobeMode !== next.wardrobeMode || action?.kind === 'wardrobeMode' || (action?.kind === 'batch' && Object.hasOwn(action.payload || {}, 'wardrobeMode'));
-      const genderChanged = current.wardrobeGender !== next.wardrobeGender;
+      const genderChanged = current.wardrobeGender !== next.wardrobeGender || action?.kind === 'wardrobeGender';
       const wardrobe = wardrobeChanged || modeChanged || genderChanged;
       if ((modeChanged || genderChanged) && !action?.fromWardrobeUi && typeof WardrobeCasting !== 'undefined') {
         WardrobeCasting.syncChatGlobalFromPreset({

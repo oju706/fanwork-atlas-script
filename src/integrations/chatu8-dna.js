@@ -160,6 +160,10 @@
       const parts = name.match(/^(.+)\s*(?:·([^·]+)|[（(【\[](.+?)[）)】\]])$/);
       const tail = (parts?.[2] || parts?.[3] || '').trim();
       const known = knownBases || (declared?.has ? declared : null);
+      if (parts?.[2] && parts[1].includes('·') && !known?.has(parts[1].trim())) {
+        const fi = name.indexOf('·'), fb = name.slice(0, fi).trim(), ff = name.slice(fi + 1).trim();
+        if (fb && ff && (declared === true || known?.has(fb))) return { name, base: fb, form: ff, status: mark?.[1] || '' };
+      }
       const form = parts && ((parts[2] && (mark && !parts[1].includes('·') || known?.has(parts[1].trim()))) || declared === true || declared === tail || /^(?:日常|默认|普通|常服|白天|夜间|夜晚|战斗|觉醒|幼年|成年|人形|兽形|本体|原初|变身|黑化|睡衣|泳装)$|形态$/.test(tail)) ? tail : '';
       return { name, base: form ? parts[1].trim() : name, form, status: mark?.[1] || '' };
     }
@@ -178,20 +182,25 @@
     }
 
     function dnaNameIndex(records) {
-      const names = new Map(), aliases = new Map(), current = new Map();
+      const names = new Map(), aliasToBase = new Map(), current = new Map(), firstUnsealed = new Map();
       for (const [name, info] of dnaForms(records)) {
         const rec = records[name];
         names.set(name, name);
         if (info.status === '当前') current.set(info.base, name);
         if (info.status === '永久封印') continue;
+        if (!firstUnsealed.has(info.base)) firstUnsealed.set(info.base, name);
         const first = info.base.split('·')[0];
         for (const alias of [...dnaAliases(rec), ...(first !== info.base && first.length >= 2 && safeKey(first) ? [first] : [])]) {
-          if (!aliases.has(alias)) aliases.set(alias, name);
-          else if (aliases.get(alias) !== name) aliases.set(alias, '');
+          if (!aliasToBase.has(alias)) aliasToBase.set(alias, info.base);
+          else if (aliasToBase.get(alias) !== info.base) aliasToBase.set(alias, '');
         }
       }
-      for (const [alias, name] of aliases) if (!names.has(alias)) names.set(alias, name);
       for (const [base, name] of current) if (safeKey(base)) names.set(base, name);
+      for (const [base, name] of firstUnsealed) if (safeKey(base) && !names.has(base)) names.set(base, name);
+      for (const [alias, base] of aliasToBase) {
+        const target = base && (current.get(base) || firstUnsealed.get(base));
+        if (!names.has(alias)) names.set(alias, target || '');
+      }
       return names;
     }
 

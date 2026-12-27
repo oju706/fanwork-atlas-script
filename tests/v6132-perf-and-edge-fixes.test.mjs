@@ -207,7 +207,7 @@ test('Edge-2: 老档(dnaMigrationRev<613)仍可认领更新/清空旧 DNA 背景
   // Part A: 全新 613 空档
   const freshStore = W.createChatStore(key);
   assert.equal(freshStore.migrationRev, 613);
-  assert.equal(freshStore.dnaMigrationRev, 613);
+  assert.ok(freshStore.dnaMigrationRev >= 613);
 
   // 玩家在产生任何 @scene 前，先在 DNA 手填了未加锁背景
   scene.env = 'player manual darkroom studio';
@@ -238,7 +238,7 @@ test('Edge-2: 老档(dnaMigrationRev<613)仍可认领更新/清空旧 DNA 背景
   scene.env = 'legacy v6120 high altitude cloud sea';
   const migrated = W.runDnaMigration613(legacyStore, api);
   assert.equal(migrated, true);
-  assert.equal(legacyStore.dnaMigrationRev, 613);
+  assert.ok(legacyStore.dnaMigrationRev >= 613);
   assert.equal(scene.env, '', 'v6.12.0 老档（dnaMigrationRev < 613）应由一次性迁移认领并按当前有效背景清零旧残留');
   assert.equal(legacyStore.sceneState.owner, 'fanwork-atlas');
 

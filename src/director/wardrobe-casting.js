@@ -108,7 +108,7 @@
         globalSecondaryColor: WardrobeThemes.sanitizeColorVal(raw.globalSecondaryColor),
         paletteSchemaRev: Number(raw.paletteSchemaRev) || (Object.keys(roles).length === 0 ? 1 : 0),
         migrationRev: isBrandNew ? MIGRATION_REV_613 : (Number(raw.migrationRev) || 0),
-        dnaMigrationRev: isBrandNew ? MIGRATION_REV_613 : (Number(raw.dnaMigrationRev) || 0),
+        dnaMigrationRev: isBrandNew ? MIGRATION_REV_6134 : (Number(raw.dnaMigrationRev) || 0),
         latestScenePrompt: String(raw.latestScenePrompt || ''),
         sceneState: { owner: '', lastMirroredValue: '', confirmedFloorId: null, ...raw.sceneState },
         activeDnaForms: { ...raw.activeDnaForms },
@@ -225,7 +225,7 @@
       }
     }
 
-    const MIGRATION_REV_613 = 613;
+    const MIGRATION_REV_613 = 613, MIGRATION_REV_6134 = 6134;
     const STRAY_SAVE_TAIL_RE = /\s*\|\s*((?:[ABC]|base)\s*[,，/·]\s*[^|;；]{1,28})$/i;
 
     function stripStraySaveTail(text) {
@@ -349,37 +349,128 @@
       return WardrobeDnaBridge.syncSceneToDna(target, S.detectLatestAiFloorId(), dnaApi, store.sceneState, () => true, { allowClaimLegacy: true });
     }
 
-    function runDnaMigration613(store, dnaApi = WardrobeDnaBridge.getDnaApi()) {
-      if (!store || !dnaApi || (Number(store.dnaMigrationRev) || 0) >= MIGRATION_REV_613) return false;
-      reconcileLegacyDnaSceneOwnership(store, dnaApi);
-      // 迁移 ②：已处于原创态/native_bo 的老角色静默补清 DNA 残留同人标签
-      for (const [name, role] of Object.entries(store.roles || {})) {
-        if (!role) continue;
-        const isOrigRole = role.castStatus === 'native_bo' || (role.identityMode === 'oc' && !role.castingPrimaryCid && !role.boundCanonCid);
-        if (!isOrigRole) continue;
-        if (role.canonTag) role.canonTag = '';
-        WardrobeDnaBridge.clearRoleFanworkInDna(name, dnaApi);
+    function isRetiredPureBaseKey(name, roles, activeDnaForms, dnaRecords = null) {
+      if (!name || name.includes('·')) return false;
+      if (own(roles, `${name}·原形`) || activeDnaForms?.[name]) return true;
+      if (dnaRecords) {
+        const prefix = `${name}·`;
+        for (const k of Object.keys(dnaRecords)) if (k.startsWith(prefix)) return true;
       }
-      // 迁移 ③-DNA：切净 DNA 衣服小细节末尾粘入的 |A, 粉+白 坏尾巴（真实 Chatu8DNA v4.3.1 listRoles 不含 fields，须经 getDnaRole 读全量）
-      for (const r of WardrobeDnaBridge.listRoles(dnaApi)) {
-        if (!r?.baseName || r.isSealed) continue;
-        const full = r.fields ? r : WardrobeDnaBridge.getDnaRole(r.baseName, dnaApi, r.formName || '');
-        const det = String(full?.fields?.['衣服小细节'] || full?.parts?.outfitDetails || '');
-        if (!det) continue;
-        const st = stripStraySaveTail(det);
-        if (st.changed && dnaApi.patchRoleParts) {
-          try {
-            const res = dnaApi.patchRoleParts(r.baseName, { outfitDetails: st.cleaned }, {
-              formName: r.formName || '', createIfAbsent: false, skipLockedFields: true,
-            });
-            if (res?.ok) WardrobeDnaBridge.invalidateCache(false);
-          } catch {}
+      return false;
+    }
+
+    function reconcileRoleWithAuthoritativeDna(roleName, role, dnaRole, rawDnaRec, { store = null, fromExternalEvent = false, latestFloorId = null } = {}) {
+      if (!role || !dnaRole) return false;
+      let changed = false;
+      const hadLook = Boolean(role.lookParts);
+      if (hadLook) { role.lookParts = null; changed = true; }
+      const base = role.hangers?.base;
+      const wasLocalNoDna = base?.source === 'local_no_dna';
+      const rawTs = Number(rawDnaRec?._updated) || 0;
+      const dnaClothHash = computeCoarseGarmentHash(dnaRole.fields);
+      let staleBase = false;
+      if (!role.lockedSlots?.base) {
+        const df = dnaRole.fields || {};
+        const sameBaseText = base && ['上半身服装', '下半身服装'].some(k => df[k]) &&
+          String(base.upper || '').trim() === String(df['上半身服装'] || '').trim() &&
+          String(base.lower || '').trim() === String(df['下半身服装'] || '').trim();
+        staleBase = Boolean(base && (fromExternalEvent || (rawTs > 0 && rawTs > (role.dnaSyncedTs || 0)) || wasLocalNoDna ||
+          (dnaClothHash && dnaClothHash !== role.storyDnaHash && !sameBaseText)));
+        if (staleBase) {
+          delete role.hangers.base;
+          role.basePrompt = '';
+          role.baseDirty = false;
+          if (role.autoFloors) delete role.autoFloors.base;
+          S.syncLegacyPromptsFromHangers(role);
+          if (dnaClothHash) role.storyDnaHash = dnaClothHash;
+          role.dnaSyncedTs = rawTs || Date.now();
+          for (const lk of ['lingerie_peek', 'erotic']) {
+            if (role.hangers?.[lk] && !role.lockedSlots?.[lk]) {
+              role.hangers[lk].dirty = true;
+              if (lk === 'erotic') role.eroticDirty = true;
+            }
+          }
+          const latestSnap = latestFloorId !== null && store?.floorSnapshots?.[String(latestFloorId)];
+          if (latestSnap?.roles?.[roleName]?.outfits?.base) delete latestSnap.roles[roleName].outfits.base;
+          role.rev = (role.rev || 0) + 1;
+          changed = true;
+        } else if (rawTs > (role.dnaSyncedTs || 0) || (dnaClothHash && !role.storyDnaHash)) {
+          if (rawTs > (role.dnaSyncedTs || 0)) role.dnaSyncedTs = rawTs;
+          if (dnaClothHash && !role.storyDnaHash) role.storyDnaHash = dnaClothHash;
         }
       }
-      // 迁移 ⑤：纯本名老衣柜分裂多形态时无损继承至 原形
-      inheritPureBaseWardrobeToOrigForm(store, dnaApi);
-      WardrobeDnaBridge.consumeInheritDirty?.();
-      store.dnaMigrationRev = MIGRATION_REV_613;
+      if (!dnaHasFanworkIp(dnaRole.fields) && role.skinSource === 'auto' && role.castingPrimaryCid) {
+        const mismatch = skinMismatch(role, auditionHints(roleName, role, dnaRole.fields));
+        if (fromExternalEvent || hadLook || wasLocalNoDna || staleBase || mismatch) {
+          role.castingPrimaryCid = '';
+          role.skinMetaSnap = null;
+          role.castStatus = 'native_bo';
+          delete role.castingBoundForm;
+          role.castingBoundHeadHash = '';
+          role.rev = (role.rev || 0) + 1;
+          changed = true;
+        }
+      }
+      return changed;
+    }
+
+    function reconcileStoreWithAuthoritativeDna(store, dnaApi = WardrobeDnaBridge.getDnaApi(), rawDnaRecords = null, { targetBase = '', targetFullKey = '', fromExternalEvent = false } = {}) {
+      if (!store?.roles || !dnaApi) return false;
+      const stripTag = s => String(s || '').replace(/\s*[\[【（(](当前|非当前|永久封印)[\]】）)]$/, '').trim();
+      const wantFull = stripTag(targetFullKey), wantBase = stripTag(targetBase);
+      const latestFloorId = S.detectLatestAiFloorId();
+      let changed = false;
+      for (const [roleName, role] of Object.entries(store.roles)) {
+        if (!role) continue;
+        const dnaRole = WardrobeDnaBridge.getDnaRole(roleName, dnaApi);
+        if (!dnaRole || dnaRole.isSealed) continue;
+        const dnaFull = stripTag(dnaRole.fullKey) || (dnaRole.formName ? `${dnaRole.baseName}·${dnaRole.formName}` : dnaRole.baseName);
+        if (wantFull || wantBase) {
+          const hitTarget = (wantFull && (roleName === wantFull || dnaFull === wantFull)) ||
+            (wantBase && (dnaRole.baseName === wantBase || roleName === wantBase || roleName.startsWith(wantBase + '·')));
+          if (!hitTarget) continue;
+        }
+        const rawRec = rawDnaRecords?.[roleName] || rawDnaRecords?.[dnaFull] || rawDnaRecords?.[dnaRole.baseName] || null;
+        if (reconcileRoleWithAuthoritativeDna(roleName, role, dnaRole, rawRec, { store, fromExternalEvent, latestFloorId })) changed = true;
+      }
+      return changed;
+    }
+
+    function runDnaMigration613(store, dnaApi = WardrobeDnaBridge.getDnaApi()) {
+      if (!store || !dnaApi || (Number(store.dnaMigrationRev) || 0) >= MIGRATION_REV_6134) return false;
+      if ((Number(store.dnaMigrationRev) || 0) < MIGRATION_REV_613) {
+        reconcileLegacyDnaSceneOwnership(store, dnaApi);
+        for (const [name, role] of Object.entries(store.roles || {})) {
+          if (!role) continue;
+          const isOrigRole = role.castStatus === 'native_bo' || (role.identityMode === 'oc' && !role.castingPrimaryCid && !role.boundCanonCid);
+          if (!isOrigRole) continue;
+          if (role.canonTag) role.canonTag = '';
+          WardrobeDnaBridge.clearRoleFanworkInDna(name, dnaApi);
+        }
+        for (const r of WardrobeDnaBridge.listRoles(dnaApi)) {
+          if (!r?.baseName || r.isSealed) continue;
+          const full = r.fields ? r : WardrobeDnaBridge.getDnaRole(r.baseName, dnaApi, r.formName || '');
+          const det = String(full?.fields?.['衣服小细节'] || full?.parts?.outfitDetails || '');
+          if (!det) continue;
+          const st = stripStraySaveTail(det);
+          if (st.changed && dnaApi.patchRoleParts) {
+            try {
+              const res = dnaApi.patchRoleParts(r.baseName, { outfitDetails: st.cleaned }, {
+                formName: r.formName || '', createIfAbsent: false, skipLockedFields: true,
+              });
+              if (res?.ok) WardrobeDnaBridge.invalidateCache(false);
+            } catch {}
+          }
+        }
+        inheritPureBaseWardrobeToOrigForm(store, dnaApi);
+        WardrobeDnaBridge.consumeInheritDirty?.();
+      }
+      const cleaned = reconcileStoreWithAuthoritativeDna(store, dnaApi, readChatu8DnaRecords());
+      store.dnaMigrationRev = MIGRATION_REV_6134;
+      if (cleaned && !isDestroyed && store.chatKey === currentKey()) {
+        lastRelay = null;
+        scheduleSync(80, 'DNA存档静默自愈同步', false);
+      }
       return true;
     }
 
@@ -561,12 +652,10 @@
     function requestValid(record, key = currentKey()) {
       if (!record) return true;
       if (isDestroyed || record.invalid || record.writePolicy === 'restricted' || record.chatKey !== key ||
-          record.chatKey !== currentKey() || record.chatEpoch !== chatSessionEpoch || record.timelineRevision !== timelineRevision ||
+          record.chatKey !== currentKey() || record.chatEpoch !== chatSessionEpoch ||
           record.indexVersion !== indexVersion || record.diyRevision !== diyRevision) return false;
-      if (!record.messageFingerprint) return record.confidence === 'direct';
-      const id = record.targetFloorId;
-      if (record.writePolicy === 'latest' && id !== S.detectLatestAiFloorId()) return false;
-      return S.matchesFrame(record, S.timeline().get(id));
+      if (!record.messageFingerprint) return record.confidence === 'direct' && record.timelineRevision === timelineRevision;
+      return S.matchesFrame(record, S.timeline().get(record.targetFloorId));
     }
 
     function verifyOperationTarget(floorId, chatKey = currentKey()) {
@@ -610,6 +699,50 @@
       return cleared;
     }
 
+    function pruneGlobalRandomOverridesByGender(store, effGender, dnaRecords = null) {
+      if (!store?.roles || !effGender || effGender === '男女全员') return 0;
+      const want = effGender === '仅男角' ? 2 : 1;
+      let cleared = 0;
+      for (const [rn, role] of Object.entries(store.roles)) {
+        if (!role?.overrideViaGlobalRandom) continue;
+        const dna = dnaRecords?.[rn] || WardrobeDnaBridge.getDnaRole(rn)?.fields || null;
+        if (resolveRoleGenderBit(role, dna) !== want) {
+          role.outfitOverride = 'follow';
+          bumpIntent(role);
+          delete role.overrideViaGlobalRandom;
+          cleared++;
+        }
+      }
+      return cleared;
+    }
+
+    function applyGlobalRandomThemes(store, roleNames = [], effGender = '仅女角', dnaRecords = null) {
+      const dna = dnaRecords || readChatu8DnaRecords();
+      const gender = ['仅女角', '仅男角', '男女全员'].includes(effGender) ? effGender : (store?.globalWardrobeGender || '仅女角');
+      const want = gender === '仅男角' ? 2 : 1;
+      pruneGlobalRandomOverridesByGender(store, gender, dna);
+      const eligible = unique(roleNames).filter(rn => {
+        if (isRetiredPureBaseKey(rn, store?.roles, store?.activeDnaForms, dna)) return false;
+        if (gender === '男女全员') return true;
+        const rec = dna?.[rn] || WardrobeDnaBridge.getDnaRole(rn)?.fields || null;
+        return resolveRoleGenderBit(store?.roles?.[rn], rec) === want;
+      });
+      if (eligible.length >= 2) {
+        const pm = WardrobeThemes.pickRandomThemesForRoles(eligible, Object.fromEntries(eligible.map(n => [n, store.roles?.[n]?.outfitOverride])));
+        for (const [rn, hk] of Object.entries(pm)) {
+          const r = (store.roles[rn] ||= createRole());
+          r.outfitOverride = hk;
+          r.overrideViaGlobalRandom = true;
+          bumpIntent(r);
+        }
+        return { multi: true, pickedMap: pm, eligible };
+      }
+      const picked = WardrobeThemes.pickRandomThemeKey({ currentKey: store?.globalHangerMode });
+      store.globalHangerMode = picked;
+      clearGlobalRandomOverrides(store);
+      return { multi: false, pickedKey: picked, eligible };
+    }
+
     function syncChatGlobalFromPreset({ wardrobeMode, wardrobeGender } = {}, chatKey = currentKey()) {
       const mapped = wardrobeMode !== undefined
         ? ({ 原装: '', 内衣走光: 'lingerie_peek', 色气暴改: 'erotic', 直球走光: 'direct_peek', 泳装: 'theme:swimsuit' })[wardrobeMode]
@@ -620,7 +753,8 @@
         if (changed) for (const r of Object.values(store.roles)) if (r.outfitOverride === 'follow') bumpIntent(r);
         store.globalWardrobeGender = gender;
         if (mapped !== undefined) store.globalHangerMode = mapped;
-        return (mapped !== undefined && clearGlobalRandomOverrides(store) > 0) || changed;
+        const pruned = wardrobeGender !== undefined ? pruneGlobalRandomOverridesByGender(store, gender) : 0;
+        return (mapped !== undefined && clearGlobalRandomOverrides(store) > 0) || pruned > 0 || changed;
       }
       const cached = cache.get(chatKey);
       const immediate = cached && applyGlobal(cached);
@@ -1144,11 +1278,16 @@
       const opening = !recentFloors?.length && !scanText || recentFloors?.length === 1 && Number(recentFloors[0]?.id) === 0;
       const text = recentText(scanText || (opening && ctx?.chat?.length === 1 ? ctx.chat[0].mes : ''), recentFloors);
       const register = name => { if (validName(name) && !names.has(name)) names.set(name, name); };
+      const roleKnown = new Set([...Object.keys(roles), ...Object.keys(store.activeDnaForms || {})]);
       for (const [name, r] of Object.entries(roles)) {
         register(name);
-        if (r?.aliasText) for (const a of r.aliasText.split(/[,，、;/|\s]+/)) {
-          const w = a.trim();
-          if (w && [...w].length >= 2 && validName(w) && !names.has(w)) names.set(w, name);
+        if (r?.aliasText) {
+          const base = dnaForm(name, roleKnown).base;
+          const activeTarget = names.get(base) || (store.activeDnaForms?.[base] ? `${base}·${store.activeDnaForms[base]}` : name);
+          for (const a of r.aliasText.split(/[,，、;/|\s]+/)) {
+            const w = a.trim();
+            if (w && [...w].length >= 2 && validName(w) && !names.has(w)) names.set(w, activeTarget);
+          }
         }
       }
       for (const hit of greenlightHits) {
@@ -1268,11 +1407,11 @@
     function outfitChoice(role, isCanon, dna, mode, gender, trait) {
       const override = role?.outfitOverride || 'follow';
       const genderBit = resolveRoleGenderBit(role, dna, trait);
-      const applies = gender === '男女全员' || genderBit === (gender === '仅男角' ? 2 : 1);
       const gm = mapModeToHangerAndEffective(mode), globalIsTheme = WardrobeThemes.isThemeHanger(gm.hangerKey);
+      const applies = gender === '男女全员' || genderBit === (gender === '仅男角' ? 2 : 1) || (globalIsTheme && genderBit === 0);
       const om = override !== 'follow' ? mapModeToHangerAndEffective(override) : null;
       const protect = override === 'original' || override === 'base' || (override === 'follow' && isCanon && cfg.wardrobeProtectCanonOutfit && !globalIsTheme);
-      const effectiveMode = protect ? 'original' : om ? om.effectiveMode : (globalIsTheme || applies) ? gm.effectiveMode : 'original';
+      const effectiveMode = protect ? 'original' : om ? om.effectiveMode : applies ? gm.effectiveMode : 'original';
       const hangerKey = effectiveMode === 'original' ? 'base'
         : effectiveMode === 'lingerie_peek' ? 'lingerie_peek'
         : (effectiveMode === 'erotic' || effectiveMode === 'direct_peek') ? 'erotic'
@@ -1389,7 +1528,7 @@
       }
       const { rawMode, gender } = resolveEffectiveGlobalMode(store, modeOverride, genderOverride);
       const ttl = sceneTtl(), scene = C.sceneAt(store, rows, targetFloorId, frames, ttl, !isHistoricalReroll);
-      const rolesPlan = {}, known = new Set([...Object.keys(store.roles), ...Object.keys(activeDnaForms)]);
+      const rolesPlan = {}, known = new Set([...Object.keys(store.roles), ...Object.keys(activeDnaForms), ...WardrobeDnaBridge.listRoles(api).map(r => r.baseName)]);
       for (const [name, role] of Object.entries(store.roles)) {
         const { base, form } = dnaForm(name, known);
         const formName = form || activeDnaForms[base] || '';
@@ -1401,7 +1540,7 @@
         const choice = outfitChoice(role, isCanon, dnaRec, modeOverride || rawMode, genderOverride || gender, traitAt(idToIdx.get(actorCid(role))));
         const st = getRoleHangerPromptAndState(role, choice.hangerKey, choice.slot);
         const decision = C.decide(role, choice, st, rows, name, formName, targetFloorId, frames,
-          isHistoricalReroll || isSameLatestReroll, dnaRole);
+          isHistoricalReroll || isSameLatestReroll, dnaRole, dnaRole ? computeCoarseGarmentHash(dnaRole.fields) : '');
         const pausedOriginalAuto = store.storyMode === 'original' && role.skinSource !== 'manual';
         const hasLockedSkin = Boolean(!isCanon && !pausedOriginalAuto && role.castingPrimaryCid && role.castStatus === 'bound');
         const roleHints = getRoleTraitHints(role, dnaRec);
@@ -1984,7 +2123,11 @@
           const identity = dnaForm(name, knownBases);
           identities.set(name, identity);
           const existing = store.roles[name], saved = roleRevisions?.[name];
-          if (roleRevisions && !!saved !== existingNames.has(name)) continue;
+          if (roleRevisions) {
+            if (saved && !existing) continue;
+            if (!saved && existing && ((existing.intentRev || 0) > 0 || existing.skinSource === 'manual' ||
+                existing.castReason === 'manual_native' || Object.values(existing.lockedSlots || {}).some(Boolean))) continue;
+          }
           if (saved && saved.intentRev !== existing?.intentRev) continue;
           // 在本包写入之前校验版本，避免同包的 @look 或 @prop 自增 rev 后误拒 @cast。
           if (saved && (item.kind === 'canon' || item.kind === 'cast') && saved.rev !== existing.rev) continue;
@@ -2008,11 +2151,16 @@
         }
 
         const { rawMode: effGlobalMode, gender: effGlobalGender } = resolveEffectiveGlobalMode(store);
-        const events = [], changes = new Map(), genTouchedRoles = new Set(), settledCasts = new Set();
+        const events = [], changes = new Map(), genTouchedRoles = new Set(), settledCasts = new Set(), allowSwitchFormByRole = new Map();
         const note = (name, field) => {
           if (!changes.has(name)) changes.set(name, new Set());
           changes.get(name).add(field);
         };
+        const laterSnaps = targetFloorId !== null
+          ? Object.values(store.floorSnapshots || {})
+              .filter(s => s && s.floorId > targetFloorId && (!s.messageFingerprint || S.matchesFrame(s, frames.get(s.floorId))))
+              .sort((a, b) => b.floorId - a.floorId)
+          : [];
         const previous = store.floorSnapshots[targetFloorId], frame = frames.get(targetFloorId);
         const snapEntry = previous && (!previous.messageFingerprint || S.matchesFrame(previous, frame)) ? previous
           : { floorId: targetFloorId, sourceFloorId: targetFloorId, activeDnaForms: {}, roles: {} };
@@ -2041,7 +2189,9 @@
             if (!clear && !cs) continue;
             Object.assign(snapEntry, { scene: cs, sceneCleared: clear, confirmedFloorId: targetFloorId });
             snapTouched = true;
-            if (!isHistoricalReroll) {
+            const canAdvanceScene = !isHistoricalReroll || ((store.latestSceneFloorId ?? -1) <= targetFloorId &&
+              !laterSnaps.some(s => s.scene || s.sceneCleared) && S.age(frames, targetFloorId, latestAiFloorId) < sceneTtl());
+            if (canAdvanceScene) {
               const prevScene = store.latestScenePrompt || '';
               store.latestScenePrompt = cs;
               store.latestSceneFloorId = targetFloorId ?? -1;
@@ -2055,23 +2205,17 @@
                 });
               }
             }
-            events.push({ kind, scene: cs, floorId: targetFloorId, historical: isHistoricalReroll });
+            events.push({ kind, scene: cs, floorId: targetFloorId, historical: !canAdvanceScene });
             continue;
           }
           genTouchedRoles.add(name);
-          if (isHistoricalReroll) {
-            const role = store.roles[name] || createRole();
-            if (kind === 'save') {
-              const { hk, hanger } = outfit;
-              const choice = outfitChoice(role, role.castStatus === 'canon', hit?.fields, effGlobalMode, effGlobalGender, batchLookGender.get(name));
-              snapRole(name, role, choice.hangerKey).outfits[hk] = hanger;
-              events.push({ kind, name, slot: hk === 'theme:swimsuit' ? 'swimsuit' : hk, hangerKey: hk, historical: true });
-            } else if (kind === 'prop') {
-              const cp = S.cleanPropPrompt(value);
-              snapRole(name, role).propPrompt = cp;
-              events.push({ kind, name, prop: cp, historical: true });
-            }
-            continue;
+          const identity = identities.get(name) || dnaForm(name, knownBases);
+          if (isHistoricalReroll && identity.form && !allowSwitchFormByRole.has(name)) {
+            const hasLaterFormForBase = laterSnaps.some(s =>
+              s.activeDnaForms?.[identity.base] ||
+              Object.keys(s.roles || {}).some(rk => dnaForm(rk, knownBases).base === identity.base)
+            );
+            allowSwitchFormByRole.set(name, !hasLaterFormForBase);
           }
 
           const role = store.roles[name] || createRole();
@@ -2086,6 +2230,7 @@
           if ((kind === 'canon' || kind === 'cast') && settledCasts.has(name)) continue;
 
           if (kind === 'canon') {
+            if (isHistoricalReroll && (role.castStatus === 'canon' || role.castStatus === 'bound' || role.castingPrimaryCid || role.boundCanonCid)) continue;
             if (!idToIdx.has(value) || original(role) || role.skinSource === 'manual' || store.storyMode === 'original' ||
                 !hits.some(hit => hit.cid === value && hit.roleName === name && !isMuted(store, hit))) continue;
             const same = role.castStatus === 'canon' && role.boundCanonCid === value && !store.mutedGreenlightNames[name];
@@ -2100,6 +2245,7 @@
             for (const n of evicted) settledCasts.add(n);
             if (!same || evicted.length) events.push({ kind, name, cid: value, evicted });
           } else if (kind === 'cast') {
+            if (isHistoricalReroll && (role.castStatus === 'bound' || role.castStatus === 'canon' || role.castingPrimaryCid || role.boundCanonCid)) continue;
             if (!cfg.wardrobeAutoAudition || store.storyMode === 'original' || !own(rules, name) || role.skinSource === 'manual' || role.identityMode === 'cos_oc' || role.needsReselect || role.castReason === 'manual_native') continue;
             if (role.identityMode === 'fanwork' || role.castStatus === 'canon' || (role.identityMode !== 'oc' && dnaHasFanworkIp(dna?.[name]))) continue;
             const native = /^none$/i.test(value);
@@ -2142,9 +2288,10 @@
           } else if (kind === 'look') {
             if (!autoArchiveOn) continue;
             if (hit) {
-              if (identities.get(name).form) note(name, 'look');
+              if (!isHistoricalReroll && identity.form) note(name, 'look');
               continue;
             }
+            if ((isHistoricalReroll || (roleRevisions && !saved && existingNames.has(name))) && role.lookParts) continue;
             const parsedLook = WardrobeSnapshots.parseSevenPartLook(value, targetFloorId, 'auto_grounded');
             if (!parsedLook) continue;
             role.lookParts = parsedLook;
@@ -2168,7 +2315,7 @@
             const enforceBase = options?.enforceActiveBaseMode ?? Boolean(options && typeof options === 'object' && ('id' in options || 'data' in options));
             const globalHanger = mapModeToHangerAndEffective(effGlobalMode).hangerKey;
             const allowUnknownGenderGlobal = Boolean(hk === globalHanger && activeChoice.genderBit === 0 && !activeChoice.protect && (role.outfitOverride || 'follow') === 'follow');
-            if (activeChoice.hangerKey === 'base' && hk !== 'base' && enforceBase && !allowUnknownGenderGlobal) continue;
+            if (!isHistoricalReroll && activeChoice.hangerKey === 'base' && hk !== 'base' && enforceBase && !allowUnknownGenderGlobal) continue;
             if (hk === 'base' && !autoArchiveOn) continue;
 
             const legacySlot = hk === 'theme:swimsuit' ? 'swimsuit' : hk;
@@ -2182,14 +2329,26 @@
             }
 
             const prevBaseHash = computeRoleStoryGarmentHash(role, dnaRec);
+            const oldHanger = role.hangers?.[hk], oldFmt = WardrobeSnapshots.formatThreePartOutfit(oldHanger);
+            if (hk === 'base') parsedHanger.source = hit ? 'dna_synced' : 'local_no_dna';
             snapRole(name, role, activeChoice.hangerKey).outfits[hk] = parsedHanger;
+            const autoFl = role.autoFloors?.[hk];
+            const hasNewerOutfit = isHistoricalReroll && (
+              (autoFl !== undefined ? autoFl > targetFloorId : Boolean(oldFmt)) ||
+              ((Boolean(oldFmt) || (hk === 'base' && Boolean(hit))) && laterSnaps.length > 0) ||
+              laterSnaps.some(s => s.roles?.[name]?.outfits?.[hk])
+            );
+            if (hasNewerOutfit) {
+              events.push({ kind, name, slot: legacySlot, hangerKey: hk, historical: true });
+              continue;
+            }
             note(name, 'save');
             const newFmt = WardrobeSnapshots.formatThreePartOutfit(parsedHanger);
-            const oldHanger = role.hangers?.[hk], oldFmt = WardrobeSnapshots.formatThreePartOutfit(oldHanger);
 
             if (hk === 'base') {
               const newBaseHash = S.computeLocalBaseHash(parsedHanger);
               note(name, 'base');
+              role.dnaSyncedTs = Number(dna?.[name]?._updated) || role.dnaSyncedTs || 0;
               if (oldFmt === newFmt && !oldHanger?.dirty && (!newBaseHash || newBaseHash === role.storyDnaHash)) continue;
               parsedHanger.dnaHash = newBaseHash;
               role.hangers.base = parsedHanger;
@@ -2232,14 +2391,20 @@
             }
             events.push({ kind: 'save', name, slot: legacySlot, hangerKey: hk });
           } else if (kind === 'prop') {
-            const prevProp = role.lastPropPrompt || '';
             const cp = WardrobeSnapshots.cleanPropPrompt(value);
+            snapRole(name, role).propPrompt = cp;
+            const canAdvanceProp = !isHistoricalReroll || ((role.lastPropFloorId ?? -1) <= targetFloorId &&
+              !laterSnaps.some(s => s.roles?.[name]?.propPrompt !== undefined) && S.age(frames, targetFloorId, latestAiFloorId) <= 1);
+            if (!canAdvanceProp) {
+              events.push({ kind, name, prop: cp, historical: true });
+              continue;
+            }
+            const prevProp = role.lastPropPrompt || '';
             const nextProp = cp === 'none' ? '' : cp;
             role.lastPropPrompt = nextProp;
             role.lastPropFloorId = cp === 'none' ? -1 : targetFloorId;
             role.rev = (role.rev || 0) + 1;
             store.roles[name] = role;
-            snapRole(name, role).propPrompt = cp;
             note(name, 'prop');
             if (prevProp !== nextProp) {
               pushLedger(store, {
@@ -2254,8 +2419,8 @@
 
         // 副本准备完成。异步查库和选角都已结束，任何外部调用之前再查一次请求身份。
         if (stale()) return skipped;
+        const valid = () => !stale() && chatKey === currentKey();
         if (!isHistoricalReroll) {
-          const valid = () => !stale() && chatKey === currentKey();
           if (plan.expired && !sceneTouched && !store.sceneState.isLocked) {
             store.latestScenePrompt = '';
             sceneTouched = true;
@@ -2267,28 +2432,40 @@
               note(name, 'prop');
             }
           }
-          if (dnaApi && autoArchiveOn && sceneTouched) {
-            WardrobeDnaBridge.syncSceneToDna(store.latestScenePrompt, targetFloorId, dnaApi, store.sceneState, valid, { prevAtlasScene });
+        }
+        if (dnaApi && autoArchiveOn && sceneTouched) {
+          WardrobeDnaBridge.syncSceneToDna(store.latestScenePrompt, targetFloorId, dnaApi, store.sceneState, valid, { prevAtlasScene });
+        }
+        for (const [name, fields] of changes) {
+          const role = store.roles[name];
+          if (!role) continue;
+          const id = identities.get(name) || dnaForm(name, knownBases);
+          const allowSwitchForm = allowSwitchFormByRole.get(name) !== false;
+          if (dnaApi && autoArchiveOn) {
+            if (stale()) return skipped;
+            WardrobeDnaBridge.commitRole(dnaApi, name, role, id, fields, valid, { allowSwitchForm });
           }
-          for (const [name, fields] of changes) {
-            const role = store.roles[name];
-            if (!role) continue;
-            const id = identities.get(name) || dnaForm(name, knownBases);
-            if (dnaApi && autoArchiveOn) {
-              if (stale()) return skipped;
-              WardrobeDnaBridge.commitRole(dnaApi, name, role, id, fields, valid);
-            }
-            if (!fields.has('save')) continue;
-            const finalDna = WardrobeDnaBridge.getDnaRole(id.base, dnaApi, id.form || undefined)?.fields || dna?.[name];
-            const finalDnaHash = computeRoleStoryGarmentHash(role, finalDna);
-            if (!finalDnaHash) continue;
-            role.storyDnaHash = finalDnaHash;
-            role.hashAligned = true;
-            for (const hk of ['base', 'lingerie_peek', 'erotic']) {
-              if (saveKindsByRole.get(name)?.has(hk) && role.hangers[hk]) role.hangers[hk].dnaHash = finalDnaHash;
-            }
-            S.syncLegacyPromptsFromHangers(role);
+          if (id.form && allowSwitchForm) {
+            store.activeDnaForms[id.base] = id.form;
+            snapEntry.activeDnaForms[id.base] = id.form;
           }
+          if (!fields.has('save')) continue;
+          const finalDna = WardrobeDnaBridge.getDnaRole(id.base, dnaApi, id.form || undefined)?.fields || dna?.[name];
+          const finalDnaHash = computeRoleStoryGarmentHash(role, finalDna);
+          if (!finalDnaHash) continue;
+          role.storyDnaHash = finalDnaHash;
+          role.hashAligned = true;
+          if (dnaApi && finalDna && role.hangers?.base) {
+            role.hangers.base.source = 'dna_synced';
+            const rawAfter = readChatu8DnaRecords();
+            role.dnaSyncedTs = Number(rawAfter?.[name]?._updated || dna?.[name]?._updated) || role.dnaSyncedTs || 0;
+          }
+          for (const hk of ['base', 'lingerie_peek', 'erotic']) {
+            if (saveKindsByRole.get(name)?.has(hk) && role.hangers[hk]) role.hangers[hk].dnaHash = finalDnaHash;
+          }
+          S.syncLegacyPromptsFromHangers(role);
+        }
+        if (!isHistoricalReroll) {
           if (dnaApi?.apiVersion >= 2 && cfg.wardrobeIncludeAlternates && dnaApi.listForms && dnaApi.setCurrentForm) {
             const mains = [...answer.matchAll(/<image\b([^>]*)>([\s\S]*?)<\/image>/gi)]
               .filter(m => !/彩蛋|(?:^|\W)(?:egg|bonus)(?:\W|$)/i.test(m[1] + ' ' + (m[2].match(/<title[^>]*>(.*?)<\//)?.[1] || '')));
@@ -2332,7 +2509,8 @@
           store.floorSnapshots = WardrobeSnapshots.normalizeFloorSnapshots(store.floorSnapshots);
         }
 
-        if (!isHistoricalReroll && genTouchedRoles.size) {
+        const hasMainUpdate = changes.size > 0 || sceneTouched || events.some(e => e.kind === 'cast' || e.kind === 'canon');
+        if ((!isHistoricalReroll || hasMainUpdate) && genTouchedRoles.size) {
           const now = Date.now();
           store.lastGenNames = unique([...genTouchedRoles, ...(requestedNames || [])]).slice(0, 32);
           for (const rn of genTouchedRoles) if (store.roles?.[rn]) {
@@ -2343,7 +2521,7 @@
         if (stale()) return { applied: false, events: [] };
         if (events.length || snapTouched || sceneTouched) {
           await save(store);
-          if (!isDestroyed && !isHistoricalReroll) scheduleSync(80, '衣柜造型同步', false);
+          if (!isDestroyed && (hasMainUpdate || (!isHistoricalReroll && events.length))) scheduleSync(80, '衣柜造型同步', false);
         }
         return { applied: events.length > 0, events };
       });
@@ -2873,14 +3051,40 @@
       return reconcileTimeline(chatKey, 'chat', notifyOnly);
     }
 
+    function onExternalDnaChanged(ev = null) {
+      skinPlanCache.clear();
+      WardrobeDnaBridge.invalidateCache?.(true);
+      lastRelay = null;
+      const reason = ev?.reason || ev?.type || '';
+      if (reason === 'patch') return Promise.resolve(false);
+      const key = currentKey();
+      return serial(async () => {
+        const api = WardrobeDnaBridge.getDnaApi();
+        if (!api || isDestroyed || key !== currentKey()) return false;
+        const store = await loadInternal(key);
+        const recs = readChatu8DnaRecords();
+        const changed = reconcileStoreWithAuthoritativeDna(store, api, recs, {
+          targetBase: ev?.baseName || '',
+          targetFullKey: ev?.fullKey || '',
+          fromExternalEvent: true,
+        });
+        if (changed) {
+          await save(store);
+          if (!isDestroyed && key === currentKey()) scheduleSync(60, 'DNA手动建档权威接管', false);
+        }
+        return changed;
+      });
+    }
+
     return {
       chatSummary() {
         const key = currentKey(), store = cache.get(key), roles = store?.roles || {};
+        const retired = n => isRetiredPureBaseKey(n, roles, store?.activeDnaForms);
         const names = lastPresent?.chatKey === key ? lastPresent.names : null;
         const presentSet = new Set(names || []);
         const lastGenSet = new Set(store?.lastGenNames || []);
-        const totalOverrides = Object.values(roles).filter(r => r && r.outfitOverride && r.outfitOverride !== 'follow').length;
-        const quickNames = unique([...(names || []), ...(store?.lastGenNames || []), ...Object.keys(roles).filter(n => roles[n]?.lastGenAt > 0 || roles[n]?.lastSeenFloor > 0 || roles[n]?.castingPrimaryCid || roles[n]?.boundCanonCid || (roles[n]?.outfitOverride && roles[n].outfitOverride !== 'follow'))]);
+        const totalOverrides = Object.entries(roles).filter(([n, r]) => !retired(n) && r && r.outfitOverride && r.outfitOverride !== 'follow').length;
+        const quickNames = unique([...(names || []), ...(store?.lastGenNames || []), ...Object.keys(roles).filter(n => roles[n]?.lastGenAt > 0 || roles[n]?.lastSeenFloor > 0 || roles[n]?.castingPrimaryCid || roles[n]?.boundCanonCid || (roles[n]?.outfitOverride && roles[n].outfitOverride !== 'follow'))]).filter(n => !retired(n));
         quickNames.sort((a, b) => {
           const ra = roles[a] || {}, rb = roles[b] || {};
           return (Number(presentSet.has(b)) - Number(presentSet.has(a))) ||
@@ -2902,9 +3106,11 @@
           };
         });
         const liveScene = store ? resolveLiveSceneSummary(store) : null;
-        const activeProps = Object.entries(roles).filter(([, r]) => r?.lastPropPrompt).map(([n, r]) => ({ name: n, prop: r.lastPropPrompt }));
-        return { present: names?.length, presentNames: names ? names.slice() : null, records: Object.keys(roles).length,
-          exceptions: names?.filter(n => roles[n] && roles[n].outfitOverride !== 'follow').length,
+        const activeProps = Object.entries(roles).filter(([n, r]) => r?.lastPropPrompt &&
+          (!retired(n) || !Object.entries(roles).some(([k, rv]) => k.startsWith(n + '·') && rv?.lastPropPrompt)))
+          .map(([n, r]) => ({ name: n, prop: r.lastPropPrompt }));
+        return { present: names?.length, presentNames: names ? names.slice() : null, records: Object.keys(roles).filter(n => !retired(n)).length,
+          exceptions: names?.filter(n => !retired(n) && roles[n] && roles[n].outfitOverride !== 'follow').length,
           totalOverrides, quickRoles,
           storyMode: store?.storyMode || 'fanwork',
           globalHangerMode: store?.globalHangerMode || '',
@@ -2913,7 +3119,10 @@
           sceneLocked: Boolean(store?.sceneState?.isLocked || WardrobeDnaBridge.getDnaApi()?.getScene?.()?.isLocked),
           activeProps };
       },
-      invalidateDna: () => { skinPlanCache.clear(); WardrobeDnaBridge.invalidateCache?.(true); }, getConfig, updateConfig, createRole, createChatStore, loadChatStore, getChatStoryMode, saveChatStore, onChatChanged, reconcileTimeline, closeDb, getRecentCastLru,
+      invalidateDna: () => { skinPlanCache.clear(); WardrobeDnaBridge.invalidateCache?.(true); lastRelay = null; },
+      onExternalDnaChanged, isRetiredPureBaseKey, pruneGlobalRandomOverridesByGender, applyGlobalRandomThemes,
+      reconcileRoleWithAuthoritativeDna, reconcileStoreWithAuthoritativeDna,
+      getConfig, updateConfig, createRole, createChatStore, loadChatStore, getChatStoryMode, saveChatStore, onChatChanged, reconcileTimeline, closeDb, getRecentCastLru,
       syncChatGlobalFromPreset, resetAllOverridesToFollow, redrawGlobalActiveHangers, clearGlobalRandomOverrides,
       countLegacyUnupgradedHangers, confirmLegacyPaletteUpgrade, redrawAllUnlockedNonBaseHangers,
       markUnlockedNonBaseDirty, setGlobalPaletteColors, setRolePaletteOrSubType,

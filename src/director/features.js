@@ -8,7 +8,7 @@
       { id: 'tools', icon: '💾', label: '方案与工具' },
     ];
     const groups = WORKSPACES.map(w => w.label);
-    const wardrobeHelp = '按剧情正常穿保留日常装。🎀内衣走光默认外衣仅微短一点点（70→50cm）防内衣外穿，两档真空走光与内衣走光均支持自定义每轮几张图拍走光；20 款二游皮肤按男女双配方全员生效，单人选「锁正常穿」即可豁免。';
+    const wardrobeHelp = '按剧情正常穿保留日常装。🎀内衣走光默认外衣仅微短一点点（70→50cm）防内衣外穿，两档真空走光与内衣走光均支持自定义每轮几张图拍走光；20 款二游皮肤与泳装均遵守「只改女角 / 只改男角 / 男女都改」性别筛选，未命中性别保持原装，单人选「锁正常穿」即可豁免。';
     // 声明式 FeatureCard 注册表：以后新增功能只需追加一项，搜索、跳转、工作区归属自动生效
     const FEATURE_CARDS = [
       ['mix', 'visual', 'card_visual_mode', '', '轮换种类与比例', '自选普通画面与特殊画面的穿插种类和配比。', '混搭池 配比 载体 推文双拼 自选轮换 封杀', 'mix_pool'],
@@ -85,10 +85,11 @@
       const peekK = D.resolvePeekQuotaCount(v.count || 7, v23);
       const wardrobeLabel = isGlobalTheme && typeof WardrobeThemes !== 'undefined' ? WardrobeThemes.getHangerLabel(gHanger) : tier(D.WARDROBE_MODE_TIERS, v.wardrobeMode);
       const wardrobeActive = Boolean(isGlobalTheme || (wardrobeLabel && v.wardrobeMode !== '原装'));
-      const wardrobeEffect = isGlobalTheme ? '全员按性别配方生效'
+      const effGender = chat.globalWardrobeGender || v.wardrobeGender || '仅女角';
+      const genderEffNote = `${tier(D.WARDROBE_GENDER_TIERS, effGender)} · ${effGender === '男女全员' ? '按男女双配方生效' : '未命中性别保持原装'}`;
+      const wardrobeEffect = isGlobalTheme || v.wardrobeMode === '泳装' ? genderEffNote
         : v.wardrobeMode === '原装' ? '按剧情正常着装'
-        : v.wardrobeMode === '泳装' ? '全员生效，单人设置优先'
-        : `${tier(D.WARDROBE_GENDER_TIERS, v.wardrobeGender)} · 每轮 ${peekK}/${v.count || 7} 张走光`;
+        : `${tier(D.WARDROBE_GENDER_TIERS, effGender)} · 每轮 ${peekK}/${v.count || 7} 张走光`;
       const roles = chat.present == null ? '已记录 ' + (chat.records || 0) + ' 人' :
         '在场 ' + chat.present + ' 人' + (chat.exceptions ? ' · ' + chat.exceptions + ' 人单独穿衣' : '');
       const out = {};

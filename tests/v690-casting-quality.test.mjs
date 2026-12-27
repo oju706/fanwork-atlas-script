@@ -208,22 +208,23 @@ test('旧副脸落盘前按版本备份，副脸不提正；三套衣服兼容�
   assert.deepEqual([role.basePrompt,role.eroticPrompt,role.swimsuitPrompt],['coat','new dress','suit']);
 });
 
-test('全局泳装忽略性别和原作保护，个人正常穿最高；两档走光共享同一套', async context => {
+test('全局泳装遵守生效性别并忽略原作保护，个人正常穿最高；两档走光共享同一套', async context => {
   const { W,atlas,key } = fixture(context);
   atlas.buildIndex(pack());
   const store = W.createChatStore(key);
   store.roles.本尊 = W.createRole({ castStatus:'canon',boundCanonCid:'cid_0',genderHint:'男' });
   store.roles.同伴 = W.createRole({ genderHint:'男',identityMode:'oc',eroticPrompt:'custom' });
-  const sync = globalWardrobeMode => W.buildWardrobeRelayPayloadAsync({ scanText:'本尊和同伴走来。',globalWardrobeMode,globalWardrobeGender:'仅女角' });
+  const sync = (globalWardrobeMode, globalWardrobeGender = '男女全员') => W.buildWardrobeRelayPayloadAsync({ scanText:'本尊和同伴走来。',globalWardrobeMode,globalWardrobeGender });
   await W.saveChatStore(store);
-  assert.equal((await sync('泳装')).entryText.match(/@need_wardrobe_save=(?:theme:)?swimsuit/g).length,2);
+  assert.equal((await sync('泳装', '仅女角')).entryText.match(/@need_wardrobe_save=(?:theme:)?swimsuit/g), null);
+  assert.equal((await sync('泳装', '男女全员')).entryText.match(/@need_wardrobe_save=(?:theme:)?swimsuit/g).length,2);
   store.roles.本尊.outfitOverride = 'original'; store.roles.同伴.outfitOverride = 'direct_peek';
   await W.saveChatStore(store);
-  const exception = (await sync('泳装')).entryText;
+  const exception = (await sync('泳装', '男女全员')).entryText;
   assert.doesNotMatch(exception,/swimsuit/);
   assert.match(exception,/档2.*custom/);
   store.roles.同伴.outfitOverride = 'erotic'; await W.saveChatStore(store);
-  assert.match((await sync('原装')).entryText,/档1.*custom/);
+  assert.match((await sync('原装', '男女全员')).entryText,/档1.*custom/);
 });
 
 test('同名只按角色、作品、编号拦截，恢复只对相同证据有效', async context => {

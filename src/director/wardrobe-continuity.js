@@ -138,13 +138,26 @@
       const age = S.age(frames, confirmedFloorId, target);
       return { scenePrompt: value && age < ttl ? value : '', confirmedFloorId, age, expired: !!value && age >= ttl };
     }
-    function decide(role, choice, current, rows, name, form, target, frames, reroll, dnaRole) {
+    function decide(role, choice, current, rows, name, form, target, frames, reroll, dnaRole, dnaClothHash = '') {
       const { hangerKey: key } = choice;
       const compatible = rows.map(s => s.roles[name]).filter(r => r && r.formName === form);
       const snap = compatible.find(r => Object.keys(r.outfits).length);
       const eligible = reroll && !current.locked && !current.dirty && snap?.activeHangerKey === key &&
         (role.intentRev || 0) <= snap.intentRev;
-      const selected = (eligible && snap.outfits[key]) || ((current.locked || !current.dirty) && current.hanger);
+      const fromSnap = Boolean(eligible && snap.outfits[key]);
+      let selected = (fromSnap && snap.outfits[key]) || ((current.locked || !current.dirty) && current.hanger);
+      if (dnaRole && key === 'base' && !current.locked && selected) {
+        const df = dnaRole.fields || {}, dp = dnaRole.parts?.outfit || {};
+        const hasDnaOutfit = Boolean(dp.upper || dp.lower || dp.current || df['上半身服装'] || df['下半身服装'] || df['当前衣着/装扮'] || df['服装DNA']);
+        const sameText = ['上半身服装', '下半身服装'].some(k => df[k]) &&
+          String(selected.upper || '').trim() === String(df['上半身服装'] || '').trim() &&
+          String(selected.lower || '').trim() === String(df['下半身服装'] || '').trim();
+        const hashMismatch = Boolean(selected.dnaHash && ((dnaClothHash && selected.dnaHash !== dnaClothHash) ||
+          (role.storyDnaHash && selected.dnaHash !== role.storyDnaHash)));
+        if (selected.source === 'local_no_dna' || (!fromSnap && hasDnaOutfit && !sameText && hashMismatch)) {
+          selected = null;
+        }
+      }
       const lockedHanger = selected && S.formatThreePartOutfit(selected)
         ? { upper: selected.upper || '', lower: selected.lower || '', details: selected.details || '' } : null;
       const outfitAction = lockedHanger ? 'replace' : key !== 'base' || current.dirty ? 'clear' : 'inherit';

@@ -1,3 +1,20 @@
+# v6.13.4 后台并发/旧楼补画建档、二游皮肤性别过滤、多形态别称归口与 DNA 权威接管收官版
+
+- **【P0 · 根因 01～03】后台生图并发推进新楼 & 翻回旧楼补画不再丢档**（`src/director/wardrobe-casting.js` / `wardrobe-dna-bridge.js`）：
+  - `requestValid()` 改为基于目标楼前缀分支指纹 `S.matchesFrame` 判活，下游追加新楼不再作废后台生图回包，目标楼或上游楼层 Swipe/编辑/删除仍立即拦截；
+  - 放行后台 `runSync` 自动预建的无手改空壳角色合并，仅拦截玩家手动删改冲突；
+  - 非末尾楼改用「缺档补建、无新推进、有新不覆」时间线单调合入规则：新角色/新形态正常补建入主库与 `Chatu8DNA`，后续未画该角色则自动设为 `[当前]`，后续已画更新形态/冬装则补建为 `[非当前]` 且绝不倒退覆写新楼衣服与场景。
+- **【P1 · 根因 04】二游皮肤、泳装与「🎲 随机抽皮肤」全面打通性别筛选**（`wardrobe-casting.js` / `panel.js` / `features.js` / `wardrobe-ui.js` / `dual-core.js` / `bridge.js`）：
+  - 预设页与衣柜抽屉在二游皮肤与泳装下全程露出「只改女角 / 只改男角 / 男女都改」选择栏，底层 `outfitChoice` 与 `#00` 泳装专规同步遵守生效性别，随机抽皮肤自动按生效性别过滤并在切性别时清理越界 `overrideViaGlobalRandom`。
+- **【P0/P1 · 根因 05～06】多形态别称按本名组归口防自撞 + 隐藏退役纯本名幽灵废卡**（`chatu8-dna.js` / `wardrobe-casting.js` / `wardrobe-ui.js`）：
+  - `dnaNameIndex()` 与本地 `aliasText` 按 `base` 归口判重并统一映射至 `[当前]` 激活形态，消除同角色多形态共享别称/西幻简称自撞清空；
+  - 快挑栏与衣柜「仅本聊天」自动过滤已分裂退役的无后缀纯本名旧壳。
+- **【P1 · 根因 07】推文评论与翻页手札跨楼同张数防截胡**（`src/integrations/chatu8-sns.js`）：
+  - `pendingBatches` 绑定 `targetFloorId`，`matchPendingBlock` 与 `findSingleUnmountedBonusEgg` 增设同楼硬门禁，彻底阻断 DOM 空窗期同张数旧楼误绑新楼互动卡。
+- **【P0 · 根因 08】多圆点西幻全名首圆点对齐 + DNA 手动建档秒级接管 + `MIGRATION_REV_6134` 旧档自愈**（`wardrobe-dna-bridge.js` / `chatu8-dna.js` / `wardrobe-continuity.js` / `wardrobe-casting.js` / `wardrobe-snapshots.js`）：
+  - `splitRoleForm`、`dnaForm`、`getDnaRole` 首圆点双向对齐 `st-chatu8-dna v4.3.1`；
+  - 接通 `registerOnChange` 实时接管 `record / edit / restore / form` 外部事件，秒清 `lastRelay`、过渡 `lookParts`、未锁旧错误 `base` 衣架、当楼旧快照残留及无 DNA 时期 `auto` 自动借脸，`C.decide` 防反向覆盖，并随 `MIGRATION_REV_6134` 为历史污染存档提供静默自愈。
+
 # v6.13.3 兼容敏感词 Emoji 替换正则楼层定位 + 双核 30 代放行
 
 - **【P0】楼层定位第 4 级兼容谐音 / Emoji 词级替换正则**（`src/director/wardrobe-continuity.js`）：

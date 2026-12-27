@@ -61,6 +61,7 @@
         return {
           upper, lower, details,
           ...(raw.dnaHash || meta.dnaHash ? { dnaHash: String(raw.dnaHash || meta.dnaHash) } : {}),
+          ...(raw.source || meta.source ? { source: String(raw.source || meta.source) } : {}),
           ...pickTag(raw, meta),
           dirty: Boolean(raw.dirty ?? meta.dirty),
           usedAt: Number(raw.usedAt || meta.usedAt || Date.now()),
@@ -74,6 +75,7 @@
         lower: (segs[1] || '').trim(),
         details: segs.length > 2 ? segs.slice(2).join(', ').trim() : '',
         ...(meta.dnaHash ? { dnaHash: String(meta.dnaHash) } : {}),
+        ...(meta.source ? { source: String(meta.source) } : {}),
         ...pickTag(null, meta),
         dirty: Boolean(meta.dirty),
         usedAt: Number(meta.usedAt || Date.now()),

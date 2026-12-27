@@ -465,7 +465,7 @@
       return { span, btn, mesEl, mesId, rawLink: btn?.dataset?.link || '' };
     }
 
-    function findSingleUnmountedBonusEgg(container, mesEl, msg, chatKey) {
+    function findSingleUnmountedBonusEgg(container, mesEl, msg, chatKey, mesId = -1) {
       if (!mesEl) return null;
       const inCollapse = Boolean(container.closest?.('.st-chatu8-collapse-wrapper'));
       const allContainers = Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-container') || []);
@@ -487,6 +487,7 @@
       for (const batch of pendingBatches.values()) {
         if (batch.epoch !== snsEpoch) continue;
         if (batch.chatKey && chatKey && batch.chatKey !== chatKey) continue;
+        if (batch.targetFloorId != null && Number.isInteger(mesId) && mesId >= 0 && batch.targetFloorId !== mesId) continue;
         for (const b of batch.blocks) {
           if (!b.bound && b.isBonusEgg && (b.folio || b.sns) && !b.ambiguous) {
             unmountedPendingEggs.push(b);
@@ -549,9 +550,11 @@
 
     function matchPendingBlock(d, chatKey, epoch, fb = null) {
       const hasD = Boolean(d && (d.normDigest || d.looseDigest || d.tagDigest));
+      const mesId = Number.isInteger(fb?.mesId) && fb.mesId >= 0 ? fb.mesId : -1;
       const ex = [], sc = [], batches = [];
       for (const batch of pendingBatches.values()) {
         if (batch.epoch !== epoch || (batch.chatKey && chatKey && batch.chatKey !== chatKey)) continue;
+        if (batch.targetFloorId != null && mesId >= 0 && batch.targetFloorId !== mesId) continue;
         batches.push(batch);
         if (!hasD) continue;
         for (const b of batch.blocks) {
@@ -608,7 +611,7 @@
         if (!rawLink) continue;
         const digests = Chatu8SnsProtocol.digestChatu8ButtonLink(rawLink);
         if (!digests.looseDigest && !digests.normDigest) continue;
-        const fallbackCtx = { btn, btnIndex, totalBtns, mesEl: rootEl };
+        const fallbackCtx = { btn, btnIndex, totalBtns, mesEl: rootEl, mesId };
         const persisted = Chatu8SnsStore.readMessageCards(msg);
         if (matchCardInList(persisted, digests, fallbackCtx)) continue;
         const matched = matchPendingBlock(digests, chatKey, snsEpoch, fallbackCtx);
@@ -657,7 +660,7 @@
       const allBtns = mesEl ? Array.from(mesEl.querySelectorAll?.('button.image-tag-button, .image-tag-button') || []) : [];
       const btnIndex = btn ? allBtns.indexOf(btn) : (mesEl ? Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-container') || []).indexOf(container) : -1);
       const totalBtns = allBtns.length || (mesEl ? (mesEl.querySelectorAll?.('.st-chatu8-image-container') || []).length : 0);
-      const fallbackCtx = { btn, btnIndex, totalBtns, mesEl, container };
+      const fallbackCtx = { btn, btnIndex, totalBtns, mesEl, container, mesId };
       if (!rawLink) {
         const byOrder = matchPendingBlock(null, chatKey, snsEpoch, fallbackCtx);
         if (byOrder.block && (byOrder.block.folio || byOrder.block.sns)) {
@@ -668,7 +671,7 @@
           return mountCardOnContainer(img, container, card, ctx, mesId);
         }
         // 第四优先级：单彩蛋终极兜底（仅在折叠彩蛋区或本楼最末位图且恰有 1 张未挂载彩蛋卡时触发）
-        const fallback = findSingleUnmountedBonusEgg(container, mesEl, msg, chatKey);
+        const fallback = findSingleUnmountedBonusEgg(container, mesEl, msg, chatKey, mesId);
         if (fallback) {
           if (fallback.card) return mountCardOnContainer(img, container, fallback.card, ctx, mesId);
           if (fallback.block) {
@@ -925,6 +928,7 @@
       pendingBatches.set(reqId, {
         chatKey,
         epoch: snsEpoch,
+        targetFloorId: Number.isInteger(reqMeta?.targetFloorId) ? reqMeta.targetFloorId : null,
         createdAt: Date.now(),
         blocks,
       });

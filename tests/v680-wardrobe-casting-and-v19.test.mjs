@@ -74,8 +74,8 @@ test('双核 19 配置中心、三档 × 三种性别原位往返，17/18 拒绝
           assert.ok(rule.includes('🛡️锁原装'));
           assert.match(rule, /少的更少[\s\S]*男女分流[\s\S]*<uc>[\s\S]*@save\|角色名\|erotic\|/);
         } else {
-          assert.ok(rule.includes('全局泳装对同人本尊与原创全员生效'));
-          assert.doesNotMatch(rule,/适用范围为仅[男女]角/);
+          assert.ok(rule.includes('适用范围为' + gender));
+          assert.ok(rule.includes('对命中所选性别的同人本尊与原创角色均生效'));
           assert.match(rule,/单人衣柜指令优先.*按剧情正常穿.*豁免/);
           assert.match(rule, /_\(swimsuit\)[\s\S]*@save\|角色名\|swimsuit\|/);
         }

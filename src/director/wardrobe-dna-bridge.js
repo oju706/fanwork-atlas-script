@@ -77,6 +77,11 @@
       if (i > 0 && tail && (raw !== s && !base.includes('·') || FORM_TAIL_RE.test(tail) || knownBases?.has(base))) {
         return { base, form: tail };
       }
+      const fi = s.indexOf('·');
+      if (fi > 0 && fi !== i) {
+        const fb = s.slice(0, fi).trim(), ff = s.slice(fi + 1).trim();
+        if (fb && ff && knownBases?.has(fb)) return { base: fb, form: ff };
+      }
       return { base: s, form: '' };
     }
 
@@ -118,6 +123,14 @@
           hit = raw && (!selected || raw.formName === selected) ? raw : null;
         } else {
           hit = api.getRole(base) || null;
+        }
+        if (!hit && roleName.includes('·') && formOverride === undefined && idx?.list?.length) {
+          const s = String(roleName || '').replace(/\s*[\[【（(](当前|非当前|永久封印)[\]】）)]$/, '').trim();
+          const m = idx.list.find(r => r && !r.isSealed && (
+            String(r.fullKey || '').replace(/\s*[\[【（(](当前|非当前|永久封印)[\]】）)]$/, '').trim() === s ||
+            (r.formName && `${r.baseName}·${r.formName}` === s)
+          ));
+          if (m) hit = api.getRole(m.baseName, m.formName || '') || null;
         }
         if (ck) idx.roleCache.set(ck, hit);
         return hit;
@@ -370,7 +383,7 @@
       if (registeredApi) unregisterHook();
       try { api.registerBeforeSend(HOOK_ID, runBeforeSendHook); registeredApi = api; } catch { return false; }
       try {
-        if (typeof api.registerOnChange === 'function' && api.registerOnChange(HOOK_ID, () => WardrobeCasting.invalidateDna()) !== false) changeApi = api;
+        if (typeof api.registerOnChange === 'function' && api.registerOnChange(HOOK_ID, ev => WardrobeCasting.onExternalDnaChanged?.(ev) ?? WardrobeCasting.invalidateDna()) !== false) changeApi = api;
       } catch {}
       return true;
     }
@@ -419,7 +432,7 @@
       return mergeAliasText(b, existingAliasText, ...extra);
     }
 
-    function autoUpsertRoleToDna(roleName, role, api = getDnaApi(), targetForm = null, valid = () => true) {
+    function autoUpsertRoleToDna(roleName, role, api = getDnaApi(), targetForm = null, valid = () => true, { allowSwitchForm = true } = {}) {
       if (cfg.wardrobeLockBaseWhenNoDna === false) return { ok: false, reason: 'auto_archive_disabled' };
       if (!api?.patchRoleParts || !role?.lookParts) return { ok: false, reason: 'no_api_or_look' };
       const lp = role.lookParts, b = role.hangers?.base || {};
@@ -447,20 +460,20 @@
           outfit: { ...(b.upper ? { upper: b.upper } : {}), ...(b.lower ? { lower: b.lower } : {}), stripHeadPrefix: false },
           ...(b.details ? { outfitDetails: b.details } : {}),
           ...(role.lastPropPrompt && role.lastPropPrompt !== 'none' ? { roleProps: role.lastPropPrompt } : {}),
-        }, { formName: form, createIfAbsent: true, makeCurrent: Boolean(form), skipLockedFields: true });
+        }, { formName: form, createIfAbsent: true, makeCurrent: Boolean(form) && allowSwitchForm, skipLockedFields: true });
         if (res?.ok) invalidateCache(true);
         return res;
       } catch (err) { return { ok: false, reason: String(err?.message || err) }; }
     }
 
     // 整轮先在图鉴副本内合并，再按形态提交。新形态由 makeCurrent 原子切换，不二次补写旧档。
-    function commitRole(api, name, role, identity, changes, valid) {
+    function commitRole(api, name, role, identity, changes, valid, { allowSwitchForm = true } = {}) {
       const { base, form } = identity;
       try {
         const hit = getDnaRole(base, api, form || undefined);
         if (hit?.isSealed || hit?.isLocked || (form && !hit && !(api.apiVersion >= 2))) return false;
         if (!hit && role.lookParts && (changes.has('look') || changes.has('base'))) {
-          return autoUpsertRoleToDna(name, role, api, identity, valid)?.ok;
+          return autoUpsertRoleToDna(name, role, api, identity, valid, { allowSwitchForm })?.ok;
         }
         if (!hit && !form) return false;
         const patch = {};
@@ -472,8 +485,8 @@
         if (changes.has('prop')) patch.roleProps = role.lastPropPrompt || '';
         if (changes.has('canon')) patch.fanwork = role.canonTag;
         if (changes.has('alias')) patch.alias = mergeAliasText(base, hit?.fields?.['别称'], role.aliasText);
-        const switchForm = !!form && (changes.has('base') || changes.has('look') || changes.has('save'));
-        if (Object.keys(patch).length || (!hit && switchForm)) {
+        const switchForm = allowSwitchForm && !!form && (changes.has('base') || changes.has('look') || changes.has('save'));
+        if (Object.keys(patch).length || (!hit && !!form)) {
           if (!valid()) return false;
           const result = api.patchRoleParts(base, patch, {
             formName: form || hit?.formName || '', createIfAbsent: !hit, makeCurrent: !hit && switchForm, skipLockedFields: true,

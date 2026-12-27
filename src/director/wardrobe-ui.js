@@ -680,7 +680,8 @@
       const curKey = WardrobeThemes.normalizeHangerKey(curSel || 'base') || 'base';
       const curGender = crewStore.globalWardrobeGender || pws.wardrobeGender || '仅女角';
       const curLbl = curSel === 'direct_peek' ? '💋 真空直球' : curSel === 'erotic' ? '🔥 真空擦边' : WardrobeThemes.getHangerLabel(curKey);
-      const totalOv = Object.values(crewStore?.roles || {}).filter(r => r && r.outfitOverride && r.outfitOverride !== 'follow').length;
+      const isRet = n => wardrobe.isRetiredPureBaseKey(n, crewStore?.roles, crewStore?.activeDnaForms, library?.records);
+      const totalOv = Object.entries(crewStore?.roles || {}).filter(([n, r]) => !isRet(n) && r && r.outfitOverride && r.outfitOverride !== 'follow').length;
       const borrowedOrCanonCount = Object.values(crewStore?.roles || {}).filter(r => r && (r.castingPrimaryCid || r.boundCanonCid || r.canonTag || r.castStatus === 'canon' || r.castStatus === 'bound')).length;
       const legacyCount = wardrobe.countLegacyUnupgradedHangers(crewStore);
       const gPalLbl = formatPaletteLabel(crewStore?.globalPrimaryColor, crewStore?.globalSecondaryColor) || 'AI自动';
@@ -717,7 +718,7 @@
         </div>
       </div>` : ''}
       <div class="fg-wd-global-strip">
-        <span>🌍 全员默认：<b>${esc(curLbl)}</b>${['lingerie_peek', 'erotic', 'direct_peek'].includes(curSel) ? ` · ${esc(curGender)}` : ''}</span>
+        <span>🌍 全员默认：<b>${esc(curLbl)}</b>${curKey !== 'base' ? ` · ${esc(curGender)}` : ''}</span>
         <div class="fg-wd-actions">
           ${button('toggle-global-bar', `换全局穿衣 ${globalBarOpen ? '▴' : '▾'}`, '', '', globalBarOpen)}
           ${button('toggle-global-palette', `🎨 全局配色：${gPalLbl} ${globalPaletteOpen ? '▴' : '▾'}`, '', '', globalPaletteOpen)}
@@ -783,7 +784,7 @@
           ((Number(db._updated) || 0) - (Number(da._updated) || 0));
       });
       const present = sortByRecent(scene.presentNames), current = new Set(present), local = new Set(library.localNames);
-      const history = [['全局角色', sortByRecent(library.globalNames)], ['本卡档案', sortByRecent(library.localNames)], ['仅本聊天', sortByRecent(Object.keys(crewStore.roles).filter(n => !library.records[n]).sort((a, b) => a.localeCompare(b, 'zh')))]];
+      const history = [['全局角色', sortByRecent(library.globalNames)], ['本卡档案', sortByRecent(library.localNames)], ['仅本聊天', sortByRecent(Object.keys(crewStore.roles).filter(n => !library.records[n] && !wardrobe.isRetiredPureBaseKey(n, crewStore.roles, crewStore.activeDnaForms, library.records)).sort((a, b) => a.localeCompare(b, 'zh')))]];
       const matches = n => !query || [n, recLabelByCid(wardrobe.actorCid(roleOf(n))), library.records[n]?.['别称']].join(' ').toLowerCase().includes(query.trim().toLowerCase());
       const visible = present.filter(matches), archive = [...new Set(history.flatMap(r => r[1]))].filter(n => !current.has(n));
       const expanded = historyOpen || !!query, names = visible.concat(expanded ? archive.filter(matches) : []);
@@ -1153,7 +1154,10 @@
       }
       if (act === 'global-gender') {
         syncGlobalToDirectorPreset(crewStore.globalHangerMode, value);
-        return changeStore('', (_, s) => { s.globalWardrobeGender = value; });
+        return changeStore('', (_, s) => {
+          s.globalWardrobeGender = value;
+          wardrobe.pruneGlobalRandomOverridesByGender(s, value, library?.records);
+        });
       }
       if (act === 'redraw-global') {
         const res = await wardrobe.redrawGlobalActiveHangers(chatKey(), { presentNames: scene?.presentNames || [] });
@@ -1171,21 +1175,16 @@
       }
       if (act === 'random-global-theme') {
         const present = scene?.presentNames || [];
-        if (present.length > 1) {
-          const pm = WardrobeThemes.pickRandomThemesForRoles(present, Object.fromEntries(present.map(n => [n, roleOf(n).outfitOverride])));
-          return changeStore('', (_, s) => {
-            for (const [rn, hk] of Object.entries(pm)) {
-              const r = (s.roles[rn] ||= wardrobe.createRole());
-              r.outfitOverride = hk;
-              r.overrideViaGlobalRandom = true;
-            }
-            showToast('🎲 已随机抽取不重样皮肤：' + Object.entries(pm).map(([n, k]) => `${n}→${WardrobeThemes.getHangerLabel(k)}`).join('、'));
-          });
-        }
-        const picked = WardrobeThemes.pickRandomThemeKey({ currentKey: crewStore.globalHangerMode });
-        syncGlobalToDirectorPreset(picked, crewStore.globalWardrobeGender);
-        showToast('🎲 已抽中全局皮肤：' + WardrobeThemes.getHangerLabel(picked));
-        return changeStore('', (_, s) => { s.globalHangerMode = picked; wardrobe.clearGlobalRandomOverrides(s); });
+        const effGender = crewStore.globalWardrobeGender || DirectorBridge.getWardrobeSettings().wardrobeGender || '仅女角';
+        return changeStore('', (_, s) => {
+          const res = wardrobe.applyGlobalRandomThemes(s, present.length ? present : Object.keys(s.roles || {}), effGender, library?.records);
+          if (res.multi) {
+            showToast('🎲 已随机抽取不重样皮肤：' + Object.entries(res.pickedMap).map(([n, k]) => `${n}→${WardrobeThemes.getHangerLabel(k)}`).join('、'));
+          } else {
+            syncGlobalToDirectorPreset(res.pickedKey, effGender);
+            showToast('🎲 已抽中全局皮肤：' + WardrobeThemes.getHangerLabel(res.pickedKey));
+          }
+        });
       }
       if (act === 'random-role-theme' && name) {
         const used = (scene?.presentNames || []).filter(n => n !== name).map(n => roleOf(n).outfitOverride).filter(k => String(k || '').startsWith('theme:'));

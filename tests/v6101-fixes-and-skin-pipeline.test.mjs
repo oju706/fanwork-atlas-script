@@ -82,6 +82,7 @@ test('v6101-1. 全局 19 款皮肤打通：点选 theme:bunny 后 runSync 绝不
   ];
   const st = await W.loadChatStore(key);
   st.globalHangerMode = 'theme:bunny';
+  st.globalWardrobeGender = '男女全员';
   st.roles.林月 = W.createRole({ genderHint: '女' });
   st.roles.陆沉 = W.createRole({ genderHint: '男' });
   await W.saveChatStore(st);
@@ -93,6 +94,14 @@ test('v6101-1. 全局 19 款皮肤打通：点选 theme:bunny 后 runSync 绝不
   assert.match(relay, /陆沉：[^\n]*@need_wardrobe_save=theme:bunny/, '男角应下发 theme:bunny 制衣待办');
   assert.match(relay, /陆沉：[^\n]*绅士兔耳发箍/, '男角应收到男款兔侍应马甲配方');
   assert.doesNotMatch(relay.match(/陆沉：[^\n]*/)?.[0] || '', /丝袜|连体礼服/, '男角物理零女裙丝袜词');
+
+  // 切为「仅女角」时男角陆沉应保持原装，绝不下发 theme:bunny
+  st.globalWardrobeGender = '仅女角';
+  await W.saveChatStore(st);
+  await atlas.runSync(true);
+  const femaleOnlyRelay = writes.at(-1)?.find(e => /剧组造型与衣柜锁定令/.test(e.content || ''))?.content || '';
+  assert.match(femaleOnlyRelay, /林月：[^\n]*@need_wardrobe_save=theme:bunny/);
+  assert.doesNotMatch(femaleOnlyRelay.match(/陆沉：[^\n]*/)?.[0] || '', /theme:bunny|兔侍应/);
 });
 
 // 2. 预设页与衣柜抽屉双向同步测试 (#2)

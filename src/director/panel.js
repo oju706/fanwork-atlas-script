@@ -731,16 +731,17 @@
         const st = await WardrobeCasting.loadChatStore(chatKey);
         const presentNames = WardrobeCasting.chatSummary().presentNames;
         const roleNames = Array.isArray(presentNames) && presentNames.length ? presentNames : Object.keys(st.roles || {});
-        if (roleNames.length > 1) {
-          const pm = WardrobeThemes.pickRandomThemesForRoles(roleNames, Object.fromEntries(roleNames.map(n => [n, st.roles[n]?.outfitOverride])));
-          for (const [rn, hk] of Object.entries(pm)) { const r = (st.roles[rn] ||= WardrobeCasting.createRole()); r.outfitOverride = hk; r.overrideViaGlobalRandom = true; }
+        const effGender = st.globalWardrobeGender || view?.wardrobeGender || '仅女角';
+        const res = WardrobeCasting.applyGlobalRandomThemes(st, roleNames, effGender);
+        if (res.multi) {
           await WardrobeCasting.saveChatStore(st);
           WardrobeUI.syncStatusEntry();
+          scheduleSync(80, '随机抽皮肤', false);
           sync(DirectorBridge.capture());
-          flash('🎲 已随机抽取不重样皮肤：' + Object.entries(pm).map(([n, k]) => `${n}→${WardrobeThemes.getHangerLabel(k)}`).join('、'));
+          flash('🎲 已随机抽取不重样皮肤：' + Object.entries(res.pickedMap).map(([n, k]) => `${n}→${WardrobeThemes.getHangerLabel(k)}`).join('、'));
           return;
         }
-        return applyDirGlobalTheme(WardrobeThemes.pickRandomThemeKey({ currentKey: st.globalHangerMode }));
+        return applyDirGlobalTheme(res.pickedKey);
       }
       if (kind === 'dir-wd-redraw') {
         const res = await WardrobeCasting.redrawGlobalActiveHangers(chatKey);
@@ -824,7 +825,7 @@
         climaxVisible: dual && multi && climax != null,
         eggCount: dual && view.eggCount != null, eggMode: dual && !!eggMode,
         wardrobe: cap.wardrobe,
-        wdGenderVisible: isPeekMode,
+        wdGenderVisible: Boolean(isGlobalTheme || (dual && view.wardrobeMode && view.wardrobeMode !== '原装')),
         peekQuotaVisible: isPeekMode,
         lingerieVisible: isLingerie,
       };
@@ -944,7 +945,7 @@
           disabled = !state?.writable;
         } else if (Object.hasOwn(pressed, kind)) {
           selected = typeof pressed[kind] === 'boolean' ? pressed[kind] : pressed[kind] === value;
-          if (kind === 'materials' || kind === 'dir-story-mode') disabled = false;
+          if (kind === 'materials' || kind === 'dir-story-mode' || (kind === 'wardrobeGender' && isGlobalTheme)) disabled = false;
         } else if (kind === 'step') {
           const lo = k === 'climax' ? 0 : 1, hi = k === 'count' ? 30 : k === 'climax' ? max : 5;
           disabled ||= view[k] == null || (Number(value) < 0 ? view[k] <= lo : view[k] >= hi);
@@ -1075,7 +1076,7 @@
       if (a.controls) return a.controls.map(c => [c.label || c.variable || c.stable || '选择', c.value].join(' ')).join(' · ');
       return [F.mode(a.mode)?.short, a.count && a.count + (a.engine === '单格' ? ' 张' : ' 页'), a.bubble && '文字' + a.bubble,
         a.egg && '彩蛋' + a.egg, WARDROBE_MODE_TIERS.find(t => t.key === a.wardrobeMode)?.label,
-        a.wardrobeMode !== '泳装' && WARDROBE_GENDER_TIERS.find(t => t.key === a.wardrobeGender)?.label].filter(Boolean).join(' · ');
+        WARDROBE_GENDER_TIERS.find(t => t.key === a.wardrobeGender)?.label].filter(Boolean).join(' · ');
     };
     let profileCard = '', previewView = null;
     const included = new Set();
@@ -1386,7 +1387,14 @@
         else apply({ kind: 'mode', value: key });
       } else if (kind === 'step') queueStep(dirNumber, Number(value));
       else if (kind === 'mix') mixAction(scope, value);
-      else apply({ kind, scope, value: kind === 'count' ? Number(value) : value });
+      else if (kind === 'wardrobeGender' && (view.adapter !== 'dual-core' || !view.writable)) {
+        WardrobeCasting.syncChatGlobalFromPreset({ wardrobeGender: value }).then(() => {
+          WardrobeUI.syncStatusEntry();
+          scheduleSync(80, '切换适用性别', false);
+          sync(DirectorBridge.capture());
+          flash(`⚤ 已切换穿衣适用性别：${value}`);
+        }).catch(err => flash(String(err?.message || err), true));
+      } else apply({ kind, scope, value: kind === 'count' ? Number(value) : value });
     });
 
     pane.addEventListener('change', e => {
