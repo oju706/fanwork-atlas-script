@@ -291,7 +291,7 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   const savedBytes = V600_BASELINE_BYTES - (distBytes - dnaBytes - directorBytes - wardrobeBytes - snsBytes - folioBytes - polaroidBackBytes - updatesBytes);
   context.diagnostic(Object.entries({ savedBytes,wardrobeBytes,dnaBytes,directorBytes,snsBytes,folioBytes,polaroidBackBytes,updatesBytes }).map(([name,bytes]) => `${name}=${(bytes/1024).toFixed(2)} KiB`).join(' · '));
   assert.ok(wardrobeBytes <= 408 * 1024, '独立选角与多衣架引擎+DNA桥+快照+双Tab抽屉UI（含非杂兵怪物建档双豁免与 6134 迁移）预算 408 KiB，实际 ' + wardrobeBytes);
-  assert.ok(directorBytes <= 352 * 1024, '导演台（含双核 19–32、拍立得五档、全载体双挂件协议、四工作区、10 载体彩蛋、ToolCall 7+1 和样式）预算 352 KiB，实际 ' + directorBytes);
+  assert.ok(directorBytes <= 358 * 1024, '导演台（含双核 19–32、拍立得五档、全载体双挂件协议、四工作区、10 载体彩蛋、ToolCall 7+1 和样式）预算 358 KiB，实际 ' + directorBytes);
   assert.ok(snsBytes <= 90 * 1024, 'SNS+手札+卡背协议与存储模块（含同图双挂、同楼门禁与四级回溯防掉卡）预算 90 KB，实际 ' + snsBytes);
   assert.ok(folioBytes <= 72 * 1024, '三页手札 7 皮肤自动吸色融合/整页信笺/历史切图同步 + 极简图文绑定相册预算 72 KB，实际 ' + folioBytes);
   assert.ok(polaroidBackBytes <= 28 * 1024, '全载体曲面斜翻盲盒卡背引擎（6款盲盒+正面轻角饰）预算 28 KB，实际 ' + polaroidBackBytes);

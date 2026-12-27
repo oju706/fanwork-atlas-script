@@ -74,30 +74,30 @@
     });
 
     const POLAROID_TIERS = [
-      { key: '随剧情自动切', label: '🎭 随剧情自动切', toast: '🎭日常轻表情 / 战斗严肃自动切冷峻钢笔' },
-      { key: '正剧锋芒', label: '✒️ 正剧锋芒', toast: '✒️0贴纸冷峻钢笔正剧相卡' },
-      { key: '轻小表情', label: '✨ 轻小表情', toast: '✨轻小表情+字（清爽默认）' },
-      { key: '浓Emo贴纸', label: '💖 浓Emo', toast: '💖浓JK·Emo多表情贴纸+字' },
-      { key: '纯净无字', label: '🤍 纯无字', toast: '🤍纯净无字无涂鸦白框' },
+      { key: '随剧情自动切', label: '🎭 看气氛自动换', toast: '🎭日常轻松画小点缀，战斗严肃自动改黑钢笔字', desc: '日常轻松图画小点缀，一到战斗、受伤或严肃对峙自动去掉贴纸改写冷峻黑钢笔字。' },
+      { key: '正剧锋芒', label: '✒️ 严肃无贴纸', toast: '✒️干净白边不画贴纸，只写冷峻黑钢笔字', desc: '干净复古白边，不画任何贴纸和颜文字，只在底边写冷峻黑钢笔字（适合正剧与打戏）。' },
+      { key: '轻小表情', label: '✨ 清爽轻点缀', toast: '✨角落1~2个小图案+手写短句', desc: '角落只画 1～2 个小星星或简笔小图案 + 轻松手写短句，干净不挡脸。' },
+      { key: '浓Emo贴纸', label: '💖 满框贴纸风', toast: '💖日系拍立得满框涂鸦和表情贴纸', desc: '日系拍立得满框涂鸦、表情贴纸和少女感碎碎念，适合日常甜向或玩梗图。' },
+      { key: '纯净无字', label: '🤍 纯白框无字', toast: '🤍只留干净白边，不画贴纸也不写字', desc: '只留干净白边，不画贴纸也不写字（若单独强制开字，则只写干净黑钢笔字）。' },
     ];
     const POLAROID_TIER_KEYS = POLAROID_TIERS.map(t => t.key);
 
     const POLAROID_BACK_SCOPES = [
       { key: 'off', label: '关闭' },
-      { key: 'polaroid', label: '仅拍立得' },
-      { key: 'selected', label: '全载体精选(1~2张)' },
-      { key: 'all', label: '全载体全挂' },
+      { key: 'polaroid', label: '只给拍立得' },
+      { key: 'selected', label: '挑 1~2 张图' },
+      { key: 'all', label: '每张图都有' },
     ];
     const POLAROID_BACK_FLAVORS = [
-      { key: 'random', label: '🎲 三档随机轮流' },
-      { key: 'story', label: '💗 正经走心' },
-      { key: 'funny', label: '💬 搞笑互怼' },
-      { key: 'wild', label: '🎪 脑洞整活' },
+      { key: 'random', label: '🎲 混着随机出', desc: '同轮多张图在幕后小故事、互怼破功、闪卡/闲鱼/刮刮乐之间轮流换着出，不重样。' },
+      { key: 'story', label: '💗 幕后小故事', desc: '挖正文没写的道具来历、快门前小插曲，附带一句点击显字的涂黑真心话。' },
+      { key: 'funny', label: '💬 互怼与花絮', desc: '双人抢笔在背面双色互拆老底，或者片场喊咔、帅不过三秒的幕后花絮。' },
+      { key: 'wild', label: '🎪 闪卡/闲鱼/刮刮乐', desc: '随机出 UR/SSR 闪卡与怪物掉宝鉴定、异界闲鱼二手急出贴、点击可刮开的隐藏暗签。' },
     ];
     const SNS_ATTACHMENT_SCOPES = [
-      { key: 'tweet', label: '仅推文卡' },
-      { key: 'selected', label: '全载体精选(1~2张)' },
-      { key: 'all', label: '全载体全挂' },
+      { key: 'tweet', label: '只在推文图' },
+      { key: 'selected', label: '挑 1~2 张图' },
+      { key: 'all', label: '每张图都加' },
     ];
 
     const FOLIO_LAYOUT_TIERS = [

@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.14.1';
+const SCRIPT_VERSION = '6.14.2';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -5853,29 +5853,29 @@ const engine = key.split('_')[0];
 return {key,engine,group:engine,icon,label,desc,alias,short:engine + '·' + label};
 });
 const POLAROID_TIERS = [
-{key:'随剧情自动切',label:'🎭 随剧情自动切',toast:'🎭日常轻表情 / 战斗严肃自动切冷峻钢笔'},
-{key:'正剧锋芒',label:'✒️ 正剧锋芒',toast:'✒️0贴纸冷峻钢笔正剧相卡'},
-{key:'轻小表情',label:'✨ 轻小表情',toast:'✨轻小表情+字（清爽默认）'},
-{key:'浓Emo贴纸',label:'💖 浓Emo',toast:'💖浓JK·Emo多表情贴纸+字'},
-{key:'纯净无字',label:'🤍 纯无字',toast:'🤍纯净无字无涂鸦白框'},
+{key:'随剧情自动切',label:'🎭 看气氛自动换',toast:'🎭日常轻松画小点缀，战斗严肃自动改黑钢笔字',desc:'日常轻松图画小点缀，一到战斗、受伤或严肃对峙自动去掉贴纸改写冷峻黑钢笔字。'},
+{key:'正剧锋芒',label:'✒️ 严肃无贴纸',toast:'✒️干净白边不画贴纸，只写冷峻黑钢笔字',desc:'干净复古白边，不画任何贴纸和颜文字，只在底边写冷峻黑钢笔字（适合正剧与打戏）。'},
+{key:'轻小表情',label:'✨ 清爽轻点缀',toast:'✨角落1~2个小图案+手写短句',desc:'角落只画 1～2 个小星星或简笔小图案 + 轻松手写短句，干净不挡脸。'},
+{key:'浓Emo贴纸',label:'💖 满框贴纸风',toast:'💖日系拍立得满框涂鸦和表情贴纸',desc:'日系拍立得满框涂鸦、表情贴纸和少女感碎碎念，适合日常甜向或玩梗图。'},
+{key:'纯净无字',label:'🤍 纯白框无字',toast:'🤍只留干净白边，不画贴纸也不写字',desc:'只留干净白边，不画贴纸也不写字（若单独强制开字，则只写干净黑钢笔字）。'},
 ];
 const POLAROID_TIER_KEYS = POLAROID_TIERS.map(t => t.key);
 const POLAROID_BACK_SCOPES = [
 {key:'off',label:'关闭'},
-{key:'polaroid',label:'仅拍立得'},
-{key:'selected',label:'全载体精选(1~2张)'},
-{key:'all',label:'全载体全挂'},
+{key:'polaroid',label:'只给拍立得'},
+{key:'selected',label:'挑 1~2 张图'},
+{key:'all',label:'每张图都有'},
 ];
 const POLAROID_BACK_FLAVORS = [
-{key:'random',label:'🎲 三档随机轮流'},
-{key:'story',label:'💗 正经走心'},
-{key:'funny',label:'💬 搞笑互怼'},
-{key:'wild',label:'🎪 脑洞整活'},
+{key:'random',label:'🎲 混着随机出',desc:'同轮多张图在幕后小故事、互怼破功、闪卡/闲鱼/刮刮乐之间轮流换着出，不重样。'},
+{key:'story',label:'💗 幕后小故事',desc:'挖正文没写的道具来历、快门前小插曲，附带一句点击显字的涂黑真心话。'},
+{key:'funny',label:'💬 互怼与花絮',desc:'双人抢笔在背面双色互拆老底，或者片场喊咔、帅不过三秒的幕后花絮。'},
+{key:'wild',label:'🎪 闪卡/闲鱼/刮刮乐',desc:'随机出 UR/SSR 闪卡与怪物掉宝鉴定、异界闲鱼二手急出贴、点击可刮开的隐藏暗签。'},
 ];
 const SNS_ATTACHMENT_SCOPES = [
-{key:'tweet',label:'仅推文卡'},
-{key:'selected',label:'全载体精选(1~2张)'},
-{key:'all',label:'全载体全挂'},
+{key:'tweet',label:'只在推文图'},
+{key:'selected',label:'挑 1~2 张图'},
+{key:'all',label:'每张图都加'},
 ];
 const FOLIO_LAYOUT_TIERS = [
 {key:'双格手札',label:'📖 双格手札',toast:'📖上下双格反差手札（100~180字）'},
@@ -8031,8 +8031,8 @@ const groups = WORKSPACES.map(w => w.label);
 const wardrobeHelp = '按剧情正常穿保留日常装。🎀内衣走光默认外衣仅微短一点点（70→50cm）防内衣外穿，两档真空走光与内衣走光均支持自定义每轮几张图拍走光；20 款二游皮肤与泳装均遵守「只改女角 / 只改男角 / 男女都改」性别筛选，未命中性别保持原装，单人选「锁正常穿」即可豁免。';
 const FEATURE_CARDS = [
 ['mix','visual','card_visual_mode','','轮换种类与比例','自选普通画面与特殊画面的穿插种类和配比。','混搭池 配比 载体 推文双拼 自选轮换 封杀','mix_pool'],
-['polaroidStyle','visual','card_visual_mode','mix','拍立得款式','选随剧情自动切、正剧锋芒、轻小表情、浓贴纸或纯净无字白框。','照片 白框 浓Emo 风味 拍立得 贴纸 正剧锋芒 钢笔 自动切','ctrl_polaroid'],
-['universalAttach','visual','card_visual_count','','画外双互动挂件（翻面卡背与评论楼）','全载体开放斜翻盲盒背签（6款随机轮流）与免拆槽评论楼。','翻面 卷页 背签 盲盒 刮刮乐 闪卡 评论楼 挂件 正面角饰','ctrl_universal_attach'],
+['polaroidStyle','visual','card_visual_mode','mix','拍立得款式','选看气氛自动换、严肃无贴纸、清爽轻点缀、满框贴纸风或纯白框无字。','照片 白框 浓Emo 风味 拍立得 贴纸 正剧锋芒 严肃 无贴纸 钢笔 自动切 自动换','ctrl_polaroid'],
+['universalAttach','visual','card_visual_count','','图片额外彩蛋（翻背面 & 图下评论区）','点图片右下角翻背面看小彩蛋，或直接在任意图片下方接角色吐槽评论区。','翻面 翻背面 卷页 背签 盲盒 刮刮乐 闪卡 闲鱼 评论楼 评论区 挂件 正面角饰 花纹','ctrl_universal_attach'],
 ['folioLayout','visual','card_visual_mode','mix','翻页手札内页','选上下两段反差、整页长信日记或交替混排。','日记 手账 内页 信笺 秘藏手札 长信','ctrl_folio_layout'],
 ['climax','visual','card_visual_count','','漫画整页大图特写','在多格漫画里留几页画一整页大画面。','漫画大图 高潮页 单格页 整页特写','ctrl_climax'],
 ['wardrobeMode','wardrobe','card_wd_global','','全员默认穿衣与二游皮肤','日常、内衣走光、两档真空走光与 20 款男女双版二游皮肤。','服装演出 穿衣 衣服 正常穿 内衣走光 真空擦边 真空直球 色气暴改 二游皮肤 泳装 适用性别 不换衣服 恢复全局 全员跟随','ctrl_wardrobe_mode'],
@@ -8123,11 +8123,11 @@ primaryAction:id,
 }
 add('mix',pool,rotating && pool && !v.custom?.includes(scope),v.custom?.length ? '自定义配方受保护' :rotating && quota ? '普通 ' + quota.plainCount + ' · 特殊 ' + quota.carrierCount :'',
 rotating ? '抽到时生效' :'切到自选轮换后使用','自选轮换池需要双核 8 及以上');
-add('polaroidStyle',v.polaroidStyle,v.polaroidStyle && hit('拍立得','polaroid'),v.polaroidCustom ? '作者自定义款式' :v.polaroidStyle?.replace('浓Emo贴纸','浓贴纸'),
+add('polaroidStyle',v.polaroidStyle,v.polaroidStyle && hit('拍立得','polaroid'),v.polaroidCustom ? '作者自定义款式' :(D.POLAROID_TIERS.find(t => t.key === v.polaroidStyle)?.label || v.polaroidStyle),
 hit('拍立得','polaroid') ? (rotating ? '抽到时生效' :'当前使用') :'选拍立得后生效','款式需要双核 14 及以上');
 add('universalAttach',v.gen >= 31,v.gen >= 31 && (v23.polaroidBackScope !== 'off' || v23.snsAttachmentScope !== 'tweet'),
-v23.polaroidBackScope === 'off' && v23.snsAttachmentScope === 'tweet' ? '未开启跨载体' :'已开启挂件',
-'全载体免拆槽画外互动','全载体双挂件需要双核 31 及以上');
+v23.polaroidBackScope === 'off' && v23.snsAttachmentScope === 'tweet' ? '未开启额外彩蛋' :'已开启图片彩蛋',
+'不改原画构图，点角翻背面或图下接评论','需要双核 31 及以上预设');
 add('folioLayout',v.folioLayout,v.folioLayout && hit('手札','folio') && text && config.enableSnsReplies !== false,v.folioLayout,!hit('手札','folio') ? '选手札并开文字后生效' :
 !text ? '开启画面文字才有内页' :config.enableSnsReplies === false ? '互动显示已关' :rotating ? '抽到时生效' :'当前使用',
 '版式需要双核 17 或对应字段，双核 15 可画手札');
@@ -9126,8 +9126,8 @@ const items = [
 ['ctrl_egg_mode','彩蛋 10 载体与逐张指定','支持纯插画、分格小漫、拍立得、明信片、电影黑边、ADV框、杂志封面、番外推文、双格手札、整页笔记共 10 种载体。','可选统一同一种、每轮自动换、同轮不重样混抽，或按第 1~5 张逐张分别指定不同载体；单条彩蛋素材还能绑定专属推荐载体。','把彩蛋设为 2~3 张并开启逐张指定或同轮混抽，片尾像开特典盲盒一样爽。'],
 ['ctrl_folio_layout','手札版式','双格分上下两段，整页连续书写，混排则交替出现。','双核 15 可画手札，17 起可以切换文字内页。','正片和轮换共用版式，彩蛋手札单独选。'],
 ['ctrl_count','正片张数','单格 1–30 张或漫画基准 1–30 页。','长剧情可能扩页，数量变化同时重算两组轮换配额。','作者自定义配方会暂停重算，先检查对应组。'],
-['ctrl_polaroid','拍立得款式','双核 14 起可选轻小表情、浓贴纸和纯净无字；v6.14.0 新增随剧情自动切与正剧锋芒（0贴纸冷峻钢笔字）。','纯净无字只让单格拍立得静默，强制有字时回退至无贴纸正剧锋芒钢笔字。','正剧/战斗卡推荐选「🎭 随剧情自动切」或「✒️ 正剧锋芒」。'],
-['ctrl_universal_attach','画外双互动挂件','全载体开放斜对角整卡翻面盲盒背签（6款随机轮流）与免拆槽画外评论楼，并支持可开关正面轻角饰。','双核 31 起在 #00 注入通用画外互动挂件协议；非推文载体挂载评论楼绝不拆左上 Q 版小头像槽，遇秘藏手札自动让路。','默认「仅拍立得 + 三档随机轮流」，切换「全载体精选」可让纯插图与电影黑边也带翻面盲盒或评论楼。'],
+['ctrl_polaroid','拍立得边框与贴纸款式','共有 5 种风格：看气氛自动换、严肃无贴纸（冷峻黑钢笔字）、清爽轻点缀、满框贴纸风、纯白框无字。','日常图适合清爽轻点缀或满框贴纸风；战斗、受伤、悬疑对峙推荐选「看气氛自动换」或「严肃无贴纸」，彻底去掉可爱贴纸和颜文字。','选「纯白框无字」时不会关掉其他画面的文字；若给拍立得单独强制开字，会自动只写干净黑钢笔字。'],
+['ctrl_universal_attach','图片额外彩蛋（翻背面 & 图下评论区）','给生成的图片加两样不破坏画面的趣味互动：点右下角折角翻到背面看彩蛋，以及在图片下方挂一串角色围观评论。','翻背面可写幕后小故事、双人双色互怼破功、UR/SSR 闪卡与怪物掉宝鉴定、异界闲鱼贴或刮刮乐（遇到翻页手札图会自动让位）；图下评论区可直接挂在普通插图、拍立得和电影黑边下面，不额外占画内头像位。','默认「只给拍立得翻背面 + 混着随机出」，想让普通插图也能翻背面或看评论，改成「挑 1~2 张图」即可。'],
 ['ctrl_climax','漫画整页特写','为漫画关键场面预留一整页大画面。','计入基准页数，上限为总页数的一半向上取整。','从七页调到三页时，最多保留两页特写。'],
 ];
 HELP_CATALOG.push(...items.map(a => row(...a)));
@@ -9155,10 +9155,14 @@ return manga ? preview.mPreview :preview.sPreview;
 }
 if (helpKey === 'ctrl_universal_attach') {
 const v23 = DirectorDualCore.normalizeV23Pref(cfg.directorV23);
-return st.gen >= 31 ? `🔄 翻面背签：${v23.polaroidBackScope} · 风味：${v23.polaroidBackFlavor} · 评论楼：${v23.snsAttachmentScope}` :'当前预设版本低于双核 31，请升级至 pri双核全体验31 解锁全载体画外双挂件。';
+const pbScopeLbl = DirectorDualCore.POLAROID_BACK_SCOPES.find(x => x.key === v23.polaroidBackScope)?.label || v23.polaroidBackScope;
+const pbFlavorLbl = DirectorDualCore.POLAROID_BACK_FLAVORS.find(x => x.key === v23.polaroidBackFlavor)?.label || v23.polaroidBackFlavor;
+const snsScopeLbl = DirectorDualCore.SNS_ATTACHMENT_SCOPES.find(x => x.key === v23.snsAttachmentScope)?.label || v23.snsAttachmentScope;
+return st.gen >= 31 ? `🔄 翻背面：${pbScopeLbl}（${pbFlavorLbl}）· 图下评论区：${snsScopeLbl} · 正面花纹：${v23.polaroidFrontOrnament === false ? '关' :'开'}` :'当前预设版本低于双核 31，导入并选中 pri双核全体验31 后即可使用图片翻背面彩蛋与图下评论区。';
 }
 if (helpKey === 'ctrl_polaroid') {
-return st.polaroidStyle ? `📸 当前拍立得款式：${st.polaroidStyle}${st.polaroidCustom ? '（含自定义风味词）' :''}` :'当前预设为旧版双核，不含拍立得三档变量。';
+const polLbl = DirectorDualCore.POLAROID_TIERS.find(t => t.key === st.polaroidStyle)?.label || st.polaroidStyle;
+return st.polaroidStyle ? `📸 当前拍立得款式：${polLbl}${st.polaroidCustom ? '（含自定义风味词）' :''}` :'当前预设为旧版双核，不含拍立得款式切换。';
 }
 if (helpKey === 'ctrl_bubble') {
 const muted = st.mode === '单格_拍立得' && st.polaroidStyle === '纯净无字' && st.bubble === '开';
@@ -9292,7 +9296,7 @@ return `<div class="fg-dir-subbox" data-dir-show="${scope}MixActive" hidden>
       </div>`;
 }
 const tierButtons = (kind,items) => `<div class="fg-dir-pol-tiers">${items.map(t =>
-button(kind,t.key,t.key === '浓Emo贴纸' ? '💖 浓贴纸' :t.label,t.minGen ? 'data-dir-cap="wardrobePeek"' :'')).join('')}</div>`;
+button(kind,t.key,t.label,t.minGen ? 'data-dir-cap="wardrobePeek"' :'')).join('')}</div>`;
 pane.innerHTML = `<div class="fg-dir-flow">
       <div class="fg-dir-top">
         <div class="fg-dir-row">${dot}<strong data-dir-text="preset"></strong><span class="fg-dir-muted" data-dir-text="profile"></span></div>
@@ -9347,8 +9351,8 @@ pane.innerHTML = `<div class="fg-dir-flow">
           ${mixDrawer('s')}${mixDrawer('m')}
           <div class="fg-dir-subbox" id="fg_sub_polaroid" data-dir-show="polSubVisible" hidden>
             <div class="fg-dir-row"><strong>📸 拍立得边框与贴纸款式</strong>${question('ctrl_polaroid')}</div>
-            <p class="fg-dir-note">只影响拍立得画面；选「纯净无字」时保留全局文字开关不变。</p>
             ${tierButtons('polaroid-now',POLAROID_TIERS)}
+            <p class="fg-dir-note" data-dir-text="polStyleDesc"></p>
           </div>
           <div class="fg-dir-subbox" id="fg_sub_folio" data-dir-show="folioSubVisible" hidden>
             <div class="fg-dir-row"><strong>✒️ 翻页手札内页写多长</strong>${question('ctrl_folio_layout')}</div>
@@ -9380,14 +9384,16 @@ pane.innerHTML = `<div class="fg-dir-flow">
             <p class="fg-dir-note">只覆写当前这一种载体；「📖仅互动卡」画内不写字、画外仍照常输出翻页手札或评论楼。</p>
           </div>
           <div class="fg-dir-subbox" id="fg_sub_universal_attach" data-dir-cap="universalAttachments">
-            <div class="fg-dir-row"><strong>🔄 画外双互动挂件（翻面卡背盲盒 &amp; 跨载体评论楼）</strong>${question('ctrl_universal_attach')}</div>
-            <p class="fg-dir-note">全载体可翻面看盲盒背签或挂载评论楼（非推文图绝不拆 Q 版小头像槽，0 额外生图 Token）。</p>
-            <div class="fg-dir-row"><span class="fg-dir-muted">翻面背签范围：</span></div>
-            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope',x.key,x.label)).join('')}</div>
-            <div class="fg-dir-row"><span class="fg-dir-muted">卡背盲盒风味：</span></div>
+            <div class="fg-dir-row"><strong>🔄 图片额外彩蛋（翻背面 &amp; 图下评论区）</strong>${question('ctrl_universal_attach')}</div>
+            <p class="fg-dir-note">不影响原画构图：点图片右下角折角可翻到背面看彩蛋，图片下方也能直接挂一串角色围观吐槽。</p>
+            <div class="fg-dir-row"><span class="fg-dir-muted">哪些图可翻背面看彩蛋：</span></div>
+            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope',x.key,x.label)).join('')}${button('v23-pb-ornament','toggle','✨ 正面花纹角饰','title="在带背面彩蛋的图片正面四角加极细金色小花纹，关闭则保持纯原图"')}</div>
+            <div class="fg-dir-row"><span class="fg-dir-muted">图片背面写什么：</span></div>
             <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_FLAVORS.map(x => button('v23-pb-flavor',x.key,x.label)).join('')}</div>
-            <div class="fg-dir-row"><span class="fg-dir-muted">评论楼范围：</span></div>
-            <div class="fg-dir-pol-tiers">${D.SNS_ATTACHMENT_SCOPES.map(x => button('v23-sns-scope',x.key,x.label)).join('')}${button('v23-pb-ornament','toggle','✨ 正面轻角饰')}</div>
+            <p class="fg-dir-note" data-dir-text="pbFlavorDesc"></p>
+            <div class="fg-dir-row"><span class="fg-dir-muted">哪些图下方加角色评论区：</span></div>
+            <div class="fg-dir-pol-tiers">${D.SNS_ATTACHMENT_SCOPES.map(x => button('v23-sns-scope',x.key,x.label)).join('')}</div>
+            <p class="fg-dir-note">普通插图、拍立得、电影黑边下方也能直接接围观吐槽，不会像推文卡那样多占一个左上角头像位。</p>
           </div>
           <p data-dir-text="textHint" class="fg-dir-note"></p>
           ${button('interaction','','','class="fg-dir-link" data-dir-text="interaction"')}
@@ -10012,6 +10018,8 @@ const peekPreview = peekK >= peekN
 :`💡 下次生图共 ${peekN} 张：AI 会挑最自然的 ${peekK} 张打散拍走光，其余 ${peekN - peekK} 张正常平视拍剧情${view.wardrobeMode === '直球走光' ? `（仅这 ${peekK} 张触发意外失守）` :''}。`;
 const flavorMeta = LINGERIE_FLAVORS.find(f => f.key === v23.lingerieFlavor) || LINGERIE_FLAVORS[0];
 const assignMeta = EGG_ASSIGN_MODES.find(m => m.key === v23.eggAssignMode) || EGG_ASSIGN_MODES[0];
+const polMeta = POLAROID_TIERS.find(t => t.key === view.polaroidStyle) || POLAROID_TIERS[2];
+const pbFlavorMeta = D.POLAROID_BACK_FLAVORS.find(f => f.key === v23.polaroidBackFlavor) || D.POLAROID_BACK_FLAVORS[0];
 const status = view.reason || view.schemaWarning || (dual ? (view.repairs ?
 `发现 ${view.repairs} 条门控开关与当前模式不符，请到「💾 方案与工具」一键修复。` :view.custom.length ?
 '检测到自定义轮换配方，已暂停数量联动。' :'已连接 · 调整后下次生图立即生效') :
@@ -10037,7 +10045,9 @@ engConfirmBtn:`确认切到${viewEngine}·自选轮换`,
 description:dual ? F.mode(mode).short + ' · ' + F.mode(mode).desc :'点问号查看用途',
 bubble:view.bubble === '开' ? '开启文字 / 气泡' :'纯画面不写字',
 egg:view.egg === '开' ? '已开启' :'已关闭',
-interaction:'图鉴评论与手札翻页显示 · ' + (cfg.enableSnsReplies === false ? '已关' :'已开') + ' ›',
+interaction:'图鉴评论、手札与翻面彩蛋显示 · ' + (cfg.enableSnsReplies === false ? '已关' :'已开') + ' ›',
+polStyleDesc:polMeta?.desc || '只影响拍立得画面；选「纯白框无字」时保留全局文字开关不变。',
+pbFlavorDesc:v23.polaroidBackScope === 'off' ? '当前已关闭图片翻背面彩蛋；选上方任意范围后生效。' :(pbFlavorMeta?.desc || ''),
 textHint:view.bubble === '关' ? '关闭文字后画面不画对白、字幕、评论和手札翻页（双核 27 可对单个载体单独覆写有字）。' :
 cfg.enableSnsReplies === false ? '互动显示已关。请在设置开启推文评论和三页手札。' :
 D.effectiveBubble(view,view.mode,cTextMap) === '关' ? '当前载体已静默画内文字，全局文字开关仍开。' :'控制对白气泡、字幕、手写字、评论楼与翻页笔记。',
@@ -10433,12 +10443,12 @@ else nextMap[value] = nextSt;
 const stLbl = {follow:'随全局',on:'有字',card_only:'仅互动卡',off:'无字'}[nextSt];
 return apply({kind:'v23',patch:{carrierTextMap:nextMap},forceCarrierText:true,label:`${D.CARRIER_TEXT_LABELS[value] || value}·${stLbl}`});
 }
-if (kind === 'v23-pb-scope') return apply({kind:'v23',patch:{polaroidBackScope:value},forceUniversal:true,label:'翻面背签范围'});
-if (kind === 'v23-pb-flavor') return apply({kind:'v23',patch:{polaroidBackFlavor:value},forceUniversal:true,label:'卡背盲盒风味'});
-if (kind === 'v23-sns-scope') return apply({kind:'v23',patch:{snsAttachmentScope:value},forceUniversal:true,label:'画外评论楼范围'});
+if (kind === 'v23-pb-scope') return apply({kind:'v23',patch:{polaroidBackScope:value},forceUniversal:true,label:'图片翻背面范围'});
+if (kind === 'v23-pb-flavor') return apply({kind:'v23',patch:{polaroidBackFlavor:value},forceUniversal:true,label:'图片背面内容'});
+if (kind === 'v23-sns-scope') return apply({kind:'v23',patch:{snsAttachmentScope:value},forceUniversal:true,label:'图下评论区范围'});
 if (kind === 'v23-pb-ornament') {
 const nextShow = v23.polaroidFrontOrnament === false;
-const res = apply({kind:'v23',patch:{polaroidFrontOrnament:nextShow},label:'正面轻角饰'});
+const res = apply({kind:'v23',patch:{polaroidFrontOrnament:nextShow},label:'正面花纹角饰'});
 if (res?.ok && typeof Chatu8PolaroidBackRuntime !== 'undefined') Chatu8PolaroidBackRuntime.syncOrnamentVisibility(nextShow);
 return res;
 }
@@ -12502,7 +12512,7 @@ modal.innerHTML = `
               <label><input id="fg_chatu8_regex" type="checkbox" /> 优先用智绘姬正则洗正文</label>
               <label title="纯只读监听智绘姬官方事件，绕过测试页 3 万字预览截断（不改智绘姬任何代码与设置，默认关闭）"><input id="fg_chatu8_full_reply" type="checkbox" /> 智绘姬 AI 回复看全文</label>
               <label title="不改智绘姬源码：在 NovelAI 发图出口自动恢复 Text:/teXt: 后的双换行空行、修复 .Text: 粘连，并将误拼在 Text: 后的画风/质量后缀移回 Text: 之前"><input id="fg_fix_nai_text" type="checkbox" /> NAI Text: 换行修复</label>
-              <label title="不改智绘姬：按 <sns_replies> / <folio_note> / <polaroid_back> 无侵入渲染推文评论区、三页掀页手札与翻面盲盒背签（无标签时零开销）"><input id="fg_enable_sns_replies" type="checkbox" /> 推文评论 · 手札 · 翻面背签</label>
+              <label title="开启后自动在图片上渲染推文评论区、三页翻页手札以及点击右下角翻背面的彩蛋卡片（无标签时零开销）"><input id="fg_enable_sns_replies" type="checkbox" /> 推文评论 · 手札 · 翻背面彩蛋</label>
               <label title="当默认手札（note）对应的生图提示词含 nsfw / explicit 时自动升级为绯夜丝绒蕾丝皮肤"><input id="fg_folio_auto_velvet" type="checkbox" /> 福利图自动丝绒手札</label>
               <button id="fg_clear_sns_cache_btn" type="button" class="fg-btn" style="padding:2px 8px;font-size:12px;">清推文缓存</button>
               <label><input id="fg_clean_text" type="checkbox" /> 清洗思维链/HTML</label>

@@ -106,7 +106,7 @@
       </div>`;
     }
     const tierButtons = (kind, items) => `<div class="fg-dir-pol-tiers">${items.map(t =>
-      button(kind, t.key, t.key === '浓Emo贴纸' ? '💖 浓贴纸' : t.label, t.minGen ? 'data-dir-cap="wardrobePeek"' : '')).join('')}</div>`;
+      button(kind, t.key, t.label, t.minGen ? 'data-dir-cap="wardrobePeek"' : '')).join('')}</div>`;
 
     // 全新单栏宽幅 4 工作区预设面板 (#18-A + #15 + #16 + #17)
     pane.innerHTML = `<div class="fg-dir-flow">
@@ -163,8 +163,8 @@
           ${mixDrawer('s')}${mixDrawer('m')}
           <div class="fg-dir-subbox" id="fg_sub_polaroid" data-dir-show="polSubVisible" hidden>
             <div class="fg-dir-row"><strong>📸 拍立得边框与贴纸款式</strong>${question('ctrl_polaroid')}</div>
-            <p class="fg-dir-note">只影响拍立得画面；选「纯净无字」时保留全局文字开关不变。</p>
             ${tierButtons('polaroid-now', POLAROID_TIERS)}
+            <p class="fg-dir-note" data-dir-text="polStyleDesc"></p>
           </div>
           <div class="fg-dir-subbox" id="fg_sub_folio" data-dir-show="folioSubVisible" hidden>
             <div class="fg-dir-row"><strong>✒️ 翻页手札内页写多长</strong>${question('ctrl_folio_layout')}</div>
@@ -196,14 +196,16 @@
             <p class="fg-dir-note">只覆写当前这一种载体；「📖仅互动卡」画内不写字、画外仍照常输出翻页手札或评论楼。</p>
           </div>
           <div class="fg-dir-subbox" id="fg_sub_universal_attach" data-dir-cap="universalAttachments">
-            <div class="fg-dir-row"><strong>🔄 画外双互动挂件（翻面卡背盲盒 &amp; 跨载体评论楼）</strong>${question('ctrl_universal_attach')}</div>
-            <p class="fg-dir-note">全载体可翻面看盲盒背签或挂载评论楼（非推文图绝不拆 Q 版小头像槽，0 额外生图 Token）。</p>
-            <div class="fg-dir-row"><span class="fg-dir-muted">翻面背签范围：</span></div>
-            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope', x.key, x.label)).join('')}</div>
-            <div class="fg-dir-row"><span class="fg-dir-muted">卡背盲盒风味：</span></div>
+            <div class="fg-dir-row"><strong>🔄 图片额外彩蛋（翻背面 &amp; 图下评论区）</strong>${question('ctrl_universal_attach')}</div>
+            <p class="fg-dir-note">不影响原画构图：点图片右下角折角可翻到背面看彩蛋，图片下方也能直接挂一串角色围观吐槽。</p>
+            <div class="fg-dir-row"><span class="fg-dir-muted">哪些图可翻背面看彩蛋：</span></div>
+            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope', x.key, x.label)).join('')}${button('v23-pb-ornament', 'toggle', '✨ 正面花纹角饰', 'title="在带背面彩蛋的图片正面四角加极细金色小花纹，关闭则保持纯原图"')}</div>
+            <div class="fg-dir-row"><span class="fg-dir-muted">图片背面写什么：</span></div>
             <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_FLAVORS.map(x => button('v23-pb-flavor', x.key, x.label)).join('')}</div>
-            <div class="fg-dir-row"><span class="fg-dir-muted">评论楼范围：</span></div>
-            <div class="fg-dir-pol-tiers">${D.SNS_ATTACHMENT_SCOPES.map(x => button('v23-sns-scope', x.key, x.label)).join('')}${button('v23-pb-ornament', 'toggle', '✨ 正面轻角饰')}</div>
+            <p class="fg-dir-note" data-dir-text="pbFlavorDesc"></p>
+            <div class="fg-dir-row"><span class="fg-dir-muted">哪些图下方加角色评论区：</span></div>
+            <div class="fg-dir-pol-tiers">${D.SNS_ATTACHMENT_SCOPES.map(x => button('v23-sns-scope', x.key, x.label)).join('')}</div>
+            <p class="fg-dir-note">普通插图、拍立得、电影黑边下方也能直接接围观吐槽，不会像推文卡那样多占一个左上角头像位。</p>
           </div>
           <p data-dir-text="textHint" class="fg-dir-note"></p>
           ${button('interaction', '', '', 'class="fg-dir-link" data-dir-text="interaction"')}
@@ -845,6 +847,8 @@
         : `💡 下次生图共 ${peekN} 张：AI 会挑最自然的 ${peekK} 张打散拍走光，其余 ${peekN - peekK} 张正常平视拍剧情${view.wardrobeMode === '直球走光' ? `（仅这 ${peekK} 张触发意外失守）` : ''}。`;
       const flavorMeta = LINGERIE_FLAVORS.find(f => f.key === v23.lingerieFlavor) || LINGERIE_FLAVORS[0];
       const assignMeta = EGG_ASSIGN_MODES.find(m => m.key === v23.eggAssignMode) || EGG_ASSIGN_MODES[0];
+      const polMeta = POLAROID_TIERS.find(t => t.key === view.polaroidStyle) || POLAROID_TIERS[2];
+      const pbFlavorMeta = D.POLAROID_BACK_FLAVORS.find(f => f.key === v23.polaroidBackFlavor) || D.POLAROID_BACK_FLAVORS[0];
 
       const status = view.reason || view.schemaWarning || (dual ? (view.repairs ?
         `发现 ${view.repairs} 条门控开关与当前模式不符，请到「💾 方案与工具」一键修复。` : view.custom.length ?
@@ -871,7 +875,9 @@
         description: dual ? F.mode(mode).short + ' · ' + F.mode(mode).desc : '点问号查看用途',
         bubble: view.bubble === '开' ? '开启文字 / 气泡' : '纯画面不写字',
         egg: view.egg === '开' ? '已开启' : '已关闭',
-        interaction: '图鉴评论与手札翻页显示 · ' + (cfg.enableSnsReplies === false ? '已关' : '已开') + ' ›',
+        interaction: '图鉴评论、手札与翻面彩蛋显示 · ' + (cfg.enableSnsReplies === false ? '已关' : '已开') + ' ›',
+        polStyleDesc: polMeta?.desc || '只影响拍立得画面；选「纯白框无字」时保留全局文字开关不变。',
+        pbFlavorDesc: v23.polaroidBackScope === 'off' ? '当前已关闭图片翻背面彩蛋；选上方任意范围后生效。' : (pbFlavorMeta?.desc || ''),
         textHint: view.bubble === '关' ? '关闭文字后画面不画对白、字幕、评论和手札翻页（双核 27 可对单个载体单独覆写有字）。' :
           cfg.enableSnsReplies === false ? '互动显示已关。请在设置开启推文评论和三页手札。' :
           D.effectiveBubble(view, view.mode, cTextMap) === '关' ? '当前载体已静默画内文字，全局文字开关仍开。' : '控制对白气泡、字幕、手写字、评论楼与翻页笔记。',
@@ -1272,12 +1278,12 @@
         const stLbl = { follow: '随全局', on: '有字', card_only: '仅互动卡', off: '无字' }[nextSt];
         return apply({ kind: 'v23', patch: { carrierTextMap: nextMap }, forceCarrierText: true, label: `${D.CARRIER_TEXT_LABELS[value] || value}·${stLbl}` });
       }
-      if (kind === 'v23-pb-scope') return apply({ kind: 'v23', patch: { polaroidBackScope: value }, forceUniversal: true, label: '翻面背签范围' });
-      if (kind === 'v23-pb-flavor') return apply({ kind: 'v23', patch: { polaroidBackFlavor: value }, forceUniversal: true, label: '卡背盲盒风味' });
-      if (kind === 'v23-sns-scope') return apply({ kind: 'v23', patch: { snsAttachmentScope: value }, forceUniversal: true, label: '画外评论楼范围' });
+      if (kind === 'v23-pb-scope') return apply({ kind: 'v23', patch: { polaroidBackScope: value }, forceUniversal: true, label: '图片翻背面范围' });
+      if (kind === 'v23-pb-flavor') return apply({ kind: 'v23', patch: { polaroidBackFlavor: value }, forceUniversal: true, label: '图片背面内容' });
+      if (kind === 'v23-sns-scope') return apply({ kind: 'v23', patch: { snsAttachmentScope: value }, forceUniversal: true, label: '图下评论区范围' });
       if (kind === 'v23-pb-ornament') {
         const nextShow = v23.polaroidFrontOrnament === false;
-        const res = apply({ kind: 'v23', patch: { polaroidFrontOrnament: nextShow }, label: '正面轻角饰' });
+        const res = apply({ kind: 'v23', patch: { polaroidFrontOrnament: nextShow }, label: '正面花纹角饰' });
         if (res?.ok && typeof Chatu8PolaroidBackRuntime !== 'undefined') Chatu8PolaroidBackRuntime.syncOrnamentVisibility(nextShow);
         return res;
       }

@@ -31,8 +31,8 @@
       ['ctrl_egg_mode','彩蛋 10 载体与逐张指定','支持纯插画、分格小漫、拍立得、明信片、电影黑边、ADV框、杂志封面、番外推文、双格手札、整页笔记共 10 种载体。','可选统一同一种、每轮自动换、同轮不重样混抽，或按第 1~5 张逐张分别指定不同载体；单条彩蛋素材还能绑定专属推荐载体。','把彩蛋设为 2~3 张并开启逐张指定或同轮混抽，片尾像开特典盲盒一样爽。'],
       ['ctrl_folio_layout','手札版式','双格分上下两段，整页连续书写，混排则交替出现。','双核 15 可画手札，17 起可以切换文字内页。','正片和轮换共用版式，彩蛋手札单独选。'],
       ['ctrl_count','正片张数','单格 1–30 张或漫画基准 1–30 页。','长剧情可能扩页，数量变化同时重算两组轮换配额。','作者自定义配方会暂停重算，先检查对应组。'],
-      ['ctrl_polaroid','拍立得款式','双核 14 起可选轻小表情、浓贴纸和纯净无字；v6.14.0 新增随剧情自动切与正剧锋芒（0贴纸冷峻钢笔字）。','纯净无字只让单格拍立得静默，强制有字时回退至无贴纸正剧锋芒钢笔字。','正剧/战斗卡推荐选「🎭 随剧情自动切」或「✒️ 正剧锋芒」。'],
-      ['ctrl_universal_attach','画外双互动挂件','全载体开放斜对角整卡翻面盲盒背签（6款随机轮流）与免拆槽画外评论楼，并支持可开关正面轻角饰。','双核 31 起在 #00 注入通用画外互动挂件协议；非推文载体挂载评论楼绝不拆左上 Q 版小头像槽，遇秘藏手札自动让路。','默认「仅拍立得 + 三档随机轮流」，切换「全载体精选」可让纯插图与电影黑边也带翻面盲盒或评论楼。'],
+      ['ctrl_polaroid','拍立得边框与贴纸款式','共有 5 种风格：看气氛自动换、严肃无贴纸（冷峻黑钢笔字）、清爽轻点缀、满框贴纸风、纯白框无字。','日常图适合清爽轻点缀或满框贴纸风；战斗、受伤、悬疑对峙推荐选「看气氛自动换」或「严肃无贴纸」，彻底去掉可爱贴纸和颜文字。','选「纯白框无字」时不会关掉其他画面的文字；若给拍立得单独强制开字，会自动只写干净黑钢笔字。'],
+      ['ctrl_universal_attach','图片额外彩蛋（翻背面 & 图下评论区）','给生成的图片加两样不破坏画面的趣味互动：点右下角折角翻到背面看彩蛋，以及在图片下方挂一串角色围观评论。','翻背面可写幕后小故事、双人双色互怼破功、UR/SSR 闪卡与怪物掉宝鉴定、异界闲鱼贴或刮刮乐（遇到翻页手札图会自动让位）；图下评论区可直接挂在普通插图、拍立得和电影黑边下面，不额外占画内头像位。','默认「只给拍立得翻背面 + 混着随机出」，想让普通插图也能翻背面或看评论，改成「挑 1~2 张图」即可。'],
       ['ctrl_climax','漫画整页特写','为漫画关键场面预留一整页大画面。','计入基准页数，上限为总页数的一半向上取整。','从七页调到三页时，最多保留两页特写。'],
     ];
     HELP_CATALOG.push(...items.map(a => row(...a)));
@@ -61,10 +61,14 @@
       }
       if (helpKey === 'ctrl_universal_attach') {
         const v23 = DirectorDualCore.normalizeV23Pref(cfg.directorV23);
-        return st.gen >= 31 ? `🔄 翻面背签：${v23.polaroidBackScope} · 风味：${v23.polaroidBackFlavor} · 评论楼：${v23.snsAttachmentScope}` : '当前预设版本低于双核 31，请升级至 pri双核全体验31 解锁全载体画外双挂件。';
+        const pbScopeLbl = DirectorDualCore.POLAROID_BACK_SCOPES.find(x => x.key === v23.polaroidBackScope)?.label || v23.polaroidBackScope;
+        const pbFlavorLbl = DirectorDualCore.POLAROID_BACK_FLAVORS.find(x => x.key === v23.polaroidBackFlavor)?.label || v23.polaroidBackFlavor;
+        const snsScopeLbl = DirectorDualCore.SNS_ATTACHMENT_SCOPES.find(x => x.key === v23.snsAttachmentScope)?.label || v23.snsAttachmentScope;
+        return st.gen >= 31 ? `🔄 翻背面：${pbScopeLbl}（${pbFlavorLbl}）· 图下评论区：${snsScopeLbl} · 正面花纹：${v23.polaroidFrontOrnament === false ? '关' : '开'}` : '当前预设版本低于双核 31，导入并选中 pri双核全体验31 后即可使用图片翻背面彩蛋与图下评论区。';
       }
       if (helpKey === 'ctrl_polaroid') {
-        return st.polaroidStyle ? `📸 当前拍立得款式：${st.polaroidStyle}${st.polaroidCustom ? '（含自定义风味词）' : ''}` : '当前预设为旧版双核，不含拍立得三档变量。';
+        const polLbl = DirectorDualCore.POLAROID_TIERS.find(t => t.key === st.polaroidStyle)?.label || st.polaroidStyle;
+        return st.polaroidStyle ? `📸 当前拍立得款式：${polLbl}${st.polaroidCustom ? '（含自定义风味词）' : ''}` : '当前预设为旧版双核，不含拍立得款式切换。';
       }
       if (helpKey === 'ctrl_bubble') {
         const muted = st.mode === '单格_拍立得' && st.polaroidStyle === '纯净无字' && st.bubble === '开';
