@@ -30,13 +30,14 @@
     const stats = { domScans: 0, mounts: 0, themeSamples: 0, ignoredAmbiguous: 0 };
 
     const isEnabled = () => Boolean(cfg && cfg.enableSnsReplies !== false);
+    const hasCardPayload = x => Boolean(x && (x.folio || x.sns || x.polaroidBack));
     const pruneMap = (m, pred) => {
       for (const [k, v] of m) if (pred(v)) m.delete(k);
       while (m.size > MAX_BATCHES) m.delete(m.keys().next().value);
     };
     function pruneStaleBatches() {
       const now = Date.now();
-      pruneMap(pendingBatches, b => now - b.createdAt > BATCH_TTL_MS || b.blocks.every(x => (!x.sns && !x.folio) || x.bound));
+      pruneMap(pendingBatches, b => now - b.createdAt > BATCH_TTL_MS || b.blocks.every(x => !hasCardPayload(x) || x.bound));
       pruneMap(reqMetaMap, m => now - m.ts > BATCH_TTL_MS);
     }
     function refreshHasWorkFlag(ctx = stAdapter.getContext()) {
@@ -305,8 +306,6 @@
       }
       return box;
     }
-
-    const hasCardPayload = x => Boolean(x && (x.folio || x.sns || x.polaroidBack));
 
     function mountCardOnContainer(img, container, card, ctx, mesId) {
       if (!img || !container || !card) return false;
@@ -720,7 +719,7 @@
         stats.ignoredAmbiguous++;
         return false;
       }
-      if (matched.block && (matched.block.folio || matched.block.sns)) {
+      if (matched.block && hasCardPayload(matched.block)) {
         const card = createCardFromBlock(matched.block, digests, matched.batch?.blocks?.length || 0);
         matched.block.bound = true;
         if (msg && mesId >= 0) {
@@ -795,7 +794,7 @@
         if (pendingBatches.size > 0) prebindButtonsInElement(mesEl, mesId, ctx, chatKey);
         scanFloorElement(mesEl);
         const expected = Chatu8SnsStore.readMessageCards(chat[mesId]).length;
-        const mounted = (mesEl.querySelectorAll?.('.fg-sns-thread, .fg-folio-host') || []).length;
+        const mounted = (mesEl.querySelectorAll?.('.st-chatu8-image-container.fg-folio-bound, .st-chatu8-image-container.fg-sns-bound, .st-chatu8-image-container.fg-polaroid-back-bound') || []).length;
         if (expected > mounted) unmountedExpected += (expected - mounted);
       }
       return { pendingFloors: unmountedExpected };

@@ -1,3 +1,21 @@
+# v6.14.1 纯 BUG 修复补丁（纯背签 0ms 挂载修复 · 怪物抓人与人形领主解锁 · 旧楼快照防复活 · 仅女角防误伤男配）
+
+- **【致命 · BUG 01】修复单独输出 `<polaroid_back>` 翻面背签被 0ms 同步秒删**（`src/integrations/chatu8-sns.js`）：
+  - 将 `hasCardPayload` 上移至 `pruneStaleBatches` 前，统一接入 `pruneStaleBatches`、`resolveAndMountImg` 与 `sweepKnownSnsFloors`（按绑定容器去重计数），纯 `<polaroid_back>` 异步 DOM 挂载与落盘恢复 100% 正常。
+- **【高优 · BUG 02】修复怪物抓人正则误吃台词引号/主谓残句 + 解除人形领主怪物位单向死锁**（`src/director/wardrobe-casting.js`）：
+  - 定名框抓人剔除对话引号 `「」` 并拦截不安全语素；裸名+威压动词按前缀动作词截断且尾词最长优先，彻底消除 `小心那头深渊魔龙`、`众人看见深渊魔` 等假角色；
+  - 提炼 `resolveIsNonHumanMonster()` 并在 `@look` 入库与 DNA 权威对齐中双向刷新 `role.isNonHumanMonster`，人形领主回传 `1girl/1boy` 立即解锁借脸与换装。
+- **【高优 · BUG 03】修复 DNA 手动建档/手改后翻回历史旧楼重画仍被旧 `floorSnapshots` 覆盖**（`wardrobe-casting.js` / `wardrobe-continuity.js`）：
+  - `reconcileRoleWithAuthoritativeDna` 清理旧 `base` 时同步调用 `bumpIntent(role)` 并清理全部楼层快照的旧 `outfits.base`；`C.decide` 补充无 `source` 旧快照与新 DNA 冲突拦截。
+- **【高优 · BUG 04】修复「二游皮肤/泳装 + 仅女角」误伤未知性别男配与「中年男性 / 男·25岁」性别识别**（`wardrobe-casting.js` / `chatu8-dna.js`）：
+  - 移除 `outfitChoice` 对未知性别（`genderBit === 0`）在主题皮肤下的无条件放行；`genderMaskOf` 补齐年龄修饰前缀与 `· / -` 分隔符。
+- **【中优 · BUG 05】修复旧楼补画被其他无关角色后续快照误拦**（`wardrobe-casting.js`）：
+  - `hasNewerOutfit` 的 `laterSnaps` 判定改为按当前角色名/本名组精准过滤。
+- **【体验 · BUG 06】修复西幻简称转圆点全名时的快挑栏双卡与手动借脸迁移**（`wardrobe-casting.js`）：
+  - `isRetiredPureBaseKey` 增加同本名圆点前缀键判断，`onExternalDnaChanged` 与 `runDnaMigration613` 实时同步 `store.activeDnaForms`，`inheritPureBaseWardrobeToOrigForm` 支持唯一非封印圆点形态迁移手动绑脸与非 `base` 衣架且不污染权威 DNA。
+- **【工程 · BUG 07】构建脚本兼容 Node 18+**（`scripts/build.mjs`）：
+  - `dist/st-extension.js` 终检统一使用 `--check --input-type=module`。
+
 # v6.14.0 全载体双互动挂件（曲面斜翻 6 款卡背盲盒 + 免拆槽评论楼）、拍立得正剧五档与非杂兵怪物建档（联动 pri双核全体验31）
 
 - **【特性一】全载体画外双互动挂件（`<polaroid_back>` 盲盒背签 + 免拆槽 `<sns_replies>` 评论楼）**（新增 `src/integrations/chatu8-polaroid-back.js` / `.css`，更新 `chatu8-sns-protocol.js` / `chatu8-sns.js` / `sns-store.js` / `dual-core.js` / `panel.js`）：

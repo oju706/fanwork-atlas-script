@@ -228,7 +228,7 @@ test('同模式回溯校服，切模式、同楼手改、手锁、重做和配�
   await h.save(latest, '@save|莉普|base|coat; jeans;\n@save|莉普|swimsuit|blue swimsuit; sandals; hat');
   assert.equal(h.plan(1).roles.莉普.lockedHanger.upper, 'school shirt');
   assert.equal(h.plan(latest).roles.莉普.intentRev, 0);
-  await h.modify(s => { s.globalHangerMode = 'theme:swimsuit'; });
+  await h.modify(s => { s.globalHangerMode = 'theme:swimsuit'; s.roles.莉普.genderHint = 'female'; });
   const swim = h.plan(1).roles.莉普;
   assert.deepEqual([swim.hangerKey, swim.effectiveMode, swim.lockedHanger.upper], ['theme:swimsuit','theme:swimsuit','blue swimsuit']);
   await h.save(1, '@save|莉普|swimsuit|old swimsuit; flip flops; beach bag');

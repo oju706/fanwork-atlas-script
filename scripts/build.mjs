@@ -97,7 +97,9 @@ const nativeJsPath = path.join(ROOT, manifest.js);
 const nativeCssPath = path.join(ROOT, manifest.css);
 fs.writeFileSync(nativeJsPath, nativeContent, 'utf8');
 fs.writeFileSync(nativeCssPath, nativeCss, 'utf8');
-execFileSync(process.execPath, ['--check', nativeJsPath], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--check', '--input-type=module'], {
+  input: nativeContent, stdio: ['pipe', 'inherit', 'inherit'],
+});
 const jsOutName = `同人图鉴_v${scriptVersion}_绿灯动态联动.js`;
 const jsOutPath = path.join(distDir, jsOutName);
 fs.writeFileSync(jsOutPath, content, 'utf8');

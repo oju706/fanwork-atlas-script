@@ -154,7 +154,8 @@
           String(selected.lower || '').trim() === String(df['下半身服装'] || '').trim();
         const hashMismatch = Boolean(selected.dnaHash && ((dnaClothHash && selected.dnaHash !== dnaClothHash) ||
           (role.storyDnaHash && selected.dnaHash !== role.storyDnaHash)));
-        if (selected.source === 'local_no_dna' || (!fromSnap && hasDnaOutfit && !sameText && hashMismatch)) {
+        const legacyUnstampedMismatch = Boolean(fromSnap && !selected.source && !selected.dnaHash && hasDnaOutfit && !sameText);
+        if (selected.source === 'local_no_dna' || legacyUnstampedMismatch || (!fromSnap && hasDnaOutfit && !sameText && hashMismatch)) {
           selected = null;
         }
       }

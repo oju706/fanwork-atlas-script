@@ -311,26 +311,57 @@
       if (!store?.roles || !dnaApi?.listRoles) return false;
       const list = WardrobeDnaBridge.listRoles(dnaApi);
       if (!list.length) return false;
-      let changed = false;
+      const formsByBase = new Map();
       for (const item of list) {
-        const base = item?.baseName, form = item?.formName;
-        if (!base || form !== '原形') continue;
-        const origKey = `${base}·原形`;
+        if (!item?.baseName || item.isSealed) continue;
+        if (!formsByBase.has(item.baseName)) formsByBase.set(item.baseName, []);
+        formsByBase.get(item.baseName).push(item);
+      }
+      const supportsMultiFormList = Number(dnaApi.apiVersion || 1) >= 2;
+      let changed = false;
+      for (const [base, items] of formsByBase) {
         const src = store.roles[base];
-        if (!src || own(store.roles, origKey)) continue;
+        if (!src) continue;
+        const origItem = items.find(x => x.formName === '原形');
+        const targetItem = origItem || (supportsMultiFormList && items.length === 1 && items[0].formName ? items[0] : null);
+        if (!targetItem) continue;
+        const form = targetItem.formName;
+        const targetKey = `${base}·${form}`;
+        if (own(store.roles, targetKey)) continue;
         const hasAsset = Boolean(
           Object.keys(src.hangers || {}).length || src.lookParts ||
           src.castingPrimaryCid || src.boundCanonCid ||
-          src.diyPrimaryColor || src.diySecondaryColor || Object.keys(src.diySubTypes || {}).length
+          src.diyPrimaryColor || src.diySecondaryColor || Object.keys(src.diySubTypes || {}).length ||
+          (src.outfitOverride && src.outfitOverride !== 'follow') || src.aliasText
         );
         if (!hasAsset) continue;
-        store.roles[origKey] = createRole({
-          ...JSON.parse(JSON.stringify(src)),
-          castingBoundForm: '原形',
+        const targetDna = targetItem.fields ? targetItem : WardrobeDnaBridge.getDnaRole(base, dnaApi, form);
+        const cloned = JSON.parse(JSON.stringify(src));
+        if (targetDna) {
+          cloned.lookParts = null;
+          if (!cloned.lockedSlots?.base) {
+            if (cloned.hangers) delete cloned.hangers.base;
+            cloned.basePrompt = '';
+            cloned.baseDirty = false;
+            if (cloned.autoFloors) delete cloned.autoFloors.base;
+          }
+          if (cloned.skinSource !== 'manual') {
+            cloned.castingPrimaryCid = '';
+            cloned.skinMetaSnap = null;
+            if (cloned.castStatus === 'bound') cloned.castStatus = 'pending';
+            delete cloned.castingBoundForm;
+            cloned.castingBoundHeadHash = '';
+          }
+        }
+        const migrated = createRole({
+          ...cloned,
+          castingBoundForm: cloned.skinSource === 'manual' ? form : (form === '原形' ? '原形' : ''),
           lastPropPrompt: '',
           lastPropFloorId: -1,
           rev: (src.rev || 0) + 1,
         });
+        S.syncLegacyPromptsFromHangers(migrated);
+        store.roles[targetKey] = migrated;
         changed = true;
       }
       return changed;
@@ -352,8 +383,9 @@
     function isRetiredPureBaseKey(name, roles, activeDnaForms, dnaRecords = null) {
       if (!name || name.includes('·')) return false;
       if (own(roles, `${name}·原形`) || activeDnaForms?.[name]) return true;
+      const prefix = `${name}·`;
+      if (roles && Object.keys(roles).some(k => k.startsWith(prefix))) return true;
       if (dnaRecords) {
-        const prefix = `${name}·`;
         for (const k of Object.keys(dnaRecords)) if (k.startsWith(prefix)) return true;
       }
       return false;
@@ -362,6 +394,11 @@
     function reconcileRoleWithAuthoritativeDna(roleName, role, dnaRole, rawDnaRec, { store = null, fromExternalEvent = false, latestFloorId = null } = {}) {
       if (!role || !dnaRole) return false;
       let changed = false;
+      const dnaIsMonster = WardrobeDnaBridge.isNonHumanMonsterLook(null, dnaRole.fields);
+      if (Boolean(role.isNonHumanMonster) !== dnaIsMonster) {
+        role.isNonHumanMonster = dnaIsMonster;
+        changed = true;
+      }
       const hadLook = Boolean(role.lookParts);
       if (hadLook) { role.lookParts = null; changed = true; }
       const base = role.hangers?.base;
@@ -390,8 +427,10 @@
               if (lk === 'erotic') role.eroticDirty = true;
             }
           }
-          const latestSnap = latestFloorId !== null && store?.floorSnapshots?.[String(latestFloorId)];
-          if (latestSnap?.roles?.[roleName]?.outfits?.base) delete latestSnap.roles[roleName].outfits.base;
+          bumpIntent(role);
+          for (const snap of Object.values(store?.floorSnapshots || {})) {
+            if (snap?.roles?.[roleName]?.outfits?.base) delete snap.roles[roleName].outfits.base;
+          }
           role.rev = (role.rev || 0) + 1;
           changed = true;
         } else if (rawTs > (role.dnaSyncedTs || 0) || (dnaClothHash && !role.storyDnaHash)) {
@@ -466,6 +505,7 @@
         WardrobeDnaBridge.consumeInheritDirty?.();
       }
       const cleaned = reconcileStoreWithAuthoritativeDna(store, dnaApi, readChatu8DnaRecords());
+      store.activeDnaForms = WardrobeDnaBridge.currentForms(dnaApi);
       store.dnaMigrationRev = MIGRATION_REV_6134;
       if (cleaned && !isDestroyed && store.chatKey === currentKey()) {
         lastRelay = null;
@@ -686,6 +726,14 @@
         (role?.inferredGenderBit === 1 || role?.inferredGenderBit === 2 ? role.inferredGenderBit : 0) || (trait & 3) || 0;
     };
 
+    function resolveIsNonHumanMonster(role, dnaRec = null, hints = null, inMonsterSet = false) {
+      if (hints?.genderMask === 1 || hints?.genderMask === 2) return false;
+      if (resolveRoleGenderBit(role, dnaRec) !== 0) return false;
+      if (WardrobeDnaBridge.isNonHumanMonsterLook(role?.lookParts, dnaRec)) return true;
+      if (role?.lookParts || dnaRec) return false;
+      return Boolean(role?.isNonHumanMonster || inMonsterSet);
+    }
+
     function clearGlobalRandomOverrides(store) {
       let cleared = 0;
       for (const role of Object.values(store?.roles || {})) {
@@ -724,7 +772,7 @@
       const eligible = unique(roleNames).filter(rn => {
         if (isRetiredPureBaseKey(rn, store?.roles, store?.activeDnaForms, dna)) return false;
         const rec = dna?.[rn] || WardrobeDnaBridge.getDnaRole(rn)?.fields || null;
-        if (store?.roles?.[rn]?.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(store?.roles?.[rn]?.lookParts, rec)) return false;
+        if (resolveIsNonHumanMonster(store?.roles?.[rn], rec)) return false;
         if (gender === '男女全员') return true;
         return resolveRoleGenderBit(store?.roles?.[rn], rec) === want;
       });
@@ -1272,7 +1320,12 @@
       return pruned;
     }
     const FODDER_MOB_NAME_RE = /^(?:(?:一只|一群|数只|几名|多名|成群)?(?:哥布林|史莱姆|骷髅兵?|僵尸|丧尸|魔物|怪物|野狼|灰狼|魔狼|毒蛛|蜘蛛|蝙蝠|老鼠|强盗|山贼|盗贼|土匪|喽啰|杂兵|小怪|士兵|卫兵|守卫|骑士兵|佣兵|步兵|弓手|兽人兵?|蜥蜴人|食尸鬼|触手怪|虫族|亡灵)(?:[甲乙丙丁戊己庚辛壬癸A-Z0-9一二三四五六七八九十]+|们|群|队|众|兵|小队)?)$/i;
-    const MONSTER_EPITHET_TAIL_RE = /(?:巨龙|魔龙|古龙|骨龙|冰龙|火龙|黑龙|白龙|邪龙|幼龙|巨像|石像|骨像|魔像|狼王|狮王|蛛皇|蛛后|母皇|蛇王|魔兽|异兽|巨兽|凶兽|妖兽|古兽|神兽|魔神|领主|霸主|巨蟒|大蛇|触手魔|深渊魔|机甲|构装体|守门巨像|守门兽|暴君|吞噬者|主宰)$/;
+    const MONSTER_EPITHET_TAIL_SRC = '深渊魔龙|守门巨像|守门兽|触手魔|构装体|吞噬者|深渊魔|巨龙|魔龙|古龙|骨龙|冰龙|火龙|黑龙|白龙|邪龙|幼龙|巨像|石像|骨像|魔像|狼王|狮王|蛛皇|蛛后|母皇|蛇王|魔兽|异兽|巨兽|凶兽|妖兽|古兽|神兽|巨蟒|大蛇|机甲|魔神|领主|霸主|暴君|主宰';
+    const MONSTER_EPITHET_TAIL_RE = new RegExp(`(?:${MONSTER_EPITHET_TAIL_SRC})$`);
+    const MONSTER_UNSAFE_PHRASE_RE = /(?:小心|快跑|快躲|快看|别碰|不要|那头|这头|那只|这只|一头|一只|[,，。！？；：、\s])/;
+    const MONSTER_BARE_PREFIX_SPLIT_RE = /(?:看见|望向|盯着|面对|迎战|遭遇|直面|召唤出?|指向|发现|遇见|遇上)/g;
+    const MONSTER_BARE_LEAD_STRIP_RE = /^(?:那头|这头|那只|这只|一头|一只|巨型|巨大的|庞大的|可怕的)+/;
+    const MONSTER_BARE_SCAN_RE = new RegExp(`(?:^|[\\n。！？；，、\\s])([\\u3400-\\u9fff·]{1,18}?(?:${MONSTER_EPITHET_TAIL_SRC}))(?![龙兽像皇蟒蛇])([^。\\n！？；]{0,18})(咆哮|嘶吼|低吼|怒吼|扑击|挥爪|甩尾|吐息|喷吐|盘踞|振翼|凝视|锁定|威压|破土而出|显露真身)`, 'g');
     const validName = name => safeKey(name) && !FODDER_MOB_NAME_RE.test(String(name || '').trim()) && !/^(?:系统.*|任务.*|状态栏|提示|时间|日期|地点|场景|心声|旁白|天气.*|环境|描述|章节|众人|所有人|群聊|消息|内容|对话|他|她|我|你|角色|user|char|system|assistant|narrator|\d+)$/i.test(name);
     const original = role => ['oc', 'cos_oc'].includes(role?.identityMode);
     function detectPresentAndNewRoles(store, scanText, recentFloors, greenlightHits = [], dnaRecords = null) {
@@ -1304,18 +1357,24 @@
         const mapped = names.get(n) || n;
         if (validName(mapped)) taggedNames.add(mapped);
       }
-      for (const m of text.matchAll(/[【「《]([^【】「」《》\n]{2,26})[】」》]/g)) {
+      for (const m of text.matchAll(/[【《]([^【】《》\n]{2,18})[】》]/g)) {
         const n = m[1].trim();
-        if (!validName(n) || FODDER_MOB_NAME_RE.test(n)) continue;
+        if (!validName(n) || FODDER_MOB_NAME_RE.test(n) || MONSTER_UNSAFE_PHRASE_RE.test(n) ||
+            UNSAFE_SPEAKER_WORD_RE.test(n) || UNSAFE_SPEAKER_PARTICLE_RE.test(n)) continue;
         if (MONSTER_EPITHET_TAIL_RE.test(n) || (n.includes('·') && MONSTER_EPITHET_TAIL_RE.test(n.split('·')[0].trim()))) {
           register(n);
           const mapped = names.get(n) || n;
           if (validName(mapped)) monsterNames.add(mapped);
         }
       }
-      for (const m of text.matchAll(/(?:^|[\n。！？；，、\s])([\u3400-\u9fff·]{1,10}?(?:巨龙|魔龙|古龙|骨龙|冰龙|火龙|黑龙|白龙|邪龙|幼龙|巨像|石像|骨像|魔像|狼王|狮王|蛛皇|蛛后|母皇|蛇王|魔兽|异兽|巨兽|凶兽|妖兽|古兽|神兽|魔神|领主|霸主|巨蟒|大蛇|触手魔|深渊魔|机甲|构装体|守门巨像|守门兽|暴君|吞噬者|主宰))([^。\n！？；]{0,18})(咆哮|嘶吼|低吼|怒吼|扑击|挥爪|甩尾|吐息|喷吐|盘踞|振翼|凝视|锁定|威压|破土而出|显露真身)/g)) {
-        const cand = m[1].trim().replace(/^(?:那头|这头|那只|这只|一头|一只|巨大的|庞大的|可怕的)/, '');
-        if (!cand || cand.length < 3 || !validName(cand) || FODDER_MOB_NAME_RE.test(cand)) continue;
+      for (const m of text.matchAll(MONSTER_BARE_SCAN_RE)) {
+        let cand = m[1].trim();
+        let splitAt = -1;
+        for (const sm of cand.matchAll(MONSTER_BARE_PREFIX_SPLIT_RE)) splitAt = sm.index + sm[0].length;
+        if (splitAt > 0) cand = cand.slice(splitAt);
+        cand = cand.replace(MONSTER_BARE_LEAD_STRIP_RE, '').trim();
+        if (!cand || cand.length < 2 || cand.length > 12 || !validName(cand) || FODDER_MOB_NAME_RE.test(cand) ||
+            MONSTER_UNSAFE_PHRASE_RE.test(cand) || UNSAFE_SPEAKER_WORD_RE.test(cand) || UNSAFE_SPEAKER_PARTICLE_RE.test(cand)) continue;
         register(cand);
         const mapped = names.get(cand) || cand;
         if (validName(mapped)) monsterNames.add(mapped);
@@ -1339,9 +1398,10 @@
       const descriptions = collectDescriptions(text, names), traits = new Map(), eligibleNames = [], presentNames = [...present].filter(validName);
       for (const name of presentNames) {
         const role = roles[name], dna = dnaRecords?.[name];
-        const isMonster = Boolean(monsterNames.has(name) || role?.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(role?.lookParts, dna));
-        if (isMonster) monsterNames.add(name);
         const hints = auditionHints(name, role, dna, text, { names, card, descriptions });
+        const isMonster = resolveIsNonHumanMonster(role, dna, hints, monsterNames.has(name));
+        if (isMonster) monsterNames.add(name);
+        else monsterNames.delete(name);
         if (role?.lookParts) {
           hints.genderMask ||= resolveRoleGenderBit(role, dna);
           if (!hints.hairMask) { hints.hairMask = hairMaskOf(role.lookParts.hairColor); hints.primaryHairBit ||= CastingMatch.primary(hints.hairMask); }
@@ -1428,10 +1488,10 @@
 
     function outfitChoice(role, isCanon, dna, mode, gender, trait) {
       const override = role?.outfitOverride || 'follow';
-      const isMonster = Boolean(role?.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(role?.lookParts, dna));
+      const isMonster = resolveIsNonHumanMonster(role, dna);
       const genderBit = resolveRoleGenderBit(role, dna, trait);
       const gm = mapModeToHangerAndEffective(mode), globalIsTheme = WardrobeThemes.isThemeHanger(gm.hangerKey);
-      const applies = !isMonster && (gender === '男女全员' || genderBit === (gender === '仅男角' ? 2 : 1) || (globalIsTheme && genderBit === 0));
+      const applies = !isMonster && (gender === '男女全员' || genderBit === (gender === '仅男角' ? 2 : 1));
       const om = override !== 'follow' ? mapModeToHangerAndEffective(override) : null;
       const protect = override === 'original' || override === 'base' || (override === 'follow' && isMonster) || (override === 'follow' && isCanon && cfg.wardrobeProtectCanonOutfit && !globalIsTheme);
       const effectiveMode = protect ? 'original' : om ? om.effectiveMode : applies ? gm.effectiveMode : 'original';
@@ -1550,6 +1610,7 @@
         }
       }
       const { rawMode, gender } = resolveEffectiveGlobalMode(store, modeOverride, genderOverride);
+      const dnaSendOn = WardrobeDnaBridge.isDnaSendEnabled(api);
       const ttl = sceneTtl(), scene = C.sceneAt(store, rows, targetFloorId, frames, ttl, !isHistoricalReroll);
       const rolesPlan = {}, known = new Set([...Object.keys(store.roles), ...Object.keys(activeDnaForms), ...WardrobeDnaBridge.listRoles(api).map(r => r.baseName)]);
       for (const [name, role] of Object.entries(store.roles)) {
@@ -1562,9 +1623,10 @@
           (store.storyMode !== 'original' && !original(role) && dnaHasFanworkIp(dnaRec));
         const choice = outfitChoice(role, isCanon, dnaRec, modeOverride || rawMode, genderOverride || gender, traitAt(idToIdx.get(actorCid(role))));
         const st = getRoleHangerPromptAndState(role, choice.hangerKey, choice.slot);
+        const activeDnaForDecide = dnaSendOn ? dnaRole : null;
         const decision = C.decide(role, choice, st, rows, name, formName, targetFloorId, frames,
-          isHistoricalReroll || isSameLatestReroll, dnaRole, dnaRole ? computeCoarseGarmentHash(dnaRole.fields) : '');
-        const isMonster = Boolean(role.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(role.lookParts, dnaRec));
+          isHistoricalReroll || isSameLatestReroll, activeDnaForDecide, activeDnaForDecide ? computeCoarseGarmentHash(activeDnaForDecide.fields) : '');
+        const isMonster = resolveIsNonHumanMonster(role, dnaRec);
         const pausedOriginalAuto = (store.storyMode === 'original' || isMonster) && role.skinSource !== 'manual';
         const hasLockedSkin = Boolean(!isCanon && !isMonster && !pausedOriginalAuto && role.castingPrimaryCid && role.castStatus === 'bound');
         const roleHints = getRoleTraitHints(role, dnaRec);
@@ -1834,7 +1896,7 @@
         const isCardOrUser = Boolean((card?.name && name === card.name) || (mappedUser && name === mappedUser));
         const hints = traits.get(name);
         let grounding = { grounded: true, excerpt: '', via: 'existing' };
-        const isMonster = Boolean(found.monsterNames?.has(name) || existing?.isNonHumanMonster || WardrobeDnaBridge.isNonHumanMonsterLook(existing?.lookParts, dnaRecords?.[name]));
+        const isMonster = resolveIsNonHumanMonster(existing, dnaRecords?.[name], hints, found.monsterNames?.has(name));
         if (!inDna && !existing?.lookParts && !existing?.hangers?.base && !hasHit) {
           if (isMonster) {
             grounding = { grounded: true, excerpt: descriptions.get(name)?.join('；').slice(0, 100) || '', via: 'monster' };
@@ -1850,6 +1912,7 @@
         let role = existing;
         if (!role) { role = store.roles[name] = createRole(isMonster ? { identityMode: 'oc', isNonHumanMonster: true } : {}); storeDirty = true; }
         else if (isMonster && (!role.isNonHumanMonster || role.identityMode === 'auto')) { role.isNonHumanMonster = true; if (role.identityMode === 'auto') role.identityMode = 'oc'; storeDirty = true; }
+        else if (!isMonster && role.isNonHumanMonster) { role.isNonHumanMonster = false; storeDirty = true; }
         if ((hints?.genderMask === 1 || hints?.genderMask === 2) && role.inferredGenderBit !== hints.genderMask) {
           role.inferredGenderBit = hints.genderMask;
           storeDirty = true;
@@ -2325,10 +2388,9 @@
             const parsedLook = WardrobeSnapshots.parseSevenPartLook(value, targetFloorId, 'auto_grounded');
             if (!parsedLook) continue;
             role.lookParts = parsedLook;
-            if (WardrobeDnaBridge.isNonHumanMonsterLook(parsedLook)) {
-              role.isNonHumanMonster = true;
-              if (role.identityMode === 'auto') role.identityMode = 'oc';
-            }
+            const monsterLook = WardrobeDnaBridge.isNonHumanMonsterLook(parsedLook, dna?.[name]);
+            role.isNonHumanMonster = monsterLook;
+            if (monsterLook && role.identityMode === 'auto') role.identityMode = 'oc';
             const autoAlias = WardrobeDnaBridge.deriveSafeAliases(name, rawName, role.aliasText);
             if (autoAlias) role.aliasText = autoAlias;
             role.rev = (role.rev || 0) + 1;
@@ -2348,7 +2410,7 @@
             const activeChoice = outfitChoice(role, isCanon, dnaRec, effGlobalMode, effGlobalGender, batchLookGender.get(name) || traitAt(idToIdx.get(actorCid(role))));
             const enforceBase = options?.enforceActiveBaseMode ?? Boolean(options && typeof options === 'object' && ('id' in options || 'data' in options));
             const globalHanger = mapModeToHangerAndEffective(effGlobalMode).hangerKey;
-            const allowUnknownGenderGlobal = Boolean(hk === globalHanger && activeChoice.genderBit === 0 && !activeChoice.protect && (role.outfitOverride || 'follow') === 'follow');
+            const allowUnknownGenderGlobal = Boolean(effGlobalGender === '男女全员' && hk === globalHanger && activeChoice.genderBit === 0 && !activeChoice.protect && (role.outfitOverride || 'follow') === 'follow');
             if (!isHistoricalReroll && activeChoice.hangerKey === 'base' && hk !== 'base' && enforceBase && !allowUnknownGenderGlobal) continue;
             if (hk === 'base' && !autoArchiveOn) continue;
 
@@ -2367,10 +2429,14 @@
             if (hk === 'base') parsedHanger.source = hit ? 'dna_synced' : 'local_no_dna';
             snapRole(name, role, activeChoice.hangerKey).outfits[hk] = parsedHanger;
             const autoFl = role.autoFloors?.[hk];
+            const hasLaterRoleSnap = laterSnaps.some(s =>
+              s.roles?.[name]?.outfits?.[hk] ||
+              (hk === 'base' && (s.roles?.[name] || (identity.base && Object.keys(s.roles || {}).some(rk => dnaForm(rk, knownBases).base === identity.base))))
+            );
             const hasNewerOutfit = isHistoricalReroll && (
               (autoFl !== undefined ? autoFl > targetFloorId : Boolean(oldFmt)) ||
-              ((Boolean(oldFmt) || (hk === 'base' && Boolean(hit))) && laterSnaps.length > 0) ||
-              laterSnaps.some(s => s.roles?.[name]?.outfits?.[hk])
+              (hk !== 'base' && Boolean(oldFmt) && laterSnaps.length > 0) ||
+              hasLaterRoleSnap
             );
             if (hasNewerOutfit) {
               events.push({ kind, name, slot: legacySlot, hangerKey: hk, historical: true });
@@ -3097,11 +3163,16 @@
         if (!api || isDestroyed || key !== currentKey()) return false;
         const store = await loadInternal(key);
         const recs = readChatu8DnaRecords();
-        const changed = reconcileStoreWithAuthoritativeDna(store, api, recs, {
+        const inherited = inheritPureBaseWardrobeToOrigForm(store, api);
+        const reconciled = reconcileStoreWithAuthoritativeDna(store, api, recs, {
           targetBase: ev?.baseName || '',
           targetFullKey: ev?.fullKey || '',
           fromExternalEvent: true,
         });
+        const nextForms = WardrobeDnaBridge.currentForms(api);
+        const formsChanged = JSON.stringify(store.activeDnaForms || {}) !== JSON.stringify(nextForms);
+        if (formsChanged) store.activeDnaForms = nextForms;
+        const changed = inherited || reconciled || formsChanged;
         if (changed) {
           await save(store);
           if (!isDestroyed && key === currentKey()) scheduleSync(60, 'DNA手动建档权威接管', false);

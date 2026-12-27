@@ -194,8 +194,8 @@
           for (const [key, value] of Object.entries({ ...(rSnap.outfit ? { [activeHangerKey]: rSnap.outfit } : {}), ...rSnap.outfits })) {
             const hk = WardrobeThemes.normalizeHangerKey(key), h = hk && parseThreePartOutfit(value);
             if (!h) continue;
-            const { upper, lower, details, subType, primaryColor, secondaryColor } = h;
-            outfits[hk] = { upper, lower, details, ...(subType && { subType }), ...(primaryColor && { primaryColor }), ...(secondaryColor && { secondaryColor }) };
+            const { upper, lower, details, subType, primaryColor, secondaryColor, source, dnaHash } = h;
+            outfits[hk] = { upper, lower, details, ...(subType && { subType }), ...(primaryColor && { primaryColor }), ...(secondaryColor && { secondaryColor }), ...(hk === 'base' && source && { source }), ...(hk === 'base' && dnaHash && { dnaHash }) };
           }
           roles[rName] = {
             activeHangerKey, outfits, intentRev: Number(rSnap.intentRev) || 0, formName: String(rSnap.formName || ''),

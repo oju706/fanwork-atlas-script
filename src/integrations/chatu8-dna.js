@@ -9,8 +9,9 @@
     function genderMaskOf(value) {
       if (typeof value === 'number') return value & 3;
       const word = String(value || '').normalize('NFKC').trim().replace(/^性别\s*[:=]\s*/, '');
-      if (/^(?:女(?:性|角|生|孩|子|人|士)?|少女|成年女性|f|female|1?girl|woman)(?=$|[\s/|,、;:(\d岁])/i.test(word)) return 1;
-      if (/^(?:男(?:性|角|生|孩|子|人|士)?|少年|成年男性|m|male|1?boy|man)(?=$|[\s/|,、;:(\d岁])/i.test(word)) return 2;
+      const tail = '(?=$|[\\s/|,、;:·\\-—~(\\d岁])';
+      if (new RegExp(`^(?:(?:成年|青年|中年|老年|年轻|妙龄|年迈|美)?(?:女(?:性|角|生|孩|子|人|士|童)?|少女|妇人|老妇)|萝莉|御姐|f|female|1?girl|woman)${tail}`, 'i').test(word)) return 1;
+      if (new RegExp(`^(?:(?:成年|青年|中年|老年|年轻|年迈)?(?:男(?:性|角|生|孩|子|人|士|童)?|少年)|大叔|壮汉|老汉|老翁|m|male|1?boy|man)${tail}`, 'i').test(word)) return 2;
       return 0;
     }
 
