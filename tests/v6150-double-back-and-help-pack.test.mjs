@@ -590,10 +590,10 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
   const db=idb(), {atlas}=setup(t,{idb:db}), L=atlas.GuidePackLoader;
   let requests=0;
   mock(t,'fetch',async url=>{requests++;assert.match(String(url),/docs\/help-pack.json/);return {ok:true,json:async()=>pack()};});
-  assert.equal((await L.load()).version,'6.15.0-p32');
+  assert.equal((await L.load()).version,'6.15.1-p32');
   await tick();
   const row=db.tables.get('meta_cache').get('guide');
-  assert.equal(row.scriptVer,'6.15.0');
+  assert.equal(row.scriptVer,'6.15.1');
   assert.equal(row.packVer,row.pack.version);
   assert.equal(db.events('get','meta_cache'),0);
   await L.load();
@@ -601,12 +601,17 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
 });
 for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
   const db=idb(),{atlas}=setup(t,{idb:db});
-  const p=pack(), row={scriptVer:'6.15.0',packVer:p.version,pack:p};
+  const p=pack(), row={scriptVer:'6.15.1',packVer:p.version,checkedAt:Date.now(),pack:p};
   if(stale) row[stale]='old';
   db.tables.set('meta_cache',new Map([['guide',row]]));
-  mock(t,'fetch',async()=>{throw Error('offline');});
+  let remoteTried=0;
+  mock(t,'location',{origin:'http://127.0.0.1:8000'});
+  mock(t,'fetch',async url=>{ if (/https?:\/\//.test(String(url))) remoteTried++; throw Error('offline'); });
   const result=await atlas.GuidePackLoader.load();
-  assert.equal(!!result,!stale);
+  await tick();
+  // 跨补丁小版本（scriptVer 变化）允许离线优雅复用有效 p32 缓存并触发后台热更；packVer 不匹配才拒用
+  assert.equal(!!result, stale !== 'packVer');
+  if (stale === 'scriptVer') assert.ok(remoteTried >= 1);
   assert.equal(db.events('get','meta_cache'),1);
   assert.equal(atlas.DirectorHelp.HELP_CATALOG.length,31);
 });
@@ -671,23 +676,30 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
   assert.equal(uploads[0].headers['Content-Type'], 'application/json');
   assert.equal(uploads[0].headers['X-CSRF-Token'], 'csrf-only');
   assert.match(read('../src/integrations/chatu8-double-image.js'), /typeof topWin\?\.fetch === 'function'/);
-  assert.match(read('../src/integrations/chatu8-double-image.css'), /left:50%;transform:translateX\(-50%\)/);
+  assert.match(read('../src/integrations/chatu8-double-image.css'), /top:8px;right:min\(58px,24%\)/);
   // 3) 先收藏正面（未画背面），正/背按钮文案同步，随后生成背面自动补写相册 backImgUrl
   const c = mount(5);
   const badge = c.c.querySelector('.fg-db-tag');
   const star = [...c.c.querySelectorAll('button')].find(b => b.textContent === '☆ 收藏');
   badge.click();
-  await tick(); await tick();
+  await tick(); await tick(); await tick();
   assert.equal(badge.textContent, '🔄 双面 · ⭐ 已藏');
   assert.equal(star.textContent, '⭐ 已藏');
   let savedRow = (await atlas.Chatu8BoundVault.listCards()).find(r => r.cardId === 'd_5');
   assert.equal(savedRow.backImgUrl, '');
+  assert.equal(savedRow.isDoubleBack, true);
   await c.api.reveal();
   c.gen.click();
   await reply(sent[0]);
-  await tick(); await tick();
+  await tick(); await tick(); await tick();
   savedRow = (await atlas.Chatu8BoundVault.listCards()).find(r => r.cardId === 'd_5');
   assert.ok(savedRow.backImgUrl.startsWith(disk + '?v='));
+  // 二次点击取消收藏
+  badge.click();
+  await tick(); await tick(); await tick();
+  assert.equal(badge.textContent, '🔄 双面 · ☆ 收藏');
+  assert.equal(star.textContent, '☆ 收藏');
+  assert.equal((await atlas.Chatu8BoundVault.listCards()).find(r => r.cardId === 'd_5'), undefined);
   // 4) 外置说明包云端走 jsDelivr 镜像回退
   const tried = [];
   mock(t, 'location', { origin: 'http://127.0.0.1:8000' });
@@ -697,7 +709,7 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
     throw new Error('blocked');
   });
   const got = await atlas.GuidePackLoader.refreshSilently();
-  assert.equal(got?.version, '6.15.0-p32');
+  assert.equal(got?.version, '6.15.1-p32');
   assert.ok(tried.some(u => u.includes('cdn.jsdelivr.net')) && tried.some(u => u.includes('fastly.jsdelivr.net')));
   // 5) doubleHint 统一彩蛋模式遇旧非具体 eggMode 回退取 eggUnifiedCarrier
   const hint = atlas.DirectorDualCore.doubleHint(
@@ -706,4 +718,47 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
     0,
   );
   assert.match(hint, /彩蛋 2＋2/);
+});
+
+test('v6151 · 未启用服装宏自动展开、parseXml 容错、多用户图床与带参 DataURL、说明包热更与只读拍照',async t=>{
+  const db = idb(), {atlas,ctx,mount,sent,D,P} = setup(t,{idb:db});
+  // 1) 未启用但全库含实际标签的服装宏自动展开，不再裸发 JSON
+  ctx.extensionSettings['st-chatu8'] = {
+    worldBookConfig: {},
+    characterPresets: {},
+    outfitPresets: { wind: { nameCN: '风衣', upperBody: 'trench coat, belt', lowerBody: 'boots' } },
+  };
+  const coatMacro = '$' + '{"name":"风衣","upperBody":"visible","lowerBody":"hidden"}' + '$';
+  const mCard = mount(1, cardOf(atlas, 1, back('standing, ' + coatMacro)));
+  assert.equal(mCard.api.stage.dataset.fgPbMode, 'double');
+  assert.ok(!mCard.c.querySelector('.fg-face-back').classList.contains('skin-warm'));
+  await mCard.api.reveal();
+  mCard.gen.click();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].prompt, /trench coat, belt/);
+  assert.doesNotMatch(sent[0].prompt, /\$\{"name":"风衣"/);
+  // 2) parseXml 容错：无花括号坐标、0 角色纯风景/塔罗、漏 </prompts>、中文与大写尺寸，同时拒绝脏块与 0x0
+  const noBrace = image(2, '<double_back><back_scene>moonlit cliff</back_scene><back_char_1><back_prompt>cloak</back_prompt><back_centers>0.5, 0.52</back_centers></back_char_1></double_back>');
+  assert.match(P.extractChatu8ImageBlocks(noBrace)[0].doubleBack.backRequestPrompt, /centers: \{0\.5,0\.52\};/);
+  const zeroChar = image(3, '<double_back><back_scene>tarot sun arcana, golden emblem</back_scene></double_back>');
+  assert.equal(P.extractChatu8ImageBlocks(zeroChar)[0].doubleBack.backRequestPrompt, 'Scene Composition: tarot sun arcana, golden emblem;');
+  const missingClosePrompts = '<image><size>竖图</size><prompts><scene_composition>harbor</scene_composition><double_back><back_scene>quiet dock</back_scene></double_back></image>';
+  const parsedMissing = D.parseXml(missingClosePrompts, '竖图');
+  assert.equal(parsedMissing?.size, '832x1216');
+  assert.equal(D.parseXml(zeroChar, '832X1216')?.size, '832x1216');
+  assert.equal(D.parseXml(zeroChar, '0x0'), null);
+  assert.equal(P.extractChatu8ImageBlocks(image(0,'').replace('</prompts>', back() + '</prompts>'))[0].doubleBack, null);
+  // 3) 多用户图床路径与带参 MIME DataURL
+  mock(t, 'fetch', async () => ({ ok: true, json: async () => ({ path: '/alice/images/fanwork_double_back/db_1.png' }) }));
+  const alicePath = await D.upload('data:image/png;charset=utf-8;base64,AQID', 'k_alice', ctx);
+  assert.match(alicePath, /^\/alice\/images\/fanwork_double_back\/db_1\.png\?v=/);
+  // 4) 外置说明包热更后缀版本校验通过
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.1-p32-rev2' }), true);
+  // 5) capture({ readonly: true }) 不触发隐式改写与保存
+  const h = await mounted(t, 32, { directorV23: doublePref });
+  h.preset.entries = preset();
+  h.preset.entries[0].content = h.preset.entries[0].content.replace(h.D.UNIVERSAL_ATTACH_DEFAULT, '旧版挂件协议');
+  const before = h.preset.entries[0].content;
+  h.B.capture({ readonly: true });
+  assert.equal(h.preset.entries[0].content, before);
 });

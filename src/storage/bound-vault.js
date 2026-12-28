@@ -59,7 +59,8 @@
         cardId: String(input?.cardId || ''),
         characterId: charId,
         carrierType,
-        imgUrl, backImgUrl: String(input.backImgUrl || '').trim(),
+        imgUrl, backImgUrl: String(input?.backImgUrl || '').trim(),
+        isDoubleBack: Boolean(input?.isDoubleBack || input?.backImgUrl),
         size: String(input?.size || '832x1216'),
         title: String(input?.title || '收藏画面').slice(0, 120),
         rawFrontendXml: String(input?.rawFrontendXml || ''),
@@ -103,7 +104,7 @@
         const saved = await saveCard({
           id:'db_' + Chatu8SnsProtocol.fnv1aHex(d.key), cardId:card.id, imgUrl,
           characterId:stAdapter.getContext()?.characterId, size:card.size, isBonusEgg:card.isBonusEgg,
-          carrierType:card.sns ? 'sns' : 'image', title:'双面插画',
+          carrierType:card.sns ? 'sns' : 'image', title:'双面插画', isDoubleBack:true,
           rawFrontendXml:card.sns ? Chatu8SnsProtocol.serializeSnsRepliesToXml(card.sns) : '',
           backImgUrl:d.imgPath || (blob ? await D.dataUrl(blob) : '')
         });
@@ -112,6 +113,20 @@
         showToast('已收藏到图文相册');
         return saved;
       } catch (e) { showToast('收藏失败 ' + e.message,true); return null; }
+      finally { btn.disabled = false; }
+    }
+    async function toggleCollectDouble(card, img, btn, currentlySaved = false) {
+      if (btn.disabled) return null;
+      if (!currentlySaved) return collectDouble(card, img, btn);
+      btn.disabled = true;
+      try {
+        const recId = 'db_' + Chatu8SnsProtocol.fnv1aHex(card.doubleBack.key);
+        const hit = await findByUrl('', '', card.id);
+        await removeCard(hit?.id || recId);
+        btn.textContent = btn.classList?.contains?.('fg-db-tag') ? '🔄 双面 · ☆ 收藏' : '☆ 收藏';
+        showToast('已从图文相册移除');
+        return false;
+      } catch (e) { showToast('移除失败 ' + e.message, true); return null; }
       finally { btn.disabled = false; }
     }
     async function syncDoubleBack(key,imgPath,blob) {
@@ -244,7 +259,7 @@
       STORE_NAME,
       getReadNativeAlbum,
       setReadNativeAlbum,
-      snapshotBlobImg, collectDouble, syncDoubleBack,
+      snapshotBlobImg, collectDouble, toggleCollectDouble, syncDoubleBack,
       saveCard,
       removeCard,
       listCards,

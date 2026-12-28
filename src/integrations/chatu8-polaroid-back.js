@@ -99,16 +99,18 @@
         return el;
       }
       const stage = make('fg-pb-stage'), inner = make('fg-flip-inner'), front = make('fg-face-front');
-      const skin = pb.skin === 'instax' ? 'instax' : 'warm', back = make('fg-face-back skin-' + skin);
+      const skin = pb.skin === 'instax' ? 'instax' : 'warm', back = make(d ? 'fg-face-back' : 'fg-face-back skin-' + skin);
       const orn = make('fg-front-ornament'), shd = make('fg-pb-ground-shadow'), sheen = make('fg-card-sheen');
       const edgeX = make('fg-card-edge'), edgeY = make('fg-card-edge vertical'), tip = make('fg-peel-tip', 'span');
       const folds = [], lines = [];
-      stage.setAttribute('data-fg-pb-mode', pb.mode || 'story');
+      const mode = d ? 'double' : (pb.mode || 'story');
+      stage.setAttribute('data-fg-pb-mode', mode);
+      stage.dataset.fgPbMode = mode;
       stage.dataset.fgPbHeld = '0';
-      stage.dataset.skin = skin;
+      if (!d) stage.dataset.skin = skin;
       orn.hidden = prefs().polaroidFrontOrnament === false;
       orn.setAttribute('aria-hidden', 'true');
-      back.setAttribute('data-mode', stage.dataset.fgPbMode);
+      back.setAttribute('data-mode', mode);
       if (pb.mode === 'tcg') back.setAttribute('data-tier', pb.tier === 'SSR' ? 'SSR' : 'UR');
       if (!d) back.innerHTML = buildBackHtml(pb);
       tip.textContent = '点按或拖动任意角翻面';

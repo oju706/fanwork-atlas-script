@@ -189,8 +189,8 @@
     function capture(opts) {
       try {
         let snapshot = locate(opts);
-        if (!opts?.skipEditorCheck && refreshLingerieRule(snapshot)) snapshot = locate(opts);
-        if (!opts?.skipEditorCheck && refreshUniversalAttach(snapshot)) snapshot = locate(opts);
+        if (!opts?.skipEditorCheck && !opts?.readonly && refreshLingerieRule(snapshot)) snapshot = locate(opts);
+        if (!opts?.skipEditorCheck && !opts?.readonly && refreshUniversalAttach(snapshot)) snapshot = locate(opts);
         const { view } = snapshot;
         if (view.writable) snapshots.set(view, snapshot);
         return view;

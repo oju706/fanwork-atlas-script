@@ -1,3 +1,9 @@
+# v6.15.1 双面盲盒容错增强、服装宏展开与说明包热更兼容
+
+- **双面图提示词与图床容错**（`src/integrations/chatu8-double-image.js`）：未处于智绘姬启用列表但在全库存在实际标签的服装宏主动展开防裸发 JSON，优化模糊打分防假重名；`parseXml` 放宽支持 0 角色纯风景/塔罗、无花括号坐标、漏 `</prompts>` 闭合与中文/大写 `<size>` 兜底，并保留含 `Text:` 的 NAI 换行；`upload()` 改用 O(1) 切片兼容带参 MIME DataURL 与多用户非 `user/` 图床路径。
+- **双面收藏闭环与界面避让**（`src/integrations/chatu8-double-image.js/.css`、`src/storage/bound-vault.js`、`src/integrations/chatu8-folio.js`）：支持正/背面按钮惰性水合（保持 200 卡冷挂载 0 IDB 读取红线）与二次点击取消收藏；相册对先收藏正面、背面尚未生成的双面卡显示 `🔄 待画背` 角标与友好提示；正面 `.fg-db-tag` 改至 `top: 8px; right: min(58px, 24%)` 避开顶中额头/刊头与右上翻角热区，桌面悬停显影、触屏保持轻显。
+- **外置说明包热更与细节打磨**（`src/ui/guide-loader.js`、`docs/help-pack.json`、`src/integrations/chatu8-polaroid-back.js`、`src/director/bridge.js`、`src/director/panel.js`）：解除版本号严格绑定支持 `p32` 热更与 6 小时静默刷新，浏览器单文件版跳过本地 404，致谢链接安全转可点击 `<a>`；双面卡剥离 `.skin-warm` 并标为 `data-fg-pb-mode="double"`；打开导演台帮助改用 `capture({ readonly: true })` 只读不写盘。
+
 # v6.15.0 双核 32 双面盲盒与按需说明
 
 - 双面图的正面正常生成。翻面只读已有图片，点击「生成背面画面」或「重画背面」后才调用智绘姬。原图优先保存到酒馆图床，上传失败时缓存至本机。

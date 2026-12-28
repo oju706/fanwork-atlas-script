@@ -518,7 +518,7 @@
       const at = HELP_INDEX_MAP.get(helpKey) || 0;
       const item = HELP_CATALOG[at], size = HELP_CATALOG.length;
       const nav = (delta, title) => button('help', HELP_CATALOG[(at + delta + size) % size].key, title);
-      const hint = directory ? '' : buildLiveHelpHint(helpKey, DirectorBridge.capture());
+      const hint = directory ? '' : buildLiveHelpHint(helpKey, DirectorBridge.capture({ readonly: true }));
       const list = entries => '<ul>' + entries.map(line => `<li>${escapeHtml(line)}</li>`).join('') + '</ul>';
       const body = directory ? '<div class="fg-dir-tools">' + F.list(view).map(f => button('jump', f.id, escapeHtml(f.label))).join('') + '</div>' + [...new Set(HELP_CATALOG.map(h => h.cat))].map(cat =>
         `<h3>${escapeHtml(cat)}</h3><div class="fg-dir-index">${HELP_CATALOG.filter(h => h.cat === cat)

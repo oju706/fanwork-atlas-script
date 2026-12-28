@@ -1,10 +1,11 @@
   // 保留同步目录的键、顺序和映射。说明只在访问说明/预设或检查更新时加载。
   const GuidePackLoader = (() => {
-    const version = SCRIPT_VERSION + '-p32', store = 'meta_cache';
+    const store = 'meta_cache';
     const base = DirectorHelp.HELP_CATALOG.map(h => ({...h,mech:h.mech.slice()}));
     const clean = s => typeof s === 'string' ? s.trim().replace(/\\n/g,'\n') : '';
     const lines = s => clean(s).split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-    const valid = p => p?.schema === 'fanwork-atlas-help-pack-v1' && p.version === version &&
+    const validVer = v => typeof v === 'string' && /^(?:\d+\.\d+\.\d+-)?p32(?:[-.][\w]+)?$/.test(v);
+    const valid = p => p?.schema === 'fanwork-atlas-help-pack-v1' && validVer(p.version) &&
       p.presetBaseline === 'pri双核全体验32' && p.directorHelp && typeof p.directorHelp === 'object' &&
       Array.isArray(p.guideModules) && p.guideModules.some(m => clean(m?.title) && Array.isArray(m.items));
     let current, loading, refreshing;
@@ -27,6 +28,7 @@
     }
     const cache = (fn,mode) => Chatu8DoubleImageRuntime.transaction(store,tx => fn(tx.objectStore(store)),mode);
     async function request(url) {
+      if (!url) return;
       try {
         const res = await fetchWithTimeout(url,{cache:'no-cache'},5000);
         if (!res.ok || +res.headers?.get?.('content-length') > 512000) return;
@@ -37,17 +39,25 @@
     function adopt(pack, save) {
       if (!isDestroyed && applyToCatalog(pack)) {
         current = pack;
-        if (save) cache(s => { s.put({scriptVer:SCRIPT_VERSION,packVer:pack.version,pack},'guide'); }).catch(() => {});
+        if (save) cache(s => { s.put({scriptVer:SCRIPT_VERSION,packVer:pack.version,checkedAt:Date.now(),pack},'guide'); }).catch(() => {});
         render();
       }
       return current;
     }
     async function local() {
       const file = 'docs/help-pack.json';
-      const pack = await request(isNativeBuild && NATIVE_EXT_URL ? new URL('../' + file,NATIVE_EXT_URL).href : file);
+      // 仅原生扩展目录或 Node 单测读取本地文件；浏览器 JSR 单文件模式跳过本地请求避免必现 404
+      const localUrl = isNativeBuild && NATIVE_EXT_URL ? new URL('../' + file,NATIVE_EXT_URL).href : (isAtlasCommonJS ? file : '');
+      const pack = await request(localUrl);
       if (pack) return adopt(pack,true);
       const hit = await cache(s => s.get('guide'),'readonly');
-      if (hit?.scriptVer === SCRIPT_VERSION && hit.packVer === version && valid(hit.pack)) return adopt(hit.pack);
+      if (hit && hit.packVer === hit.pack?.version && valid(hit.pack)) {
+        const adopted = adopt(hit.pack);
+        if (hit.scriptVer !== SCRIPT_VERSION || !(Date.now() - (hit.checkedAt || 0) < 21600000)) {
+          refreshSilently();
+        }
+        return adopted;
+      }
       return current || refreshSilently();
     }
     function refreshSilently() {
@@ -70,6 +80,8 @@
       const body = topDoc.getElementById('fg_guide_body');
       if (!body || isDestroyed) return;
       const esc = v => escapeHtml(clean(v));
+      const escWithLinks = v => esc(v).replace(/https:\/\/(?:github\.com|novelai\.quicktagcloud\.com)\/[\w./-]*/g,
+        u => `<a href="${u}" target="_blank" rel="noopener noreferrer" style="color:var(--fg-accent,#7dd3fc);text-decoration:underline;">${u}</a>`);
       if (!current) {
         body.innerHTML = '<div class="fg-card">暂时无法加载完整说明。请在设置下载词库，开启绿灯后正常聊天。双面图翻面免费，点击生成才会使用额度。可在导演台点问号查阅各项说明。</div>';
         return;
@@ -83,7 +95,7 @@
         const q = input.value.trim().toLowerCase();
         results.innerHTML = guideModules.filter(m => m && Array.isArray(m.items) && (!q || JSON.stringify(m).toLowerCase().includes(q))).map(m =>
           '<details class="fg-card"' + (q || m.id === 'quickstart' ? ' open' : '') + '><summary>' + esc(m.icon) + ' ' + esc(m.title) + ' · ' + esc(m.badge) +
-          '</summary><p>' + esc(m.summary) + '</p>' + m.items.map(i => '<b>' + esc(i?.title) + '</b><p style="white-space:pre-wrap">' + esc(i?.body) + '</p>').join('') +
+          '</summary><p>' + esc(m.summary) + '</p>' + m.items.map(i => '<b>' + esc(i?.title) + '</b><p style="white-space:pre-wrap">' + escWithLinks(i?.body) + '</p>').join('') +
           '</details>').join('') || '<p>没有找到相关说明。</p>';
       };
       input.value = search;

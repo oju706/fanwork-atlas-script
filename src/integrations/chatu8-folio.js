@@ -817,6 +817,11 @@
             });
             topBar.appendChild(flip);
             stage.appendChild(back);
+          } else if (viewing.isDoubleBack) {
+            const tip = topDoc.createElement('span');
+            tip.style.cssText = 'font-size:12px;color:#9fa9bc;';
+            tip.textContent = '🔄 背面尚未生成（回原楼层翻面生成后自动同步）';
+            topBar.appendChild(tip);
           }
           body.appendChild(stage);
           topBar.querySelector('#fg_al_back')?.addEventListener('click', () => { viewing = null; renderAlbum(); });
@@ -841,7 +846,7 @@
           const badge = `${rec.isBonusEgg ? '🎲 ' : ''}${rec.carrierType === 'folio' ? '📔 手札' : (rec.carrierType === 'sns' ? '🐦 推文' : '🖼 纯图')}`;
           card.innerHTML = `<img class="fg-album-thumb" src="${escHtml(rec.imgUrl)}" loading="lazy" decoding="async" alt="${escHtml(rec.title)}"/>
             <div class="fg-album-meta"><div class="fg-album-title">${escHtml(rec.title)}</div><div class="fg-album-sub"><span>${badge}</span></div></div>`;
-          if (rec.backImgUrl) card.innerHTML += '<b class="fg-album-dual">🔄 双面</b>';
+          if (rec.backImgUrl || rec.isDoubleBack) card.innerHTML += `<b class="fg-album-dual">${rec.backImgUrl ? '🔄 双面' : '🔄 待画背'}</b>`;
           card.addEventListener('click', () => { viewing = rec; renderAlbum(); });
           grid.appendChild(card);
         }
