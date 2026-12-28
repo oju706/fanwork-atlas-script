@@ -1475,7 +1475,7 @@
           const code = 'C' + String(11 - remaining--).padStart(2, '0');
           codes.push(code);
           candidates[code] = choice.cid;
-          meta[code] = { cid: choice.cid, ctag: choice.ctag, wtag: choice.wtag, trait: choice.trait };
+          meta[code] = { cid: choice.cid, ctag: choice.ctag, wtag: choice.wtag, tags: choice.tags, trait: choice.trait };
           used.add(person(choice.cid));
           lines.push(choice.line.replace(/^#C\d+/, '#' + code));
           if (codes.length === count) break;
@@ -1793,16 +1793,16 @@
       return flags.join(' ');
     }
 
-    function buildIdentityRelayPart({ role, canon, cid, pausedOrigAuto, formMorphed, dnaRoleActive, plan, dnaApiRole, dnaRec, hints }) {
+    function buildIdentityRelayPart({ role, canon, cid, pausedOrigAuto, formMorphed, dnaRoleActive, dnaIdentityReady = true, plan, dnaApiRole, dnaRec, hints }) {
       if (canon && cid) {
-        if (dnaRoleActive) return { text: '', emittedUc: true };
+        if (dnaRoleActive && dnaIdentityReady) return { text: '', emittedUc: true };
         return { text: '[🌟真同人本尊] ' + (plan.positive || String(cid)) + '（保留原生特征，禁套皮或剥离）', emittedUc: false };
       }
       if (pausedOrigAuto) return { text: '', emittedUc: false };
       if (formMorphed) return { text: '⚡当前形态外貌已变，已自动暂停旧皮套', emittedUc: false };
       if (!dnaRoleActive && plan.suspended) return { text: '原长相与当前档案不符或暂不可用，保留原貌', emittedUc: false };
       if (!plan.suspended && plan.positive) {
-        if (dnaRoleActive) return { text: '', emittedUc: true };
+        if (dnaRoleActive && dnaIdentityReady) return { text: '', emittedUc: true };
         const keepOc = buildKeepOcSummary(role, dnaApiRole, dnaRec, hints);
         return {
           text: '[🎭皮套已锁定] ' + plan.positive + (keepOc ? ' | 保留原创: ' + keepOc : '') + (plan.negative ? ' | uc:' + plan.negative : ''),
@@ -1860,7 +1860,7 @@
           if (!facePlan.positive && rp.skinFanworkPrompt) facePlan.positive = rp.skinFanworkPrompt;
         }
         const parts = [];
-        const idPart = buildIdentityRelayPart({ role, canon: rp.isCanon, cid, pausedOrigAuto, formMorphed, dnaRoleActive: viaDna, plan: facePlan, dnaApiRole: dnaRole, dnaRec: dnaRole?.fields, hints });
+        const idPart = buildIdentityRelayPart({ role, canon: rp.isCanon, cid, pausedOrigAuto, formMorphed, dnaRoleActive: viaDna, dnaIdentityReady: Boolean(rp.isCanon ? rp.canonFanworkPrompt : rp.skinFanworkPrompt), plan: facePlan, dnaApiRole: dnaRole, dnaRec: dnaRole?.fields, hints });
         if (idPart.text) parts.push(idPart.text);
         const look = !viaDna && S.buildStandaloneLookPrompt(role, Boolean(!rp.isCanon && !formMorphed && rp.hasLockedSkin && facePlan.positive));
         if (look) parts.push('【🧬外貌已锁定】' + look);
@@ -1991,6 +1991,10 @@
         if (!canon && store.storyMode === 'original' && role.skinSource !== 'manual') continue;
         const cid = lookup(name), idx = idToIdx.get(cid), skin = details.get(idx);
         if (cid && skin) {
+          if (!canon && (!role.skinMetaSnap || role.skinMetaSnap.cid !== cid || !role.skinMetaSnap.tags?.length)) {
+            const nextSnap = normalizeSkinMetaSnap({ cid, ctag: skin.ctag, wtag: skin.wtag, tags: skin.tags, outfitTags: skin.outfitTags, trait: skin.trait });
+            if (nextSnap) { role.skinMetaSnap = nextSnap; storeDirty = true; }
+          }
           const plan = faceFor(role, hints, skin, canon, uncertain.has(name) || occupied.has(person(cid)));
           if (!plan.suspended && plan.positive) {
             const dnaPos = buildFacePlan(canon ? { ...role, identityMode: 'fanwork' } : role, hints, skin, { forDnaFanwork: true }).positive;
@@ -2075,7 +2079,7 @@
           }
         }
 
-        const idPart = buildIdentityRelayPart({ role, canon, cid, pausedOrigAuto, formMorphed, dnaRoleActive, plan, dnaApiRole, dnaRec, hints });
+        const idPart = buildIdentityRelayPart({ role, canon, cid, pausedOrigAuto, formMorphed, dnaRoleActive, dnaIdentityReady: Boolean(canon ? planRole?.canonFanworkPrompt : planRole?.skinFanworkPrompt), plan, dnaApiRole, dnaRec, hints });
         if (idPart.text) parts.push(idPart.text);
         const emittedIdentityUc = idPart.emittedUc;
         if (!dnaRoleActive) {
@@ -2409,7 +2413,23 @@
             }
             if (already && !native) continue;
             Object.assign(role, { castStatus: status, skinSource: 'auto', boundCanonCid: '', castReason: native ? 'no_match' : '', castingPrimaryCid: cid, rev: (role.rev || 0) + 1 });
-            if (cid) { captureRoleBoundFormAndHeadHash(name, role, dna?.[name]); rememberCast(cid); }
+            if (cid) {
+              const ti = idToIdx.get(cid);
+              const cachedFm = metaByCid.get(cid) || CastingMatch.getCachedSkin?.(cid);
+              const fm = cachedFm?.tags?.length ? cachedFm : ((ti !== undefined ? (await readSkins([ti])).get(ti) : null) || cachedFm);
+              role.skinMetaSnap = normalizeSkinMetaSnap({
+                cid,
+                ctag: fm?.ctag || (ti !== undefined ? identityTags(ti, records[ti]?.[3] || '').ctag : ''),
+                wtag: fm?.wtag || (ti !== undefined ? workAt(ti) : ''),
+                tags: Array.isArray(fm?.tags) ? fm.tags : [],
+                outfitTags: Array.isArray(fm?.outfitTags) ? fm.outfitTags : [],
+                trait: (ti !== undefined && traitAt(ti)) || fm?.trait || 0,
+              });
+              captureRoleBoundFormAndHeadHash(name, role, dna?.[name]);
+              rememberCast(cid);
+            } else {
+              delete role.skinMetaSnap;
+            }
             store.roles[name] = role;
             settledCasts.add(name);
             events.push({ kind, name, cid, status });

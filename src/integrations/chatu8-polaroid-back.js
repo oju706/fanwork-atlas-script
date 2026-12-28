@@ -167,6 +167,13 @@
         try { reduced = topWin.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches; } catch {}
       }
 
+      function clipCorner(i, size) {
+        if (!(size > 0.5)) return 'none';
+        const s = `${size.toFixed(1)}px`;
+        const t = k => (i === k ? s : '0px');
+        return `polygon(${t(0)} 0, calc(100% - ${t(1)}) 0, 100% ${t(1)}, 100% calc(100% - ${t(3)}), calc(100% - ${t(3)}) 100%, ${t(2)} 100%, 0 calc(100% - ${t(2)}), 0 ${t(0)})`;
+      }
+
       function curl(i, size) {
         if (hot !== i) {
           if (hot != null) {
@@ -178,6 +185,7 @@
           lines[i].classList.add('tucked');
         }
         folds[i].style.transform = `scale(${(i % 2 ? -size : size) / 100},${(i < 2 ? size : -size) / 100})`;
+        inner.style.clipPath = clipCorner(i, size);
       }
 
       function paint() {
@@ -230,12 +238,12 @@
         observer?.takeRecords?.();
       }
 
-      function animate(target) {
+      function animate(target, snap = false) {
         stop();
         const flat = !target || target === 1;
         if (flat) unlock();
         const start = u, delta = target - start;
-        const duration = reduced || Math.abs(delta) < .001 ? 0 : Math.max(140, 540 * Math.abs(delta));
+        const duration = snap || reduced || Math.abs(delta) < .001 ? 0 : Math.max(140, 540 * Math.abs(delta));
         let t0;
         function tick(now = Date.now()) {
           t0 ??= now;
@@ -251,12 +259,11 @@
           frame = t < 1 ? raf(tick) : null;
         }
         if (duration) frame = raf(tick);
-        else tick(0);
+        else tick();
       }
 
       function flatten(snap = false) {
-        if (snap) reduced = true;
-        animate(u >= .5 ? 1 : 0);
+        animate(u >= .5 ? 1 : 0, Boolean(snap));
       }
 
       function hold() {
@@ -384,7 +391,11 @@
       stage.addEventListener('scroll', settle, true);
       stage.addEventListener('wheel', settle, { passive: true });
       stage.addEventListener('click', e => {
-        if (fromCorner && e.detail) return e.stopPropagation?.();
+        if (fromCorner && e.detail) {
+          fromCorner = false;
+          return e.stopPropagation?.();
+        }
+        fromCorner = false;
         if (heldStageApi === api) { e.stopPropagation?.(); flatten(); }
       });
       function onBackClick(e) {

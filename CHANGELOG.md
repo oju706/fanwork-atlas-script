@@ -1,3 +1,17 @@
+# v6.14.4 残余漏洞修复补丁（同人标签去重 · 背签真切角与离屏动画修复 · 分片皮套兜底）
+
+- **【P0 · BUG 01】消除 DNA `同人标签` 与 UI 发送预览的三重复（发色 / 瞳色 / 发型 / 保留原创）**（`src/director/wardrobe-dna-bridge.js`）：
+  - `runBeforeSendHook` 严格改用 `forDnaFanwork: true` 纯净身份串 `rp.skinFanworkPrompt`（仅留 `角色tag, 作品tag, alternate costume` 与非发瞳修正词及 `uc:`），不再与下方 `patch.head` 重复发送发色/瞳色/发型或拼接 `保留原创`；
+  - `buildEffectiveSendPreview` 同步改走 `CastingMatch.buildFacePlan(..., { forDnaFanwork: true })` 并对齐 `[🎭皮套已锁定]` / `[🌟真同人本尊]` 格式，所见即所得。
+- **【P1 · BUG 02】修复 3D 背签离屏自动拍平后该卡永久丧失过渡动画变 0ms 瞬移**（`src/integrations/chatu8-polaroid-back.js`）：
+  - 移除 `flatten(true)` 对闭包变量 `reduced` 的污染，改由 `animate(target, snap)` 局部参数控制瞬时归平，滚回视口后翻面过渡完整保留。
+- **【P1 · BUG 03】修复 3D 背签四角卷角在深色聊天背景下米白实心三角穿帮**（`src/integrations/chatu8-polaroid-back.js` / `.css`）：
+  - 以固定 8 顶点八边形 `clip-path: polygon(...)` 动态真切当前激活角透出真实聊天底色，移除不透明 `--paper` 伪遮盖三角并将 `.fg-peel::after` 折页脊线对齐至 `M0 100L100 0`（翻转过 `d >= 0.38` 自动释放 `clipPath = 'none'`）。
+- **【P2 · BUG 04】补齐分片词库 `@cast` 换脸与冷启动 `skinMetaSnap` 回填及世界书防真空兜底**（`src/director/wardrobe-casting.js`）：
+  - `auditionGroups` 补齐 `tags`，`buildWardrobeRelayPayloadAsync` 读出 `skin` 后自动回填缺失 `skinMetaSnap`，`@cast` 绑脸/退回同步写入或清除 `skinMetaSnap`；`buildIdentityRelayPart` 增设 `dnaIdentityReady` 校验，同步皮套串为空时世界书自动兜底输出。
+- **【P2 · BUG 05】跨环境单测兼容 + 背签 `fromCorner` 合成点击复位**（`tests/v6143-egg-and-pb.test.mjs` / `src/integrations/chatu8-polaroid-back.js`）：
+  - 预设 31 联调测试支持 `FG_PRESET31_PATH` 与多路径探测并在缺失时自动 `t.skip`；舞台消费角标拖拽后的合成 `click` 时立即复位 `fromCorner = false`。
+
 # v6.14.3 彩蛋联动全链路修复 · 四角 3D 背签升级 · DNA 优先去重与状语/原衣串修复
 
 - **【高优 · BUG 01】修复 2~5 张彩蛋下「手选指定 / 复用历史 / 换一条 / 屏蔽」被 0ms 覆盖丢失**（`src/eggs/egg-engine.js` / `egg-storage.js` / `egg-ui.js` / `sync-controller.js`）：

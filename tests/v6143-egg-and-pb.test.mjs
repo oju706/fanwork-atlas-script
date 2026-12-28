@@ -129,8 +129,18 @@ test('v6143-BUG02 · 改主题权重/概率防抖重抽，且 50ms 内自动生�
 });
 
 test('v6143-BUG03/04/05 · 导演台开启彩蛋兑现记忆载体、双开关预警与推文专场翻背面首次同步', async t => {
-  // 加载真实 pri双核全体验31.json 验证 BUG 03 & BUG 05
-  const p31Path = 'E:/Antigravity/downloads/pri双核全体验31.json';
+  // 加载真实 pri双核全体验31.json 验证 BUG 03 & BUG 05（支持环境变量与缺失自动跳过）
+  const candidatePaths = [
+    process.env.FG_PRESET31_PATH,
+    path.resolve(ROOT, 'tests/fixtures/pri双核全体验31.json'),
+    path.resolve(ROOT, '../pri双核全体验31.json'),
+    'E:/Antigravity/downloads/pri双核全体验31.json',
+  ].filter(Boolean);
+  const p31Path = candidatePaths.find(p => fs.existsSync(p));
+  if (!p31Path) {
+    t.skip('未检测到本地 pri双核全体验31.json 预设文件（可通过 FG_PRESET31_PATH 指定），跳过真预设联调断言');
+    return;
+  }
   const raw31 = JSON.parse(fs.readFileSync(p31Path, 'utf8'));
   const preset31 = Object.values(raw31)[0];
 
@@ -254,8 +264,9 @@ test('v6143-FEAT07 · DNA 优先覆写同人标签完整皮套句，世界书去
 
   const sendCtx = { floorId: 1, entries: [{ ...dnaMap['零三'], patch: {} }] };
   beforeSendFn?.(sendCtx);
-  assert.match(sendCtx.entries[0].patch.fanwork, /^\[🎭皮套已锁定\].*actor_1/, 'beforeSend 必须将 DNA 同人标签覆写为完整 [🎭皮套已锁定] 指令句');
-  assert.match(sendCtx.entries[0].patch.fanwork, /保留原创:.*long wavy hair/, 'beforeSend 皮套指令句必须完整保留原创发型等特征');
+  assert.match(sendCtx.entries[0].patch.fanwork, /^\[🎭皮套已锁定\] actor_1, work_0, alternate costume/, 'beforeSend 必须将 DNA 同人标签覆写为纯净 [🎭皮套已锁定] 身份指令句');
+  assert.doesNotMatch(sendCtx.entries[0].patch.fanwork, /保留原创:|long wavy hair|purple hair|blue eyes/i, 'v6.14.4 BUG01：DNA 同人标签严禁重复塞入已由 patch.head 接管的发色/瞳色/发型或保留原创');
+  assert.equal(sendCtx.entries[0].patch.head?.hairStyle, 'long wavy hair', '原创发型应精准由 patch.head 承载');
 
   // 2. 关闭 DNA 发送：世界书自动恢复全量兜底（包含 零三 与未出场 阿蕾拉），但依然剔除非当前旧形态 莉普·浅杏金短发
   sendEnabled = false;

@@ -10,7 +10,6 @@
   overflow: visible;
   z-index: 0;
   border-radius: 12px;
-  --paper: #f6efdeff;
   --core: #bca174ff;
   --rim: #fff9e6ff;
 }
@@ -422,7 +421,7 @@
   white-space: nowrap;
 }
 
-/* 折角与卡面同层。下层不透明纸底遮住切角，上层弧形折页带窄高光。 */
+/* 折角与真切角脊线 1:1 对齐：外角真实裁切透出聊天底色，内侧保留阴影与折页弧面 */
 .fg-peel {
   position: absolute;
   left: 0;
@@ -433,18 +432,17 @@
   transform-origin: 0 0;
   transform: scale(0);
   pointer-events: none;
-  background:
-    linear-gradient(135deg, var(--paper) 50%, transparent 50%),
-    radial-gradient(ellipse at 60% 62%, #23150594 10%, #291c0f33 40%, transparent 62%);
+  background: radial-gradient(ellipse at 60% 62%, #23150594 10%, #291c0f33 40%, transparent 62%);
 }
 .fg-peel.tr, .fg-peel.br { left: 100%; }
 .fg-peel.bl, .fg-peel.br { top: 100%; }
 .fg-pb-stage:not(.moving):not(.is-held) .fg-peel { transition: transform .17s ease-out; }
+.fg-pb-stage:not(.moving):not(.is-held) .fg-flip-inner { transition: clip-path .17s ease-out; }
 .fg-peel::after {
   content: '✦';
   position: absolute;
   inset: 0;
-  clip-path: path('M0 100C9 68 68 9 100 0C87 14 79 52 86 80Q88 88 80 86C48 79 15 86 0 100Z');
+  clip-path: path('M0 100L100 0C87 14 79 52 86 80Q88 88 80 86C48 79 15 86 0 100Z');
   background: linear-gradient(135deg, #776b59ff 40%, #e9dec9ff 48%, #ffffffff 56%, #d2c7b6ff 73%, #fffaeeff 90%);
   color: #8f775485;
   font: 24px/124px serif;
@@ -452,7 +450,6 @@
   text-indent: 24px;
 }
 .fg-pb-stage[data-skin=instax] {
-  --paper: #e8e3d9ff;
   --core: #24252bff;
   --rim: #999aa2ff;
 }
@@ -528,5 +525,5 @@
 .fg-pb-stage.moving .fg-flip-inner, .fg-pb-stage.is-held .fg-face-front { pointer-events: none; }
 .fg-pb-stage.is-held { cursor: pointer; }
 @media (prefers-reduced-motion:reduce) {
-  .fg-pb-stage .fg-peel, .fg-orn-corner { transition: none !important; }
+  .fg-pb-stage .fg-peel, .fg-pb-stage .fg-flip-inner, .fg-orn-corner { transition: none !important; }
 }

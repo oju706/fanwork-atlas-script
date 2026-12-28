@@ -497,8 +497,8 @@ test('5. 套皮留身换头 3 开关 + 满权重禁 1.0:: :: 包裹：仅开🎨
 
   const { rendered } = dnaApi.simulateSend(['白璃'], 2);
   const { entry, appliedFields } = rendered.get('白璃');
-  assert.match(entry.patch.fanwork, /^\[🎭皮套已锁定\] actor_1, work_0, alternate costume/);
-  assert.match(entry.patch.fanwork, /保留原创: 1\.2::silver hair, gradient hair::/);
+  assert.equal(entry.patch.fanwork, '[🎭皮套已锁定] actor_1, work_0, alternate costume');
+  assert.doesNotMatch(entry.patch.fanwork, /保留原创:|silver hair|purple hair|blue eyes/i);
   assert.equal(entry.patch.outfit.stripHeadPrefix, true);
   assert.match(appliedFields['头部DNA'], /发色\{1\.2::silver hair, gradient hair::\}/);
   assert.match(appliedFields['头部DNA'], /永久面部标记及位置\{skin fang\}/);

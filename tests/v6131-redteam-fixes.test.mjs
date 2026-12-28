@@ -271,8 +271,8 @@ test('P1-3: 多形态角色残留纯本名旧键时 requestPayload 不重复吐�
   const sent = d.send(1);
   assert.equal(sent.entries.length, 1, '同一激活形态在 DNA beforeSend 中仅发送 1 份');
   assert.equal(sent.entries[0].patch.outfit.upper, 'NEW_PINK_JACKET');
-  assert.match(sent.entries[0].patch.fanwork, /^\[🎭皮套已锁定\].*actor_1/);
-  assert.match(sent.entries[0].patch.fanwork, /保留原创:/, 'beforeSend 必须保留 保留原创: 提示');
+  assert.match(sent.entries[0].patch.fanwork, /^\[🎭皮套已锁定\] actor_1, work_0, alternate costume/);
+  assert.doesNotMatch(sent.entries[0].patch.fanwork, /保留原创:/, 'v6.14.4 BUG01：DNA 同人标签严禁重复拼接 保留原创:');
   assert.match(sent.entries[0].patch.fanwork, /\| uc:.*(?:cat ears|animal ears|tail)/, 'beforeSend 必须保留 uc: 排异词');
 
   // 关闭 DNA 发送时世界书兜底完整输出（仍严格单行、绝不重复吐纯本名旧衣）
