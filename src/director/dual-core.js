@@ -230,6 +230,7 @@
         polaroidBackFlavor: 'random',
         snsAttachmentScope: 'tweet',
         polaroidFrontOrnament: true,
+        polaroidBackHold: false,
       };
     }
     function normalizeV23Pref(raw) {
@@ -255,6 +256,7 @@
         polaroidBackFlavor: POLAROID_BACK_FLAVORS.some(x => x.key === raw.polaroidBackFlavor) ? raw.polaroidBackFlavor : def.polaroidBackFlavor,
         snsAttachmentScope: SNS_ATTACHMENT_SCOPES.some(x => x.key === raw.snsAttachmentScope) ? raw.snsAttachmentScope : def.snsAttachmentScope,
         polaroidFrontOrnament: raw.polaroidFrontOrnament !== false,
+        polaroidBackHold: raw.polaroidBackHold === true,
       };
     }
     function resolvePeekQuotaCount(totalCountNum, v23Raw) {
@@ -731,6 +733,9 @@
           base['单格手札内页规则说明'] = '<!-- 当前为推文专场 -->';
           base['单格手札思维链提示'] = '当前为推文专场';
           base['单格手札前端附加协议'] = '<!-- 当前为推文专场 -->';
+        }
+        if (gen >= 31 && v23Raw) {
+          base[UNIVERSAL_ATTACH_FIELD] = buildUniversalAttachmentProtocol(v23Raw, bubbleFlag, activeMode, gen);
         }
         return base;
       }
@@ -1405,10 +1410,20 @@
       if (n.wardrobeMode && (changed('wardrobeMode') || changed('wardrobeGender') || forceWardrobe || (isPeekMode && changed('count')))) {
         assign(buildWardrobeGlobalVars(n.wardrobeMode, n.wardrobeGender, n.count, v23));
       }
-      const useV23Egg = forceEgg || (v23 && v23.eggAssignMode && v23.eggAssignMode !== 'unified');
-      const polAffectsEgg = changed('polaroidStyle') && (n.eggMode === '拍立得' || useV23Egg);
-      if (st.eggMode && (changed('bubble') || changed('eggMode') || forceEgg || carrierTextChanged || polAffectsEgg || (useV23Egg && changed('eggCount')))) {
-        assign(buildEggFrontendVars(n.eggMode, n.bubble, n.eggCount || 1, n.polaroidStyle || '轻小表情', useV23Egg ? v23 : null, rotIdx, effCarrierTextMap));
+      const explicitEggMode = Object.hasOwn(p, 'eggMode') || p.eggAutoRotate === true;
+      const turningEggOn = changed('egg') && n.egg === '开' && !explicitEggMode;
+      const hasV23Egg = Boolean(v23 && !explicitEggMode && (
+        forceEgg ||
+        turningEggOn ||
+        (v23.eggAssignMode && v23.eggAssignMode !== 'unified') ||
+        (!changed('eggMode') && v23.eggAssignMode === 'unified' && v23.eggUnifiedCarrier && n.egg === '开' && v23.eggUnifiedCarrier === st.eggMode)
+      ));
+      const effBaseEggMode = (turningEggOn && v23?.eggAssignMode === 'unified' && v23.eggUnifiedCarrier)
+        ? v23.eggUnifiedCarrier
+        : n.eggMode;
+      const polAffectsEgg = changed('polaroidStyle') && (effBaseEggMode === '拍立得' || v23?.eggUnifiedCarrier === '拍立得' || hasV23Egg);
+      if (st.eggMode && (turningEggOn || changed('bubble') || changed('eggMode') || forceEgg || carrierTextChanged || polAffectsEgg || (hasV23Egg && changed('eggCount')))) {
+        assign(buildEggFrontendVars(effBaseEggMode, n.bubble, n.eggCount || 1, n.polaroidStyle || '轻小表情', hasV23Egg ? v23 : null, rotIdx, effCarrierTextMap));
         if (patch['彩蛋互动形态']) n.eggMode = patch['彩蛋互动形态'];
       }
       if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout') || carrierTextChanged || forceUniversal))

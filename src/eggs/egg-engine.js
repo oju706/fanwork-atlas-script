@@ -422,11 +422,68 @@
     return lines.join('\n');
   }
 
+  let eggCfgRefreshTimer = null;
+  let eggCfgDirty = false;
+  let eggCfgDirtyReason = '';
+  let eggLockedConfigHint = false;
+
+  function hasPendingEggConfigRefresh() {
+    return Boolean(eggCfgDirty || eggCfgRefreshTimer);
+  }
+
+  function scheduleEggRefreshOnConfigChange(reason = '彩蛋设置变更', delayMs = 180) {
+    if (!eggCfg.enabled || isDestroyed) return;
+    if (eggLocked) {
+      eggLockedConfigHint = true;
+      return;
+    }
+    eggLockedConfigHint = false;
+    eggCfgDirty = true;
+    eggCfgDirtyReason = reason;
+    if (eggCfgRefreshTimer) clearTimeout(eggCfgRefreshTimer);
+    eggCfgRefreshTimer = setTimeout(() => {
+      eggCfgRefreshTimer = null;
+      flushEggConfigRefresh(eggCfgDirtyReason || reason).catch(() => {});
+    }, delayMs);
+  }
+
+  async function flushEggConfigRefresh(reason = '彩蛋设置变更') {
+    if (eggCfgRefreshTimer) { clearTimeout(eggCfgRefreshTimer); eggCfgRefreshTimer = null; }
+    if (!eggCfgDirty) return false;
+    const effReason = reason || eggCfgDirtyReason || '彩蛋设置变更';
+    eggCfgDirty = false;
+    eggCfgDirtyReason = '';
+    if (!eggCfg.enabled || eggLocked || isDestroyed) return false;
+    await eggRollBatch(eggResolveDesiredCount(), effReason);
+    try { await runSync(true, effReason); } catch {}
+    if (activeTab === 'eggs') renderEggTab();
+    return true;
+  }
+
+  async function eggPadBundleToCount(seedList, want, sourceLabel) {
+    const out = Array.isArray(seedList) ? seedList.filter(Boolean).slice(0, want) : [];
+    const seen = new Set(out.map((x) => String(x.id)));
+    for (let attempt = 0; out.length < want && attempt < (want - out.length) * 3 + 3; attempt++) {
+      const item = await eggRollOne(sourceLabel || '补齐多槽彩蛋');
+      if (!item) break;
+      if (!seen.has(String(item.id))) {
+        seen.add(String(item.id));
+        out.push(item);
+      }
+    }
+    eggActiveBundle = out;
+    eggActiveCurrent = out[0] || null;
+    return out;
+  }
+
   async function ensureActiveEggForSync(forceRoll) {
     if (!eggCfg.enabled) { eggActiveCurrent = null; eggActiveBundle = []; return null; }
     const want = eggResolveDesiredCount();
     const curList = eggGetActiveBundle();
-    if (!forceRoll && eggActiveCurrent && eggLocked && curList.length === want) return eggActiveCurrent;
+    if (!forceRoll && curList.length && eggLocked) {
+      if (curList.length !== want) await eggPadBundleToCount(curList, want, '锁定态补齐彩蛋槽位');
+      return eggActiveCurrent;
+    }
     if (forceRoll || !eggActiveCurrent || curList.length !== want) {
       await eggRollBatch(want, forceRoll ? '自动轮换' : (curList.length ? '同步彩蛋数量' : '初始上膛'));
     }
@@ -514,6 +571,8 @@
 
   function stopEggImageObserver() {
     clearTimeout(eggRotateTimer);
+    if (eggCfgRefreshTimer) { clearTimeout(eggCfgRefreshTimer); eggCfgRefreshTimer = null; }
+    eggCfgDirty = false;
     if (eggClickInterceptorBound) {
       try { topDoc.removeEventListener('click', eggPreImageClickInterceptor, true); } catch {}
       eggClickInterceptorBound = false;

@@ -50,7 +50,8 @@ function createDnaV2Mock(initialRoles = [], initialScene = { env: '', isLocked: 
 
   const api = {
     apiVersion: 2,
-    getStatus: () => ({ apiVersion: 2, enabled: true, sendEnabled: true }),
+    sendEnabled: true,
+    getStatus: () => ({ apiVersion: 2, enabled: true, sendEnabled: api.sendEnabled !== false }),
     isAliasBanned: () => false,
     registerBeforeSend: (id, fn) => hooks.set(id, fn),
     unregisterBeforeSend: id => hooks.delete(id),
@@ -169,11 +170,15 @@ test('v6130_item10: 纯原创卡拦截自动配脸、保留手选借脸、一键
   assert.ok(ctx.entries[0].patch.omitFields.includes('同人标签'), 'beforeSend 须省略同人标签');
   assert.ok(ctx.entries[1].patch.fanwork.includes('crimson_girl'), '手选借脸角色仍正常发皮套');
 
-  // 4. buildWardrobeRelayPayloadAsync 不给纯原创卡发出试镜池，也不给 auto 角色输出皮套锁定
+  // 4. buildWardrobeRelayPayloadAsync 不给纯原创卡发出试镜池，也不给 auto 角色输出皮套锁定；DNA 开启发送时手选借脸由 beforeSend 单源发送（世界书去重），关闭 DNA 发送时世界书自动兜底恢复
   const relay = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: chat[2].mes, recentFloors: [{ id: 2, mes: chat[2].mes }] });
   assert.ok(!relay.entryText.includes('试镜池'), '纯原创卡严禁输出自动试镜池');
   assert.ok(!relay.entryText.includes('silver_girl'), '纯原创卡下 auto 借脸不得注入中继令');
-  assert.ok(relay.entryText.includes('crimson_girl'), '纯原创卡下手选借脸照常生效');
+  assert.ok(!relay.entryText.includes('crimson_girl'), 'v6.14.3 FEAT 07：DNA 发送开启时手选借脸由 beforeSend 单源直发，世界书不重复');
+  dna.sendEnabled = false;
+  const relayNoDna = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: chat[2].mes, recentFloors: [{ id: 2, mes: chat[2].mes }] });
+  assert.ok(relayNoDna.entryText.includes('crimson_girl'), '关闭 DNA 发送后纯原创卡下手选借脸由世界书兜底照常生效');
+  dna.sendEnabled = true;
 
   // 5. 一键全员回原创长相：清空所有角色借脸 & 双向清空 DNA 同人标签，但完整保留衣架
   const res = await W.resetAllRolesToOriginal(key);

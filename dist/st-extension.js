@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.14.2';
+const SCRIPT_VERSION = '6.14.3';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -6005,6 +6005,7 @@ polaroidBackScope:'polaroid',
 polaroidBackFlavor:'random',
 snsAttachmentScope:'tweet',
 polaroidFrontOrnament:true,
+polaroidBackHold:false,
 };
 }
 function normalizeV23Pref(raw) {
@@ -6030,6 +6031,7 @@ polaroidBackScope:POLAROID_BACK_SCOPES.some(x => x.key === raw.polaroidBackScope
 polaroidBackFlavor:POLAROID_BACK_FLAVORS.some(x => x.key === raw.polaroidBackFlavor) ? raw.polaroidBackFlavor :def.polaroidBackFlavor,
 snsAttachmentScope:SNS_ATTACHMENT_SCOPES.some(x => x.key === raw.snsAttachmentScope) ? raw.snsAttachmentScope :def.snsAttachmentScope,
 polaroidFrontOrnament:raw.polaroidFrontOrnament !== false,
+polaroidBackHold:raw.polaroidBackHold === true,
 };
 }
 function resolvePeekQuotaCount(totalCountNum,v23Raw) {
@@ -6484,6 +6486,9 @@ base['手札内页版式'] = tpl.layout;
 base['单格手札内页规则说明'] = '<!-- 当前为推文专场 -->';
 base['单格手札思维链提示'] = '当前为推文专场';
 base['单格手札前端附加协议'] = '<!-- 当前为推文专场 -->';
+}
+if (gen >= 31 && v23Raw) {
+base[UNIVERSAL_ATTACH_FIELD] = buildUniversalAttachmentProtocol(v23Raw,bubbleFlag,activeMode,gen);
 }
 return base;
 }
@@ -7124,10 +7129,20 @@ const isPeekMode = ['内衣走光','色气暴改','直球走光'].includes(n.war
 if (n.wardrobeMode && (changed('wardrobeMode') || changed('wardrobeGender') || forceWardrobe || (isPeekMode && changed('count')))) {
 assign(buildWardrobeGlobalVars(n.wardrobeMode,n.wardrobeGender,n.count,v23));
 }
-const useV23Egg = forceEgg || (v23 && v23.eggAssignMode && v23.eggAssignMode !== 'unified');
-const polAffectsEgg = changed('polaroidStyle') && (n.eggMode === '拍立得' || useV23Egg);
-if (st.eggMode && (changed('bubble') || changed('eggMode') || forceEgg || carrierTextChanged || polAffectsEgg || (useV23Egg && changed('eggCount')))) {
-assign(buildEggFrontendVars(n.eggMode,n.bubble,n.eggCount || 1,n.polaroidStyle || '轻小表情',useV23Egg ? v23 :null,rotIdx,effCarrierTextMap));
+const explicitEggMode = Object.hasOwn(p,'eggMode') || p.eggAutoRotate === true;
+const turningEggOn = changed('egg') && n.egg === '开' && !explicitEggMode;
+const hasV23Egg = Boolean(v23 && !explicitEggMode && (
+forceEgg ||
+turningEggOn ||
+(v23.eggAssignMode && v23.eggAssignMode !== 'unified') ||
+(!changed('eggMode') && v23.eggAssignMode === 'unified' && v23.eggUnifiedCarrier && n.egg === '开' && v23.eggUnifiedCarrier === st.eggMode)
+));
+const effBaseEggMode = (turningEggOn && v23?.eggAssignMode === 'unified' && v23.eggUnifiedCarrier)
+? v23.eggUnifiedCarrier
+:n.eggMode;
+const polAffectsEgg = changed('polaroidStyle') && (effBaseEggMode === '拍立得' || v23?.eggUnifiedCarrier === '拍立得' || hasV23Egg);
+if (st.eggMode && (turningEggOn || changed('bubble') || changed('eggMode') || forceEgg || carrierTextChanged || polAffectsEgg || (hasV23Egg && changed('eggCount')))) {
+assign(buildEggFrontendVars(effBaseEggMode,n.bubble,n.eggCount || 1,n.polaroidStyle || '轻小表情',hasV23Egg ? v23 :null,rotIdx,effCarrierTextMap));
 if (patch['彩蛋互动形态']) n.eggMode = patch['彩蛋互动形态'];
 }
 if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout') || carrierTextChanged || forceUniversal))
@@ -8575,7 +8590,7 @@ try {if (typeof directorPanel !== 'undefined') directorPanel?.refresh?.();} catc
 }
 if (wardrobe) WardrobeUI.syncStatusEntry();
 if (materialsChanged || wardrobe) scheduleSync(80,materialsChanged ? '图鉴彩蛋素材切换' :'服装演出切换',materialsChanged);
-if (!materialsChanged && eggCount(current) !== eggCount(next)) eggSyncWithPresetCount().catch(() => {});
+if (!materialsChanged && (eggCount(current) !== eggCount(next) || (current.egg !== '开' && next.egg === '开'))) eggSyncWithPresetCount().catch(() => {});
 if (undo.length) snapshots.delete(view);
 const message = !saved ? DirectorProfiles.storageWarning :undoing ? '已撤销上次修改 · 下次生图生效' :
 undo.length ? '已应用 · 下次生图生效' :'当前配置已就绪';
@@ -9158,7 +9173,7 @@ const v23 = DirectorDualCore.normalizeV23Pref(cfg.directorV23);
 const pbScopeLbl = DirectorDualCore.POLAROID_BACK_SCOPES.find(x => x.key === v23.polaroidBackScope)?.label || v23.polaroidBackScope;
 const pbFlavorLbl = DirectorDualCore.POLAROID_BACK_FLAVORS.find(x => x.key === v23.polaroidBackFlavor)?.label || v23.polaroidBackFlavor;
 const snsScopeLbl = DirectorDualCore.SNS_ATTACHMENT_SCOPES.find(x => x.key === v23.snsAttachmentScope)?.label || v23.snsAttachmentScope;
-return st.gen >= 31 ? `🔄 翻背面：${pbScopeLbl}（${pbFlavorLbl}）· 图下评论区：${snsScopeLbl} · 正面花纹：${v23.polaroidFrontOrnament === false ? '关' :'开'}` :'当前预设版本低于双核 31，导入并选中 pri双核全体验31 后即可使用图片翻背面彩蛋与图下评论区。';
+return st.gen >= 31 ? `🔄 翻背面：${pbScopeLbl}（${pbFlavorLbl}）· 图下评论区：${snsScopeLbl} · 正面花纹：${v23.polaroidFrontOrnament === false ? '关' :'开'} · 半程定格：${v23.polaroidBackHold === true ? '开' :'关'}` :'当前预设版本低于双核 31，导入并选中 pri双核全体验31 后即可使用图片翻背面彩蛋与图下评论区。';
 }
 if (helpKey === 'ctrl_polaroid') {
 const polLbl = DirectorDualCore.POLAROID_TIERS.find(t => t.key === st.polaroidStyle)?.label || st.polaroidStyle;
@@ -9203,11 +9218,14 @@ directorPanel?.dispose();
 directorPanel = null;
 }
 function directorEggLinkHtml() {
-const view = DirectorBridge.capture();
+const view = DirectorBridge.capture({skipEditorCheck:true});
 if (!view.connected) return '';
 if (view.adapter === 'dual-core') {
-return `<button type="button" class="fg-dir-link" data-dir-action="director">
-        <span>当前预设彩蛋 · ${view.egg === '开' ? '已开启' :'已关闭'}</span><b>前往调整 ›</b></button>`;
+const quickOn = view.writable && view.egg === '关' && typeof eggCfg !== 'undefined' && eggCfg.enabled
+? `<button type="button" class="fg-egg-subtle-btn is-picked" data-dir-action="egg-enable-preset" style="margin-left:auto;">⚡ 一键开启预设彩蛋</button>` :'';
+return `<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+        <button type="button" class="fg-dir-link" data-dir-action="director" style="flex:1;margin:0;">
+          <span>当前预设彩蛋 · ${view.egg === '开' ? '已开启' :'已关闭'}</span><b>前往调整 ›</b></button>${quickOn}</div>`;
 }
 if (!view.eggState) return '';
 const stateText = view.eggState === '开' ? '已开启' :(view.eggState === '关' ? '已关闭' :'未配置');
@@ -9387,7 +9405,7 @@ pane.innerHTML = `<div class="fg-dir-flow">
             <div class="fg-dir-row"><strong>🔄 图片额外彩蛋（翻背面 &amp; 图下评论区）</strong>${question('ctrl_universal_attach')}</div>
             <p class="fg-dir-note">不影响原画构图：点图片右下角折角可翻到背面看彩蛋，图片下方也能直接挂一串角色围观吐槽。</p>
             <div class="fg-dir-row"><span class="fg-dir-muted">哪些图可翻背面看彩蛋：</span></div>
-            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope',x.key,x.label)).join('')}${button('v23-pb-ornament','toggle','✨ 正面花纹角饰','title="在带背面彩蛋的图片正面四角加极细金色小花纹，关闭则保持纯原图"')}</div>
+            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope',x.key,x.label)).join('')}${button('v23-pb-ornament','toggle','✨ 正面花纹角饰','title="在带背面彩蛋的图片正面四角加极细金色小花纹，关闭则保持纯原图"')}${button('v23-pb-hold','toggle','📌 拖拽半程定格','title="默认关闭：拖拽松手自动翻平；开启后可在半程倾斜角度停住欣赏光泽"')}</div>
             <div class="fg-dir-row"><span class="fg-dir-muted">图片背面写什么：</span></div>
             <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_FLAVORS.map(x => button('v23-pb-flavor',x.key,x.label)).join('')}</div>
             <p class="fg-dir-note" data-dir-text="pbFlavorDesc"></p>
@@ -9867,8 +9885,9 @@ const dis = (!v.writable || v.adapter !== 'dual-core') ? ' disabled' :'';
 const M = v.eggCount || 1;
 const mode = v23.eggAssignMode || 'unified';
 if (mode === 'unified') {
+const activeUnified = (v.egg === '开' && v.eggMode) ? v.eggMode :v23.eggUnifiedCarrier;
 host.innerHTML = `<div class="fg-dir-egg-grid">${EGG_CARRIER_CATALOG.map(c =>
-button('v23-egg-unified',c.key,`${c.icon} ${c.label}`,`aria-pressed="${v23.eggUnifiedCarrier === c.key}" title="${escapeHtml(c.desc)}"${dis}`)
+button('v23-egg-unified',c.key,`${c.icon} ${c.label}`,`aria-pressed="${activeUnified === c.key}" title="${escapeHtml(c.desc)}"${dis}`)
 ).join('')}</div>`;
 } else if (mode === 'rotate' || mode === 'pool_shuffle') {
 const pool = v23.eggPoolCarriers;
@@ -10102,6 +10121,7 @@ count:String(count),materials:eggCfg.enabled,
 'v23-pb-flavor':v23.polaroidBackFlavor,
 'v23-sns-scope':v23.snsAttachmentScope,
 'v23-pb-ornament':v23.polaroidFrontOrnament !== false,
+'v23-pb-hold':v23.polaroidBackHold === true,
 'dir-story-mode':wdSummary.storyMode || 'fanwork',
 };
 const ctextMeta = {
@@ -10452,6 +10472,12 @@ const res = apply({kind:'v23',patch:{polaroidFrontOrnament:nextShow},label:'正�
 if (res?.ok && typeof Chatu8PolaroidBackRuntime !== 'undefined') Chatu8PolaroidBackRuntime.syncOrnamentVisibility(nextShow);
 return res;
 }
+if (kind === 'v23-pb-hold') {
+const nextHold = v23.polaroidBackHold !== true;
+const res = apply({kind:'v23',patch:{polaroidBackHold:nextHold},label:'拖拽半程定格'});
+if (res?.ok && typeof Chatu8PolaroidBackRuntime !== 'undefined') Chatu8PolaroidBackRuntime.syncHoldEnabled?.(nextHold);
+return res;
+}
 if (kind === 'v23-ctext-set') {
 const key = D.MODE_TO_CARRIER_KEY[view?.mode];
 if (!key) return;
@@ -10467,9 +10493,19 @@ if (e.target === help) {e.stopPropagation();closeHelp();return;}
 const b = e.target.closest?.('[data-dir-action]');
 if (!b || b.disabled) return;
 if (!quick.contains(b) && !pane.contains(b) && !help.contains(b) &&
-!(b.dataset.dirAction === 'director' && modal.querySelector('#fg_pane_eggs')?.contains(b))) return;
+!((b.dataset.dirAction === 'director' || b.dataset.dirAction === 'egg-enable-preset') && modal.querySelector('#fg_pane_eggs')?.contains(b))) return;
 e.stopPropagation();
 const {dirAction:kind,dirValue:value,dirScope:scope,dirNumber,dirCtrl:ctrlId} = b.dataset;
+if (kind === 'egg-enable-preset') {
+const curV = DirectorBridge.capture();
+if (curV?.connected && curV.writable && curV.adapter === 'dual-core') {
+const res = DirectorBridge.applyCombo(curV,{egg:'开'},'开启末尾彩蛋');
+if (res?.view) sync(res.view);
+if (typeof renderEggTab === 'function') renderEggTab();
+flash(res?.ok ? '⚡ 已开启预设末尾彩蛋，下次生图生效' :(res?.message || '开启失败'),!res?.ok);
+}
+return;
+}
 if (kind !== 'step' && pendingStep && flushPendingStep()?.ok === false) return;
 try {
 if (kind === 'ws') {switchWorkspace(value);return;}
@@ -16302,7 +16338,7 @@ personaMods:Array.isArray(egg.personaMods) ? egg.personaMods.map((x) => ({title:
 return null;
 }
 }
-function eggRecordSendHistory(egg,payloadText,reason) {
+function eggRecordSendHistory(egg,payloadText,reason,bundleList = null) {
 const cleanPayload = String(payloadText || '').trim();
 if (!egg || !cleanPayload) return false;
 if (eggSendHistory.length > 0 && eggSendHistory[0] && eggSendHistory[0].payload === cleanPayload) {
@@ -16310,6 +16346,8 @@ return false;
 }
 const oList = Array.isArray(egg.outfitMods) && egg.outfitMods.length ? egg.outfitMods :(egg.outfitMod ? [egg.outfitMod] :[]);
 const pList = Array.isArray(egg.personaMods) && egg.personaMods.length ? egg.personaMods :(egg.personaMod ? [egg.personaMod] :[]);
+const rawBundle = Array.isArray(bundleList) && bundleList.length ? bundleList :[egg];
+const bundleSnapshot = rawBundle.map((x) => eggCloneSnapshot(x)).filter(Boolean);
 const entry = {
 uid:`${Date.now()}_${Math.random().toString(36).slice(2,6)}`,
 id:String(egg.id || ''),
@@ -16323,6 +16361,7 @@ outfitTitle:oList.map((x) => x.title).filter(Boolean).join(' + '),
 personaTitle:pList.map((x) => x.title).filter(Boolean).join(' + '),
 payload:cleanPayload,
 snapshot:eggCloneSnapshot(egg),
+bundleSnapshot,
 };
 eggSendHistory.unshift(entry);
 if (eggSendHistory.length > EGG_HISTORY_MAX) eggSendHistory.length = EGG_HISTORY_MAX;
@@ -17625,11 +17664,63 @@ lines.push(`${label}${pm.title}：${eggFormatPromptForSend(pm.tags)}`);
 if (egg.negative) lines.push(`避雷负面参考：${egg.negative}`);
 return lines.join('\n');
 }
+let eggCfgRefreshTimer = null;
+let eggCfgDirty = false;
+let eggCfgDirtyReason = '';
+let eggLockedConfigHint = false;
+function hasPendingEggConfigRefresh() {
+return Boolean(eggCfgDirty || eggCfgRefreshTimer);
+}
+function scheduleEggRefreshOnConfigChange(reason = '彩蛋设置变更',delayMs = 180) {
+if (!eggCfg.enabled || isDestroyed) return;
+if (eggLocked) {
+eggLockedConfigHint = true;
+return;
+}
+eggLockedConfigHint = false;
+eggCfgDirty = true;
+eggCfgDirtyReason = reason;
+if (eggCfgRefreshTimer) clearTimeout(eggCfgRefreshTimer);
+eggCfgRefreshTimer = setTimeout(() => {
+eggCfgRefreshTimer = null;
+flushEggConfigRefresh(eggCfgDirtyReason || reason).catch(() => {});
+},delayMs);
+}
+async function flushEggConfigRefresh(reason = '彩蛋设置变更') {
+if (eggCfgRefreshTimer) {clearTimeout(eggCfgRefreshTimer);eggCfgRefreshTimer = null;}
+if (!eggCfgDirty) return false;
+const effReason = reason || eggCfgDirtyReason || '彩蛋设置变更';
+eggCfgDirty = false;
+eggCfgDirtyReason = '';
+if (!eggCfg.enabled || eggLocked || isDestroyed) return false;
+await eggRollBatch(eggResolveDesiredCount(),effReason);
+try {await runSync(true,effReason);} catch {}
+if (activeTab === 'eggs') renderEggTab();
+return true;
+}
+async function eggPadBundleToCount(seedList,want,sourceLabel) {
+const out = Array.isArray(seedList) ? seedList.filter(Boolean).slice(0,want) :[];
+const seen = new Set(out.map((x) => String(x.id)));
+for (let attempt = 0;out.length < want && attempt < (want - out.length) * 3 + 3;attempt++) {
+const item = await eggRollOne(sourceLabel || '补齐多槽彩蛋');
+if (!item) break;
+if (!seen.has(String(item.id))) {
+seen.add(String(item.id));
+out.push(item);
+}
+}
+eggActiveBundle = out;
+eggActiveCurrent = out[0] || null;
+return out;
+}
 async function ensureActiveEggForSync(forceRoll) {
 if (!eggCfg.enabled) {eggActiveCurrent = null;eggActiveBundle = [];return null;}
 const want = eggResolveDesiredCount();
 const curList = eggGetActiveBundle();
-if (!forceRoll && eggActiveCurrent && eggLocked && curList.length === want) return eggActiveCurrent;
+if (!forceRoll && curList.length && eggLocked) {
+if (curList.length !== want) await eggPadBundleToCount(curList,want,'锁定态补齐彩蛋槽位');
+return eggActiveCurrent;
+}
 if (forceRoll || !eggActiveCurrent || curList.length !== want) {
 await eggRollBatch(want,forceRoll ? '自动轮换' :(curList.length ? '同步彩蛋数量' :'初始上膛'));
 }
@@ -17708,6 +17799,8 @@ eggClickInterceptorBound = true;
 }
 function stopEggImageObserver() {
 clearTimeout(eggRotateTimer);
+if (eggCfgRefreshTimer) {clearTimeout(eggCfgRefreshTimer);eggCfgRefreshTimer = null;}
+eggCfgDirty = false;
 if (eggClickInterceptorBound) {
 try {topDoc.removeEventListener('click',eggPreImageClickInterceptor,true);} catch {}
 eggClickInterceptorBound = false;
@@ -18806,6 +18899,11 @@ return `
 const activeThemesDist = dist.byTheme.filter((x) => x.effMass > 0).sort((a,b) => b.pct - a.pct);
 const curThemeObj = EGG_THEME_BY_ID.get(eggViewTheme);
 const allSourceTotal = Array.from(sourceCountMap.values()).reduce((a,b) => a + b,0);
+const dView = (typeof DirectorBridge !== 'undefined' && typeof DirectorBridge.capture === 'function')
+? DirectorBridge.capture({skipEditorCheck:true}) :null;
+const presetEggOff = Boolean(dView?.connected && ((dView.adapter === 'dual-core' && dView.egg === '关') || (dView.adapter !== 'dual-core' && dView.eggState === '关')));
+const eggBadgeClass = !eggCfg.enabled ? 'fg-egg-badge-off' :(presetEggOff ? 'fg-egg-badge-warn' :'fg-egg-badge-live');
+const eggBadgeText = !eggCfg.enabled ? '○ 未开启' :(presetEggOff ? '⚠️ 绿灯已备妥 · 预设彩蛋未开' :'● 已接入绿灯');
 pane.innerHTML = `
         <input type="file" id="fg_egg_file_input" multiple style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;"/>
         ${directorEggLinkHtml()}
@@ -18815,7 +18913,7 @@ pane.innerHTML = `
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
               <label for="fg_egg_file_input" class="fg-egg-subtle-btn" id="fg_egg_import_top" style="margin:0 !important;">导入</label>
               ${packList.length ? `<button type="button" class="fg-egg-subtle-btn is-danger" id="fg_egg_clear_top">清空(${packList.length})</button>` :''}
-              <span class="${eggCfg.enabled ? 'fg-egg-badge-live' :'fg-egg-badge-off'}">${eggCfg.enabled ? '● 已接入绿灯' :'○ 未开启'}</span>
+              <span class="${eggBadgeClass}" style="${eggCfg.enabled && presetEggOff ? 'background:#fef3c7;color:#92400e;border:1px solid #f59e0b;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;' :''}">${eggBadgeText}</span>
             </div>
           </div>
           <div id="fg_egg_top_status" style="${topStatusText ? '' :'display:none;'}margin:4px 0 8px;padding:7px 10px;border-radius:10px;font-size:12px;line-height:1.4;background:var(--fg-card-soft);border:1px solid var(--fg-border);color:var(--fg-text);word-break:break-word;">${escapeHtml(topStatusText)}</div>
@@ -18914,6 +19012,7 @@ const pl = Array.isArray(cur.personaMods) && cur.personaMods.length ? cur.person
 return pl.map((pm,idx) => `<div style="font-size:11px;color:var(--fg-pop);margin-top:2px;">${pl.length > 1 ? `角色${idx + 1}人设` :'叠加人设'}：<b>${escapeHtml(pm.title)}</b>（${escapeHtml(pm.authors || '同人图鉴')}）</div>`).join('');
 })()}
             ${cur ? `<div style="font-size:10.5px;color:var(--fg-muted);margin-top:3px;">洗牌袋余量：内容 ${eggBagStats.content} · 服装 ${eggBagStats.outfit} · 人设 ${eggBagStats.persona}${cur.rotateSource ? ` ｜ 最近触发：${escapeHtml(cur.rotateSource)}` :''}</div>` :''}
+            ${eggLocked && eggLockedConfigHint ? `<div style="font-size:11px;color:#b45309;margin-top:3px;">🔒 已锁定当前彩蛋，解锁或点「换一条」后按新设置重抽</div>` :''}
             ${cur && eggShowPayloadPreview ? `
               <div style="font-size:10.5px;color:var(--fg-muted);margin-top:6px;">${eggCfg.enabled ? `✅ 以下为当前已写入【同人图鉴_动态绿灯】的完整原文（共 ${eggGetActiveBundle().length} 条）：` :'⚠️ 当前总开关未开启；开启后将把以下完整原文写入【同人图鉴_动态绿灯】：'}</div>
               <div class="fg-egg-payload-box">${escapeHtml(typeof buildEggWorldbookBundleContent === 'function' ? buildEggWorldbookBundleContent(eggGetActiveBundle()) :buildEggWorldbookContent(cur))}</div>
@@ -19284,25 +19383,26 @@ OverlayStack.push('egg-weight-modal',() => {eggWeightModalOpen = false;renderEgg
 if (eggExpandedCardId !== null) {
 OverlayStack.push('egg-detail-modal',() => {eggExpandedCardId = null;renderEggTab();},() => activeTab === 'eggs' && eggExpandedCardId !== null);
 } else OverlayStack.remove('egg-detail-modal');
-const setProbValue = (ch,val) => {
+const setProbValue = (ch,val,triggerRefresh = true) => {
 const n = Math.max(0,Math.min(100,Math.round(Number(val) || 0)));
 if (ch === 'content') eggCfg.contentChance = n;
 else if (ch === 'outfit') eggCfg.outfitChance = n;
 else if (ch === 'persona') eggCfg.personaChance = n;
 saveEggCfg();
+if (triggerRefresh) scheduleEggRefreshOnConfigChange('调整彩蛋概率');
 };
 pane.querySelector('#fg_egg_enabled')?.addEventListener('change',async (ev) => {
 eggCfg.enabled = ev.target.checked;saveEggCfg();
-if (eggCfg.enabled) {startEggImageObserver();if (!eggActiveCurrent) eggActiveCurrent = await eggRollOne();}
+if (eggCfg.enabled) {startEggImageObserver();if (!eggActiveCurrent) await eggRollBatch(eggResolveDesiredCount(),'开启彩蛋注入');}
 else stopEggImageObserver();
 try {await runSync(true,eggCfg.enabled ? '开启彩蛋注入' :'关闭彩蛋注入');} catch {}
 renderEggTab();
 });
 pane.querySelector('#fg_egg_auto_rot')?.addEventListener('change',(ev) => {eggCfg.autoRotateOnImage = ev.target.checked;saveEggCfg();});
-pane.querySelector('#fg_egg_match_cnt')?.addEventListener('change',(ev) => {eggCfg.matchCharCountMods = ev.target.checked;saveEggCfg();renderEggTab();});
+pane.querySelector('#fg_egg_match_cnt')?.addEventListener('change',(ev) => {eggCfg.matchCharCountMods = ev.target.checked;saveEggCfg();scheduleEggRefreshOnConfigChange('调整角色数配装');renderEggTab();});
 pane.querySelector('#fg_egg_show_img')?.addEventListener('change',(ev) => {eggCfg.showPreviews = ev.target.checked;saveEggCfg();renderEggTab();});
 pane.querySelector('#fg_egg_blur')?.addEventListener('change',(ev) => {eggCfg.blurByDefault = ev.target.checked;saveEggCfg();renderEggTab();});
-pane.querySelector('#fg_egg_only_new')?.addEventListener('change',(ev) => {eggCfg.onlyNew = ev.target.checked;eggClearAllBags();saveEggCfg();});
+pane.querySelector('#fg_egg_only_new')?.addEventListener('change',(ev) => {eggCfg.onlyNew = ev.target.checked;eggClearAllBags();saveEggCfg();scheduleEggRefreshOnConfigChange('切换不重复抽取');});
 pane.querySelector('#fg_egg_follow_preset')?.addEventListener('change',async (ev) => {
 eggCfg.followPresetEggCount = ev.target.checked;saveEggCfg();
 if (eggCfg.enabled && !eggLocked) {
@@ -19324,9 +19424,9 @@ try {await runSync(true,`彩蛋条数=${n}`);} catch {}
 renderEggTab();
 });
 });
-pane.querySelector('#fg_egg_use_codex_outfit')?.addEventListener('change',(ev) => {eggCfg.useCodexOutfits = ev.target.checked;saveEggCfg();renderEggTab();});
-pane.querySelector('#fg_egg_use_atlas_outfit')?.addEventListener('change',(ev) => {eggCfg.useAtlasOutfits = ev.target.checked;saveEggCfg();renderEggTab();});
-pane.querySelector('#fg_egg_ratio_slider')?.addEventListener('input',(ev) => {eggCfg.outfitCodexPct = Number(ev.target.value) || 0;saveEggCfg();renderEggTab();});
+pane.querySelector('#fg_egg_use_codex_outfit')?.addEventListener('change',(ev) => {eggCfg.useCodexOutfits = ev.target.checked;saveEggCfg();scheduleEggRefreshOnConfigChange('切换法典服装池');renderEggTab();});
+pane.querySelector('#fg_egg_use_atlas_outfit')?.addEventListener('change',(ev) => {eggCfg.useAtlasOutfits = ev.target.checked;saveEggCfg();scheduleEggRefreshOnConfigChange('切换主图鉴服装池');renderEggTab();});
+pane.querySelector('#fg_egg_ratio_slider')?.addEventListener('input',(ev) => {eggCfg.outfitCodexPct = Number(ev.target.value) || 0;saveEggCfg();scheduleEggRefreshOnConfigChange('调整服装池配比',260);renderEggTab();});
 pane.querySelectorAll('[data-finetune-ch]').forEach((btn) => {
 btn.addEventListener('click',() => {
 const ch = btn.dataset.finetuneCh || '';
@@ -19335,24 +19435,24 @@ renderEggTab();
 });
 });
 pane.querySelectorAll('[data-prob-ch]').forEach((btn) => {
-btn.addEventListener('click',() => {setProbValue(btn.dataset.probCh,btn.dataset.probVal);renderEggTab();});
+btn.addEventListener('click',() => {setProbValue(btn.dataset.probCh,btn.dataset.probVal,true);renderEggTab();});
 });
 pane.querySelectorAll('[data-prob-step]').forEach((btn) => {
 btn.addEventListener('click',() => {
 const ch = btn.dataset.probStep;
 const curVal = ch === 'content' ? eggCfg.contentChance :(ch === 'outfit' ? eggCfg.outfitChance :eggCfg.personaChance);
-setProbValue(ch,(Number(curVal) || 0) + Number(btn.dataset.delta || 0));
+setProbValue(ch,(Number(curVal) || 0) + Number(btn.dataset.delta || 0),true);
 renderEggTab();
 });
 });
 pane.querySelectorAll('[data-prob-range]').forEach((inp) => {
 inp.addEventListener('input',() => {
 const ch = inp.dataset.probRange;
-setProbValue(ch,inp.value);
+setProbValue(ch,inp.value,false);
 const lbl = pane.querySelector(`#fg_egg_pct_${ch}`);
 if (lbl) lbl.textContent = `${inp.value}%`;
 });
-inp.addEventListener('change',() => renderEggTab());
+inp.addEventListener('change',() => {scheduleEggRefreshOnConfigChange('滑块调整概率',120);renderEggTab();});
 });
 pane.querySelectorAll('[data-goto-cloud-center]').forEach((btn) => {
 btn.addEventListener('click',() => {
@@ -19373,6 +19473,7 @@ pane.querySelector('#fg_egg_wmodal_close')?.addEventListener('click',() => {eggW
 pane.querySelector('#fg_egg_wmodal_mask')?.addEventListener('click',(ev) => {if (ev.target && ev.target.id === 'fg_egg_wmodal_mask') {eggWeightModalOpen = false;renderEggTab();}});
 pane.querySelector('#fg_egg_w_reset')?.addEventListener('click',() => {
 eggResetRecommendedWeights();
+scheduleEggRefreshOnConfigChange('恢复默认权重');
 try {if (topWin.toastr) topWin.toastr.success('已恢复 v5.5 推荐权重默认档位');} catch {}
 renderEggTab();
 });
@@ -19402,7 +19503,7 @@ delete eggCfg.pathWeights[item.packId][item.path];
 }
 }
 }
-eggClearAllBags();saveEggCfg();renderEggTab();
+eggClearAllBags();saveEggCfg();scheduleEggRefreshOnConfigChange('调整主题权重');renderEggTab();
 });
 });
 pane.querySelectorAll('[data-set-r18g]').forEach((btn) => {
@@ -19414,7 +19515,7 @@ for (const p of Object.keys(eggCfg.pathWeights[pid] || {})) {
 if (eggIsR18gPath(p)) delete eggCfg.pathWeights[pid][p];
 }
 }
-eggClearAllBags();saveEggCfg();renderEggTab();
+eggClearAllBags();saveEggCfg();scheduleEggRefreshOnConfigChange('调整重口权重');renderEggTab();
 });
 });
 pane.querySelectorAll('[data-set-sub-theme]').forEach((btn) => {
@@ -19429,7 +19530,7 @@ if (eggIsStyleRefPath(item.path)) continue;
 if (!eggCfg.pathWeights[item.packId]) eggCfg.pathWeights[item.packId] = {};
 eggCfg.pathWeights[item.packId][item.path] = w;
 }
-eggClearAllBags();saveEggCfg();renderEggTab();
+eggClearAllBags();saveEggCfg();scheduleEggRefreshOnConfigChange('调整细分主题权重');renderEggTab();
 });
 });
 pane.querySelectorAll('[data-set-pack]').forEach((btn) => {
@@ -19439,7 +19540,7 @@ const w = eggNormalizeWeight(btn.dataset.wval,1);
 if (!eggCfg.packWeights || typeof eggCfg.packWeights !== 'object') eggCfg.packWeights = {};
 eggCfg.packWeights[pid] = w;
 eggCfg.packEnabled[pid] = w > 0;
-eggClearAllBags();saveEggCfg();renderEggTab();
+eggClearAllBags();saveEggCfg();scheduleEggRefreshOnConfigChange('调整彩蛋包权重');renderEggTab();
 });
 });
 pane.querySelectorAll('[data-utheme]').forEach((btn) => {
@@ -19456,10 +19557,10 @@ const btn = ev.currentTarget;
 if (btn && btn.disabled) return;
 if (btn) btn.disabled = true;
 try {
-eggActiveCurrent = await eggRollOne('手动换一条');
-eggActiveBundle = eggActiveCurrent ? [eggActiveCurrent] :[];
-if (!eggActiveCurrent && typeof showToast === 'function') showToast('暂无可抽取的彩蛋（请检查权重是否全部设为不参与）',true);
-if (eggCfg.enabled && eggActiveCurrent) {try {await runSync(true,'手动换一条彩蛋');} catch {}}
+eggLockedConfigHint = false;
+const batch = await eggRollBatch(eggResolveDesiredCount(),'手动换一条');
+if (!batch.length && typeof showToast === 'function') showToast('暂无可抽取的彩蛋（请检查权重是否全部设为不参与）',true);
+if (eggCfg.enabled && batch.length) {try {await runSync(true,'手动换一条彩蛋');} catch {}}
 } catch (err) {
 if (typeof showToast === 'function') showToast(`换一条失败：${err && err.message ? err.message :err}`,true);
 } finally {
@@ -19467,7 +19568,14 @@ if (btn) btn.disabled = false;
 }
 renderEggTab();
 });
-pane.querySelector('#fg_egg_lock_btn')?.addEventListener('click',() => {eggLocked = !eggLocked;renderEggTab();});
+pane.querySelector('#fg_egg_lock_btn')?.addEventListener('click',() => {
+eggLocked = !eggLocked;
+if (!eggLocked && eggLockedConfigHint) {
+eggLockedConfigHint = false;
+scheduleEggRefreshOnConfigChange('解锁后按新设置重抽',80);
+}
+renderEggTab();
+});
 pane.querySelector('#fg_egg_payload_toggle')?.addEventListener('click',() => {eggShowPayloadPreview = !eggShowPayloadPreview;renderEggTab();});
 pane.querySelector('#fg_egg_history_toggle')?.addEventListener('click',() => {eggShowHistoryPanel = !eggShowHistoryPanel;renderEggTab();});
 pane.querySelector('#fg_egg_history_clear')?.addEventListener('click',() => {
@@ -19490,11 +19598,15 @@ pane.querySelectorAll('.fg-egg-hist-reuse').forEach((btn) => {
 btn.addEventListener('click',async () => {
 const idx = Number(btn.dataset.hidx);
 const h = eggSendHistory[idx];
-if (!h || !h.snapshot) return;
-eggActiveCurrent = {...h.snapshot,rotateSource:`复用历史 #${idx + 1}`};
-eggActiveBundle = [eggActiveCurrent];
+if (!h || (!h.snapshot && !Array.isArray(h.bundleSnapshot))) return;
+const seed = Array.isArray(h.bundleSnapshot) && h.bundleSnapshot.length
+? h.bundleSnapshot.map((x) => ({...x,rotateSource:`复用历史 #${idx + 1}`}))
+:[{...h.snapshot,rotateSource:`复用历史 #${idx + 1}`}];
+eggLocked = true;
+eggLockedConfigHint = false;
+await eggPadBundleToCount(seed,eggResolveDesiredCount(),`复用历史 #${idx + 1}补槽`);
 if (eggCfg.enabled) {try {await runSync(true,'复用历史彩蛋');} catch {}}
-try {if (topWin.toastr) topWin.toastr.success(`已重新装载彩蛋：${eggActiveCurrent.title}`);} catch {}
+try {if (topWin.toastr) topWin.toastr.success(`已重新装载并锁定彩蛋：${eggActiveCurrent?.title || ''}`);} catch {}
 renderEggTab();
 });
 });
@@ -19589,9 +19701,11 @@ ev.preventDefault();ev.stopPropagation();
 const found = findPageEntry(btn.dataset.eid,btn.dataset.pid);
 if (!found) return;
 if (eggIsStyleRefPath((found.mf.paths || [])[found.row[2]] || '')) return;
-eggActiveCurrent = eggRowToObj(found.mf,found.row);
-eggActiveBundle = eggActiveCurrent ? [eggActiveCurrent] :[];
+const picked = eggRowToObj(found.mf,found.row);
+if (!picked) return;
 eggLocked = true;
+eggLockedConfigHint = false;
+await eggPadBundleToCount([picked],eggResolveDesiredCount(),'指定彩蛋补槽');
 if (eggCfg.enabled) {try {await runSync(true,'指定彩蛋');} catch {}}
 renderEggTab();
 });
@@ -19610,8 +19724,10 @@ eggCfg.blockedEntryMeta[eid] = {title:String(found.row[1] || eid),path:(found.mf
 }
 if (String(eggExpandedCardId) === eid) {eggExpandedCardId = '';eggExpandedCardPackId = '';}
 eggClearAllBags();saveEggCfg();
-if (eggActiveCurrent && String(eggActiveCurrent.id) === eid) {
-eggActiveCurrent = await eggRollOne('屏蔽后补抽');
+const curBundle = eggGetActiveBundle();
+if (curBundle.some((x) => String(x?.id) === eid)) {
+const kept = curBundle.filter((x) => String(x?.id) !== eid);
+await eggPadBundleToCount(kept,eggResolveDesiredCount(),'屏蔽后补抽');
 if (eggCfg.enabled) {try {await runSync(true,'屏蔽后补抽彩蛋');} catch {}}
 }
 renderEggTab();
@@ -28763,9 +28879,11 @@ args[0] = WardrobeCasting.requestPayload(p,req,{forceRewrite});
 return WardrobeDnaBridge.withRequest(req,send);
 };
 const request = isPreLlm && p && !isDestroyed && !p.__fgMoyutaiSandboxReq ? Chatu8SnsRuntime._onLlmRequest(p) :null;
+const pendingEggRefresh = typeof hasPendingEggConfigRefresh === 'function' && hasPendingEggConfigRefresh();
 const needPreSync = Boolean(
-p && !isDestroyed && cfg.enabled && cfg.autoSelectBook && records.length > 0 &&
-!p.__fgMoyutaiSandboxReq && !preGenPassedPayloads.has(p) && (debounceTimer || syncing) &&
+p && !isDestroyed && cfg.enabled && cfg.autoSelectBook &&
+(records.length > 0 || (typeof eggCfg !== 'undefined' && eggCfg.enabled)) &&
+!p.__fgMoyutaiSandboxReq && !preGenPassedPayloads.has(p) && (debounceTimer || syncing || pendingEggRefresh) &&
 (isPreLlm || (eventName === 'generate-image-request' && typeof p.prompt === 'string')) &&
 !request?.continuityPlan?.isHistoricalReroll
 );
@@ -28777,6 +28895,9 @@ try {
 const t0 = Date.now();
 while (syncing && Date.now() - t0 < 1500) await new Promise(r => setTimeout(r,25));
 if (!isDestroyed && epoch === chatSessionEpoch) {
+if (typeof flushEggConfigRefresh === 'function' && hasPendingEggConfigRefresh()) {
+await Promise.race([flushEggConfigRefresh('生图前冲刷彩蛋设置'),new Promise(r => setTimeout(r,1500))]);
+}
 await Promise.race([runSync(false,'生图前拦截同步'),new Promise(r => setTimeout(r,1500))]);
 }
 } catch {}
@@ -34707,7 +34828,7 @@ if (!rp || (counts.get(entry.baseName) > 1 && rp.formName !== (eff.formName || '
 const patch = entry.patch || (entry.patch = {});
 const curHash = computeHeadAppearanceHash(eff);
 const morphed = Boolean(rp.castingBoundForm !== undefined && eff.formName !== rp.castingBoundForm && rp.castingBoundHeadHash && curHash && curHash !== rp.castingBoundHeadHash);
-if (rp.hasLockedSkin && rp.skinFanworkPrompt && !morphed) {
+if (rp.hasLockedSkin && (rp.skinFullPositive || rp.skinFanworkPrompt) && !morphed) {
 const h = eff.parts?.head || {};
 const rawHead = String(eff.fields?.['头部DNA'] || '');
 const legacyPlainHead = Boolean(rawHead && !rawHead.includes('{'));
@@ -34728,7 +34849,8 @@ const keepHairStyle = rp.keepOcHairStyle && srcHairStyle ? cleanSlotVal(srcHairS
 const keepEyes = rp.keepOcEyes && srcEyes ? wrap12(srcEyes) :'';
 const effHairColor = rp.keepOcHairColor ? keepHairColor :cleanSlotVal(rp.actorHairColor);
 const effEyes = rp.keepOcEyes ? keepEyes :cleanSlotVal(rp.actorEyes);
-patch.fanwork = rp.skinFanworkPrompt;
+const basePos = rp.skinFullPositive || rp.skinFanworkPrompt;
+patch.fanwork = `[🎭皮套已锁定] ${basePos}${rp.keepOcSummary ? ' | 保留原创: ' + rp.keepOcSummary :''}${rp.skinNegative ? ' | uc:' + rp.skinNegative :''}`;
 patch.head = {
 face:'',
 ...(rp.keepOcHairColor ? (keepHairColor ? {hairColor:keepHairColor} :{}) :{hairColor:effHairColor}),
@@ -34746,7 +34868,7 @@ slots:{
 if (legacyPlainHead && entry.fields && typeof entry.fields === 'object') entry.fields['头部DNA'] = '';
 patch.outfit = {...(patch.outfit || {}),stripHeadPrefix:true};
 } else if (rp.isCanon && rp.canonFanworkPrompt) {
-patch.fanwork = rp.canonFanworkPrompt;
+patch.fanwork = `[🌟真同人本尊] ${rp.canonFanworkPrompt}（保留原生特征，禁套皮或剥离）`;
 }
 if (rp.explicitOriginal) {
 patch.fanwork = '';
@@ -35629,7 +35751,7 @@ const row = await readRow('chats',chatKey) || {};
 await migrate(row);
 store = createChatStore(chatKey,row);
 const dnaRecs = chatKey === currentKey() ? readChatu8DnaRecords() :null;
-const pruned = prunePollutedGhostRoles(store.roles,dnaRecs);
+const pruned = prunePollutedGhostRoles(store.roles,dnaRecs,store.floorSnapshots);
 if (pruned > 0) needSave = true;
 if (runLocalMigration613(store)) needSave = true;
 if (Array.isArray(row.wildNames)) rememberHits(chatKey,{wild:new Set(row.wildNames.slice(-WILD_NAME_LIMIT)),hits:[],muted:[]});
@@ -35669,7 +35791,7 @@ const row = await readRow('chats',chatKey);
 if (row?.chatKey === chatKey && row.updatedAt >= (cache.get(chatKey)?.updatedAt || 0)) {
 await migrate(row);
 const refreshed = createChatStore(chatKey,row);
-const pruned = prunePollutedGhostRoles(refreshed.roles,chatKey === currentKey() ? readChatu8DnaRecords() :null);
+const pruned = prunePollutedGhostRoles(refreshed.roles,chatKey === currentKey() ? readChatu8DnaRecords() :null,refreshed.floorSnapshots);
 const migLocal = runLocalMigration613(refreshed);
 const migDna = chatKey === currentKey() ? runDnaMigration613(refreshed) :false;
 cache.set(chatKey,refreshed);
@@ -36356,7 +36478,7 @@ const lines = last.map(f => typeof f === 'string' ? f :f?.text ?? f?.mes ?? f?.m
 const raw = lines.some(l => typeof l === 'string') ? lines.join('\n') :String(scanText || '');
 return cleanTavernText(raw.replace(/<wardrobe_save>[\s\S]*?<\/wardrobe_save>/gi,' '));
 }
-const UNSAFE_SPEAKER_WORD_RE = /(?:不知|知道|说道|问道|笑道|答道|喊道|暗道|心道|心想|思忖|思索|寻思|摇头|点头|转身|抬头|低头|回头|侧头|皱眉|挑眉|叹气|叹息|叹了|冷笑|苦笑|轻笑|微笑|大笑|倒吸|深吸|屏住|看着|望着|盯着|瞥了|听见|听到|觉得|感到|以为|发现|明白|意识|自己|对方|两人|众人|大家|有人|没人|少女|少年|男人|女人|女子|男子|女孩|男孩|身影|声音|目光|眼神|脸色|神色|嘴角|眉宇|语气|心头|心中|心里|脑海|耳边|眼前|身后|身旁|突然|忽然|不由|不禁|似乎|仿佛|好像|果然|竟然|居然|顿时|立刻|连忙|急忙|缓缓|慢慢|轻轻|微微|默默|静静|一边|一面|如此|这样|那样|什么|怎么|为何|多少)/;
+const UNSAFE_SPEAKER_WORD_RE = /(?:不知|知道|说道|问道|笑道|答道|喊道|暗道|心道|心想|思忖|思索|寻思|摇头|点头|转身|抬头|低头|回头|侧头|皱眉|挑眉|叹气|叹息|叹了|冷笑|苦笑|轻笑|微笑|大笑|倒吸|深吸|屏住|看着|望着|盯着|瞥了|听见|听到|觉得|感到|以为|发现|明白|意识|自己|对方|两人|众人|大家|有人|没人|少女|少年|男人|女人|女子|男子|女孩|男孩|身影|声音|目光|眼神|脸色|神色|嘴角|眉宇|语气|心头|心中|心里|脑海|耳边|眼前|身后|身旁|突然|忽然|不由|不禁|似乎|仿佛|好像|果然|竟然|居然|顿时|立刻|连忙|急忙|缓缓|慢慢|轻轻|微微|默默|静静|一边|一面|如此|这样|那样|什么|怎么|为何|多少|轻声|低声|小声|大声|高声|沉声|冷声|柔声|齐声|失声|厉声|闷声|娇声|颤声|哑声|朗声|怒声|喝声|喃喃|低语|轻语|耳语|开口|出声|应声|随口|顺口)/;
 const UNSAFE_SPEAKER_PARTICLE_RE = /[的得地着了过把被向往从在给对朝却便就才又也都还只正再更很太真并已曾将要会能可]/;
 const isPlausibleUntaggedSpeaker = raw => {
 const s = String(raw || '').trim();
@@ -36365,7 +36487,7 @@ const len = [...s].length;
 if (s.includes('·') ? (len < 2 || len > 9) :(len < 2 || len > 5)) return false;
 return !UNSAFE_SPEAKER_WORD_RE.test(s) && !UNSAFE_SPEAKER_PARTICLE_RE.test(s);
 };
-function prunePollutedGhostRoles(roles,dnaRecords = null) {
+function prunePollutedGhostRoles(roles,dnaRecords = null,floorSnapshots = null) {
 if (!roles || typeof roles !== 'object') return 0;
 const ctx = stAdapter.getContext(),card = currentCard(ctx);
 const uName = String(ctx?.name1 || ctx?.userName || '').trim();
@@ -36374,10 +36496,19 @@ let pruned = 0;
 for (const [name,r] of Object.entries(roles)) {
 if (!r || isPlausibleUntaggedSpeaker(name)) continue;
 if (dnaRecords?.[name] || dnaNames.has(name) || (card?.name && name === card.name) || (uName && name === uName)) continue;
-if (r.castingPrimaryCid || r.boundCanonCid || r.skinSource === 'manual' || r.identityMode !== 'auto' || r.castStatus === 'canon' || r.castStatus === 'native_bo') continue;
+if (r.skinSource === 'manual' || r.castStatus === 'canon') continue;
+const unsafeWord = UNSAFE_SPEAKER_WORD_RE.test(name);
+if (!unsafeWord) {
+if (r.castingPrimaryCid || r.boundCanonCid || r.identityMode !== 'auto' || r.castStatus === 'native_bo') continue;
 if (r.lookParts || r.basePrompt || r.eroticPrompt || r.swimsuitPrompt || Object.keys(r.hangers || {}).length > 0) continue;
 if (r.aliasText || r.genderHint || r.hairHint || r.eyeHint || (r.outfitOverride && r.outfitOverride !== 'follow') || r.lastGenAt > 0) continue;
+}
 delete roles[name];
+if (floorSnapshots && typeof floorSnapshots === 'object') {
+for (const snap of Object.values(floorSnapshots)) {
+if (snap?.roles && Object.prototype.hasOwnProperty.call(snap.roles,name)) delete snap.roles[name];
+}
+}
 pruned++;
 }
 return pruned;
@@ -36392,6 +36523,7 @@ const MONSTER_BARE_SCAN_RE = new RegExp(`(?:^|[\\n。！？；，、\\s])([\\u34
 const validName = name => safeKey(name) && !FODDER_MOB_NAME_RE.test(String(name || '').trim()) && !/^(?:系统.*|任务.*|状态栏|提示|时间|日期|地点|场景|心声|旁白|天气.*|环境|描述|章节|众人|所有人|群聊|消息|内容|对话|他|她|我|你|角色|user|char|system|assistant|narrator|\d+)$/i.test(name);
 const original = role => ['oc','cos_oc'].includes(role?.identityMode);
 function detectPresentAndNewRoles(store,scanText,recentFloors,greenlightHits = [],dnaRecords = null) {
+prunePollutedGhostRoles(store?.roles,dnaRecords,store?.floorSnapshots);
 const roles = store.roles || {},names = dnaNameIndex(dnaRecords),confirmed = new Set(),uncertain = new Set(),taggedNames = new Set(),monsterNames = new Set();
 const ctx = stAdapter.getContext(),card = currentCard(ctx);
 const opening = !recentFloors?.length && !scanText || recentFloors?.length === 1 && Number(recentFloors[0]?.id) === 0;
@@ -36605,18 +36737,36 @@ return JSON.stringify([cid,isCanon,role.identityMode,role.faceWeight,role.cancel
 role.keepSkinTraits,role.removeUnknown,...['ears','glasses','headwear','halo','wings','horns','tail']
 .map(k => [hints[k],hints[k + 'Tag']])]);
 }
-function resolveSyncSkinPositive(role,isCanon,dnaRec = null,roleName = '') {
+function resolveSyncSkinPlan(role,isCanon,dnaRec = null,roleName = '',dnaApiRole = null) {
+const empty = {fullPositive:'',fanworkPositive:'',negative:'',keepOcSummary:''};
 const cid = isCanon ? role.boundCanonCid :role.castingPrimaryCid;
-if (!cid) return '';
+if (!cid) return empty;
 const hints = auditionHints(roleName,role,dnaRec);
-const ck = skinCacheKey(role,isCanon,cid,hints);
-if (skinPlanCache.has(ck)) return skinPlanCache.get(ck);
 const snap = role.skinMetaSnap?.cid === cid ? role.skinMetaSnap :null;
 const idx = idToIdx.get(cid),rec = idx !== undefined ? records[idx] :null;
-const tags = snap?.ctag ? {ctag:snap.ctag,wtag:snap.wtag} :(idx !== undefined ? identityTags(idx,rec?.[3] || '') :{ctag:'',wtag:''});
-if (!tags.ctag) return isCanon ? String(cid) :'';
-const skinObj = snap?.tags?.length ? snap :{cid,ctag:tags.ctag,wtag:tags.wtag,tags:rec?.[3] || ''};
-return buildFacePlan(isCanon ? {...role,identityMode:'fanwork'} :role,hints,skinObj,{forDnaFanwork:true}).positive || '';
+const cachedSk = CastingMatch.getCachedSkin?.(cid);
+const tags = snap?.ctag ? {ctag:snap.ctag,wtag:snap.wtag} :(cachedSk?.ctag ? {ctag:cachedSk.ctag,wtag:cachedSk.wtag} :(idx !== undefined ? identityTags(idx,rec?.[3] || '') :{ctag:'',wtag:''}));
+if (!tags.ctag) {
+const fb = isCanon ? String(cid) :'';
+return {fullPositive:fb,fanworkPositive:fb,negative:'',keepOcSummary:''};
+}
+const skinObj = snap?.tags?.length ? snap :(cachedSk?.tags?.length ? cachedSk :{cid,ctag:tags.ctag,wtag:tags.wtag,tags:rec?.[3] || '',trait:idx !== undefined ? traitAt(idx) :0});
+const targetRole = isCanon ? {...role,identityMode:'fanwork'} :role;
+const fullPlan = buildFacePlan(targetRole,hints,skinObj);
+const ck = skinCacheKey(role,isCanon,cid,hints);
+const fanworkPositive = skinPlanCache.has(ck)
+? skinPlanCache.get(ck)
+:(buildFacePlan(targetRole,hints,skinObj,{forDnaFanwork:true}).positive || '');
+const keepOcSummary = !isCanon ? buildKeepOcSummary(role,dnaApiRole,dnaRec,hints) :'';
+return {
+fullPositive:fullPlan.positive || fanworkPositive,
+fanworkPositive,
+negative:fullPlan.negative || '',
+keepOcSummary,
+};
+}
+function resolveSyncSkinPositive(role,isCanon,dnaRec = null,roleName = '') {
+return resolveSyncSkinPlan(role,isCanon,dnaRec,roleName).fanworkPositive;
 }
 function sceneTtl() {
 const ttl = cfg.wardrobeSceneTtl || 6;
@@ -36689,11 +36839,16 @@ const skinSnap = hasLockedSkin
 ? ((role.skinMetaSnap?.cid === role.castingPrimaryCid ? role.skinMetaSnap :null) || CastingMatch.getCachedSkin?.(role.castingPrimaryCid) || (skinIdx !== undefined && records[skinIdx]?.[3] ? {tags:records[skinIdx][3],trait:traitAt(skinIdx)} :null))
 :null;
 const {actorEyes,actorHairColor} = hasLockedSkin ? CastingMatch.extractActorEyeAndHairTags(skinSnap,skinIdx !== undefined ? traitAt(skinIdx) :0) :{actorEyes:'',actorHairColor:''};
+const skinPlan = hasLockedSkin ? resolveSyncSkinPlan(role,false,dnaRec,name,dnaRole) :null;
 rolesPlan[name] = {
 ...decision,name,baseName:base,isNonHumanMonster:isMonster,explicitOriginal:!isCanon && !hasLockedSkin &&
 (isMonster || original(role) || role.castStatus === 'native_bo' || role.castReason === 'manual_native' || store.storyMode === 'original'),
 isCanon,canonFanworkPrompt:isCanon && (role.boundCanonCid || role.canonTag) ? (role.canonTag || resolveSyncSkinPositive(role,true,dnaRec,name)) :'',
-hasLockedSkin,skinFanworkPrompt:hasLockedSkin ? resolveSyncSkinPositive(role,false,dnaRec,name) :'',
+hasLockedSkin,
+skinFanworkPrompt:skinPlan ? skinPlan.fanworkPositive :'',
+skinFullPositive:skinPlan ? skinPlan.fullPositive :'',
+skinNegative:skinPlan ? skinPlan.negative :'',
+keepOcSummary:skinPlan ? skinPlan.keepOcSummary :'',
 castingBoundForm:role.castingBoundForm,castingBoundHeadHash:role.castingBoundHeadHash,
 keepOcEyes:Boolean(role.keepOcEyes),keepOcHairStyle:role.keepOcHairStyle !== false,keepOcHairColor:Boolean(role.keepOcHairColor),
 fallbackEyes,fallbackHairColor,fallbackHairStyle,actorEyes,actorHairColor,
@@ -36724,9 +36879,12 @@ return Boolean(curHash && curHash !== role.castingBoundHeadHash);
 }
 function buildPrototypeColorReference(role,dnaRec = null,skin = null,hints = null,grounding = null) {
 const baseLocal = WardrobeSnapshots.formatThreePartOutfit(role?.hangers?.base);
-const dnaClothKeys = ['上半身服装','下半身服装','衣服小细节','当前衣着/装扮','服装DNA','上半身服装串','下半身服装串'];
+const cleanVal = v => String(v || '').replace(/^这是生图的[上下]半身服装提示词\s*[:：]\s*/i,'').trim();
+const pickDnaCloth = keys => [...new Set(keys.map(k => cleanVal(dnaRec?.[k])).filter(v => v && !/^(?:none|无|-)$/i.test(v)))].join('; ');
 const baseDna = !baseLocal && dnaRec
-? [...new Set(dnaClothKeys.map(k => String(dnaRec[k] || '').trim()).filter(v => v && !/^(?:none|无|-)$/i.test(v)))].join('; ')
+? (pickDnaCloth(['上半身服装','下半身服装','衣服小细节','当前衣着/装扮']) ||
+pickDnaCloth(['服装DNA']) ||
+pickDnaCloth(['上半身服装串','下半身服装串']))
 :'';
 const baseStr = baseLocal || baseDna;
 const outfitTags = Array.isArray(skin?.outfitTags) && skin.outfitTags.length
@@ -36801,12 +36959,16 @@ flags.push(`[📌待锁首套原装] @need_wardrobe_save=base（回传：@save|$
 return flags.join(' ');
 }
 function buildIdentityRelayPart({role,canon,cid,pausedOrigAuto,formMorphed,dnaRoleActive,plan,dnaApiRole,dnaRec,hints}) {
-if (canon && cid) return {text:'[🌟真同人本尊] ' + (plan.positive || String(cid)) + '（保留原生特征，禁套皮或剥离）',emittedUc:false};
+if (canon && cid) {
+if (dnaRoleActive) return {text:'',emittedUc:true};
+return {text:'[🌟真同人本尊] ' + (plan.positive || String(cid)) + '（保留原生特征，禁套皮或剥离）',emittedUc:false};
+}
 if (pausedOrigAuto) return {text:'',emittedUc:false};
 if (formMorphed) return {text:'⚡当前形态外貌已变，已自动暂停旧皮套',emittedUc:false};
 if (!dnaRoleActive && plan.suspended) return {text:'原长相与当前档案不符或暂不可用，保留原貌',emittedUc:false};
 if (!plan.suspended && plan.positive) {
-const keepOc = dnaRoleActive ? buildKeepOcSummary(role,dnaApiRole,dnaRec,hints) :'';
+if (dnaRoleActive) return {text:'',emittedUc:true};
+const keepOc = buildKeepOcSummary(role,dnaApiRole,dnaRec,hints);
 return {
 text:'[🎭皮套已锁定] ' + plan.positive + (keepOc ? ' | 保留原创: ' + keepOc :'') + (plan.negative ? ' | uc:' + plan.negative :''),
 emittedUc:Boolean(plan.negative),
@@ -36870,7 +37032,6 @@ const outfit = buildStandaloneOutfitRelayDirective(name,role,rp,rp,viaDna,viaDna
 {subType:role.diySubTypes?.[rp.hangerKey],primaryColor:role.diyPrimaryColor || store.globalPrimaryColor,
 secondaryColor:role.diySecondaryColor || store.globalSecondaryColor});
 if (outfit) parts.push(outfit);
-if (viaDna && rp.lockedHanger) parts.push('[👗衣柜已锁定(' + rp.hangerKey + ')] ' + S.formatThreePartOutfit(rp.lockedHanger));
 if (!viaDna && rp.propPrompt) parts.push('【🎒道具场记】' + rp.propPrompt);
 if (parts.length) lines.push('- ' + name + '：' + parts.join('｜'));
 }
@@ -37080,7 +37241,16 @@ if (parts.length) lines.push('- ' + name + '：' + parts.join('｜'));
 }
 if (!dnaSendOn && continuityPlan?.scenePrompt) lines.push(`【🏞️场景场记】${continuityPlan.scenePrompt}`);
 const activeSet = new Set(activeNames);
-const manualOffstage = Object.entries(store.roles || {}).filter(([n,r]) => !activeSet.has(n) && r?.skinSource === 'manual' && actorCid(r));
+const liveForms = continuityPlan?.activeDnaForms || store.activeDnaForms || {};
+const offKnown = new Set([...Object.keys(store.roles || {}),...Object.keys(liveForms),...WardrobeDnaBridge.listRoles(dnaApi).map(r => r.baseName)]);
+const manualOffstage = Object.entries(store.roles || {}).filter(([n,r]) => {
+if (activeSet.has(n) || r?.skinSource !== 'manual' || !actorCid(r)) return false;
+const {base,form} = dnaForm(n,offKnown);
+if (liveForms[base] && form && form !== liveForms[base]) return false;
+if (!form && isRetiredPureBaseKey(n,store.roles,liveForms,dnaRecords)) return false;
+if (dnaSendOn && (dnaRecords?.[n] || dnaRecords?.[base] || WardrobeDnaBridge.getDnaRole(n,dnaApi))) return false;
+return true;
+});
 if (manualOffstage.length) {
 const offDetails = await readSkins(manualOffstage.map(([,r]) => idToIdx.get(actorCid(r))));
 const offLines = [];
@@ -40857,9 +41027,8 @@ closeBoundAlbumModal,
 };
 })();
 const Chatu8PolaroidBackRuntime = (() => {
-const PB_CSS = ".st-chatu8-image-container.fg-polaroid-back-bound{position: relative !important;overflow: visible !important}.fg-pb-stage{position: relative;width: 100%;user-select: none;overflow: visible;z-index: 6;border-radius: 12px}.st-chatu8-image-container.fg-sns-bound .fg-pb-stage{border-radius: 16px 16px 0 0}.fg-pb-ground-shadow{position: absolute;inset: 4px;border-radius: inherit;background: radial-gradient(ellipse at 52% 54%,#06060a80 0%,#06060a38 56%,#06060a00 84%);opacity: 0;pointer-events: none;z-index: 0}.fg-flip-inner{position: relative;width: 100%;z-index: 2;overflow: hidden;border-radius: inherit;transform: none;transform-origin: center}.fg-face-front{position: relative;width: 100%}.fg-face-front > img{display: block;width: 100%;height: auto;-webkit-user-drag: none}.fg-front-ornament{position: absolute;inset: 0;pointer-events: none;--orn-stroke: #f3e0b5;--orn-shadow: #120d0852;--orn-line-op: .36;--orn-corner-op: .74}.fg-front-ornament[data-tone=\"polaroid\"]{--orn-stroke: #9c8257;--orn-shadow: #ffffff66;--orn-line-op: .24;--orn-corner-op: .46}.fg-front-ornament[hidden]{display: none}.fg-front-ornament::before{content: '';position: absolute;inset: 10px;border-radius: 7px;border: 1px solid var(--orn-stroke);opacity: var(--orn-line-op);box-shadow: inset 0 0 0 1px var(--orn-shadow)}.fg-orn-corner{position: absolute;width: 24px;height: 24px;opacity: var(--orn-corner-op);color: var(--orn-stroke)}.fg-orn-corner.tl{top: 6px;left: 6px}.fg-orn-corner.tr{top: 6px;right: 6px;transform: scaleX(-1)}.fg-orn-corner.bl{bottom: 6px;left: 6px;transform: scaleY(-1)}.fg-pb-stage:hover .fg-front-ornament .fg-orn-corner{opacity: .9}.fg-pb-stage:hover .fg-front-ornament[data-tone=\"polaroid\"] .fg-orn-corner{opacity: .64}.fg-face-back{position: absolute;inset: 0;display: flex;flex-direction: column;visibility: hidden;box-sizing: border-box;overflow: hidden;font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.6}.fg-face-back.skin-instax{padding: 4.5% 4.5% 0;background: linear-gradient(148deg,#fbf9f2 0%,#eae3d5 72%,#dfd6c4 100%);color: #3a3228;--pb-ink: #efeadd;--pb-sub: #b5afa2;--pb-line: #fff3d62e;--pb-accent: #f3c978}.fg-face-back.skin-warm{padding: 4.5% 4.5% 0;background: repeating-linear-gradient(0deg,transparent,transparent 27px,#8b73551c 28px),linear-gradient(155deg,#fcf9f2 0%,#f1e9d8 100%);color: #2f261d;--pb-ink: #2c231a;--pb-sub: #6c5b48;--pb-line: #78624838;--pb-accent: #a64b2a}.fg-pb-paper{flex: 1;min-height: 0;display: flex;flex-direction: column;border-radius: 6px;overflow: hidden;position: relative}.fg-face-back.skin-instax .fg-pb-paper{background: linear-gradient(180deg,#27292e 0%,#1c1e22 100%);border: 1px solid #0e0f1299;box-shadow: inset 0 2px 10px #00000080;color: var(--pb-ink)}.fg-face-back.skin-warm .fg-pb-paper{background: #fffcf6cc;border: 1px dashed #7862484d;color: var(--pb-ink)}.fg-pb-scroll{flex: 1;min-height: 0;overflow-y: auto;padding: 16px 15px 14px;display: flex;flex-direction: column;gap: 10px}.fg-pb-serial{display: flex;justify-content: space-between;align-items: center;gap: 8px;font-family: ui-monospace,SFMono-Regular,Consolas,monospace;font-size: 10px;letter-spacing: .12em;text-transform: uppercase;color: var(--pb-sub);border-bottom: 1px dashed var(--pb-line);padding: 0 0 6px 18px}.fg-pb-badge{display: inline-flex;align-items: center;gap: 5px;align-self: flex-start;font-size: 11.5px;font-weight: 700;padding: 3px 9px;border-radius: 5px;border: 1px solid #d9534f66;background: #d9534f1f;color: #f48c84;transform: rotate(-1deg)}.fg-face-back.skin-warm .fg-pb-badge{color: #9e2a2b;background: #9e2a2b14;border-color: #9e2a2b4d}.fg-pb-author{font-size: 11.5px;color: var(--pb-sub);font-weight: 600}.fg-pb-body{display: flex;flex-direction: column;gap: 10px;font-family: \"KaiTi\",\"STKaiti\",\"Kaiti SC\",\"Songti SC\",Georgia,serif;font-size: 14.5px;line-height: 1.78}.fg-pb-line{margin: 0;word-break: break-word}.fg-back-hl{background: #f5c24938;color: inherit;padding: 0 3px;border-radius: 3px;border-bottom: 1.5px solid #e0a82e8c} .fg-face-back[data-mode=\"duet\"] .fg-pb-line-1{color: #8cc8ff;border-left: 2.5px solid #5aa8ff99;padding-left: 9px;transform: rotate(-.7deg)}.fg-face-back[data-mode=\"duet\"] .fg-pb-line-2{color: #ff9eb5;border-right: 2.5px solid #f4729099;padding-right: 9px;text-align: right;transform: rotate(.8deg)}.fg-face-back.skin-warm[data-mode=\"duet\"] .fg-pb-line-1{color: #1d4e89;border-left-color: #1d4e8988}.fg-face-back.skin-warm[data-mode=\"duet\"] .fg-pb-line-2{color: #a41623;border-right-color: #a4162388} .fg-pb-clapper{height: 12px;margin: -16px -15px 4px;background: repeating-linear-gradient(-55deg,#15161a 0 11px,#f2ede2 11px 22px);border-bottom: 2px solid #d9382e}.fg-face-back[data-mode=\"ng\"] .fg-pb-badge{background: #d9382e26;border-color: #ef535080;color: #ff7a70;letter-spacing: .06em}.fg-face-back.skin-warm[data-mode=\"ng\"] .fg-pb-badge{color: #b71c1c} .fg-face-back[data-mode=\"tcg\"] .fg-pb-paper{border: 2px solid #d4a64a;box-shadow: inset 0 0 0 2px #f6e09e40,0 0 0 1px #7c5c1f66}.fg-face-back[data-mode=\"tcg\"][data-tier=\"UR\"] .fg-pb-paper{border-color: #c084fc;box-shadow: inset 0 0 0 2px #7dd3fc4d,0 0 0 1px #f472b666}.fg-pb-tcg-head{display: flex;justify-content: space-between;align-items: center;gap: 8px}.fg-pb-tcg-rank{appearance: none;cursor: pointer;font-family: ui-monospace,Consolas,monospace;font-size: 11px;font-weight: 700;letter-spacing: .1em;padding: 3px 9px;border-radius: 99px;border: 1px solid #f5d06199;background: linear-gradient(120deg,#b6842c,#f3d77c,#b6842c);color: #211604}.fg-face-back[data-tier=\"UR\"] .fg-pb-tcg-rank{border-color: #e9d5ff;background: linear-gradient(120deg,#a855f7,#38bdf8,#f472b6);color: #ffffff}.fg-face-back[data-mode=\"tcg\"] .fg-pb-body{font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;font-size: 13.5px}.fg-face-back[data-mode=\"tcg\"] .fg-pb-line{padding: 7px 10px;border-radius: 6px;background: #ffffff0f;border: 1px solid var(--pb-line)}.fg-face-back.skin-warm[data-mode=\"tcg\"] .fg-pb-line{background: #b6842c12} .fg-face-back[data-mode=\"market\"] .fg-pb-badge{background: #f59e0b24;border-style: dashed;border-color: #f59e0b99;color: #fbbf24;transform: none}.fg-face-back.skin-warm[data-mode=\"market\"] .fg-pb-badge{color: #b45309}.fg-face-back[data-mode=\"market\"] .fg-pb-line-2{font-size: 13px;padding: 6px 9px;border-radius: 6px;border: 1px dashed var(--pb-line);background: #00000014}.fg-face-back.skin-warm[data-mode=\"market\"] .fg-pb-line-2{background: #a8793212} .redacted-ink{position: relative;display: inline;appearance: none;border: 0;margin: 0 2px;padding: 1px 5px;border-radius: 4px;background: transparent;font: inherit;color: inherit;cursor: pointer;text-align: inherit}.redacted-ink .ink-mask{position: absolute;inset: -1px -2px;border-radius: 4px;background: repeating-linear-gradient(-9deg,#14151a 0 4px,#24262e 4px 8px);opacity: 1;transition: opacity .28s ease}.fg-face-back.skin-instax .redacted-ink .ink-mask{background: repeating-linear-gradient(-9deg,#d7d0c3 0 4px,#bfb6a5 4px 8px)}.redacted-ink.is-revealed .ink-mask{opacity: .13;pointer-events: none}.redacted-ink .ink-secret{position: relative;z-index: 1;font-weight: 700;color: #fca5a5;opacity: 0;transition: opacity .24s ease}.fg-face-back.skin-warm .redacted-ink .ink-secret{color: #9e2a2b}.redacted-ink.is-revealed .ink-secret{opacity: 1}.fg-scratch-strip{position: relative;display: block;width: 100%;appearance: none;border: 1px solid #cbd5e166;border-radius: 8px;padding: 10px 12px;background: #ffffff12;color: inherit;font: inherit;text-align: left;cursor: pointer;overflow: hidden}.fg-scratch-foil{position: absolute;inset: 0;display: flex;align-items: center;justify-content: center;font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif;font-size: 12px;font-weight: 700;letter-spacing: .04em;color: #334155;background: repeating-linear-gradient(125deg,#d8dee6 0 7px,#eef2f6 7px 14px,#c0c9d4 14px 21px);opacity: 1;transition: opacity .34s ease}.fg-scratch-strip.is-revealed .fg-scratch-foil{opacity: 0;pointer-events: none}.fg-scratch-secret{position: relative;z-index: 1;font-weight: 700;color: #fde68a;opacity: 0;transition: opacity .28s ease}.fg-face-back.skin-warm .fg-scratch-secret{color: #b45309}.fg-scratch-strip.is-revealed .fg-scratch-secret{opacity: 1}.fg-pb-foot-note{margin-top: auto;padding-top: 8px;border-top: 1px dashed var(--pb-line);font-family: \"KaiTi\",\"STKaiti\",\"Kaiti SC\",serif;font-size: 13px;font-weight: 700;text-align: right;color: var(--pb-accent)}.fg-pb-footer{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 4px 10px}.fg-pb-return-btn{appearance: none;border: 1px solid #0000002e;background: #ffffffcc;color: #1f2937;font-size: 11.5px;font-weight: 700;padding: 4px 10px;border-radius: 99px;cursor: pointer}.fg-pb-hint{font-size: 11px;color: #5c5346;overflow: hidden;text-overflow: ellipsis;white-space: nowrap}.fg-card-shade,.fg-card-sheen{position: absolute;inset: 0;z-index: 4;opacity: 0;pointer-events: none}.fg-card-shade{background: linear-gradient(315deg,#16111b 0%,#081322c9 70%,#18162380)}.fg-card-sheen{background: linear-gradient(315deg,transparent 29%,#eee4cb12 41%,#fff6e49c 49%,#f5eadc57 52%,transparent 60%),linear-gradient(315deg,transparent 51%,#eff9ff4d 57%,#f8fdff21 60%,transparent 66%);background-size: 260% 260%}.fg-peel-svg{position: absolute;right: 0;bottom: 0;width: 136px;height: 136px;z-index: 5;transform: rotate(180deg);pointer-events: none}.fg-peel-svg.at-back{inset: 0 auto auto 0;transform: none}.fg-curl-mark{fill: #8f7754;fill-opacity: .36;stroke: #fff8e7;stroke-opacity: .42;stroke-width: .5}.fg-corner-peel,.fg-corner-return-tl{position: absolute;right: 0;bottom: 0;width: 56px;height: 56px;z-index: 7;border: 0;padding: 0;background: transparent;touch-action: none;cursor: grab}.fg-corner-return-tl{inset: 0 auto auto 0;display: none}.fg-corner-peel:active,.fg-corner-return-tl:active{cursor: grabbing}.fg-peel-tip{position: absolute;bottom: 16.2%;right: 10px;z-index: 6;font-size: 11px;font-weight: 600;background: #17191edb;color: #fff5e4;border: 1px solid #fff3d52e;border-radius: 8px 8px 2px 8px;padding: 4px 9px;box-shadow: 0 3px 10px #20190f26;pointer-events: none;opacity: 0;transition: opacity .22s ease}.fg-pb-stage:hover .fg-peel-tip:not([hidden]){opacity: 1}.fg-pb-stage.moving .fg-peel-tip{opacity: 0}.fg-pb-stage.moving .fg-flip-inner{pointer-events: none}";
+const PB_CSS = ".st-chatu8-image-container.fg-polaroid-back-bound{position: relative !important;overflow: visible !important}.fg-pb-stage{position: relative;width: 100%;user-select: none;overflow: visible;z-index: 0;border-radius: 12px;--paper: #f6efdeff;--core: #bca174ff;--rim: #fff9e6ff}.st-chatu8-image-container.fg-sns-bound .fg-pb-stage{border-radius: 16px 16px 0 0}.fg-pb-ground-shadow{position: absolute;inset: 4px;border-radius: inherit;background: radial-gradient(ellipse closest-side,#06060a99 18%,#06060a52 63%,#06060a00);opacity: 0;pointer-events: none;z-index: 0}.fg-flip-inner{position: relative;width: 100%;z-index: 2;overflow: hidden;border-radius: inherit;transform: none;transform-origin: center}.fg-face-front{position: relative;width: 100%}.fg-face-front > img{display: block;width: 100%;height: auto;-webkit-user-drag: none}.fg-front-ornament{position: absolute;inset: 0;pointer-events: none;--orn-stroke: #f3e0b5ff;--orn-shadow: #120d0852;--orn-line-op: .36;--orn-corner-op: .74}.fg-pb-stage[data-skin=instax] .fg-front-ornament{--orn-stroke: #9c8257ff;--orn-shadow: #ffffff66;--orn-line-op: .24;--orn-corner-op: .46}.fg-front-ornament[hidden]{display: none}.fg-front-ornament::before{content: '';position: absolute;inset: 10px;border-radius: 7px;border: 1px solid var(--orn-stroke);opacity: var(--orn-line-op);box-shadow: inset 0 0 0 1px var(--orn-shadow)} .fg-orn-corner{position: absolute;width: 18px;height: 18px;opacity: var(--orn-corner-op);color: var(--orn-stroke);border: solid currentColor;border-width: 1px 0 0 1px;border-radius: 3px 0 0;transition: opacity .16s,transform .2s}.fg-orn-corner::before{content: '✦';position: absolute;inset: 4px;border: inherit;font: 10px/1px serif;text-indent: -4px}.fg-orn-corner.tl{top: 9px;left: 9px}.fg-orn-corner.tr{top: 9px;right: 9px;scale: -1 1}.fg-orn-corner.bl{bottom: 9px;left: 9px;scale: 1 -1}.fg-orn-corner.br{bottom: 9px;right: 9px;scale: -1 -1}.fg-orn-corner.tucked{opacity: 0;transform: translate(-5px,-5px) scale(.4)}.fg-face-back{position: absolute;inset: 0;display: flex;flex-direction: column;visibility: hidden;box-sizing: border-box;overflow: hidden;font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.6}.fg-face-back.skin-instax{padding: 4.5% 4.5% 0;background: linear-gradient(148deg,#fbf9f2ff 0%,#eae3d5ff 72%,#dfd6c4ff 100%);color: #3a3228ff;--pb-ink: #efeaddff;--pb-sub: #b5afa2ff;--pb-line: #fff3d62e;--pb-accent: #f3c978ff}.fg-face-back.skin-warm{padding: 4.5% 4.5% 0;background: repeating-linear-gradient(0deg,transparent,transparent 27px,#8b73551c 28px),linear-gradient(155deg,#fcf9f2ff 0%,#f1e9d8ff 100%);color: #2f261dff;--pb-ink: #2c231aff;--pb-sub: #6c5b48ff;--pb-line: #78624838;--pb-accent: #a64b2aff}.fg-pb-paper{flex: 1;min-height: 0;display: flex;flex-direction: column;border-radius: 6px;overflow: hidden;position: relative}.fg-face-back.skin-instax .fg-pb-paper{background: linear-gradient(180deg,#27292eff 0%,#1c1e22ff 100%);border: 1px solid #0e0f1299;box-shadow: inset 0 2px 10px #00000080;color: var(--pb-ink)}.fg-face-back.skin-warm .fg-pb-paper{background: #fffcf6cc;border: 1px dashed #7862484d;color: var(--pb-ink)}.fg-pb-scroll{flex: 1;min-height: 0;overflow-y: auto;padding: 16px 15px 14px;display: flex;flex-direction: column;gap: 10px}.fg-pb-serial{display: flex;justify-content: space-between;align-items: center;gap: 8px;font-family: ui-monospace,SFMono-Regular,Consolas,monospace;font-size: 10px;letter-spacing: .12em;text-transform: uppercase;color: var(--pb-sub);border-bottom: 1px dashed var(--pb-line);padding: 0 0 6px 18px}.fg-pb-badge{display: inline-flex;align-items: center;gap: 5px;align-self: flex-start;font-size: 11.5px;font-weight: 700;padding: 3px 9px;border-radius: 5px;border: 1px solid #d9534f66;background: #d9534f1f;color: #f48c84ff;transform: rotate(-1deg)}.fg-face-back.skin-warm .fg-pb-badge{color: #9e2a2bff;background: #9e2a2b14;border-color: #9e2a2b4d}.fg-pb-author{font-size: 11.5px;color: var(--pb-sub);font-weight: 600}.fg-pb-body{display: flex;flex-direction: column;gap: 10px;font-family: \"KaiTi\",\"STKaiti\",\"Kaiti SC\",\"Songti SC\",Georgia,serif;font-size: 14.5px;line-height: 1.78}.fg-pb-line{margin: 0;word-break: break-word}.fg-back-hl{background: #f5c24938;color: inherit;padding: 0 3px;border-radius: 3px;border-bottom: 1.5px solid #e0a82e8c} .fg-face-back[data-mode=\"duet\"] .fg-pb-line-1{color: #8cc8ffff;border-left: 2.5px solid #5aa8ff99;padding-left: 9px;transform: rotate(-.7deg)}.fg-face-back[data-mode=\"duet\"] .fg-pb-line-2{color: #ff9eb5ff;border-right: 2.5px solid #f4729099;padding-right: 9px;text-align: right;transform: rotate(.8deg)}.fg-face-back.skin-warm[data-mode=\"duet\"] .fg-pb-line-1{color: #1d4e89ff;border-left-color: #1d4e8988}.fg-face-back.skin-warm[data-mode=\"duet\"] .fg-pb-line-2{color: #a41623ff;border-right-color: #a4162388} .fg-pb-clapper{height: 12px;margin: -16px -15px 4px;background: repeating-linear-gradient(-55deg,#15161aff 0 11px,#f2ede2ff 11px 22px);border-bottom: 2px solid #d9382eff}.fg-face-back[data-mode=\"ng\"] .fg-pb-badge{background: #d9382e26;border-color: #ef535080;color: #ff7a70ff;letter-spacing: .06em}.fg-face-back.skin-warm[data-mode=\"ng\"] .fg-pb-badge{color: #b71c1cff} .fg-face-back[data-mode=\"tcg\"] .fg-pb-paper{border: 2px solid #d4a64aff;box-shadow: inset 0 0 0 2px #f6e09e40,0 0 0 1px #7c5c1f66}.fg-face-back[data-mode=\"tcg\"][data-tier=\"UR\"] .fg-pb-paper{border-color: #c084fcff;box-shadow: inset 0 0 0 2px #7dd3fc4d,0 0 0 1px #f472b666}.fg-pb-tcg-head{display: flex;justify-content: space-between;align-items: center;gap: 8px}.fg-pb-tcg-rank{appearance: none;cursor: pointer;font-family: ui-monospace,Consolas,monospace;font-size: 11px;font-weight: 700;letter-spacing: .1em;padding: 3px 9px;border-radius: 99px;border: 1px solid #f5d06199;background: linear-gradient(120deg,#b6842cff,#f3d77cff,#b6842cff);color: #211604ff}.fg-face-back[data-tier=\"UR\"] .fg-pb-tcg-rank{border-color: #e9d5ffff;background: linear-gradient(120deg,#a855f7ff,#38bdf8ff,#f472b6ff);color: #ffffffff}.fg-face-back[data-mode=\"tcg\"] .fg-pb-body{font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;font-size: 13.5px}.fg-face-back[data-mode=\"tcg\"] .fg-pb-line{padding: 7px 10px;border-radius: 6px;background: #ffffff0f;border: 1px solid var(--pb-line)}.fg-face-back.skin-warm[data-mode=\"tcg\"] .fg-pb-line{background: #b6842c12} .fg-face-back[data-mode=\"market\"] .fg-pb-badge{background: #f59e0b24;border-style: dashed;border-color: #f59e0b99;color: #fbbf24ff;transform: none}.fg-face-back.skin-warm[data-mode=\"market\"] .fg-pb-badge{color: #b45309ff}.fg-face-back[data-mode=\"market\"] .fg-pb-line-2{font-size: 13px;padding: 6px 9px;border-radius: 6px;border: 1px dashed var(--pb-line);background: #00000014}.fg-face-back.skin-warm[data-mode=\"market\"] .fg-pb-line-2{background: #a8793212} .redacted-ink{position: relative;display: inline;appearance: none;border: 0;margin: 0 2px;padding: 1px 5px;border-radius: 4px;background: transparent;font: inherit;color: inherit;cursor: pointer;text-align: inherit}.redacted-ink .ink-mask{position: absolute;inset: -1px -2px;border-radius: 4px;background: repeating-linear-gradient(-9deg,#14151aff 0 4px,#24262eff 4px 8px);opacity: 1;transition: opacity .28s ease}.fg-face-back.skin-instax .redacted-ink .ink-mask{background: repeating-linear-gradient(-9deg,#d7d0c3ff 0 4px,#bfb6a5ff 4px 8px)}.redacted-ink.is-revealed .ink-mask{opacity: .13;pointer-events: none}.redacted-ink .ink-secret{position: relative;z-index: 1;font-weight: 700;color: #fca5a5ff;opacity: 0;transition: opacity .24s ease}.fg-face-back.skin-warm .redacted-ink .ink-secret{color: #9e2a2bff}.redacted-ink.is-revealed .ink-secret{opacity: 1}.fg-scratch-strip{position: relative;display: block;width: 100%;appearance: none;border: 1px solid #cbd5e166;border-radius: 8px;padding: 10px 12px;background: #ffffff12;color: inherit;font: inherit;text-align: left;cursor: pointer;overflow: hidden}.fg-scratch-foil{position: absolute;inset: 0;display: flex;align-items: center;justify-content: center;font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif;font-size: 12px;font-weight: 700;letter-spacing: .04em;color: #334155ff;background: repeating-linear-gradient(125deg,#d8dee6ff 0 7px,#eef2f6ff 7px 14px,#c0c9d4ff 14px 21px);opacity: 1;transition: opacity .34s ease}.fg-scratch-strip.is-revealed .fg-scratch-foil{opacity: 0;pointer-events: none}.fg-scratch-secret{position: relative;z-index: 1;font-weight: 700;color: #fde68aff;opacity: 0;transition: opacity .28s ease}.fg-face-back.skin-warm .fg-scratch-secret{color: #b45309ff}.fg-scratch-strip.is-revealed .fg-scratch-secret{opacity: 1}.fg-pb-foot-note{margin-top: auto;padding-top: 8px;border-top: 1px dashed var(--pb-line);font-family: \"KaiTi\",\"STKaiti\",\"Kaiti SC\",serif;font-size: 13px;font-weight: 700;text-align: right;color: var(--pb-accent)}.fg-pb-footer{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 22px 10px}.fg-pb-return-btn{white-space: nowrap;appearance: none;border: 1px solid #0000002e;background: #ffffffcc;color: #1f2937ff;font-size: 11.5px;font-weight: 700;padding: 4px 10px;border-radius: 99px;cursor: pointer}.fg-pb-hint{font-size: 11px;color: #5c5346ff;overflow: hidden;text-overflow: ellipsis;white-space: nowrap} .fg-peel{position: absolute;left: 0;top: 0;width: 100px;height: 100px;z-index: 5;transform-origin: 0 0;transform: scale(0);pointer-events: none;background: linear-gradient(135deg,var(--paper) 50%,transparent 50%),radial-gradient(ellipse at 60% 62%,#23150594 10%,#291c0f33 40%,transparent 62%)}.fg-peel.tr,.fg-peel.br{left: 100%}.fg-peel.bl,.fg-peel.br{top: 100%}.fg-pb-stage:not(.moving):not(.is-held) .fg-peel{transition: transform .17s ease-out}.fg-peel::after{content: '✦';position: absolute;inset: 0;clip-path: path('M0 100C9 68 68 9 100 0C87 14 79 52 86 80Q88 88 80 86C48 79 15 86 0 100Z');background: linear-gradient(135deg,#776b59ff 40%,#e9dec9ff 48%,#ffffffff 56%,#d2c7b6ff 73%,#fffaeeff 90%);color: #8f775485;font: 24px/124px serif;text-align: center;text-indent: 24px}.fg-pb-stage[data-skin=instax]{--paper: #e8e3d9ff;--core: #24252bff;--rim: #999aa2ff}.fg-card-edge{position: absolute;z-index: 1;pointer-events: none;left: 0;top: calc(50% - 1.5px);width: 100%;height: 3px;background: linear-gradient(var(--rim),var(--core) 42% 74%,var(--rim))}.fg-card-edge.vertical{left: calc(50% - 1.5px);top: 0;width: 3px;height: 100%;background: linear-gradient(90deg,var(--rim),var(--core) 42% 74%,var(--rim))}.fg-card-sheen{position: absolute;inset: 0;z-index: 4;pointer-events: none;opacity: 0;background: linear-gradient(125deg,transparent 27%,#67e8f923 35%,#38bdf88c 41%,#a5f3fc99 44%,#faf5ffbf 47%,#c084fcb0 50%,#f472b684 56%,#fbcfe83d 60%,transparent 66%),linear-gradient(125deg,transparent 53%,#fdf4ff66 54%,transparent 56%,#67e8f940 62%,transparent 70%),linear-gradient(320deg,#150e2270,#050c1a14);background-size: 230% 230%} .fg-corner-hit{position: absolute;z-index: 7;width: min(56px,23%);height: min(56px,25%);margin: 0;border: 0;border-radius: 0;padding: 0;background: transparent;box-shadow: none;touch-action: none;cursor: grab}.fg-corner-hit[data-corner=\"tl\"]{top: 0;left: 0;clip-path: polygon(0 0,100% 0,0 100%)}.fg-corner-hit[data-corner=\"tr\"]{top: 0;right: 0;clip-path: polygon(0 0,100% 0,100% 100%)}.fg-corner-hit[data-corner=\"bl\"]{bottom: 0;left: 0;clip-path: polygon(0 0,100% 100%,0 100%)}.fg-corner-hit[data-corner=\"br\"]{bottom: 0;right: 0;clip-path: polygon(100% 0,100% 100%,0 100%)}.fg-corner-hit:active{cursor: grabbing}.fg-corner-hit:focus-visible{background: #38bdf84d}.fg-pb-stage[data-fg-pb-face=back] .fg-corner-hit{width: min(42px,14%);height: min(42px,22%)}.fg-peel-tip{position: absolute;bottom: 16%;right: 10px;z-index: 6;font-size: 11px;font-weight: 600;background: #17191edb;color: #fff5e4ff;border: 1px solid #fff3d52e;border-radius: 8px 8px 2px 8px;padding: 4px 9px;pointer-events: none;opacity: 0;transition: opacity .22s}.fg-pb-stage:hover .fg-peel-tip:not([hidden]){opacity: 1}.fg-pb-stage.moving .fg-flip-inner,.fg-pb-stage.is-held .fg-face-front{pointer-events: none}.fg-pb-stage.is-held{cursor: pointer}@media (prefers-reduced-motion:reduce){.fg-pb-stage .fg-peel,.fg-orn-corner{transition: none !important}}";
 const STYLE_ID = 'fg_polaroid_back_style_v1';
-const styledDocs = new Set();
 const boundStages = new WeakMap();
 const MODE_META = Object.freeze({
 story:{serial:'BACK-NOTE · STORY',defaultBadge:'📌 镜头外微缩故事',hint:'点黑条透光看真心话'},
@@ -40869,37 +41038,40 @@ tcg:{serial:'COLLECTOR FOIL · APPRAISAL',defaultBadge:'✨ SSR·闪卡鉴定',h
 market:{serial:'FLEAMARKET · URGENT SALE',defaultBadge:'🏷️ 异界闲鱼急出',hint:'黑市二手鉴定贴'},
 scratch:{serial:'LUCKY TICKET · SCRATCH',defaultBadge:'🪙 命运刮刮乐暗签',hint:'点击或轻划刮开银粉'},
 });
-const CORNER_SVG = '<path d="M4 22V6.8C4 5.2 5.2 4 6.8 4H22" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>' +
-'<path d="M8.5 16.5V9.5C8.5 8.9 8.9 8.5 9.5 8.5H16.5" fill="none" stroke="currentColor" stroke-width=".75" stroke-opacity=".68" stroke-linecap="round"/>' +
-'<path d="M10.5 7.2L11.4 9.6L13.8 10.5L11.4 11.4L10.5 13.8L9.6 11.4L7.2 10.5L9.6 9.6Z" fill="currentColor" fill-opacity=".82"/>';
-const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
-const smoothstep = (e0,e1,x) => {
-const t = clamp((x - e0) / Math.max(1e-5,e1 - e0),0,1);
-return t * t * (3 - 2 * t);
-};
+const corners = ['tl','tr','bl','br'];
+const prefs = () => typeof DirectorDualCore === 'undefined' ? {} :DirectorDualCore.normalizeV23Pref(cfg?.directorV23);
+const clamp = v => Math.max(0,Math.min(1,v));
+let heldStageApi,observer,holdOverride;
+function onIntersection(entries) {
+for (const e of entries) {
+if (!e.isIntersecting && heldStageApi?.stage === e.target) heldStageApi.flatten(true);
+}
+}
+function isHoldEnabled() {
+return holdOverride ?? (prefs().polaroidBackHold === true);
+}
+function syncHoldEnabled(enabled) {
+const on = enabled === true;
+holdOverride = on === (prefs().polaroidBackHold === true) ? undefined :on;
+if (!on) heldStageApi?.flatten();
+}
 function ensureStyle(doc) {
-if (!doc || styledDocs.has(doc)) return;
-try {
-if (doc.getElementById?.(STYLE_ID)) {styledDocs.add(doc);return;}
+const existing = doc.getElementById?.(STYLE_ID);
+if (existing) {
+if (existing.textContent !== PB_CSS) existing.textContent = PB_CSS;
+return;
+}
 const st = doc.createElement('style');
 st.id = STYLE_ID;
 st.textContent = PB_CSS;
 (doc.head || doc.documentElement || doc.body)?.appendChild(st);
-styledDocs.add(doc);
-} catch {}
 }
 function formatRichBackText(raw,isScratchLine = false) {
 const safe = escapeHtml(String(raw || ''));
-if (isScratchLine && !safe.includes('~~')) {
-return `<button type="button" class="fg-scratch-strip" aria-pressed="false">` +
-`<span class="fg-scratch-foil">🪙 点击或轻划刮开银粉涂层</span>` +
-`<span class="fg-scratch-secret">${safe.replace(/\*\*([^*]+)\*\*/g,'<mark class="fg-back-hl">$1</mark>')}</span>` +
-`</button>`;
-}
-return safe
-.replace(/~~([^~]+)~~/g,(_,inner) => isScratchLine
-? `<button type="button" class="fg-scratch-strip" aria-pressed="false"><span class="fg-scratch-foil">🪙 点击或轻划刮开银粉涂层</span><span class="fg-scratch-secret">${inner}</span></button>`
-:`<button type="button" class="redacted-ink" aria-pressed="false" title="点击透光显字"><span class="ink-mask"></span><span class="ink-secret">${inner}</span></button>`)
+const wrap = text => isScratchLine
+? `<button type="button" class="fg-scratch-strip" aria-pressed="false"><span class="fg-scratch-foil">🪙 点击或轻划刮开银粉涂层</span><span class="fg-scratch-secret">${text}</span></button>`
+:`<button type="button" class="redacted-ink" aria-pressed="false" title="点击透光显字"><span class="ink-mask"></span><span class="ink-secret">${text}</span></button>`;
+return (isScratchLine && !safe.includes('~~') ? wrap(safe) :safe.replace(/~~([^~]+)~~/g,(_,s) => wrap(s)))
 .replace(/\*\*([^*]+)\*\*/g,'<mark class="fg-back-hl">$1</mark>');
 }
 function buildBackHtml(pb) {
@@ -40924,307 +41096,313 @@ foot +
 `</div></div>` +
 `<div class="fg-pb-footer"><button type="button" class="fg-pb-return-btn">↘ 翻回正面</button><span class="fg-pb-hint">${meta.hint}</span></div>`;
 }
-function createFlipController(stage,els) {
-const {inner,front,back,shade,sheen,shadow,peelSvg,curlGeom,btnFront,btnBack,tip} = els;
-let progress = 0,hoverBoost = 0,targetHover = 0,rafId = 0,hoverRaf = 0;
-let dragging = false,animating = false,cachedRect = null,pendingP = null,dragRaf = 0;
-const raf = topWin?.requestAnimationFrame || (fn => setTimeout(() => fn(Date.now()),16));
-const caf = topWin?.cancelAnimationFrame || clearTimeout;
-function applyCurlGeometry(sizePx,atBack) {
-const s = clamp(sizePx,0,128);
-if (s < 1.5) {
-peelSvg.style.display = 'none';
-front.style.clipPath = 'none';
-back.style.clipPath = 'none';
-return;
-}
-peelSvg.style.display = 'block';
-peelSvg.classList.toggle('at-back',atBack);
-const scale = (s / 100).toFixed(3);
-curlGeom.setAttribute('transform',`scale(${scale})`);
-const clip = s.toFixed(1) + 'px';
-if (!atBack) {
-front.style.clipPath = `polygon(0 0, 100% 0, 100% calc(100% - ${clip}), calc(100% - ${clip}) 100%, 0 100%)`;
-back.style.clipPath = 'none';
-} else {
-back.style.clipPath = `polygon(${clip} 0, 100% 0, 100% 100%, 0 100%, 0 ${clip})`;
-front.style.clipPath = 'none';
-}
-}
-function paint(p) {
-const W = cachedRect?.width || stage.clientWidth || 380;
-const H = cachedRect?.height || stage.clientHeight || 540;
-const moving = animating || dragging || (p > 0.001 && p < 0.999);
-stage.classList.toggle('moving',moving);
-if (p <= 0.001 || p >= 0.999) {
-const onBack = p >= 0.5;
-inner.style.transform = 'none';
-inner.style.boxShadow = '';
-shade.style.opacity = '0';
-sheen.style.opacity = '0';
-shadow.style.opacity = '0';
-front.style.visibility = onBack ? 'hidden' :'visible';
-front.style.pointerEvents = onBack ? 'none' :'auto';
-back.style.visibility = onBack ? 'visible' :'hidden';
-back.setAttribute('aria-hidden',String(!onBack));
-btnFront.style.display = onBack ? 'none' :'block';
-btnBack.style.display = onBack ? 'block' :'none';
-if (tip) tip.hidden = onBack;
-applyCurlGeometry((onBack ? 28 :28) + 12 * hoverBoost,onBack);
-return;
-}
-const u = clamp((p - 0.12) / 0.80,0,1);
-const flightT = u < 0.5 ? 2 * u * u :1 - Math.pow(-2 * u + 2,2) / 2;
-const theta = 180 * flightT;
-const showBack = theta >= 90;
-const diagAngle = showBack ? -(180 - theta) :theta;
-const spinArc = Math.sin(Math.PI * flightT);
-const liftArc = Math.sin(Math.PI * p);
-const tx = (-14 * spinArc).toFixed(2);
-const ty = (-14 * spinArc).toFixed(2);
-const sc = (1 + 0.045 * spinArc).toFixed(4);
-inner.style.transform = `perspective(1480px) translate3d(${tx}px, ${ty}px, 0px) scale(${sc}) rotate3d(${W.toFixed(1)}, ${(-H).toFixed(1)}, 0, ${diagAngle.toFixed(2)}deg)`;
-const edgeGlow = Math.pow(spinArc,5);
-if (edgeGlow > 0.04) {
-const d = showBack ? '-2px -2px' :'2px 2px';
-inner.style.boxShadow = `${d} 0 #f6f1e6${Math.round(edgeGlow * 220).toString(16).padStart(2,'0')}, 0 16px 32px #00000048`;
-} else {
-inner.style.boxShadow = '';
-}
-shade.style.opacity = (0.28 * spinArc).toFixed(3);
-sheen.style.opacity = (0.76 * spinArc).toFixed(3);
-const sp = (-10 + 120 * flightT).toFixed(1);
-sheen.style.backgroundPosition = `${sp}% ${sp}%`;
-shadow.style.opacity = (0.82 * liftArc).toFixed(3);
-shadow.style.transform = `translate3d(${(12 * liftArc).toFixed(1)}px, ${(24 * liftArc).toFixed(1)}px, 0) scale(${(0.96 - 0.07 * spinArc).toFixed(3)})`;
-if (!showBack) {
-front.style.visibility = 'visible';
-front.style.pointerEvents = 'none';
-const pullGrow = smoothstep(0,0.16,p);
-const airRelease = 1 - smoothstep(0.18,0.40,p);
-const earPx = (28 + 68 * pullGrow) * airRelease;
-back.style.visibility = earPx > 1.5 ? 'visible' :'hidden';
-applyCurlGeometry(earPx,false);
-} else {
-front.style.visibility = 'hidden';
-front.style.pointerEvents = 'none';
-back.style.visibility = 'visible';
-const tlEar = 28 * smoothstep(0.84,1.0,p);
-applyCurlGeometry(tlEar,true);
-}
-}
-function animateTo(targetP) {
-if (rafId) {caf(rafId);rafId = 0;}
-const startP = progress,delta = targetP - startP;
-if (Math.abs(delta) < 0.002) {
-progress = targetP;
-animating = false;
-cachedRect = null;
-paint(progress);
-return;
-}
-cachedRect = stage.getBoundingClientRect?.() || cachedRect;
-const dur = Math.max(260,Math.round(620 * Math.abs(delta)));
-const t0 = typeof performance !== 'undefined' ? performance.now() :Date.now();
-animating = true;
-function step(now) {
-const u = clamp(((now || Date.now()) - t0) / dur,0,1);
-const eased = u < 0.5 ? 4 * u * u * u :1 - Math.pow(-2 * u + 2,3) / 2;
-progress = startP + delta * eased;
-paint(progress);
-if (u < 1) {
-rafId = raf(step);
-} else {
-rafId = 0;
-progress = targetP;
-animating = false;
-cachedRect = null;
-paint(progress);
-}
-}
-rafId = raf(step);
-}
-function setHover(v) {
-targetHover = v ? 1 :0;
-if (hoverRaf || animating || dragging) return;
-function tick() {
-hoverBoost += (targetHover - hoverBoost) * 0.25;
-if (Math.abs(targetHover - hoverBoost) < 0.02) {
-hoverBoost = targetHover;
-hoverRaf = 0;
-} else {
-hoverRaf = raf(tick);
-}
-if (!animating && !dragging) paint(progress);
-}
-hoverRaf = raf(tick);
-}
-function bindCorner(btn,fromBack) {
-let activeId = null,sx = 0,sy = 0,moved = false;
-btn.addEventListener('pointerenter',() => setHover(true));
-btn.addEventListener('pointerleave',() => setHover(false));
-btn.addEventListener('pointerdown',e => {
-e.preventDefault();
-e.stopPropagation();
-if (rafId) {caf(rafId);rafId = 0;}
-activeId = e.pointerId;
-sx = e.clientX;sy = e.clientY;moved = false;
-dragging = true;
-cachedRect = stage.getBoundingClientRect?.() || {left:0,top:0,width:380,height:540};
-try {btn.setPointerCapture?.(activeId);} catch {}
-});
-btn.addEventListener('pointermove',e => {
-if (activeId === null || e.pointerId !== activeId) return;
-if (Math.hypot(e.clientX - sx,e.clientY - sy) > 6) moved = true;
-if (!moved || !cachedRect) return;
-const W = cachedRect.width || 380,H = cachedRect.height || 540;
-const lx = clamp(e.clientX - cachedRect.left,0,W);
-const ly = clamp(e.clientY - cachedRect.top,0,H);
-pendingP = clamp(1 - (lx + ly) / Math.max(1,W + H),0.01,0.99);
-if (!dragRaf) {
-dragRaf = raf(() => {
-dragRaf = 0;
-if (pendingP != null && dragging) {progress = pendingP;paint(progress);}
-});
-}
-});
-const finish = e => {
-if (activeId === null || e.pointerId !== activeId) return;
-try {btn.releasePointerCapture?.(activeId);} catch {}
-activeId = null;
-dragging = false;
-if (!moved) animateTo(fromBack ? 0 :1);
-else animateTo(progress >= (fromBack ? 0.72 :0.28) ? 1 :0);
-};
-btn.addEventListener('pointerup',finish);
-btn.addEventListener('pointercancel',finish);
-btn.addEventListener('click',e => {
-e.stopPropagation();
-if (!dragging && !animating && activeId === null && !moved) {
-animateTo(fromBack ? 0 :1);
-}
-});
-}
-bindCorner(btnFront,false);
-bindCorner(btnBack,true);
-paint(0);
-return {
-flipTo:v => animateTo(v ? 1 :0),
-isFlipped:() => progress >= 0.5,
-getProgress:() => progress,
-destroy() {if (rafId) caf(rafId);if (hoverRaf) caf(hoverRaf);if (dragRaf) caf(dragRaf);},
-};
-}
 function isContainerBoundWith(container,img,cardId = '') {
 const rec = boundStages.get(container);
-if (!rec || !rec.stageEl?.isConnected) return false;
-if (cardId && rec.cardId !== cardId) return false;
-return !img || rec.imgEl === img;
+return !!rec?.stage.isConnected && (!cardId || rec.id === cardId) && (!img || rec.img === img);
 }
 function mountPolaroidBackOnContainer(img,container,card) {
 if (!img || !container || !card?.polaroidBack) return false;
-const pb = card.polaroidBack;
+const {polaroidBack:pb,id} = card;
+const old = boundStages.get(container);
+if (old?.id === id && isContainerBoundWith(container,img)) return true;
+old?.destroy();
+if (old?.stage.parentNode === container) {
+if (img.parentNode !== container) container.insertBefore?.(img,old.stage);
+old.stage.remove();
+}
 const doc = container.ownerDocument || topDoc;
 ensureStyle(doc);
-const existing = boundStages.get(container);
-if (existing && existing.cardId === card.id && existing.imgEl === img && existing.stageEl?.isConnected) {
-return true;
+function make(cls,tag = 'div') {
+const el = doc.createElement(tag);
+el.classList.add(...cls.split(' '));
+return el;
 }
-if (existing?.stageEl?.isConnected) {
-try {existing.api?.destroy?.();} catch {}
-try {
-if (img.parentNode !== container) container.insertBefore(img,existing.stageEl);
-existing.stageEl.remove();
-} catch {}
-}
-const mk = (tag,cls) => {const el = doc.createElement(tag);if (cls) for (const c of cls.split(' ')) if (c) el.classList.add(c);return el;};
-const stage = mk('div','fg-pb-stage');
+const stage = make('fg-pb-stage');
+const inner = make('fg-flip-inner'),front = make('fg-face-front');
+const skin = pb.skin === 'instax' ? 'instax' :'warm';
+const back = make('fg-face-back skin-' + skin);
+const ornament = make('fg-front-ornament');
+const shadow = make('fg-pb-ground-shadow'),sheen = make('fg-card-sheen');
+const edgeX = make('fg-card-edge'),edgeY = make('fg-card-edge vertical');
+const tip = make('fg-peel-tip','span');
+const folds = [],lines = [];
 stage.setAttribute('data-fg-pb-mode',pb.mode || 'story');
-const shadow = mk('div','fg-pb-ground-shadow');
-shadow.setAttribute('aria-hidden','true');
-const inner = mk('div','fg-flip-inner');
-const front = mk('div','fg-face-front');
-const v23 = typeof DirectorDualCore !== 'undefined' ? DirectorDualCore.normalizeV23Pref(cfg?.directorV23) :null;
-const showOrn = v23 ? v23.polaroidFrontOrnament !== false :true;
-const ornament = mk('div','fg-front-ornament');
-ornament.setAttribute('data-tone',pb.skin === 'instax' ? 'polaroid' :'pure');
+stage.dataset.fgPbHeld = '0';
+stage.dataset.skin = skin;
+ornament.hidden = prefs().polaroidFrontOrnament === false;
 ornament.setAttribute('aria-hidden','true');
-ornament.hidden = !showOrn;
-ornament.innerHTML = ['tl','tr','bl'].map(c => `<svg class="fg-orn-corner ${c}" viewBox="0 0 28 28">${CORNER_SVG}</svg>`).join('');
-const back = mk('div',`fg-face-back ${pb.skin === 'instax' ? 'skin-instax' :'skin-warm'}`);
-back.setAttribute('data-mode',pb.mode || 'story');
+back.setAttribute('data-mode',stage.dataset.fgPbMode);
 if (pb.mode === 'tcg') back.setAttribute('data-tier',pb.tier === 'SSR' ? 'SSR' :'UR');
-back.setAttribute('aria-hidden','true');
 back.innerHTML = buildBackHtml(pb);
-const shade = mk('div','fg-card-shade');
-shade.setAttribute('aria-hidden','true');
-const sheen = mk('div','fg-card-sheen');
-sheen.setAttribute('aria-hidden','true');
-const uid = 'fgpb_' + Chatu8SnsProtocol.fnv1aHex(card.id || String(Date.now())).slice(0,8);
-const peelSvg = doc.createElementNS ? doc.createElementNS('http://www.w3.org/2000/svg','svg') :doc.createElement('svg');
-peelSvg.setAttribute('class','fg-peel-svg');
-peelSvg.setAttribute('viewBox','0 0 136 136');
-peelSvg.setAttribute('aria-hidden','true');
-peelSvg.innerHTML = `<defs>` +
-`<linearGradient id="${uid}_p" gradientUnits="userSpaceOnUse" x1="41" y1="42" x2="82" y2="85">` +
-`<stop stop-color="#7d756b"/><stop offset=".19" stop-color="#efe9dc"/><stop offset=".34" stop-color="#fffffb"/>` +
-`<stop offset=".7" stop-color="#dbd7ce"/><stop offset="1" stop-color="#e7e1d2"/></linearGradient>` +
-`<radialGradient id="${uid}_s"><stop stop-color="#140f0b" stop-opacity=".55"/><stop offset=".6" stop-color="#21190f" stop-opacity=".22"/><stop offset="1" stop-color="#291c0f" stop-opacity="0"/></radialGradient>` +
-`</defs><g data-fg-curl-g="1">` +
-`<ellipse cx="65" cy="66" rx="63" ry="47" fill="url(#${uid}_s)" transform="rotate(-45 65 66)"/>` +
-`<path d="M0 100C9 68 68 9 100 0C87 14 79 52 86 80Q88 88 80 86C48 79 15 86 0 100Z" fill="url(#${uid}_p)"/>` +
-`<path class="fg-curl-mark" d="M62 53L64.2 59.8L71 62L64.2 64.2L62 71L59.8 64.2L53 62L59.8 59.8Z"/>` +
-`<path d="M0 100C9 68 68 9 100 0" fill="none" stroke="#fff8e7" stroke-opacity=".66" stroke-width=".8"/>` +
-`</g>`;
-const curlGeom = peelSvg.querySelector('[data-fg-curl-g]') || peelSvg;
-const btnFront = mk('button','fg-corner-peel');
-btnFront.type = 'button';
-btnFront.title = '点击或向左上拖拽翻看背签';
-btnFront.setAttribute('aria-label','翻看卡背盲盒');
-const btnBack = mk('button','fg-corner-return-tl');
-btnBack.type = 'button';
-btnBack.title = '点击或向右下拖拽翻回正面';
-btnBack.setAttribute('aria-label','翻回图片正面');
-const tip = mk('span','fg-peel-tip');
-tip.textContent = '右下角翻看背签 ↖';
-const anchorNext = img.nextSibling;
-front.appendChild(img);
-front.appendChild(ornament);
-inner.appendChild(front);
-inner.appendChild(back);
-inner.appendChild(shade);
-inner.appendChild(sheen);
-inner.appendChild(peelSvg);
-stage.appendChild(shadow);
-stage.appendChild(inner);
-stage.appendChild(tip);
-stage.appendChild(btnFront);
-stage.appendChild(btnBack);
-if (anchorNext && anchorNext.parentNode === container) container.insertBefore(stage,anchorNext);
-else if (container.firstChild) container.insertBefore(stage,container.firstChild);
+tip.textContent = '点按或拖动任意角翻面';
+const next = img.parentNode === container && img.nextSibling;
+front.append(img,ornament);
+inner.append(front,back,sheen);
+stage.append(shadow,edgeX,edgeY,inner,tip);
+corners.forEach((c,i) => {
+const line = make('fg-orn-corner ' + c,'i');
+const fold = make('fg-peel ' + c);
+const btn = make('fg-corner-hit ' + c,'button');
+fold.setAttribute('aria-hidden','true');
+lines.push(line);
+folds.push(fold);
+ornament.appendChild(line);
+inner.appendChild(fold);
+btn.type = 'button';
+btn.setAttribute('data-corner',c);
+btn.title = ['左上','右上','左下','右下'][i] + '角翻面';
+btn.setAttribute('aria-label',btn.title);
+stage.appendChild(btn);
+bind(btn,i);
+});
+if (next && container.insertBefore) container.insertBefore(stage,next);
 else container.appendChild(stage);
 container.classList.add('fg-polaroid-back-bound');
-container.setAttribute('data-fg-card-id',card.id);
-const api = createFlipController(stage,{inner,front,back,shade,sheen,shadow,peelSvg,curlGeom,btnFront,btnBack,tip});
-back.addEventListener('click',e => {
-e.stopPropagation();
-const t = e.target;
-const retBtn = t?.closest?.('.fg-pb-return-btn');
-if (retBtn) {api.flipTo(false);return;}
-const rankBtn = t?.closest?.('.fg-pb-tcg-rank');
-if (rankBtn) {
-const next = back.getAttribute('data-tier') === 'UR' ? 'SSR' :'UR';
-back.setAttribute('data-tier',next);
-rankBtn.textContent = `${next} · FOIL`;
+container.setAttribute('data-fg-card-id',id);
+let origin = false,corner = 3,u = 0,drag,frame,hot,reduced,grip = 28;
+let W,H,x,y;
+const api = {id,img,stage,flatten,destroy() {drag?.release();stop();unlock();}};
+boundStages.set(container,api);
+const raf = fn => topWin.requestAnimationFrame?.(fn) ?? setTimeout(() => fn(Date.now()),16);
+function stop() {
+if (frame != null) {
+if (topWin.cancelAnimationFrame) topWin.cancelAnimationFrame(frame);
+else clearTimeout(frame);
+frame = null;
+}
+}
+function measure() {
+let rect;
+try {rect = stage.getBoundingClientRect?.();} catch {}
+W = rect?.width || stage.clientWidth || 380;
+H = rect?.height || stage.clientHeight || 540;
+x = corner % 2 ? -1 :1;
+y = corner < 2 ? 1 :-1;
+try {reduced = topWin.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;} catch {}
+}
+function curl(i,size) {
+if (hot !== i) {
+if (hot != null) {
+folds[hot].style.transform = 'scale(0)';
+lines[hot].classList.remove('tucked');
+}
+hot = i;
+stage.dataset.fgPbCorner = corners[i];
+lines[i].classList.add('tucked');
+}
+folds[i].style.transform = `scale(${(i % 2 ? -size :size) / 100},${(i < 2 ? size :-size) / 100})`;
+}
+function paint() {
+const past = u >= .5,onBack = origin !== past;
+const d = past ? 1 - u :u;
+const side = past ? -1 :1;
+const moving = d > 0;
+const face = onBack ? 'back' :'front';
+if (stage.dataset.fgPbFace !== face) {
+stage.dataset.fgPbFace = face;
+front.style.visibility = onBack ? 'hidden' :'visible';
+back.style.visibility = onBack ? 'visible' :'hidden';
+back.setAttribute('aria-hidden',String(!onBack));
+}
+stage.classList.toggle('moving',moving && heldStageApi !== api);
+tip.hidden = moving || onBack;
+const base = past ? 28 :grip;
+curl(past ? 3 - corner :corner,(base + (88 - base) * clamp(d / .15)) * clamp((.38 - d) / .21));
+edgeX.hidden = edgeY.hidden = !moving;
+inner.style.opacity = d >= .4999 ? '0' :'';
+if (!moving) {
+inner.style.transform = shadow.style.transform = edgeX.style.transform = edgeY.style.transform = 'none';
+sheen.style.transform = 'none';
+sheen.style.opacity = shadow.style.opacity = '0';
 return;
 }
-const secret = t?.closest?.('.redacted-ink, .fg-scratch-strip');
-if (secret) {
-const on = secret.classList.toggle('is-revealed');
-secret.setAttribute('aria-pressed',String(on));
+const lift = Math.sin(Math.PI * u),angle = side * d * 180;
+const pose = `translate(${x * 12 * lift}px,${y * 12 * lift}px) perspective(1480px) rotate3d(${-y * W},${x * H},0,${angle.toFixed(2)}deg)`;
+inner.style.transform = pose + ` translateZ(${1.5 * lift}px)`;
+const trim = 20 * (1 - lift ** 4);
+edgeX.style.transform = pose + ` translateY(${-side * y * H / 2}px) rotateX(90deg) scaleX(${1 - trim / W})`;
+edgeY.style.transform = pose + ` translateX(${-side * x * W / 2}px) rotateY(90deg) scaleY(${1 - trim / H})`;
+edgeX.style.opacity = edgeY.style.opacity = String(lift * lift);
+shadow.style.opacity = String(.82 * lift);
+shadow.style.transform = `translate(${12 * lift}px,${24 * lift}px) scale(${1 - .1 * lift})`;
+sheen.style.opacity = String(.86 * lift);
+sheen.style.backgroundPosition = `${u * 100}% ${u * 100}%`;
+sheen.style.transform = `scale(${-x},${-y})`;
 }
+function unlock() {
+if (heldStageApi !== api) return;
+heldStageApi = null;
+stage.classList.remove('is-held');
+stage.dataset.fgPbHeld = '0';
+observer?.disconnect?.();
+observer?.takeRecords?.();
+}
+function animate(target) {
+stop();
+const flat = !target || target === 1;
+if (flat) unlock();
+const start = u,delta = target - start;
+const duration = reduced || Math.abs(delta) < .001 ? 0 :Math.max(140,540 * Math.abs(delta));
+let t0;
+function tick(now = Date.now()) {
+t0 ??= now;
+const t = duration ? clamp((now - t0) / duration) :1;
+u = t < 1 ? start + delta * t * t * (3 - 2 * t) :target;
+if (t === 1 && flat) {
+if (target) origin = !origin;
+u = 0;
+grip = 28;
+corner = origin ? 0 :3;
+}
+paint();
+frame = t < 1 ? raf(tick) :null;
+}
+if (duration) frame = raf(tick);
+else tick(0);
+}
+function flatten(snap = false) {
+if (snap) reduced = true;
+animate(u >= .5 ? 1 :0);
+}
+function hold() {
+heldStageApi?.flatten();
+heldStageApi = api;
+stage.classList.add('is-held');
+stage.dataset.fgPbHeld = '1';
+try {
+if (topWin.IntersectionObserver) {
+observer ??= new topWin.IntersectionObserver(onIntersection);
+observer.observe(stage);
+}
+} catch {}
+const a = u * 180;
+animate(a >= 76 && a <= 104 ? (u < .5 ? .4 :.6) :u);
+}
+function begin(i) {
+if (drag || (frame != null && heldStageApi !== api)) return false;
+if (heldStageApi !== api) {
+heldStageApi?.flatten();
+corner = i;
+} else if (i !== corner && i !== 3 - corner) {
+flatten();
+return false;
+}
+stop();
+measure();
+return true;
+}
+function sample(e) {
+const dx = e.clientX - drag.x,dy = e.clientY - drag.y;
+if (!Number.isFinite(dx + dy)) return;
+if (Math.hypot(dx,dy) > 6) drag.moved = true;
+if (!drag.moved) return;
+const p = clamp(drag.start + (x * dx + y * dy) / (W + H));
+const dt = e.timeStamp - drag.time;
+if (p !== u || dt > 90) {
+drag.velocity = dt > 0 ? (p - u) * 1000 / dt :0;
+drag.time = e.timeStamp;
+u = p;
+}
+}
+function bind(btn,i) {
+const hover = active => {
+if (drag || frame != null || heldStageApi === api) return;
+grip = active ? 40 :28;
+curl(active ? i :origin ? 0 :3,grip);
+};
+btn.addEventListener('pointerenter',() => hover(true));
+btn.addEventListener('pointerleave',() => hover(false));
+btn.addEventListener('pointerdown',e => {
+e.preventDefault?.();
+e.stopPropagation?.();
+if (e.button > 0 || !begin(i)) return;
+drag = {btn,release,id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,velocity:0,start:u};
+unlock();
+if (!u) {
+grip = 40;
+curl(i,grip);
+}
+try {
+if (btn.setPointerCapture) {
+btn.setPointerCapture(e.pointerId);
+if (btn.hasPointerCapture?.(e.pointerId) !== false) return;
+}
+} catch {}
+track(doc,'addEventListener');
 });
-boundStages.set(container,{cardId:card.id,imgEl:img,stageEl:stage,api});
+const active = e => drag?.btn === btn && e.pointerId === drag.id;
+function move(e) {
+if (!active(e)) return;
+sample(e);
+if (drag.moved && frame == null) frame = raf(() => {frame = null;paint();});
+}
+function release() {
+const d = drag;
+drag = null;
+stop();
+track(doc,'removeEventListener');
+try {btn.releasePointerCapture?.(d.id);} catch {}
+return d;
+}
+function finish(e) {
+if (!active(e)) return;
+sample(e);
+const {moved,velocity} = release();
+if (!moved) return animate(i === corner ? 1 :0);
+paint();
+if (isHoldEnabled()) {
+if (velocity < -1.35) return animate(0);
+if (u >= 0.08 && u <= 0.82 && velocity <= 1.35) return hold();
+}
+animate(u >= 0.28 || velocity > 1.35 ? 1 :0);
+}
+function cancel(e) {
+if (!active(e)) return;
+const {start} = release();
+if (start && isHoldEnabled()) {u = start;hold();}
+else animate(0);
+}
+function track(el,method) {
+el[method]('pointermove',move);
+el[method]('pointerup',finish);
+el[method]('pointercancel',cancel);
+}
+track(btn,'addEventListener');
+btn.addEventListener('lostpointercapture',cancel);
+btn.addEventListener('click',e => {
+e.stopPropagation?.();
+if ((!e.detail || !topWin.PointerEvent) && begin(i)) animate(i === corner ? 1 :0);
+});
+}
+const settle = () => {if (heldStageApi === api) flatten();};
+let fromCorner;
+stage.addEventListener('pointerdown',e => {
+fromCorner = !!e.target?.closest?.('.fg-corner-hit');
+},true);
+stage.addEventListener('scroll',settle,true);
+stage.addEventListener('wheel',settle,{passive:true});
+stage.addEventListener('click',e => {
+if (fromCorner && e.detail) return e.stopPropagation?.();
+if (heldStageApi === api) {e.stopPropagation?.();flatten();}
+});
+function onBackClick(e) {
+e.stopPropagation?.();
+const btn = e.target?.closest?.('button');
+if (btn?.classList.contains('fg-pb-return-btn')) {
+if (!u) {corner = 0;measure();}
+animate(origin ? 1 :0);
+return;
+}
+settle();
+if (btn?.classList.contains('fg-pb-tcg-rank')) {
+const tier = back.getAttribute('data-tier') === 'UR' ? 'SSR' :'UR';
+back.setAttribute('data-tier',tier);
+btn.textContent = tier + ' · FOIL';
+} else if (btn) btn.setAttribute('aria-pressed',String(btn.classList.toggle('is-revealed')));
+}
+back.addEventListener('click',onBackClick);
+for (const btn of back.querySelectorAll('button')) btn.addEventListener('click',onBackClick);
+paint();
 return true;
 }
 function syncOrnamentVisibility(show) {
@@ -41242,6 +41420,7 @@ MODE_META,
 mountPolaroidBackOnContainer,
 isContainerBoundWith,
 syncOrnamentVisibility,
+syncHoldEnabled,
 buildBackHtml,
 formatRichBackText,
 };
@@ -42827,7 +43006,18 @@ oAuto++;
 const sigChars = merged.map((m) => `${m.idx}:${m.pinned ? 'P' :'A'}:${m.matchedKeys.join(',')}`).join('|');
 const sigOutfits = mergedOutfits.map((m) => `O${m.idx}:${m.pinned ? 'P' :'A'}`).join('|');
 const sigEgg = (typeof eggCfg !== 'undefined' && eggCfg.enabled)
-? `E:${(typeof eggActiveCurrent !== 'undefined' && eggActiveCurrent && eggActiveCurrent.id) ? eggActiveCurrent.id :'PENDING'}`
+? (() => {
+const b = typeof eggGetActiveBundle === 'function' ? eggGetActiveBundle() :(eggActiveCurrent ? [eggActiveCurrent] :[]);
+const want = typeof eggResolveDesiredCount === 'function' ? eggResolveDesiredCount() :1;
+const bSig = b.map((x) => {
+if (!x) return '';
+const oIds = (x.outfitMods || (x.outfitMod ? [x.outfitMod] :[])).map((m) => m.id).join('+');
+const pIds = (x.personaMods || (x.personaMod ? [x.personaMod] :[])).map((m) => m.id).join('+');
+const rc = (eggCfg.entryCarrierMap && eggCfg.entryCarrierMap[x.id]) || '';
+return `${x.id}:${x.skipContent ? 1 :0}:${oIds}:${pIds}:${rc}`;
+}).join(',');
+return `E:${want}:${bSig || 'PENDING'}:G${(eggCfg.guidePrompt || '').length}`;
+})()
 :'E:OFF';
 const bbModeNow = (typeof getEffectiveBaiBaiRelayMode === 'function') ? getEffectiveBaiBaiRelayMode() :'off';
 const sigBb = `BB:${bbModeNow}:${(bbModeNow !== 'off' && cfg.baibaiConstantEntries !== false) ? 1 :0}`;
@@ -42886,7 +43076,7 @@ await writeRelayWorldbook(entries);
 if (stale()) return;
 try {
 if (sentEggSnap && sentEggPayload && typeof eggRecordSendHistory === 'function') {
-eggRecordSendHistory(sentEggSnap,sentEggPayload,reason);
+eggRecordSendHistory(sentEggSnap,sentEggPayload,reason,activeEggBundle);
 }
 } catch {}
 const chatu8Msg = syncChatu8Whitelist(entries);
@@ -43632,6 +43822,17 @@ getLastMutedGreenlightHits:() => lastMutedGreenlightHits,
 getLastDiag:() => lastDiag,
 setRecordPosts:posts => {recordPosts = Uint32Array.from(posts);},
 eggResolveDesiredCount,buildEggWorldbookBundleContent,eggSyncWithPresetCount,
+eggPadBundleToCount,ensureActiveEggForSync,scheduleEggRefreshOnConfigChange,flushEggConfigRefresh,hasPendingEggConfigRefresh,
+eggGetActiveBundle,eggRollBatch,eggRecordSendHistory,renderEggTab,
+getEggLocked:() => eggLocked,
+setEggLocked:v => {eggLocked = Boolean(v);},
+setEggActiveBundle:list => {eggActiveBundle = Array.isArray(list) ? list.slice() :[];eggActiveCurrent = eggActiveBundle[0] || null;},
+getEggSendHistory:() => eggSendHistory,
+setEggMemoryPack:(manifest,shards = {}) => {
+if (!eggManifestsCache) eggManifestsCache = new Map();
+if (manifest) eggManifestsCache.set(manifest.packId,manifest);
+for (const [k,v] of Object.entries(shards || {})) eggShardLRU.set(`${manifest.packId}::${k}`,v);
+},
 RELAY_BOOK_NAME,
 RELAY_OUTLET_NAME,
 cleanTavernText,

@@ -64,7 +64,7 @@
         const pbScopeLbl = DirectorDualCore.POLAROID_BACK_SCOPES.find(x => x.key === v23.polaroidBackScope)?.label || v23.polaroidBackScope;
         const pbFlavorLbl = DirectorDualCore.POLAROID_BACK_FLAVORS.find(x => x.key === v23.polaroidBackFlavor)?.label || v23.polaroidBackFlavor;
         const snsScopeLbl = DirectorDualCore.SNS_ATTACHMENT_SCOPES.find(x => x.key === v23.snsAttachmentScope)?.label || v23.snsAttachmentScope;
-        return st.gen >= 31 ? `🔄 翻背面：${pbScopeLbl}（${pbFlavorLbl}）· 图下评论区：${snsScopeLbl} · 正面花纹：${v23.polaroidFrontOrnament === false ? '关' : '开'}` : '当前预设版本低于双核 31，导入并选中 pri双核全体验31 后即可使用图片翻背面彩蛋与图下评论区。';
+        return st.gen >= 31 ? `🔄 翻背面：${pbScopeLbl}（${pbFlavorLbl}）· 图下评论区：${snsScopeLbl} · 正面花纹：${v23.polaroidFrontOrnament === false ? '关' : '开'} · 半程定格：${v23.polaroidBackHold === true ? '开' : '关'}` : '当前预设版本低于双核 31，导入并选中 pri双核全体验31 后即可使用图片翻背面彩蛋与图下评论区。';
       }
       if (helpKey === 'ctrl_polaroid') {
         const polLbl = DirectorDualCore.POLAROID_TIERS.find(t => t.key === st.polaroidStyle)?.label || st.polaroidStyle;

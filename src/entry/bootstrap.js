@@ -103,6 +103,17 @@
       getLastDiag: () => lastDiag,
       setRecordPosts: posts => { recordPosts = Uint32Array.from(posts); },
       eggResolveDesiredCount, buildEggWorldbookBundleContent, eggSyncWithPresetCount,
+      eggPadBundleToCount, ensureActiveEggForSync, scheduleEggRefreshOnConfigChange, flushEggConfigRefresh, hasPendingEggConfigRefresh,
+      eggGetActiveBundle, eggRollBatch, eggRecordSendHistory, renderEggTab,
+      getEggLocked: () => eggLocked,
+      setEggLocked: v => { eggLocked = Boolean(v); },
+      setEggActiveBundle: list => { eggActiveBundle = Array.isArray(list) ? list.slice() : []; eggActiveCurrent = eggActiveBundle[0] || null; },
+      getEggSendHistory: () => eggSendHistory,
+      setEggMemoryPack: (manifest, shards = {}) => {
+        if (!eggManifestsCache) eggManifestsCache = new Map();
+        if (manifest) eggManifestsCache.set(manifest.packId, manifest);
+        for (const [k, v] of Object.entries(shards || {})) eggShardLRU.set(`${manifest.packId}::${k}`, v);
+      },
       RELAY_BOOK_NAME,
       RELAY_OUTLET_NAME,
       cleanTavernText,

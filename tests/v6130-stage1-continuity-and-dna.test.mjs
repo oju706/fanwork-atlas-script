@@ -295,8 +295,8 @@ test('真实 { prompt, id } 唯一匹配旧楼，事件副本只替换衣柜，D
   const emitted = await h.ctx.eventSource.emit(request, payload);
   assert.deepEqual(payload, before);
   assert.equal(emitted.floorId, 1);
-  assert.match(emitted.prompt[0].content, /^前缀.*FG_WARDROBE_BEGIN[\s\S]*school uniform[\s\S]*FG_WARDROBE_END.*后缀$/);
-  assert.doesNotMatch(emitted.prompt[0].content, /winter coat/);
+  assert.match(emitted.prompt[0].content, /^前缀.*FG_WARDROBE_BEGIN[\s\S]*莉普·日常[\s\S]*FG_WARDROBE_END.*后缀$/);
+  assert.doesNotMatch(emitted.prompt[0].content, /winter coat|school uniform/);
   assert.equal(hook.scene.env, 'old classroom');
   assert.equal(hook.entries[0].patch.outfit.upper, 'school uniform');
   assert.equal(book.at(-1).content.includes('winter coat'), true);

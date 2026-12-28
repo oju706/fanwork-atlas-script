@@ -9,11 +9,14 @@
   }
 
   function directorEggLinkHtml() {
-    const view = DirectorBridge.capture();
+    const view = DirectorBridge.capture({ skipEditorCheck: true });
     if (!view.connected) return '';
     if (view.adapter === 'dual-core') {
-      return `<button type="button" class="fg-dir-link" data-dir-action="director">
-        <span>当前预设彩蛋 · ${view.egg === '开' ? '已开启' : '已关闭'}</span><b>前往调整 ›</b></button>`;
+      const quickOn = view.writable && view.egg === '关' && typeof eggCfg !== 'undefined' && eggCfg.enabled
+        ? `<button type="button" class="fg-egg-subtle-btn is-picked" data-dir-action="egg-enable-preset" style="margin-left:auto;">⚡ 一键开启预设彩蛋</button>` : '';
+      return `<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+        <button type="button" class="fg-dir-link" data-dir-action="director" style="flex:1;margin:0;">
+          <span>当前预设彩蛋 · ${view.egg === '开' ? '已开启' : '已关闭'}</span><b>前往调整 ›</b></button>${quickOn}</div>`;
     }
     if (!view.eggState) return '';
     const stateText = view.eggState === '开' ? '已开启' : (view.eggState === '关' ? '已关闭' : '未配置');
@@ -199,7 +202,7 @@
             <div class="fg-dir-row"><strong>🔄 图片额外彩蛋（翻背面 &amp; 图下评论区）</strong>${question('ctrl_universal_attach')}</div>
             <p class="fg-dir-note">不影响原画构图：点图片右下角折角可翻到背面看彩蛋，图片下方也能直接挂一串角色围观吐槽。</p>
             <div class="fg-dir-row"><span class="fg-dir-muted">哪些图可翻背面看彩蛋：</span></div>
-            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope', x.key, x.label)).join('')}${button('v23-pb-ornament', 'toggle', '✨ 正面花纹角饰', 'title="在带背面彩蛋的图片正面四角加极细金色小花纹，关闭则保持纯原图"')}</div>
+            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope', x.key, x.label)).join('')}${button('v23-pb-ornament', 'toggle', '✨ 正面花纹角饰', 'title="在带背面彩蛋的图片正面四角加极细金色小花纹，关闭则保持纯原图"')}${button('v23-pb-hold', 'toggle', '📌 拖拽半程定格', 'title="默认关闭：拖拽松手自动翻平；开启后可在半程倾斜角度停住欣赏光泽"')}</div>
             <div class="fg-dir-row"><span class="fg-dir-muted">图片背面写什么：</span></div>
             <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_FLAVORS.map(x => button('v23-pb-flavor', x.key, x.label)).join('')}</div>
             <p class="fg-dir-note" data-dir-text="pbFlavorDesc"></p>
@@ -688,8 +691,9 @@
       const M = v.eggCount || 1;
       const mode = v23.eggAssignMode || 'unified';
       if (mode === 'unified') {
+        const activeUnified = (v.egg === '开' && v.eggMode) ? v.eggMode : v23.eggUnifiedCarrier;
         host.innerHTML = `<div class="fg-dir-egg-grid">${EGG_CARRIER_CATALOG.map(c =>
-          button('v23-egg-unified', c.key, `${c.icon} ${c.label}`, `aria-pressed="${v23.eggUnifiedCarrier === c.key}" title="${escapeHtml(c.desc)}"${dis}`)
+          button('v23-egg-unified', c.key, `${c.icon} ${c.label}`, `aria-pressed="${activeUnified === c.key}" title="${escapeHtml(c.desc)}"${dis}`)
         ).join('')}</div>`;
       } else if (mode === 'rotate' || mode === 'pool_shuffle') {
         const pool = v23.eggPoolCarriers;
@@ -932,6 +936,7 @@
         'v23-pb-flavor': v23.polaroidBackFlavor,
         'v23-sns-scope': v23.snsAttachmentScope,
         'v23-pb-ornament': v23.polaroidFrontOrnament !== false,
+        'v23-pb-hold': v23.polaroidBackHold === true,
         'dir-story-mode': wdSummary.storyMode || 'fanwork',
       };
       const ctextMeta = {
@@ -1287,6 +1292,12 @@
         if (res?.ok && typeof Chatu8PolaroidBackRuntime !== 'undefined') Chatu8PolaroidBackRuntime.syncOrnamentVisibility(nextShow);
         return res;
       }
+      if (kind === 'v23-pb-hold') {
+        const nextHold = v23.polaroidBackHold !== true;
+        const res = apply({ kind: 'v23', patch: { polaroidBackHold: nextHold }, label: '拖拽半程定格' });
+        if (res?.ok && typeof Chatu8PolaroidBackRuntime !== 'undefined') Chatu8PolaroidBackRuntime.syncHoldEnabled?.(nextHold);
+        return res;
+      }
       if (kind === 'v23-ctext-set') {
         const key = D.MODE_TO_CARRIER_KEY[view?.mode];
         if (!key) return;
@@ -1303,9 +1314,19 @@
       const b = e.target.closest?.('[data-dir-action]');
       if (!b || b.disabled) return;
       if (!quick.contains(b) && !pane.contains(b) && !help.contains(b) &&
-          !(b.dataset.dirAction === 'director' && modal.querySelector('#fg_pane_eggs')?.contains(b))) return;
+          !((b.dataset.dirAction === 'director' || b.dataset.dirAction === 'egg-enable-preset') && modal.querySelector('#fg_pane_eggs')?.contains(b))) return;
       e.stopPropagation();
       const { dirAction: kind, dirValue: value, dirScope: scope, dirNumber, dirCtrl: ctrlId } = b.dataset;
+      if (kind === 'egg-enable-preset') {
+        const curV = DirectorBridge.capture();
+        if (curV?.connected && curV.writable && curV.adapter === 'dual-core') {
+          const res = DirectorBridge.applyCombo(curV, { egg: '开' }, '开启末尾彩蛋');
+          if (res?.view) sync(res.view);
+          if (typeof renderEggTab === 'function') renderEggTab();
+          flash(res?.ok ? '⚡ 已开启预设末尾彩蛋，下次生图生效' : (res?.message || '开启失败'), !res?.ok);
+        }
+        return;
+      }
       if (kind !== 'step' && pendingStep && flushPendingStep()?.ok === false) return;
       try {
         if (kind === 'ws') { switchWorkspace(value); return; }

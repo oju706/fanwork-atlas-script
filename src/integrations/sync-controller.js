@@ -221,7 +221,18 @@
       const sigChars = merged.map((m) => `${m.idx}:${m.pinned ? 'P' : 'A'}:${m.matchedKeys.join(',')}`).join('|');
       const sigOutfits = mergedOutfits.map((m) => `O${m.idx}:${m.pinned ? 'P' : 'A'}`).join('|');
       const sigEgg = (typeof eggCfg !== 'undefined' && eggCfg.enabled)
-        ? `E:${(typeof eggActiveCurrent !== 'undefined' && eggActiveCurrent && eggActiveCurrent.id) ? eggActiveCurrent.id : 'PENDING'}`
+        ? (() => {
+            const b = typeof eggGetActiveBundle === 'function' ? eggGetActiveBundle() : (eggActiveCurrent ? [eggActiveCurrent] : []);
+            const want = typeof eggResolveDesiredCount === 'function' ? eggResolveDesiredCount() : 1;
+            const bSig = b.map((x) => {
+              if (!x) return '';
+              const oIds = (x.outfitMods || (x.outfitMod ? [x.outfitMod] : [])).map((m) => m.id).join('+');
+              const pIds = (x.personaMods || (x.personaMod ? [x.personaMod] : [])).map((m) => m.id).join('+');
+              const rc = (eggCfg.entryCarrierMap && eggCfg.entryCarrierMap[x.id]) || '';
+              return `${x.id}:${x.skipContent ? 1 : 0}:${oIds}:${pIds}:${rc}`;
+            }).join(',');
+            return `E:${want}:${bSig || 'PENDING'}:G${(eggCfg.guidePrompt || '').length}`;
+          })()
         : 'E:OFF';
       const bbModeNow = (typeof getEffectiveBaiBaiRelayMode === 'function') ? getEffectiveBaiBaiRelayMode() : 'off';
       const sigBb = `BB:${bbModeNow}:${(bbModeNow !== 'off' && cfg.baibaiConstantEntries !== false) ? 1 : 0}`;
@@ -283,7 +294,7 @@
       if (stale()) return;
       try {
         if (sentEggSnap && sentEggPayload && typeof eggRecordSendHistory === 'function') {
-          eggRecordSendHistory(sentEggSnap, sentEggPayload, reason);
+          eggRecordSendHistory(sentEggSnap, sentEggPayload, reason, activeEggBundle);
         }
       } catch {}
       const chatu8Msg = syncChatu8Whitelist(entries);

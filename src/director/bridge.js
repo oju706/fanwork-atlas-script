@@ -406,7 +406,7 @@
       if (wardrobe) WardrobeUI.syncStatusEntry();
       // 素材开关变化触发的同步会按最终数量准备彩蛋，无需再抽一次。
       if (materialsChanged || wardrobe) scheduleSync(80, materialsChanged ? '图鉴彩蛋素材切换' : '服装演出切换', materialsChanged);
-      if (!materialsChanged && eggCount(current) !== eggCount(next)) eggSyncWithPresetCount().catch(() => {});
+      if (!materialsChanged && (eggCount(current) !== eggCount(next) || (current.egg !== '开' && next.egg === '开'))) eggSyncWithPresetCount().catch(() => {});
       if (undo.length) snapshots.delete(view);
       const message = !saved ? DirectorProfiles.storageWarning : undoing ? '已撤销上次修改 · 下次生图生效' :
         undo.length ? '已应用 · 下次生图生效' : '当前配置已就绪';

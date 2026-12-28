@@ -415,9 +415,11 @@
           return WardrobeDnaBridge.withRequest(req, send);
         };
         const request = isPreLlm && p && !isDestroyed && !p.__fgMoyutaiSandboxReq ? Chatu8SnsRuntime._onLlmRequest(p) : null;
+        const pendingEggRefresh = typeof hasPendingEggConfigRefresh === 'function' && hasPendingEggConfigRefresh();
         const needPreSync = Boolean(
-          p && !isDestroyed && cfg.enabled && cfg.autoSelectBook && records.length > 0 &&
-          !p.__fgMoyutaiSandboxReq && !preGenPassedPayloads.has(p) && (debounceTimer || syncing) &&
+          p && !isDestroyed && cfg.enabled && cfg.autoSelectBook &&
+          (records.length > 0 || (typeof eggCfg !== 'undefined' && eggCfg.enabled)) &&
+          !p.__fgMoyutaiSandboxReq && !preGenPassedPayloads.has(p) && (debounceTimer || syncing || pendingEggRefresh) &&
           (isPreLlm || (eventName === 'generate-image-request' && typeof p.prompt === 'string')) &&
           !request?.continuityPlan?.isHistoricalReroll
         );
@@ -430,6 +432,9 @@
               const t0 = Date.now();
               while (syncing && Date.now() - t0 < 1500) await new Promise(r => setTimeout(r, 25));
               if (!isDestroyed && epoch === chatSessionEpoch) {
+                if (typeof flushEggConfigRefresh === 'function' && hasPendingEggConfigRefresh()) {
+                  await Promise.race([flushEggConfigRefresh('生图前冲刷彩蛋设置'), new Promise(r => setTimeout(r, 1500))]);
+                }
                 await Promise.race([runSync(false, '生图前拦截同步'), new Promise(r => setTimeout(r, 1500))]);
               }
             } catch {}

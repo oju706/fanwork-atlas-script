@@ -523,7 +523,7 @@
         await migrate(row);
         store = createChatStore(chatKey, row);
         const dnaRecs = chatKey === currentKey() ? readChatu8DnaRecords() : null;
-        const pruned = prunePollutedGhostRoles(store.roles, dnaRecs);
+        const pruned = prunePollutedGhostRoles(store.roles, dnaRecs, store.floorSnapshots);
         if (pruned > 0) needSave = true;
         if (runLocalMigration613(store)) needSave = true;
         if (Array.isArray(row.wildNames)) rememberHits(chatKey, { wild: new Set(row.wildNames.slice(-WILD_NAME_LIMIT)), hits: [], muted: [] });
@@ -566,7 +566,7 @@
           if (row?.chatKey === chatKey && row.updatedAt >= (cache.get(chatKey)?.updatedAt || 0)) {
             await migrate(row);
             const refreshed = createChatStore(chatKey, row);
-            const pruned = prunePollutedGhostRoles(refreshed.roles, chatKey === currentKey() ? readChatu8DnaRecords() : null);
+            const pruned = prunePollutedGhostRoles(refreshed.roles, chatKey === currentKey() ? readChatu8DnaRecords() : null, refreshed.floorSnapshots);
             const migLocal = runLocalMigration613(refreshed);
             const migDna = chatKey === currentKey() ? runDnaMigration613(refreshed) : false;
             cache.set(chatKey, refreshed);
@@ -1293,7 +1293,7 @@
       return cleanTavernText(raw.replace(/<wardrobe_save>[\s\S]*?<\/wardrobe_save>/gi, ' '));
     }
 
-    const UNSAFE_SPEAKER_WORD_RE = /(?:不知|知道|说道|问道|笑道|答道|喊道|暗道|心道|心想|思忖|思索|寻思|摇头|点头|转身|抬头|低头|回头|侧头|皱眉|挑眉|叹气|叹息|叹了|冷笑|苦笑|轻笑|微笑|大笑|倒吸|深吸|屏住|看着|望着|盯着|瞥了|听见|听到|觉得|感到|以为|发现|明白|意识|自己|对方|两人|众人|大家|有人|没人|少女|少年|男人|女人|女子|男子|女孩|男孩|身影|声音|目光|眼神|脸色|神色|嘴角|眉宇|语气|心头|心中|心里|脑海|耳边|眼前|身后|身旁|突然|忽然|不由|不禁|似乎|仿佛|好像|果然|竟然|居然|顿时|立刻|连忙|急忙|缓缓|慢慢|轻轻|微微|默默|静静|一边|一面|如此|这样|那样|什么|怎么|为何|多少)/;
+    const UNSAFE_SPEAKER_WORD_RE = /(?:不知|知道|说道|问道|笑道|答道|喊道|暗道|心道|心想|思忖|思索|寻思|摇头|点头|转身|抬头|低头|回头|侧头|皱眉|挑眉|叹气|叹息|叹了|冷笑|苦笑|轻笑|微笑|大笑|倒吸|深吸|屏住|看着|望着|盯着|瞥了|听见|听到|觉得|感到|以为|发现|明白|意识|自己|对方|两人|众人|大家|有人|没人|少女|少年|男人|女人|女子|男子|女孩|男孩|身影|声音|目光|眼神|脸色|神色|嘴角|眉宇|语气|心头|心中|心里|脑海|耳边|眼前|身后|身旁|突然|忽然|不由|不禁|似乎|仿佛|好像|果然|竟然|居然|顿时|立刻|连忙|急忙|缓缓|慢慢|轻轻|微微|默默|静静|一边|一面|如此|这样|那样|什么|怎么|为何|多少|轻声|低声|小声|大声|高声|沉声|冷声|柔声|齐声|失声|厉声|闷声|娇声|颤声|哑声|朗声|怒声|喝声|喃喃|低语|轻语|耳语|开口|出声|应声|随口|顺口)/;
     const UNSAFE_SPEAKER_PARTICLE_RE = /[的得地着了过把被向往从在给对朝却便就才又也都还只正再更很太真并已曾将要会能可]/;
     const isPlausibleUntaggedSpeaker = raw => {
       const s = String(raw || '').trim();
@@ -1302,7 +1302,7 @@
       if (s.includes('·') ? (len < 2 || len > 9) : (len < 2 || len > 5)) return false;
       return !UNSAFE_SPEAKER_WORD_RE.test(s) && !UNSAFE_SPEAKER_PARTICLE_RE.test(s);
     };
-    function prunePollutedGhostRoles(roles, dnaRecords = null) {
+    function prunePollutedGhostRoles(roles, dnaRecords = null, floorSnapshots = null) {
       if (!roles || typeof roles !== 'object') return 0;
       const ctx = stAdapter.getContext(), card = currentCard(ctx);
       const uName = String(ctx?.name1 || ctx?.userName || '').trim();
@@ -1311,10 +1311,19 @@
       for (const [name, r] of Object.entries(roles)) {
         if (!r || isPlausibleUntaggedSpeaker(name)) continue;
         if (dnaRecords?.[name] || dnaNames.has(name) || (card?.name && name === card.name) || (uName && name === uName)) continue;
-        if (r.castingPrimaryCid || r.boundCanonCid || r.skinSource === 'manual' || r.identityMode !== 'auto' || r.castStatus === 'canon' || r.castStatus === 'native_bo') continue;
-        if (r.lookParts || r.basePrompt || r.eroticPrompt || r.swimsuitPrompt || Object.keys(r.hangers || {}).length > 0) continue;
-        if (r.aliasText || r.genderHint || r.hairHint || r.eyeHint || (r.outfitOverride && r.outfitOverride !== 'follow') || r.lastGenAt > 0) continue;
+        if (r.skinSource === 'manual' || r.castStatus === 'canon') continue;
+        const unsafeWord = UNSAFE_SPEAKER_WORD_RE.test(name);
+        if (!unsafeWord) {
+          if (r.castingPrimaryCid || r.boundCanonCid || r.identityMode !== 'auto' || r.castStatus === 'native_bo') continue;
+          if (r.lookParts || r.basePrompt || r.eroticPrompt || r.swimsuitPrompt || Object.keys(r.hangers || {}).length > 0) continue;
+          if (r.aliasText || r.genderHint || r.hairHint || r.eyeHint || (r.outfitOverride && r.outfitOverride !== 'follow') || r.lastGenAt > 0) continue;
+        }
         delete roles[name];
+        if (floorSnapshots && typeof floorSnapshots === 'object') {
+          for (const snap of Object.values(floorSnapshots)) {
+            if (snap?.roles && Object.prototype.hasOwnProperty.call(snap.roles, name)) delete snap.roles[name];
+          }
+        }
         pruned++;
       }
       return pruned;
@@ -1329,6 +1338,7 @@
     const validName = name => safeKey(name) && !FODDER_MOB_NAME_RE.test(String(name || '').trim()) && !/^(?:系统.*|任务.*|状态栏|提示|时间|日期|地点|场景|心声|旁白|天气.*|环境|描述|章节|众人|所有人|群聊|消息|内容|对话|他|她|我|你|角色|user|char|system|assistant|narrator|\d+)$/i.test(name);
     const original = role => ['oc', 'cos_oc'].includes(role?.identityMode);
     function detectPresentAndNewRoles(store, scanText, recentFloors, greenlightHits = [], dnaRecords = null) {
+      prunePollutedGhostRoles(store?.roles, dnaRecords, store?.floorSnapshots);
       const roles = store.roles || {}, names = dnaNameIndex(dnaRecords), confirmed = new Set(), uncertain = new Set(), taggedNames = new Set(), monsterNames = new Set();
       const ctx = stAdapter.getContext(), card = currentCard(ctx);
       const opening = !recentFloors?.length && !scanText || recentFloors?.length === 1 && Number(recentFloors[0]?.id) === 0;
@@ -1551,18 +1561,37 @@
           .map(k => [hints[k], hints[k + 'Tag']])]);
     }
 
-    function resolveSyncSkinPositive(role, isCanon, dnaRec = null, roleName = '') {
+    function resolveSyncSkinPlan(role, isCanon, dnaRec = null, roleName = '', dnaApiRole = null) {
+      const empty = { fullPositive: '', fanworkPositive: '', negative: '', keepOcSummary: '' };
       const cid = isCanon ? role.boundCanonCid : role.castingPrimaryCid;
-      if (!cid) return '';
+      if (!cid) return empty;
       const hints = auditionHints(roleName, role, dnaRec);
-      const ck = skinCacheKey(role, isCanon, cid, hints);
-      if (skinPlanCache.has(ck)) return skinPlanCache.get(ck);
       const snap = role.skinMetaSnap?.cid === cid ? role.skinMetaSnap : null;
       const idx = idToIdx.get(cid), rec = idx !== undefined ? records[idx] : null;
-      const tags = snap?.ctag ? { ctag: snap.ctag, wtag: snap.wtag } : (idx !== undefined ? identityTags(idx, rec?.[3] || '') : { ctag: '', wtag: '' });
-      if (!tags.ctag) return isCanon ? String(cid) : '';
-      const skinObj = snap?.tags?.length ? snap : { cid, ctag: tags.ctag, wtag: tags.wtag, tags: rec?.[3] || '' };
-      return buildFacePlan(isCanon ? { ...role, identityMode: 'fanwork' } : role, hints, skinObj, { forDnaFanwork: true }).positive || '';
+      const cachedSk = CastingMatch.getCachedSkin?.(cid);
+      const tags = snap?.ctag ? { ctag: snap.ctag, wtag: snap.wtag } : (cachedSk?.ctag ? { ctag: cachedSk.ctag, wtag: cachedSk.wtag } : (idx !== undefined ? identityTags(idx, rec?.[3] || '') : { ctag: '', wtag: '' }));
+      if (!tags.ctag) {
+        const fb = isCanon ? String(cid) : '';
+        return { fullPositive: fb, fanworkPositive: fb, negative: '', keepOcSummary: '' };
+      }
+      const skinObj = snap?.tags?.length ? snap : (cachedSk?.tags?.length ? cachedSk : { cid, ctag: tags.ctag, wtag: tags.wtag, tags: rec?.[3] || '', trait: idx !== undefined ? traitAt(idx) : 0 });
+      const targetRole = isCanon ? { ...role, identityMode: 'fanwork' } : role;
+      const fullPlan = buildFacePlan(targetRole, hints, skinObj);
+      const ck = skinCacheKey(role, isCanon, cid, hints);
+      const fanworkPositive = skinPlanCache.has(ck)
+        ? skinPlanCache.get(ck)
+        : (buildFacePlan(targetRole, hints, skinObj, { forDnaFanwork: true }).positive || '');
+      const keepOcSummary = !isCanon ? buildKeepOcSummary(role, dnaApiRole, dnaRec, hints) : '';
+      return {
+        fullPositive: fullPlan.positive || fanworkPositive,
+        fanworkPositive,
+        negative: fullPlan.negative || '',
+        keepOcSummary,
+      };
+    }
+
+    function resolveSyncSkinPositive(role, isCanon, dnaRec = null, roleName = '') {
+      return resolveSyncSkinPlan(role, isCanon, dnaRec, roleName).fanworkPositive;
     }
 
     function sceneTtl() {
@@ -1638,11 +1667,16 @@
           ? ((role.skinMetaSnap?.cid === role.castingPrimaryCid ? role.skinMetaSnap : null) || CastingMatch.getCachedSkin?.(role.castingPrimaryCid) || (skinIdx !== undefined && records[skinIdx]?.[3] ? { tags: records[skinIdx][3], trait: traitAt(skinIdx) } : null))
           : null;
         const { actorEyes, actorHairColor } = hasLockedSkin ? CastingMatch.extractActorEyeAndHairTags(skinSnap, skinIdx !== undefined ? traitAt(skinIdx) : 0) : { actorEyes: '', actorHairColor: '' };
+        const skinPlan = hasLockedSkin ? resolveSyncSkinPlan(role, false, dnaRec, name, dnaRole) : null;
         rolesPlan[name] = {
           ...decision, name, baseName: base, isNonHumanMonster: isMonster, explicitOriginal: !isCanon && !hasLockedSkin &&
             (isMonster || original(role) || role.castStatus === 'native_bo' || role.castReason === 'manual_native' || store.storyMode === 'original'),
           isCanon, canonFanworkPrompt: isCanon && (role.boundCanonCid || role.canonTag) ? (role.canonTag || resolveSyncSkinPositive(role, true, dnaRec, name)) : '',
-          hasLockedSkin, skinFanworkPrompt: hasLockedSkin ? resolveSyncSkinPositive(role, false, dnaRec, name) : '',
+          hasLockedSkin,
+          skinFanworkPrompt: skinPlan ? skinPlan.fanworkPositive : '',
+          skinFullPositive: skinPlan ? skinPlan.fullPositive : '',
+          skinNegative: skinPlan ? skinPlan.negative : '',
+          keepOcSummary: skinPlan ? skinPlan.keepOcSummary : '',
           castingBoundForm: role.castingBoundForm, castingBoundHeadHash: role.castingBoundHeadHash,
           keepOcEyes: Boolean(role.keepOcEyes), keepOcHairStyle: role.keepOcHairStyle !== false, keepOcHairColor: Boolean(role.keepOcHairColor),
           fallbackEyes, fallbackHairColor, fallbackHairStyle, actorEyes, actorHairColor,
@@ -1675,9 +1709,12 @@
 
     function buildPrototypeColorReference(role, dnaRec = null, skin = null, hints = null, grounding = null) {
       const baseLocal = WardrobeSnapshots.formatThreePartOutfit(role?.hangers?.base);
-      const dnaClothKeys = ['上半身服装', '下半身服装', '衣服小细节', '当前衣着/装扮', '服装DNA', '上半身服装串', '下半身服装串'];
+      const cleanVal = v => String(v || '').replace(/^这是生图的[上下]半身服装提示词\s*[:：]\s*/i, '').trim();
+      const pickDnaCloth = keys => [...new Set(keys.map(k => cleanVal(dnaRec?.[k])).filter(v => v && !/^(?:none|无|-)$/i.test(v)))].join('; ');
       const baseDna = !baseLocal && dnaRec
-        ? [...new Set(dnaClothKeys.map(k => String(dnaRec[k] || '').trim()).filter(v => v && !/^(?:none|无|-)$/i.test(v)))].join('; ')
+        ? (pickDnaCloth(['上半身服装', '下半身服装', '衣服小细节', '当前衣着/装扮']) ||
+           pickDnaCloth(['服装DNA']) ||
+           pickDnaCloth(['上半身服装串', '下半身服装串']))
         : '';
       const baseStr = baseLocal || baseDna;
       const outfitTags = Array.isArray(skin?.outfitTags) && skin.outfitTags.length
@@ -1757,12 +1794,16 @@
     }
 
     function buildIdentityRelayPart({ role, canon, cid, pausedOrigAuto, formMorphed, dnaRoleActive, plan, dnaApiRole, dnaRec, hints }) {
-      if (canon && cid) return { text: '[🌟真同人本尊] ' + (plan.positive || String(cid)) + '（保留原生特征，禁套皮或剥离）', emittedUc: false };
+      if (canon && cid) {
+        if (dnaRoleActive) return { text: '', emittedUc: true };
+        return { text: '[🌟真同人本尊] ' + (plan.positive || String(cid)) + '（保留原生特征，禁套皮或剥离）', emittedUc: false };
+      }
       if (pausedOrigAuto) return { text: '', emittedUc: false };
       if (formMorphed) return { text: '⚡当前形态外貌已变，已自动暂停旧皮套', emittedUc: false };
       if (!dnaRoleActive && plan.suspended) return { text: '原长相与当前档案不符或暂不可用，保留原貌', emittedUc: false };
       if (!plan.suspended && plan.positive) {
-        const keepOc = dnaRoleActive ? buildKeepOcSummary(role, dnaApiRole, dnaRec, hints) : '';
+        if (dnaRoleActive) return { text: '', emittedUc: true };
+        const keepOc = buildKeepOcSummary(role, dnaApiRole, dnaRec, hints);
         return {
           text: '[🎭皮套已锁定] ' + plan.positive + (keepOc ? ' | 保留原创: ' + keepOc : '') + (plan.negative ? ' | uc:' + plan.negative : ''),
           emittedUc: Boolean(plan.negative),
@@ -1828,7 +1869,6 @@
           { subType: role.diySubTypes?.[rp.hangerKey], primaryColor: role.diyPrimaryColor || store.globalPrimaryColor,
             secondaryColor: role.diySecondaryColor || store.globalSecondaryColor });
         if (outfit) parts.push(outfit);
-        if (viaDna && rp.lockedHanger) parts.push('[👗衣柜已锁定(' + rp.hangerKey + ')] ' + S.formatThreePartOutfit(rp.lockedHanger));
         if (!viaDna && rp.propPrompt) parts.push('【🎒道具场记】' + rp.propPrompt);
         if (parts.length) lines.push('- ' + name + '：' + parts.join('｜'));
       }
@@ -2050,7 +2090,16 @@
       }
       if (!dnaSendOn && continuityPlan?.scenePrompt) lines.push(`【🏞️场景场记】${continuityPlan.scenePrompt}`);
       const activeSet = new Set(activeNames);
-      const manualOffstage = Object.entries(store.roles || {}).filter(([n, r]) => !activeSet.has(n) && r?.skinSource === 'manual' && actorCid(r));
+      const liveForms = continuityPlan?.activeDnaForms || store.activeDnaForms || {};
+      const offKnown = new Set([...Object.keys(store.roles || {}), ...Object.keys(liveForms), ...WardrobeDnaBridge.listRoles(dnaApi).map(r => r.baseName)]);
+      const manualOffstage = Object.entries(store.roles || {}).filter(([n, r]) => {
+        if (activeSet.has(n) || r?.skinSource !== 'manual' || !actorCid(r)) return false;
+        const { base, form } = dnaForm(n, offKnown);
+        if (liveForms[base] && form && form !== liveForms[base]) return false;
+        if (!form && isRetiredPureBaseKey(n, store.roles, liveForms, dnaRecords)) return false;
+        if (dnaSendOn && (dnaRecords?.[n] || dnaRecords?.[base] || WardrobeDnaBridge.getDnaRole(n, dnaApi))) return false;
+        return true;
+      });
       if (manualOffstage.length) {
         const offDetails = await readSkins(manualOffstage.map(([, r]) => idToIdx.get(actorCid(r))));
         const offLines = [];

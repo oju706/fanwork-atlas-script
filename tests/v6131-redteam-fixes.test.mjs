@@ -265,13 +265,26 @@ test('P1-3: 多形态角色残留纯本名旧键时 requestPayload 不重复吐�
   const rec = W.captureCandidateSnapshot(key, payload);
   const out = W.requestPayload(payload, rec);
 
-  const roleLines = out.prompt.split('\n').filter(l => l.startsWith('- 莉普'));
-  assert.equal(roleLines.length, 1, '同一激活形态只能发出 1 行指令，严禁同楼并发纯本名旧衣与子形态新衣');
+  // FEAT 07：DNA 开启时衣服与完整皮套句（含 保留原创 与 uc:）全部走 beforeSend 注入 DNA，世界书彻底去重不重复吐旧衣或新衣
+  assert.doesNotMatch(out.prompt, /OLD_GREEN_DRESS/);
+  assert.doesNotMatch(out.prompt, /\[🎭皮套已锁定\]/);
+  const sent = d.send(1);
+  assert.equal(sent.entries.length, 1, '同一激活形态在 DNA beforeSend 中仅发送 1 份');
+  assert.equal(sent.entries[0].patch.outfit.upper, 'NEW_PINK_JACKET');
+  assert.match(sent.entries[0].patch.fanwork, /^\[🎭皮套已锁定\].*actor_1/);
+  assert.match(sent.entries[0].patch.fanwork, /保留原创:/, 'beforeSend 必须保留 保留原创: 提示');
+  assert.match(sent.entries[0].patch.fanwork, /\| uc:.*(?:cat ears|animal ears|tail)/, 'beforeSend 必须保留 uc: 排异词');
+
+  // 关闭 DNA 发送时世界书兜底完整输出（仍严格单行、绝不重复吐纯本名旧衣）
+  d.api.sendEnabled = false;
+  const outNoDna = W.requestPayload(payload, rec);
+  const roleLines = outNoDna.prompt.split('\n').filter(l => l.startsWith('- 莉普'));
+  assert.equal(roleLines.length, 1, '关闭 DNA 时同一激活形态仍只能发出 1 行指令');
   assert.match(roleLines[0], /莉普·蜜桃粉高马尾/);
   assert.match(roleLines[0], /NEW_PINK_JACKET/);
-  assert.doesNotMatch(out.prompt, /OLD_GREEN_DRESS/);
-  assert.match(roleLines[0], /保留原创:/, 'requestPayload 必须保留 保留原创: 提示');
-  assert.match(roleLines[0], /\| uc:.*(?:cat ears|animal ears|tail)/, 'requestPayload 必须保留 uc: 排异词');
+  assert.doesNotMatch(outNoDna.prompt, /OLD_GREEN_DRESS/);
+  assert.match(roleLines[0], /保留原创:/);
+  assert.match(roleLines[0], /\| uc:.*(?:cat ears|animal ears|tail)/);
 });
 
 test('P1-4: deduplicateForms 两形态发色/头部不同时绝不误省略 上半身外貌串 与 上半身服装串', async t => {

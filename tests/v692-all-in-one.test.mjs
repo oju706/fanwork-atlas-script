@@ -497,7 +497,8 @@ test('5. 套皮留身换头 3 开关 + 满权重禁 1.0:: :: 包裹：仅开🎨
 
   const { rendered } = dnaApi.simulateSend(['白璃'], 2);
   const { entry, appliedFields } = rendered.get('白璃');
-  assert.equal(entry.patch.fanwork, 'actor_1, work_0, alternate costume');
+  assert.match(entry.patch.fanwork, /^\[🎭皮套已锁定\] actor_1, work_0, alternate costume/);
+  assert.match(entry.patch.fanwork, /保留原创: 1\.2::silver hair, gradient hair::/);
   assert.equal(entry.patch.outfit.stripHeadPrefix, true);
   assert.match(appliedFields['头部DNA'], /发色\{1\.2::silver hair, gradient hair::\}/);
   assert.match(appliedFields['头部DNA'], /永久面部标记及位置\{skin fang\}/);
@@ -780,7 +781,7 @@ test('9. 换衣自动联动重改 & 形态外貌大变自动脱皮：内衣走�
   // (c) 已绑同人皮套角色「白璃」从日常形态变身为白发长角觉醒形态 -> 自动暂停同人皮套；切回日常形态自动恢复
   await W.bindRoleSkin('白璃', { primaryCid: 'cid_1', identityMode: 'oc' }, key);
   const sendNormal = dnaApi.simulateSend(['白璃'], 3);
-  assert.equal(sendNormal.rendered.get('白璃').entry.patch.fanwork, 'actor_1, work_0, alternate costume');
+  assert.match(sendNormal.rendered.get('白璃').entry.patch.fanwork, /^\[🎭皮套已锁定\] actor_1, work_0, alternate costume/);
 
   dnaApi.switchActiveForm('白璃', '觉醒');
   const sendAwakened = dnaApi.simulateSend(['白璃'], 4);
@@ -790,7 +791,7 @@ test('9. 换衣自动联动重改 & 形态外貌大变自动脱皮：内衣走�
 
   dnaApi.switchActiveForm('白璃', '日常');
   const sendResumed = dnaApi.simulateSend(['白璃'], 5);
-  assert.equal(sendResumed.rendered.get('白璃').entry.patch.fanwork, 'actor_1, work_0, alternate costume', '切回原绑定日常形态后必须自动恢复皮套');
+  assert.match(sendResumed.rendered.get('白璃').entry.patch.fanwork, /^\[🎭皮套已锁定\] actor_1, work_0, alternate costume/, '切回原绑定日常形态后必须自动恢复皮套');
 });
 
 // ==================== 10. 无 DNA 纯独立模式全量对等 ====================
@@ -894,7 +895,7 @@ test('11. 红队复审回归：真实 LLM payload 正常穿误标主题强纠回
 
   // 11C. 有 DNA 且角色开启同人套皮含负向排异词 uc 时，即使穿日常 base 也附带极简 uc:... 提示（§17.1）
   W.updateConfig({ wardrobeLockBaseWhenNoDna: true });
-  installMockChatu8DnaV4210(t, ctx, {
+  const dnaUcApi = installMockChatu8DnaV4210(t, ctx, {
     林月: {
       '姓名': '林月', '本名': '林月', '性别/年龄': '女/青年', '物种': '人类', '同人标签': '无',
       '头部DNA': '发色{purple hair}; 主发型{short hair, ponytail}; 瞳色{blue eyes}; 不戴眼镜',
@@ -906,5 +907,7 @@ test('11. 红队复审回归：真实 LLM payload 正常穿误标主题强纠回
   });
   await W.bindRoleSkin('林月', { primaryCid: p.records[1][8], identityMode: 'oc', keepOcHairStyle: true }, key);
   const relayUc = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '{林月}「今天穿日常服」', globalWardrobeMode: '原装' });
-  assert.match(relayUc.entryText, /林月：[^\n]*uc:[^\n]*glasses/, 'DNA 套皮角色穿日常 base 时应保留极简 uc 排异提示');
+  assert.doesNotMatch(relayUc.entryText, /\[🎭皮套已锁定\]/, 'DNA 开启时世界书去重不重复输出皮套句');
+  const sentUc = dnaUcApi.simulateSend(['林月'], 2);
+  assert.match(sentUc.rendered.get('林月').entry.patch.fanwork, /\| uc:[^\n]*glasses/, 'DNA beforeSend 覆写的同人标签完整皮套句必须携带 uc 排异提示');
 });

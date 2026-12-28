@@ -1,3 +1,26 @@
+# v6.14.3 彩蛋联动全链路修复 · 四角 3D 背签升级 · DNA 优先去重与状语/原衣串修复
+
+- **【高优 · BUG 01】修复 2~5 张彩蛋下「手选指定 / 复用历史 / 换一条 / 屏蔽」被 0ms 覆盖丢失**（`src/eggs/egg-engine.js` / `egg-storage.js` / `egg-ui.js` / `sync-controller.js`）：
+  - 新增 `eggPadBundleToCount` 保底补槽；手选/复用固定前排后自动补齐剩余槽位，`ensureActiveEggForSync` 尊重已锁定手选槽；发送历史完整留存 `bundleSnapshot`，多槽单槽替换与屏蔽均精准保留未动槽位。
+- **【高优 · BUG 02】修复改主题权重/概率/魔改后已上膛彩蛋不重抽与自动生图漏冲刷**（`egg-engine.js` / `egg-ui.js` / `sync-controller.js` / `chatu8.js`）：
+  - 彩蛋规则配置变更触发 `180ms` 防抖自动重抽并标脏，全多槽+魔改纳入 `sigEgg` 去重签名；生图前拦截门禁即使在零主角色库时也会先冲刷最新彩蛋配置。
+- **【高优 · BUG 03】修复导演台开启彩蛋不同步记忆载体与高亮漂移**（`src/director/dual-core.js` / `bridge.js` / `panel.js`）：
+  - 开启彩蛋时自动将 `directorV23` 记忆载体/同轮混抽规则一次性落盘 `#00` 并同步张数，面板高亮实时对齐 `#00` 真实状态，不再被后续切文字开关冲回 `纯画作`。
+- **【体验 · BUG 04】新增彩蛋双开关联动提示与一键开启入口**（`src/eggs/egg-ui.js` / `src/director/panel.js`）：
+  - 当「彩蛋库已开」但「预设彩蛋未开」时，彩蛋页展示琥珀预警徽标（`⚠️ 绿灯已备妥 · 预设彩蛋未开`）与 `⚡ 一键开启预设彩蛋` 快捷按钮。
+- **【中优 · BUG 05】修复 `单格_推文` 专场漏写「翻背面」通用画外互动挂件协议**（`src/director/dual-core.js`）：
+  - `buildSingleProtocolVars` 移除 `单格_推文` 提前 return 导致的协议遗漏，首次捕获即可自动将 `<polaroid_back>` 同步入 `#00`。
+- **【升级 · FEAT 06】3D 翻面背签引擎全面升级至四角全向翻面 + 通用 UR 虹彩扫光 + 可选半程定格**（`src/integrations/chatu8-polaroid-back.js` / `.css` / `dual-core.js` / `panel.js` / `help-data.js`）：
+  - 重构支持左上/右上/左下/右下 4 角全向点按与跟手拖拽翻面，修复 6 项物理细节（悬停微翘复位、无捕获降级、滚动/切页复位、角标防透传）；
+  - 新增折角自动收纳金线角饰、立刃双色纸芯厚度边、全卡通用青紫粉 UR 虹彩扫光；
+  - 新增「📌 拖拽半程定格」选项（**默认关闭**，可在导演台翻背面区按需开启，带 90° 死区自动弹离、全页单卡互斥与 `IntersectionObserver` 离屏归平，静止态严格保持 `transform: none` 零常驻 3D 合成层，总体积控制在 26.48 KiB）。
+- **【优化 · FEAT 07】DNA 优先单源发送去重，大幅削减冗余 Token**（`src/director/wardrobe-dna-bridge.js` / `wardrobe-casting.js`）：
+  - 启用 DNA 发送时，`beforeSend` 直接以完整 `[🎭皮套已锁定] ... | 保留原创: ... | uc:...` / `[🌟真同人本尊] ...` 覆写 `同人标签`，中转世界书省去重复皮套与已锁定服装行，且未出场 DNA 角色与退役非当前旧形态全部 0 Token 跳过；关闭 DNA 发送时无缝恢复全量世界书兜底。
+- **【高优 · BUG 08】拦截「轻声 / 低声 / 沉声」等状语误抓为角色并自动清理旧档污染**（`src/director/wardrobe-casting.js`）：
+  - 扩充说话人禁用语素表并新增 `prunePollutedGhostRoles`，打开聊天或扫描时静默清净历史残留的假角色与其 `floorSnapshots` 污染键。
+- **【中优 · BUG 09】原衣底档参考分层取槽去重，杜绝混入发瞳词与中文包装头**（`src/director/wardrobe-casting.js`）：
+  - `buildPrototypeColorReference` 改为分层优先读取原始服装槽，彻底避免 `上半身服装串` / `下半身服装串` 导致双倍复读与发色瞳色词串味。
+
 # v6.14.2 大白话界面与说明重做
 
 - **【体验优化】重写拍立得 5 档与图片额外彩蛋的全部界面文案与说明**（`dual-core.js` / `panel.js` / `features.js` / `help-data.js` / `modal-mount.js`）：

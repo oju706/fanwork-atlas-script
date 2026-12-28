@@ -522,7 +522,7 @@
     }
   }
 
-  function eggRecordSendHistory(egg, payloadText, reason) {
+  function eggRecordSendHistory(egg, payloadText, reason, bundleList = null) {
     const cleanPayload = String(payloadText || '').trim();
     if (!egg || !cleanPayload) return false;
     // 连续相同内容去重：避免角色绿灯刷新但彩蛋未轮换时重复刷屏历史
@@ -531,6 +531,8 @@
     }
     const oList = Array.isArray(egg.outfitMods) && egg.outfitMods.length ? egg.outfitMods : (egg.outfitMod ? [egg.outfitMod] : []);
     const pList = Array.isArray(egg.personaMods) && egg.personaMods.length ? egg.personaMods : (egg.personaMod ? [egg.personaMod] : []);
+    const rawBundle = Array.isArray(bundleList) && bundleList.length ? bundleList : [egg];
+    const bundleSnapshot = rawBundle.map((x) => eggCloneSnapshot(x)).filter(Boolean);
     const entry = {
       uid: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       id: String(egg.id || ''),
@@ -544,6 +546,7 @@
       personaTitle: pList.map((x) => x.title).filter(Boolean).join(' + '),
       payload: cleanPayload,
       snapshot: eggCloneSnapshot(egg),
+      bundleSnapshot,
     };
     eggSendHistory.unshift(entry);
     if (eggSendHistory.length > EGG_HISTORY_MAX) eggSendHistory.length = EGG_HISTORY_MAX;

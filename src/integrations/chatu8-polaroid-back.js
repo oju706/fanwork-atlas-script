@@ -2,8 +2,7 @@
   const Chatu8PolaroidBackRuntime = (() => {
     const PB_CSS = __INJECTED_POLAROID_BACK_CSS__;
     const STYLE_ID = 'fg_polaroid_back_style_v1';
-    const styledDocs = new Set();
-    const boundStages = new WeakMap(); // container -> { cardId, imgEl, stageEl, api }
+    const boundStages = new WeakMap();
 
     const MODE_META = Object.freeze({
       story: { serial: 'BACK-NOTE · STORY', defaultBadge: '📌 镜头外微缩故事', hint: '点黑条透光看真心话' },
@@ -14,40 +13,46 @@
       scratch: { serial: 'LUCKY TICKET · SCRATCH', defaultBadge: '🪙 命运刮刮乐暗签', hint: '点击或轻划刮开银粉' },
     });
 
-    const CORNER_SVG = '<path d="M4 22V6.8C4 5.2 5.2 4 6.8 4H22" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>' +
-      '<path d="M8.5 16.5V9.5C8.5 8.9 8.9 8.5 9.5 8.5H16.5" fill="none" stroke="currentColor" stroke-width=".75" stroke-opacity=".68" stroke-linecap="round"/>' +
-      '<path d="M10.5 7.2L11.4 9.6L13.8 10.5L11.4 11.4L10.5 13.8L9.6 11.4L7.2 10.5L9.6 9.6Z" fill="currentColor" fill-opacity=".82"/>';
+    const corners = ['tl', 'tr', 'bl', 'br'];
+    const prefs = () => typeof DirectorDualCore === 'undefined' ? {} : DirectorDualCore.normalizeV23Pref(cfg?.directorV23);
+    const clamp = v => Math.max(0, Math.min(1, v));
+    let heldStageApi, observer, holdOverride;
 
-    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-    const smoothstep = (e0, e1, x) => {
-      const t = clamp((x - e0) / Math.max(1e-5, e1 - e0), 0, 1);
-      return t * t * (3 - 2 * t);
-    };
+    function onIntersection(entries) {
+      for (const e of entries) {
+        if (!e.isIntersecting && heldStageApi?.stage === e.target) heldStageApi.flatten(true);
+      }
+    }
+
+    function isHoldEnabled() {
+      return holdOverride ?? (prefs().polaroidBackHold === true);
+    }
+
+    function syncHoldEnabled(enabled) {
+      const on = enabled === true;
+      // 导演台已经写回时继续跟随配置，独立调用也能立即切换。
+      holdOverride = on === (prefs().polaroidBackHold === true) ? undefined : on;
+      if (!on) heldStageApi?.flatten();
+    }
 
     function ensureStyle(doc) {
-      if (!doc || styledDocs.has(doc)) return;
-      try {
-        if (doc.getElementById?.(STYLE_ID)) { styledDocs.add(doc); return; }
-        const st = doc.createElement('style');
-        st.id = STYLE_ID;
-        st.textContent = PB_CSS;
-        (doc.head || doc.documentElement || doc.body)?.appendChild(st);
-        styledDocs.add(doc);
-      } catch {}
+      const existing = doc.getElementById?.(STYLE_ID);
+      if (existing) {
+        if (existing.textContent !== PB_CSS) existing.textContent = PB_CSS;
+        return;
+      }
+      const st = doc.createElement('style');
+      st.id = STYLE_ID;
+      st.textContent = PB_CSS;
+      (doc.head || doc.documentElement || doc.body)?.appendChild(st);
     }
 
     function formatRichBackText(raw, isScratchLine = false) {
       const safe = escapeHtml(String(raw || ''));
-      if (isScratchLine && !safe.includes('~~')) {
-        return `<button type="button" class="fg-scratch-strip" aria-pressed="false">` +
-          `<span class="fg-scratch-foil">🪙 点击或轻划刮开银粉涂层</span>` +
-          `<span class="fg-scratch-secret">${safe.replace(/\*\*([^*]+)\*\*/g, '<mark class="fg-back-hl">$1</mark>')}</span>` +
-          `</button>`;
-      }
-      return safe
-        .replace(/~~([^~]+)~~/g, (_, inner) => isScratchLine
-          ? `<button type="button" class="fg-scratch-strip" aria-pressed="false"><span class="fg-scratch-foil">🪙 点击或轻划刮开银粉涂层</span><span class="fg-scratch-secret">${inner}</span></button>`
-          : `<button type="button" class="redacted-ink" aria-pressed="false" title="点击透光显字"><span class="ink-mask"></span><span class="ink-secret">${inner}</span></button>`)
+      const wrap = text => isScratchLine
+        ? `<button type="button" class="fg-scratch-strip" aria-pressed="false"><span class="fg-scratch-foil">🪙 点击或轻划刮开银粉涂层</span><span class="fg-scratch-secret">${text}</span></button>`
+        : `<button type="button" class="redacted-ink" aria-pressed="false" title="点击透光显字"><span class="ink-mask"></span><span class="ink-secret">${text}</span></button>`;
+      return (isScratchLine && !safe.includes('~~') ? wrap(safe) : safe.replace(/~~([^~]+)~~/g, (_, s) => wrap(s)))
         .replace(/\*\*([^*]+)\*\*/g, '<mark class="fg-back-hl">$1</mark>');
     }
 
@@ -74,343 +79,332 @@
         `<div class="fg-pb-footer"><button type="button" class="fg-pb-return-btn">↘ 翻回正面</button><span class="fg-pb-hint">${meta.hint}</span></div>`;
     }
 
-    function createFlipController(stage, els) {
-      const { inner, front, back, shade, sheen, shadow, peelSvg, curlGeom, btnFront, btnBack, tip } = els;
-      let progress = 0, hoverBoost = 0, targetHover = 0, rafId = 0, hoverRaf = 0;
-      let dragging = false, animating = false, cachedRect = null, pendingP = null, dragRaf = 0;
-      const raf = topWin?.requestAnimationFrame || (fn => setTimeout(() => fn(Date.now()), 16));
-      const caf = topWin?.cancelAnimationFrame || clearTimeout;
-
-      function applyCurlGeometry(sizePx, atBack) {
-        const s = clamp(sizePx, 0, 128);
-        if (s < 1.5) {
-          peelSvg.style.display = 'none';
-          front.style.clipPath = 'none';
-          back.style.clipPath = 'none';
-          return;
-        }
-        peelSvg.style.display = 'block';
-        peelSvg.classList.toggle('at-back', atBack);
-        const scale = (s / 100).toFixed(3);
-        curlGeom.setAttribute('transform', `scale(${scale})`);
-        const clip = s.toFixed(1) + 'px';
-        if (!atBack) {
-          front.style.clipPath = `polygon(0 0, 100% 0, 100% calc(100% - ${clip}), calc(100% - ${clip}) 100%, 0 100%)`;
-          back.style.clipPath = 'none';
-        } else {
-          back.style.clipPath = `polygon(${clip} 0, 100% 0, 100% 100%, 0 100%, 0 ${clip})`;
-          front.style.clipPath = 'none';
-        }
-      }
-
-      function paint(p) {
-        const W = cachedRect?.width || stage.clientWidth || 380;
-        const H = cachedRect?.height || stage.clientHeight || 540;
-        const moving = animating || dragging || (p > 0.001 && p < 0.999);
-        stage.classList.toggle('moving', moving);
-
-        if (p <= 0.001 || p >= 0.999) {
-          const onBack = p >= 0.5;
-          // 静止态：彻底归零 transform、流光与阴影，保证 0 常驻 3D 合成层
-          inner.style.transform = 'none';
-          inner.style.boxShadow = '';
-          shade.style.opacity = '0';
-          sheen.style.opacity = '0';
-          shadow.style.opacity = '0';
-          front.style.visibility = onBack ? 'hidden' : 'visible';
-          front.style.pointerEvents = onBack ? 'none' : 'auto';
-          back.style.visibility = onBack ? 'visible' : 'hidden';
-          back.setAttribute('aria-hidden', String(!onBack));
-          btnFront.style.display = onBack ? 'none' : 'block';
-          btnBack.style.display = onBack ? 'block' : 'none';
-          if (tip) tip.hidden = onBack;
-          applyCurlGeometry((onBack ? 28 : 28) + 12 * hoverBoost, onBack);
-          return;
-        }
-
-        // 三段无缝衔接：起手曲面卷角(0..0.22) -> 整卡沿 BL-TR 斜对角轴 3D 腾空 180° 翻转(0.12..0.92) -> 背面落定(0.86..1)
-        const u = clamp((p - 0.12) / 0.80, 0, 1);
-        const flightT = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-        const theta = 180 * flightT;
-        const showBack = theta >= 90;
-        const diagAngle = showBack ? -(180 - theta) : theta;
-        const spinArc = Math.sin(Math.PI * flightT);
-        const liftArc = Math.sin(Math.PI * p);
-
-        const tx = (-14 * spinArc).toFixed(2);
-        const ty = (-14 * spinArc).toFixed(2);
-        const sc = (1 + 0.045 * spinArc).toFixed(4);
-        inner.style.transform = `perspective(1480px) translate3d(${tx}px, ${ty}px, 0px) scale(${sc}) rotate3d(${W.toFixed(1)}, ${(-H).toFixed(1)}, 0, ${diagAngle.toFixed(2)}deg)`;
-
-        const edgeGlow = Math.pow(spinArc, 5);
-        if (edgeGlow > 0.04) {
-          const d = showBack ? '-2px -2px' : '2px 2px';
-          inner.style.boxShadow = `${d} 0 #f6f1e6${Math.round(edgeGlow * 220).toString(16).padStart(2, '0')}, 0 16px 32px #00000048`;
-        } else {
-          inner.style.boxShadow = '';
-        }
-
-        shade.style.opacity = (0.28 * spinArc).toFixed(3);
-        sheen.style.opacity = (0.76 * spinArc).toFixed(3);
-        const sp = (-10 + 120 * flightT).toFixed(1);
-        sheen.style.backgroundPosition = `${sp}% ${sp}%`;
-        shadow.style.opacity = (0.82 * liftArc).toFixed(3);
-        shadow.style.transform = `translate3d(${(12 * liftArc).toFixed(1)}px, ${(24 * liftArc).toFixed(1)}px, 0) scale(${(0.96 - 0.07 * spinArc).toFixed(3)})`;
-
-        if (!showBack) {
-          front.style.visibility = 'visible';
-          front.style.pointerEvents = 'none';
-          const pullGrow = smoothstep(0, 0.16, p);
-          const airRelease = 1 - smoothstep(0.18, 0.40, p);
-          const earPx = (28 + 68 * pullGrow) * airRelease;
-          back.style.visibility = earPx > 1.5 ? 'visible' : 'hidden';
-          applyCurlGeometry(earPx, false);
-        } else {
-          front.style.visibility = 'hidden';
-          front.style.pointerEvents = 'none';
-          back.style.visibility = 'visible';
-          const tlEar = 28 * smoothstep(0.84, 1.0, p);
-          applyCurlGeometry(tlEar, true);
-        }
-      }
-
-      function animateTo(targetP) {
-        if (rafId) { caf(rafId); rafId = 0; }
-        const startP = progress, delta = targetP - startP;
-        if (Math.abs(delta) < 0.002) {
-          progress = targetP;
-          animating = false;
-          cachedRect = null;
-          paint(progress);
-          return;
-        }
-        cachedRect = stage.getBoundingClientRect?.() || cachedRect;
-        const dur = Math.max(260, Math.round(620 * Math.abs(delta)));
-        const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        animating = true;
-        function step(now) {
-          const u = clamp(((now || Date.now()) - t0) / dur, 0, 1);
-          const eased = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
-          progress = startP + delta * eased;
-          paint(progress);
-          if (u < 1) {
-            rafId = raf(step);
-          } else {
-            rafId = 0;
-            progress = targetP;
-            animating = false;
-            cachedRect = null;
-            paint(progress);
-          }
-        }
-        rafId = raf(step);
-      }
-
-      function setHover(v) {
-        targetHover = v ? 1 : 0;
-        if (hoverRaf || animating || dragging) return;
-        function tick() {
-          hoverBoost += (targetHover - hoverBoost) * 0.25;
-          if (Math.abs(targetHover - hoverBoost) < 0.02) {
-            hoverBoost = targetHover;
-            hoverRaf = 0;
-          } else {
-            hoverRaf = raf(tick);
-          }
-          if (!animating && !dragging) paint(progress);
-        }
-        hoverRaf = raf(tick);
-      }
-
-      function bindCorner(btn, fromBack) {
-        let activeId = null, sx = 0, sy = 0, moved = false;
-        btn.addEventListener('pointerenter', () => setHover(true));
-        btn.addEventListener('pointerleave', () => setHover(false));
-        btn.addEventListener('pointerdown', e => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (rafId) { caf(rafId); rafId = 0; }
-          activeId = e.pointerId;
-          sx = e.clientX; sy = e.clientY; moved = false;
-          dragging = true;
-          cachedRect = stage.getBoundingClientRect?.() || { left: 0, top: 0, width: 380, height: 540 };
-          try { btn.setPointerCapture?.(activeId); } catch {}
-        });
-        btn.addEventListener('pointermove', e => {
-          if (activeId === null || e.pointerId !== activeId) return;
-          if (Math.hypot(e.clientX - sx, e.clientY - sy) > 6) moved = true;
-          if (!moved || !cachedRect) return;
-          const W = cachedRect.width || 380, H = cachedRect.height || 540;
-          const lx = clamp(e.clientX - cachedRect.left, 0, W);
-          const ly = clamp(e.clientY - cachedRect.top, 0, H);
-          pendingP = clamp(1 - (lx + ly) / Math.max(1, W + H), 0.01, 0.99);
-          if (!dragRaf) {
-            dragRaf = raf(() => {
-              dragRaf = 0;
-              if (pendingP != null && dragging) { progress = pendingP; paint(progress); }
-            });
-          }
-        });
-        const finish = e => {
-          if (activeId === null || e.pointerId !== activeId) return;
-          try { btn.releasePointerCapture?.(activeId); } catch {}
-          activeId = null;
-          dragging = false;
-          if (!moved) animateTo(fromBack ? 0 : 1);
-          else animateTo(progress >= (fromBack ? 0.72 : 0.28) ? 1 : 0);
-        };
-        btn.addEventListener('pointerup', finish);
-        btn.addEventListener('pointercancel', finish);
-        btn.addEventListener('click', e => {
-          e.stopPropagation();
-          if (!dragging && !animating && activeId === null && !moved) {
-            // 键盘 Enter / 无 pointer 事件环境下兜底触发翻面
-            animateTo(fromBack ? 0 : 1);
-          }
-        });
-      }
-
-      bindCorner(btnFront, false);
-      bindCorner(btnBack, true);
-      paint(0);
-      return {
-        flipTo: v => animateTo(v ? 1 : 0),
-        isFlipped: () => progress >= 0.5,
-        getProgress: () => progress,
-        destroy() { if (rafId) caf(rafId); if (hoverRaf) caf(hoverRaf); if (dragRaf) caf(dragRaf); },
-      };
-    }
-
     function isContainerBoundWith(container, img, cardId = '') {
       const rec = boundStages.get(container);
-      if (!rec || !rec.stageEl?.isConnected) return false;
-      if (cardId && rec.cardId !== cardId) return false;
-      return !img || rec.imgEl === img;
+      return !!rec?.stage.isConnected && (!cardId || rec.id === cardId) && (!img || rec.img === img);
     }
 
     function mountPolaroidBackOnContainer(img, container, card) {
       if (!img || !container || !card?.polaroidBack) return false;
-      const pb = card.polaroidBack;
+      const { polaroidBack: pb, id } = card;
+      const old = boundStages.get(container);
+      if (old?.id === id && isContainerBoundWith(container, img)) return true;
+      old?.destroy();
+      if (old?.stage.parentNode === container) {
+        if (img.parentNode !== container) container.insertBefore?.(img, old.stage);
+        old.stage.remove();
+      }
       const doc = container.ownerDocument || topDoc;
       ensureStyle(doc);
-
-      const existing = boundStages.get(container);
-      if (existing && existing.cardId === card.id && existing.imgEl === img && existing.stageEl?.isConnected) {
-        return true;
+      function make(cls, tag = 'div') {
+        const el = doc.createElement(tag);
+        el.classList.add(...cls.split(' '));
+        return el;
       }
-      if (existing?.stageEl?.isConnected) {
-        try { existing.api?.destroy?.(); } catch {}
-        try {
-          if (img.parentNode !== container) container.insertBefore(img, existing.stageEl);
-          existing.stageEl.remove();
-        } catch {}
-      }
-
-      const mk = (tag, cls) => { const el = doc.createElement(tag); if (cls) for (const c of cls.split(' ')) if (c) el.classList.add(c); return el; };
-      const stage = mk('div', 'fg-pb-stage');
+      const stage = make('fg-pb-stage');
+      const inner = make('fg-flip-inner'), front = make('fg-face-front');
+      const skin = pb.skin === 'instax' ? 'instax' : 'warm';
+      const back = make('fg-face-back skin-' + skin);
+      const ornament = make('fg-front-ornament');
+      const shadow = make('fg-pb-ground-shadow'), sheen = make('fg-card-sheen');
+      const edgeX = make('fg-card-edge'), edgeY = make('fg-card-edge vertical');
+      const tip = make('fg-peel-tip', 'span');
+      const folds = [], lines = [];
       stage.setAttribute('data-fg-pb-mode', pb.mode || 'story');
-
-      const shadow = mk('div', 'fg-pb-ground-shadow');
-      shadow.setAttribute('aria-hidden', 'true');
-
-      const inner = mk('div', 'fg-flip-inner');
-
-      const front = mk('div', 'fg-face-front');
-
-      const v23 = typeof DirectorDualCore !== 'undefined' ? DirectorDualCore.normalizeV23Pref(cfg?.directorV23) : null;
-      const showOrn = v23 ? v23.polaroidFrontOrnament !== false : true;
-      const ornament = mk('div', 'fg-front-ornament');
-      ornament.setAttribute('data-tone', pb.skin === 'instax' ? 'polaroid' : 'pure');
+      stage.dataset.fgPbHeld = '0';
+      stage.dataset.skin = skin;
+      ornament.hidden = prefs().polaroidFrontOrnament === false;
       ornament.setAttribute('aria-hidden', 'true');
-      ornament.hidden = !showOrn;
-      ornament.innerHTML = ['tl', 'tr', 'bl'].map(c => `<svg class="fg-orn-corner ${c}" viewBox="0 0 28 28">${CORNER_SVG}</svg>`).join('');
-
-      const back = mk('div', `fg-face-back ${pb.skin === 'instax' ? 'skin-instax' : 'skin-warm'}`);
-      back.setAttribute('data-mode', pb.mode || 'story');
+      back.setAttribute('data-mode', stage.dataset.fgPbMode);
       if (pb.mode === 'tcg') back.setAttribute('data-tier', pb.tier === 'SSR' ? 'SSR' : 'UR');
-      back.setAttribute('aria-hidden', 'true');
       back.innerHTML = buildBackHtml(pb);
-
-      const shade = mk('div', 'fg-card-shade');
-      shade.setAttribute('aria-hidden', 'true');
-
-      const sheen = mk('div', 'fg-card-sheen');
-      sheen.setAttribute('aria-hidden', 'true');
-
-      const uid = 'fgpb_' + Chatu8SnsProtocol.fnv1aHex(card.id || String(Date.now())).slice(0, 8);
-      const peelSvg = doc.createElementNS ? doc.createElementNS('http://www.w3.org/2000/svg', 'svg') : doc.createElement('svg');
-      peelSvg.setAttribute('class', 'fg-peel-svg');
-      peelSvg.setAttribute('viewBox', '0 0 136 136');
-      peelSvg.setAttribute('aria-hidden', 'true');
-      peelSvg.innerHTML = `<defs>` +
-        `<linearGradient id="${uid}_p" gradientUnits="userSpaceOnUse" x1="41" y1="42" x2="82" y2="85">` +
-        `<stop stop-color="#7d756b"/><stop offset=".19" stop-color="#efe9dc"/><stop offset=".34" stop-color="#fffffb"/>` +
-        `<stop offset=".7" stop-color="#dbd7ce"/><stop offset="1" stop-color="#e7e1d2"/></linearGradient>` +
-        `<radialGradient id="${uid}_s"><stop stop-color="#140f0b" stop-opacity=".55"/><stop offset=".6" stop-color="#21190f" stop-opacity=".22"/><stop offset="1" stop-color="#291c0f" stop-opacity="0"/></radialGradient>` +
-        `</defs><g data-fg-curl-g="1">` +
-        `<ellipse cx="65" cy="66" rx="63" ry="47" fill="url(#${uid}_s)" transform="rotate(-45 65 66)"/>` +
-        `<path d="M0 100C9 68 68 9 100 0C87 14 79 52 86 80Q88 88 80 86C48 79 15 86 0 100Z" fill="url(#${uid}_p)"/>` +
-        `<path class="fg-curl-mark" d="M62 53L64.2 59.8L71 62L64.2 64.2L62 71L59.8 64.2L53 62L59.8 59.8Z"/>` +
-        `<path d="M0 100C9 68 68 9 100 0" fill="none" stroke="#fff8e7" stroke-opacity=".66" stroke-width=".8"/>` +
-        `</g>`;
-      const curlGeom = peelSvg.querySelector('[data-fg-curl-g]') || peelSvg;
-
-      const btnFront = mk('button', 'fg-corner-peel');
-      btnFront.type = 'button';
-      btnFront.title = '点击或向左上拖拽翻看背签';
-      btnFront.setAttribute('aria-label', '翻看卡背盲盒');
-
-      const btnBack = mk('button', 'fg-corner-return-tl');
-      btnBack.type = 'button';
-      btnBack.title = '点击或向右下拖拽翻回正面';
-      btnBack.setAttribute('aria-label', '翻回图片正面');
-
-      const tip = mk('span', 'fg-peel-tip');
-      tip.textContent = '右下角翻看背签 ↖';
-
-      const anchorNext = img.nextSibling;
-      front.appendChild(img);
-      front.appendChild(ornament);
-      inner.appendChild(front);
-      inner.appendChild(back);
-      inner.appendChild(shade);
-      inner.appendChild(sheen);
-      inner.appendChild(peelSvg);
-      stage.appendChild(shadow);
-      stage.appendChild(inner);
-      stage.appendChild(tip);
-      stage.appendChild(btnFront);
-      stage.appendChild(btnBack);
-
-      if (anchorNext && anchorNext.parentNode === container) container.insertBefore(stage, anchorNext);
-      else if (container.firstChild) container.insertBefore(stage, container.firstChild);
+      tip.textContent = '点按或拖动任意角翻面';
+      const next = img.parentNode === container && img.nextSibling;
+      front.append(img, ornament);
+      inner.append(front, back, sheen);
+      stage.append(shadow, edgeX, edgeY, inner, tip);
+      corners.forEach((c, i) => {
+        const line = make('fg-orn-corner ' + c, 'i');
+        const fold = make('fg-peel ' + c);
+        const btn = make('fg-corner-hit ' + c, 'button');
+        fold.setAttribute('aria-hidden', 'true');
+        lines.push(line);
+        folds.push(fold);
+        ornament.appendChild(line);
+        inner.appendChild(fold);
+        btn.type = 'button';
+        btn.setAttribute('data-corner', c);
+        btn.title = ['左上', '右上', '左下', '右下'][i] + '角翻面';
+        btn.setAttribute('aria-label', btn.title);
+        stage.appendChild(btn);
+        bind(btn, i);
+      });
+      if (next && container.insertBefore) container.insertBefore(stage, next);
       else container.appendChild(stage);
-
       container.classList.add('fg-polaroid-back-bound');
-      container.setAttribute('data-fg-card-id', card.id);
+      container.setAttribute('data-fg-card-id', id);
 
-      const api = createFlipController(stage, { inner, front, back, shade, sheen, shadow, peelSvg, curlGeom, btnFront, btnBack, tip });
+      // u 永远从本次起始面算起，折过中线只切换可见面，坐标系不变。
+      let origin = false, corner = 3, u = 0, drag, frame, hot, reduced, grip = 28;
+      let W, H, x, y;
+      const api = { id, img, stage, flatten, destroy() { drag?.release(); stop(); unlock(); } };
+      boundStages.set(container, api);
+      const raf = fn => topWin.requestAnimationFrame?.(fn) ?? setTimeout(() => fn(Date.now()), 16);
+      function stop() {
+        if (frame != null) {
+          if (topWin.cancelAnimationFrame) topWin.cancelAnimationFrame(frame);
+          else clearTimeout(frame);
+          frame = null;
+        }
+      }
+      function measure() {
+        let rect;
+        try { rect = stage.getBoundingClientRect?.(); } catch {}
+        W = rect?.width || stage.clientWidth || 380;
+        H = rect?.height || stage.clientHeight || 540;
+        x = corner % 2 ? -1 : 1;
+        y = corner < 2 ? 1 : -1;
+        try { reduced = topWin.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches; } catch {}
+      }
 
-      back.addEventListener('click', e => {
-        e.stopPropagation();
-        const t = e.target;
-        const retBtn = t?.closest?.('.fg-pb-return-btn');
-        if (retBtn) { api.flipTo(false); return; }
-        const rankBtn = t?.closest?.('.fg-pb-tcg-rank');
-        if (rankBtn) {
-          const next = back.getAttribute('data-tier') === 'UR' ? 'SSR' : 'UR';
-          back.setAttribute('data-tier', next);
-          rankBtn.textContent = `${next} · FOIL`;
+      function curl(i, size) {
+        if (hot !== i) {
+          if (hot != null) {
+            folds[hot].style.transform = 'scale(0)';
+            lines[hot].classList.remove('tucked');
+          }
+          hot = i;
+          stage.dataset.fgPbCorner = corners[i];
+          lines[i].classList.add('tucked');
+        }
+        folds[i].style.transform = `scale(${(i % 2 ? -size : size) / 100},${(i < 2 ? size : -size) / 100})`;
+      }
+
+      function paint() {
+        const past = u >= .5, onBack = origin !== past;
+        const d = past ? 1 - u : u;
+        const side = past ? -1 : 1;
+        const moving = d > 0;
+        const face = onBack ? 'back' : 'front';
+        if (stage.dataset.fgPbFace !== face) {
+          stage.dataset.fgPbFace = face;
+          front.style.visibility = onBack ? 'hidden' : 'visible';
+          back.style.visibility = onBack ? 'visible' : 'hidden';
+          back.setAttribute('aria-hidden', String(!onBack));
+        }
+        stage.classList.toggle('moving', moving && heldStageApi !== api);
+        tip.hidden = moving || onBack;
+        // 卷起处只有相纸底色，正反面共用同一条起卷和落地曲线。
+        const base = past ? 28 : grip;
+        curl(past ? 3 - corner : corner, (base + (88 - base) * clamp(d / .15)) * clamp((.38 - d) / .21));
+        edgeX.hidden = edgeY.hidden = !moving;
+        inner.style.opacity = d >= .4999 ? '0' : '';
+        if (!moving) {
+          inner.style.transform = shadow.style.transform = edgeX.style.transform = edgeY.style.transform = 'none';
+          sheen.style.transform = 'none';
+          sheen.style.opacity = shadow.style.opacity = '0';
           return;
         }
-        const secret = t?.closest?.('.redacted-ink, .fg-scratch-strip');
-        if (secret) {
-          const on = secret.classList.toggle('is-revealed');
-          secret.setAttribute('aria-pressed', String(on));
-        }
-      });
+        const lift = Math.sin(Math.PI * u), angle = side * d * 180;
+        // 朝内单位符号 (x,y) 对应右手轴 (-yW,xH,0)，四角都从近侧抬起。
+        const pose = `translate(${x * 12 * lift}px,${y * 12 * lift}px) perspective(1480px) rotate3d(${-y * W},${x * H},0,${angle.toFixed(2)}deg)`;
+        inner.style.transform = pose + ` translateZ(${1.5 * lift}px)`;
+        // 两条独立的窄侧面与卡面共用投影，立刃时仍有真实厚度。
+        const trim = 20 * (1 - lift ** 4);
+        edgeX.style.transform = pose + ` translateY(${-side * y * H / 2}px) rotateX(90deg) scaleX(${1 - trim / W})`;
+        edgeY.style.transform = pose + ` translateX(${-side * x * W / 2}px) rotateY(90deg) scaleY(${1 - trim / H})`;
+        edgeX.style.opacity = edgeY.style.opacity = String(lift * lift);
+        shadow.style.opacity = String(.82 * lift);
+        shadow.style.transform = `translate(${12 * lift}px,${24 * lift}px) scale(${1 - .1 * lift})`;
+        sheen.style.opacity = String(.86 * lift);
+        sheen.style.backgroundPosition = `${u * 100}% ${u * 100}%`;
+        sheen.style.transform = `scale(${-x},${-y})`;
+      }
 
-      boundStages.set(container, { cardId: card.id, imgEl: img, stageEl: stage, api });
+      function unlock() {
+        if (heldStageApi !== api) return;
+        heldStageApi = null;
+        stage.classList.remove('is-held');
+        stage.dataset.fgPbHeld = '0';
+        observer?.disconnect?.();
+        observer?.takeRecords?.();
+      }
+
+      function animate(target) {
+        stop();
+        const flat = !target || target === 1;
+        if (flat) unlock();
+        const start = u, delta = target - start;
+        const duration = reduced || Math.abs(delta) < .001 ? 0 : Math.max(140, 540 * Math.abs(delta));
+        let t0;
+        function tick(now = Date.now()) {
+          t0 ??= now;
+          const t = duration ? clamp((now - t0) / duration) : 1;
+          u = t < 1 ? start + delta * t * t * (3 - 2 * t) : target;
+          if (t === 1 && flat) {
+            if (target) origin = !origin;
+            u = 0;
+            grip = 28;
+            corner = origin ? 0 : 3;
+          }
+          paint();
+          frame = t < 1 ? raf(tick) : null;
+        }
+        if (duration) frame = raf(tick);
+        else tick(0);
+      }
+
+      function flatten(snap = false) {
+        if (snap) reduced = true;
+        animate(u >= .5 ? 1 : 0);
+      }
+
+      function hold() {
+        heldStageApi?.flatten();
+        heldStageApi = api;
+        stage.classList.add('is-held');
+        stage.dataset.fgPbHeld = '1';
+        try {
+          if (topWin.IntersectionObserver) {
+            observer ??= new topWin.IntersectionObserver(onIntersection);
+            observer.observe(stage);
+          }
+        } catch {}
+        const a = u * 180;
+        animate(a >= 76 && a <= 104 ? (u < .5 ? .4 : .6) : u);
+      }
+
+      function begin(i) {
+        if (drag || (frame != null && heldStageApi !== api)) return false;
+        if (heldStageApi !== api) {
+          heldStageApi?.flatten();
+          corner = i;
+        } else if (i !== corner && i !== 3 - corner) {
+          flatten();
+          return false;
+        }
+        stop();
+        measure();
+        return true;
+      }
+
+      // 以按下点为零点。对角续拖时保留原轴，向内拖动自然减小 u。
+      function sample(e) {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!Number.isFinite(dx + dy)) return;
+        if (Math.hypot(dx, dy) > 6) drag.moved = true;
+        if (!drag.moved) return;
+        const p = clamp(drag.start + (x * dx + y * dy) / (W + H));
+        const dt = e.timeStamp - drag.time;
+        if (p !== u || dt > 90) {
+          drag.velocity = dt > 0 ? (p - u) * 1000 / dt : 0;
+          drag.time = e.timeStamp;
+          u = p;
+        }
+      }
+
+      function bind(btn, i) {
+        const hover = active => {
+          if (drag || frame != null || heldStageApi === api) return;
+          grip = active ? 40 : 28;
+          curl(active ? i : origin ? 0 : 3, grip);
+        };
+        btn.addEventListener('pointerenter', () => hover(true));
+        btn.addEventListener('pointerleave', () => hover(false));
+        btn.addEventListener('pointerdown', e => {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          if (e.button > 0 || !begin(i)) return;
+          drag = { btn, release, id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp, velocity: 0, start: u };
+          unlock();
+          if (!u) {
+            grip = 40;
+            curl(i, grip);
+          }
+          try {
+            if (btn.setPointerCapture) {
+              btn.setPointerCapture(e.pointerId);
+              if (btn.hasPointerCapture?.(e.pointerId) !== false) return;
+            }
+          } catch {}
+          // 旧宿主不支持捕获时，移出三角形仍能在文档上收尾。
+          track(doc, 'addEventListener');
+        });
+        const active = e => drag?.btn === btn && e.pointerId === drag.id;
+        function move(e) {
+          if (!active(e)) return;
+          sample(e);
+          if (drag.moved && frame == null) frame = raf(() => { frame = null; paint(); });
+        }
+        function release() {
+          const d = drag;
+          drag = null;
+          stop();
+          track(doc, 'removeEventListener');
+          try { btn.releasePointerCapture?.(d.id); } catch {}
+          return d;
+        }
+        function finish(e) {
+          if (!active(e)) return;
+          sample(e);
+          const { moved, velocity } = release();
+          if (!moved) return animate(i === corner ? 1 : 0);
+          paint();
+          if (isHoldEnabled()) {
+            if (velocity < -1.35) return animate(0);
+            if (u >= 0.08 && u <= 0.82 && velocity <= 1.35) return hold();
+          }
+          animate(u >= 0.28 || velocity > 1.35 ? 1 : 0);
+        }
+        function cancel(e) {
+          if (!active(e)) return;
+          const { start } = release();
+          if (start && isHoldEnabled()) { u = start; hold(); }
+          else animate(0);
+        }
+        function track(el, method) {
+          el[method]('pointermove', move);
+          el[method]('pointerup', finish);
+          el[method]('pointercancel', cancel);
+        }
+        track(btn, 'addEventListener');
+        btn.addEventListener('lostpointercapture', cancel);
+        btn.addEventListener('click', e => {
+          e.stopPropagation?.();
+          if ((!e.detail || !topWin.PointerEvent) && begin(i)) animate(i === corner ? 1 : 0);
+        });
+      }
+
+      const settle = () => { if (heldStageApi === api) flatten(); };
+      // 捕获缺失时，按下角标、松在卡内会让浏览器向舞台补发 click。
+      let fromCorner;
+      stage.addEventListener('pointerdown', e => {
+        fromCorner = !!e.target?.closest?.('.fg-corner-hit');
+      }, true);
+      stage.addEventListener('scroll', settle, true);
+      stage.addEventListener('wheel', settle, { passive: true });
+      stage.addEventListener('click', e => {
+        if (fromCorner && e.detail) return e.stopPropagation?.();
+        if (heldStageApi === api) { e.stopPropagation?.(); flatten(); }
+      });
+      function onBackClick(e) {
+        e.stopPropagation?.();
+        const btn = e.target?.closest?.('button');
+        if (btn?.classList.contains('fg-pb-return-btn')) {
+          if (!u) { corner = 0; measure(); }
+          animate(origin ? 1 : 0);
+          return;
+        }
+        settle();
+        if (btn?.classList.contains('fg-pb-tcg-rank')) {
+          const tier = back.getAttribute('data-tier') === 'UR' ? 'SSR' : 'UR';
+          back.setAttribute('data-tier', tier);
+          btn.textContent = tier + ' · FOIL';
+        } else if (btn) btn.setAttribute('aria-pressed', String(btn.classList.toggle('is-revealed')));
+      }
+      back.addEventListener('click', onBackClick);
+      for (const btn of back.querySelectorAll('button')) btn.addEventListener('click', onBackClick);
+      paint();
       return true;
     }
 
@@ -430,6 +424,7 @@
       mountPolaroidBackOnContainer,
       isContainerBoundWith,
       syncOrnamentVisibility,
+      syncHoldEnabled,
       buildBackHtml,
       formatRichBackText,
     };

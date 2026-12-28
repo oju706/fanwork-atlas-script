@@ -341,7 +341,7 @@
           const patch = entry.patch || (entry.patch = {});
           const curHash = computeHeadAppearanceHash(eff);
           const morphed = Boolean(rp.castingBoundForm !== undefined && eff.formName !== rp.castingBoundForm && rp.castingBoundHeadHash && curHash && curHash !== rp.castingBoundHeadHash);
-          if (rp.hasLockedSkin && rp.skinFanworkPrompt && !morphed) {
+          if (rp.hasLockedSkin && (rp.skinFullPositive || rp.skinFanworkPrompt) && !morphed) {
             const h = eff.parts?.head || {};
             const rawHead = String(eff.fields?.['头部DNA'] || '');
             const legacyPlainHead = Boolean(rawHead && !rawHead.includes('{'));
@@ -362,7 +362,8 @@
             const keepEyes = rp.keepOcEyes && srcEyes ? wrap12(srcEyes) : '';
             const effHairColor = rp.keepOcHairColor ? keepHairColor : cleanSlotVal(rp.actorHairColor);
             const effEyes = rp.keepOcEyes ? keepEyes : cleanSlotVal(rp.actorEyes);
-            patch.fanwork = rp.skinFanworkPrompt;
+            const basePos = rp.skinFullPositive || rp.skinFanworkPrompt;
+            patch.fanwork = `[🎭皮套已锁定] ${basePos}${rp.keepOcSummary ? ' | 保留原创: ' + rp.keepOcSummary : ''}${rp.skinNegative ? ' | uc:' + rp.skinNegative : ''}`;
             patch.head = {
               face: '',
               ...(rp.keepOcHairColor ? (keepHairColor ? { hairColor: keepHairColor } : {}) : { hairColor: effHairColor }),
@@ -380,7 +381,7 @@
             if (legacyPlainHead && entry.fields && typeof entry.fields === 'object') entry.fields['头部DNA'] = '';
             patch.outfit = { ...(patch.outfit || {}), stripHeadPrefix: true };
           } else if (rp.isCanon && rp.canonFanworkPrompt) {
-            patch.fanwork = rp.canonFanworkPrompt;
+            patch.fanwork = `[🌟真同人本尊] ${rp.canonFanworkPrompt}（保留原生特征，禁套皮或剥离）`;
           }
           if (rp.explicitOriginal) {
             patch.fanwork = '';

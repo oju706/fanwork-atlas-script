@@ -253,11 +253,12 @@ test('v6101-8. DNA 激活态套皮双通道必达：世界书保留 [🎭皮套�
   await W.bindRoleSkin('白璃', { primaryCid: p.records[1][8], identityMode: 'oc', keepOcHairColor: false, keepOcEyes: false }, key);
 
   const relay = await W.buildWardrobeRelayPayloadAsync({ chatKey: key, scanText: '{白璃}「出发」' });
-  assert.match(relay.entryText, /白璃：[^\n]*\[🎭皮套已锁定\] actor_1, work_0, alternate costume/, 'DNA 激活态世界书仍须保留极简 [🎭皮套已锁定] 明确授权头标');
+  assert.doesNotMatch(relay.entryText, /\[🎭皮套已锁定\]/, 'v6.14.3 FEAT 07：DNA 激活态皮套由 beforeSend 单源直发，世界书去重不重复输出');
 
-  // 老格式非花括号头部DNA在 beforeSend 钩子中被彻底清理，并用所借同人原生发色/瞳色精准替换旧发瞳 (#22)
+  // 老格式非花括号头部DNA在 beforeSend 钩子中被彻底清理，并用所借同人原生发色/瞳色精准替换旧发瞳 (#22)，同时将完整 [🎭皮套已锁定] 指令句写入同人标签
   const sendEntry = structuredClone(dnaApi.getRole('白璃'));
   dnaApi.runBeforeSend([sendEntry], 2);
+  assert.match(sendEntry.patch?.fanwork || '', /^\[🎭皮套已锁定\] actor_1, work_0, alternate costume/, 'beforeSend 必须向 DNA 同人标签直发完整 [🎭皮套已锁定] 授权指令句');
   assert.equal(sendEntry.fields['头部DNA'], '', '老格式非花括号头部DNA内存快照应清空避免残留旧发色瞳色');
   assert.equal(sendEntry.patch?.head?.slots?.['发色'], 'purple hair');
   assert.equal(sendEntry.patch?.head?.slots?.['瞳色'], 'blue eyes');
