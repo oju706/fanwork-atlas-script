@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.14.7';
+const SCRIPT_VERSION = '6.15.0';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -5136,7 +5136,9 @@ return 0;
 return 1;
 }
 async function fetchFreshCloudManifest(url) {
-return fetchAndDecodeJsonCandidates(url,undefined,undefined,false,true);
+const result = await fetchAndDecodeJsonCandidates(url,undefined,undefined,false,true);
+GuidePackLoader.refreshSilently();
+return result;
 }
 async function decodeJsonBytes(bytes,onStatus) {
 let jsonText = '';
@@ -6001,6 +6003,8 @@ eggUnifiedCarrier:'纯画作',
 eggPoolCarriers:['拍立得','番外推文','双格手札','整页笔记','分格小漫'],
 eggPerSlotCarriers:['拍立得','番外推文','整页笔记','分格小漫','杂志封面'],
 carrierTextMap:{},
+backCardMode:'text',doubleBackMaxCount:2,doubleBackFlavor:'mix3',
+eggDoubleBack:false,eggDoubleFlavor:'tarot',
 polaroidBackScope:'polaroid',
 polaroidBackFlavor:'random',
 snsAttachmentScope:'tweet',
@@ -6027,6 +6031,10 @@ eggUnifiedCarrier:EGG_CARRIER_MAP.has(raw.eggUnifiedCarrier) ? raw.eggUnifiedCar
 eggPoolCarriers:validPool.length ? validPool :def.eggPoolCarriers.slice(),
 eggPerSlotCarriers:validSlots,
 carrierTextMap:sanitizeCarrierTextMap(raw.carrierTextMap),
+backCardMode:['off','text','double'].includes(raw.backCardMode) ? raw.backCardMode :raw.polaroidBackScope === 'off' ? 'off' :'text',
+doubleBackMaxCount:[1,2,3,30].includes(+raw.doubleBackMaxCount) ? +raw.doubleBackMaxCount :2,
+doubleBackFlavor:Object.hasOwn(doubleFlavors,raw.doubleBackFlavor) ? raw.doubleBackFlavor :'mix3',
+eggDoubleBack:raw.eggDoubleBack === true,eggDoubleFlavor:raw.eggDoubleFlavor === 'mix3' ? 'mix3' :'tarot',
 polaroidBackScope:POLAROID_BACK_SCOPES.some(x => x.key === raw.polaroidBackScope) ? raw.polaroidBackScope :def.polaroidBackScope,
 polaroidBackFlavor:POLAROID_BACK_FLAVORS.some(x => x.key === raw.polaroidBackFlavor) ? raw.polaroidBackFlavor :def.polaroidBackFlavor,
 snsAttachmentScope:SNS_ATTACHMENT_SCOPES.some(x => x.key === raw.snsAttachmentScope) ? raw.snsAttachmentScope :def.snsAttachmentScope,
@@ -6111,7 +6119,7 @@ wardrobe:gen >= 19,
 wardrobePeek:gen >= 22,
 v23:gen >= 23,
 perCarrierText:gen >= 27,
-universalAttachments:gen >= 31,
+universalAttachments:gen >= 31,doubleBack:gen >= 32,
 };
 }
 function buildWardrobeGlobalVars(modeKey = '原装',genderKey = '仅女角',totalCountNum = 7,v23Raw = null) {
@@ -6228,15 +6236,43 @@ const buildSnsRepliesXmlExample = (sceneHint = '该画面') =>
 `@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|围观${sceneHint}的角色吐槽或互动单行评论|♡ 42\n` +
 '@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或补充吐槽单行评论|♡ 19\n' +
 '</sns_replies>';
-function buildUniversalAttachmentProtocol(v23Raw,bubbleFlag = '开',activeMode = '单格_轮换',gen = 31) {
-if (gen < 31 || bubbleFlag === '关') return UNIVERSAL_ATTACH_DEFAULT;
+const doubleFlavors = {mix3:'智能三混',angle:'不同角度',contrast:'表里反差',secret_spicy:'表正经·里暗骚',tarot:'塔罗'};
+const cleanEgg = k => ['纯画作','拍立得','明信片','电影黑边'].includes(k);
+function computeCleanSingleSlotBounds(count,mode,mix,gen = 32) {
+const n = clampInt(count,1,30,7);
+let minClean = 0,maxClean = 0;
+if (gen >= 32 && ['单格_纯插图','单格_拍立得','单格_明信片','单格_剧场版'].includes(mode)) minClean = maxClean = n;
+if (gen >= 32 && mode === '单格_轮换' && mix?.sCarriers) {
+const s = buildMixVariablesAndPreview(n,{mCarriers:[],...mix},gen).s;
+const clean = k => ['polaroid','postcard','movie'].includes(k);
+minClean = mix.sCarriers.every(clean) ? n :s.plainCount;
+maxClean = mix.sCarriers.some(clean) ? n :s.plainCount;
+}
+return {minClean,maxClean};
+}
+const quota = (p,n,mode,mix,gen) => p.backCardMode === 'double' ?
+Math.min(p.doubleBackMaxCount,computeCleanSingleSlotBounds(n,mode,mix,gen).maxClean) :0;
+function doubleHint(s,p,rot) {
+const n = quota(p,s.count,s.mode,s.mix,s.gen),e = s.egg === '开' ? s.eggCount || 1 :0;
+const k = !e || !p.eggDoubleBack ? 0 :p.eggAssignMode === 'unified' ? (cleanEgg(EGG_CARRIER_MAP.has(s.eggMode) ? s.eggMode :p.eggUnifiedCarrier) ? e :0) :resolveEggSlotCarriers(e,p,rot).filter(cleanEgg).length;
+const x = s.count + e,y = n + k,max = e || s.mode === '单格_轮换' ? '最多' :'';
+return `正面 ${x} 张 ＋ 背面${max} ${y} 张 ＝ 本轮共写${max} ${x+y} 份提示词` +
+(e ? `（正片 ${s.count}＋${n}，彩蛋 ${e}＋${k}）` :'') + (s.engine === '多格' ? '，漫画另可扩 0–3 页' :'') +
+'。首轮只生成正面，翻面免费，点击「生成背面画面」或「重画背面」才消耗额度。';
+}
+const doubleRule = f => '按 #16 在 </prompts> 后写 <double_back>，正反独立定级，同画幅，先于评论楼。手法 ' +
+(f === 'mix3' ? 'angle/contrast/secret_spicy 轮换，不用塔罗' :f);
+function buildUniversalAttachmentProtocol(v23Raw,bubbleFlag = '开',activeMode = '单格_轮换',gen = 31,count = 7,mix = defaultMixPref(gen)) {
+if (gen < 31) return UNIVERSAL_ATTACH_DEFAULT;
 if (activeMode === '单格_手札' || activeMode === '多格_手札') return UNIVERSAL_ATTACH_DEFAULT;
 const p = normalizeV23Pref(v23Raw);
 const hasPol = activeMode === '单格_拍立得' || activeMode === '多格_拍立得' || activeMode === '单格_轮换' || activeMode === '多格_轮换';
-const backOn = p.polaroidBackScope !== 'off' && (p.polaroidBackScope !== 'polaroid' || hasPol);
-const snsOn = activeMode !== '单格_推文' && p.snsAttachmentScope !== 'tweet';
-if (!backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
+const num = quota(p,count,activeMode,mix,gen);
+const backOn = bubbleFlag !== '关' && p.backCardMode === 'text' && p.polaroidBackScope !== 'off' && (p.polaroidBackScope !== 'polaroid' || hasPol);
+const snsOn = bubbleFlag !== '关' && activeMode !== '单格_推文' && p.snsAttachmentScope !== 'tweet';
+if (!num && !backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
 const parts = [];
+if (num) parts.push(`【正片双面】仅无框原画、拍立得、明信片、电影黑边，最多 ${num} 张，按实际干净槽位封顶，复杂版式和漫画禁用。` + doubleRule(p.doubleBackFlavor));
 if (backOn) {
 const scopeDesc = p.polaroidBackScope === 'polaroid'
 ? '仅拍立得相卡挂载（遇 <folio_note> 手札图自动让路不叠挂）'
@@ -6366,7 +6402,8 @@ xmlBlock:
 mShortHint:`@cover|底皮(${skins})|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章`,
 };
 }
-function describeSingleEggCarrierSpec(carrierKey,isBubOn,polStyle = '轻小表情',carrierTextMap = null) {
+function describeSingleEggCarrierSpec(carrierKey,isBubOn,polStyle = '轻小表情',carrierTextMap = null,double = '') {
+const close = double || '直接闭合 </image>。';
 const mappedKey = EGG_CARRIER_TO_TEXT_KEY[carrierKey] || '';
 const effState = carrierKey === '杂志封面'
 ? (isBubOn ? 'on' :'off')
@@ -6383,19 +6420,19 @@ const polVars = buildPolaroidFlavorVars(polStyle,inImgText);
 const txt = inImgText
 ? `并在白底边按当前拍立得款式写手写短句（${polVars['拍立得轮换文字指令']}）`
 :'拍立得底边保持无字（不写 `Text:`）';
-return `【📸拍立得纪念相卡】三窄一宽白边拍立得装帧（主串写 \`polaroid photo, instant film, white border, uneven border, wide bottom margin, ${polVars['拍立得正向风味Tag']}\`，UC 追加 \`${polVars['拍立得负面追加Tag']}\`），${txt}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+return `【📸拍立得纪念相卡】三窄一宽白边拍立得装帧（主串写 \`polaroid photo, instant film, white border, uneven border, wide bottom margin, ${polVars['拍立得正向风味Tag']}\`，UC 追加 \`${polVars['拍立得负面追加Tag']}\`），${txt}；${close}`;
 }
 if (carrierKey === '明信片') {
-return `【✉️特典纪念明信片】四边等宽窄白卡边框（主串写 \`postcard, clean thin four-sided white card border, commemorative stamp emblem in corner\`），${inImgText ? '在留白区写 4~10 字醒目手写中文寄语 `Text: 寄语短句`' :'保持无字纯净明信片'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+return `【✉️特典纪念明信片】四边等宽窄白卡边框（主串写 \`postcard, clean thin four-sided white card border, commemorative stamp emblem in corner\`），${inImgText ? '在留白区写 4~10 字醒目手写中文寄语 `Text: 寄语短句`' :'保持无字纯净明信片'}；${close}`;
 }
 if (carrierKey === '电影黑边') {
-return `【🎬电影银幕黑边】上下电影黑遮幅构图（主串写 \`letterboxed, cinematic widescreen framing, movie still\`，禁用圆气泡），${inImgText ? '底部黑遮幅居中白字电影字幕 `Text: 台词短句`' :'无字幕纯净剧照'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+return `【🎬电影银幕黑边】上下电影黑遮幅构图（主串写 \`letterboxed, cinematic widescreen framing, movie still\`，禁用圆气泡），${inImgText ? '底部黑遮幅居中白字电影字幕 `Text: 台词短句`' :'无字幕纯净剧照'}；${close}`;
 }
 if (carrierKey === 'ADV游戏框') {
-return `【🎮ADV视觉小说对话框】日系 Galgame 事件 CG 截图装帧（主串写 \`visual novel cg, fake screenshot, user interface, translucent bottom dialogue box\`，禁圆气泡），${inImgText ? '底部半透明框内显示说话人与一句番外台词 `Text: 台词`' :'极简无字UI'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+return `【🎮ADV视觉小说对话框】日系 Galgame 事件 CG 截图装帧（主串写 \`visual novel cg, fake screenshot, user interface, translucent bottom dialogue box\`，禁圆气泡），${inImgText ? '底部半透明框内显示说话人与一句番外台词 `Text: 台词`' :'极简无字UI'}；${close}`;
 }
 if (carrierKey === '杂志封面') {
-return `【📰特刊杂志封面】单幅主编风味杂志封面（主串写 \`fake magazine cover, editorial cover layout, stylish typography\`，禁假条形码），${isBubOn ? '仅在 `<scene_composition>` 输出唯一 1 次撞色玩梗主打标题 `Text: 4~10字封面标题`' :'无字纯净封面大片'}；\`</prompts>\` 后直接闭合 \`</image>\`。`;
+return `【📰特刊杂志封面】单幅主编风味杂志封面（主串写 \`fake magazine cover, editorial cover layout, stylish typography\`，禁假条形码），${isBubOn ? '仅在 `<scene_composition>` 输出唯一 1 次撞色玩梗主打标题 `Text: 4~10字封面标题`' :'无字纯净封面大片'}；${close}`;
 }
 if (carrierKey === '番外推文') {
 const snsTail = emitCard
@@ -6426,33 +6463,28 @@ const letterTail = emitCard
 :'当前手札设为【🔇全无字】：输出纯净无字原版彩蛋画面，不写 `Text:` 与 `<folio_note>`，直接闭合 `</image>`。');
 return `【✒️平行番外 150~350 字整页连贯信笺笔记】${pureArtBase}${letterTail}`;
 }
-return `【🖼️纯插画（无附加前端块）】单幅无框完整插画（\`This is a single borderless full-page panel\` 或常规单图写法；若抽到的绿灯内容本身明确要求 \`2koma/4koma/comic\` 多格则从其构图，\`<uc>\` 不排斥 \`comic\`），${inImgText ? '除非画面含角色对白或场景固有文字否则不在画内写彩蛋标题 `Text:`' :'当前已设为无字，画内严禁写任何 `Text:`'}；在 \`</prompts>\` 后直接闭合 \`</image>\`，不输出任何前端附加标签。`;
+return `【🖼️纯插画】单幅无框完整插画（\`This is a single borderless full-page panel\` 或常规单图写法；若抽到的绿灯内容本身明确要求 \`2koma/4koma/comic\` 多格则从其构图，\`<uc>\` 不排斥 \`comic\`），${inImgText ? '除非画面含角色对白或场景固有文字否则不在画内写彩蛋标题 `Text:`' :'当前已设为无字，画内严禁写任何 `Text:`'}；${close}`;
 }
-function buildEggFrontendVars(concreteEggMode,bubbleFlag = '开',eggCountNum = 1,polStyle = '轻小表情',v23Raw = null,rotIdx = 0,carrierTextMap = null) {
+function buildEggFrontendVars(concreteEggMode,bubbleFlag = '开',eggCountNum = 1,polStyle = '轻小表情',v23Raw = null,rotIdx = 0,carrierTextMap = null,gen = 32,pref = v23Raw) {
 const isBubOn = bubbleFlag !== '关';
 const cTextMap = carrierTextMap ? sanitizeCarrierTextMap(carrierTextMap) :(v23Raw?.carrierTextMap ? sanitizeCarrierTextMap(v23Raw.carrierTextMap) :null);
 const M = clampInt(eggCountNum,1,5,1);
 const slotCarriers = v23Raw
 ? resolveEggSlotCarriers(M,v23Raw,rotIdx)
 :Array(M).fill(EGG_CARRIER_MAP.has(concreteEggMode) ? concreteEggMode :'纯画作');
+const db = gen >= 32 && pref?.eggDoubleBack === true && slotCarriers.some(cleanEgg);
+const describe = k => describeSingleEggCarrierSpec(k,isBubOn,polStyle,cTextMap,
+db && cleanEgg(k) ? '仅当最终仍是独立干净单格彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor) + '，改用复杂载体或漫画则禁用。' :'');
 const allSame = slotCarriers.every(c => c === slotCarriers[0]);
 const comicYield = '【彩蛋主体让路铁律】若某条彩蛋素材本身是 2koma/4koma/comic 多格漫画，拍立得/明信片/电影黑边/ADV/杂志封面/番外推文等单格相框须主动让路切为 🗯️分格小漫（UC 禁排斥 comic）绝不挤爆小框；双格手札/整页笔记画内保留原多格漫画、画外翻页卡照常输出。';
 if (allSame) {
 const mode = slotCarriers[0];
-if (mode === '纯画作') {
-return {
-'彩蛋互动形态':'纯画作',
-'彩蛋形式与前端互动专规':
-'【当前彩蛋互动形态：🖼️ 纯插画（无附加前端块；若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】' +
-describeSingleEggCarrierSpec('纯画作',isBubOn,polStyle,cTextMap),
-};
-}
 const meta = EGG_CARRIER_MAP.get(mode) || {icon:'🎁',label:mode};
 return {
 '彩蛋互动形态':mode,
 '彩蛋形式与前端互动专规':
 `【当前彩蛋锁定：${meta.icon} ${meta.label}（仅作用于最末位彩蛋 <image> 块，严禁反向改动前面正片槽位！若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】` +
-describeSingleEggCarrierSpec(mode,isBubOn,polStyle,cTextMap) + (mode === '分格小漫' ? '' :'\n' + comicYield),
+describe(mode) + (mode === '分格小漫' ? '' :'\n' + comicYield),
 };
 }
 const snsSlots = [],folioSlots = [];
@@ -6463,19 +6495,19 @@ for (let i = 0;i < M;i++) {
 const ck = slotCarriers[i];
 if (ck === '番外推文') snsSlots.push(`🎲彩蛋${i + 1}`);
 if (ck === '双格手札' || ck === '整页笔记') folioSlots.push(`🎲彩蛋${i + 1}`);
-lines.push(`  · 🎲彩蛋${i + 1}（末尾第 ${i + 1} 张彩蛋）➔ ${describeSingleEggCarrierSpec(ck,isBubOn,polStyle,cTextMap)}`);
+lines.push(`  · 🎲彩蛋${i + 1}（末尾第 ${i + 1} 张彩蛋）➔ ${describe(ck)}`);
 }
 const iso = [];
 iso.push(snsSlots.length ? `仅 ${snsSlots.join('、')} 拆左上Q版头像槽并输出 <sns_replies>` :'本轮无推文彩蛋，全部彩蛋禁出 <sns_replies>');
 iso.push(folioSlots.length ? `仅 ${folioSlots.join('、')} 输出 <folio_note>` :'本轮无手札/笔记彩蛋，全部彩蛋禁出 <folio_note>');
-lines.push(`【前端块严格隔离】${iso.join('；')}；其余彩蛋直接闭合 </image> 严禁串出前端块。`);
+lines.push(`【前端块严格隔离】${iso.join('；')}；其余彩蛋按各自指令闭合，严禁串出前端块。`);
 lines.push(comicYield);
 return {
 '彩蛋互动形态':'逐张独立载体',
 '彩蛋形式与前端互动专规':lines.join('\n'),
 };
 }
-function buildSingleProtocolVars(mix,bubbleFlag = '开',activeMode = '单格_轮换',folioLayoutKey = '双格手札',gen = 15,carrierTextMap = null,v23Raw = null) {
+function buildSingleProtocolVars(mix,bubbleFlag = '开',activeMode = '单格_轮换',folioLayoutKey = '双格手札',gen = 15,carrierTextMap = null,v23Raw = null,count = 7) {
 const cMap = gen >= 27 ? sanitizeCarrierTextMap(carrierTextMap) :null;
 const tweetEff = resolveCarrierTextState('tweet',bubbleFlag,cMap);
 const folioEff = resolveCarrierTextState('folio',bubbleFlag,cMap);
@@ -6496,11 +6528,11 @@ base['单格手札思维链提示'] = '当前为推文专场';
 base['单格手札前端附加协议'] = '<!-- 当前为推文专场 -->';
 }
 if (gen >= 31 && v23Raw) {
-base[UNIVERSAL_ATTACH_FIELD] = buildUniversalAttachmentProtocol(v23Raw,bubbleFlag,activeMode,gen);
+base[UNIVERSAL_ATTACH_FIELD] = buildUniversalAttachmentProtocol(v23Raw,bubbleFlag,activeMode,gen,count,mix);
 }
 return base;
 }
-const univ = (gen >= 31 && v23Raw) ? buildUniversalAttachmentProtocol(v23Raw,bubbleFlag,activeMode,gen) :UNIVERSAL_ATTACH_DEFAULT;
+const univ = (gen >= 31 && v23Raw) ? buildUniversalAttachmentProtocol(v23Raw,bubbleFlag,activeMode,gen,count,mix) :UNIVERSAL_ATTACH_DEFAULT;
 const hasUniv = univ !== UNIVERSAL_ATTACH_DEFAULT,univSns = hasUniv && /<sns_replies>/.test(univ);
 const eggExempt = '（最末位彩蛋 <image> 除外，彩蛋严格按 #42 彩蛋互动专规输出对应前端块）';
 const plainClose = hasUniv ? `禁出 <folio_note>，按下方挂件规则闭合 </image>${eggExempt}` :`无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt}`;
@@ -6554,7 +6586,7 @@ if (gen >= 31 && v23Raw) {
 out[UNIVERSAL_ATTACH_FIELD] = univ;
 if (hasUniv) {
 if (!out['单格轮换前端附加协议'].includes(univ)) out['单格轮换前端附加协议'] += '\n' + univ;
-if (!out['多格轮换前端附加协议'].includes(univ)) out['多格轮换前端附加协议'] += '\n' + univ;
+if (!univ.includes('<double_back>') && !out['多格轮换前端附加协议'].includes(univ)) out['多格轮换前端附加协议'] += '\n' + univ;
 }
 }
 return out;
@@ -6571,7 +6603,7 @@ let sQuotaText = '';
 if (!mix.sBase && sPicked.length > 0) {
 sPlainCnt = 0;
 sCarrierCnt = N;
-sQuotaText = `本轮已关闭普通无框原画！整轮共 ${N} 张图必须 100% 全部使用下方【单格允许载体白名单】（0 张无框原画，在已勾选的 ${sPicked.length} 种载体间均匀交替穿插，禁止同一种载体连刷！）`;
+sQuotaText = `本轮已关闭普通无框原画！整轮共 ${N} 张图必须 100% 全部使用下方【单格允许载体白名单】（0 张无框原画，在已勾选的 ${sPicked.length} 种载体间均匀交替穿插${sPicked.length > 1 ? '，禁止同一种载体连刷' :''}！）`;
 } else if (mix.sBase && sPicked.length === 0) {
 sPlainCnt = N;
 sCarrierCnt = 0;
@@ -7154,15 +7186,12 @@ const effBaseEggMode = (turningEggOn && v23?.eggAssignMode === 'unified' && v23.
 ? v23.eggUnifiedCarrier
 :n.eggMode;
 const polAffectsEgg = changed('polaroidStyle') && (effBaseEggMode === '拍立得' || v23?.eggUnifiedCarrier === '拍立得' || hasV23Egg);
-if (st.eggMode && (turningEggOn || changed('bubble') || changed('eggMode') || forceEgg || carrierTextChanged || polAffectsEgg || (hasV23Egg && changed('eggCount')))) {
-assign(buildEggFrontendVars(effBaseEggMode,n.bubble,n.eggCount || 1,n.polaroidStyle || '轻小表情',hasV23Egg ? v23 :null,rotIdx,effCarrierTextMap));
+if (st.eggMode && ((n.gen >= 32 && changed('egg')) || turningEggOn || changed('bubble') || changed('eggMode') || forceEgg || carrierTextChanged || polAffectsEgg || ((hasV23Egg || n.gen >= 32) && changed('eggCount')))) {
+assign(buildEggFrontendVars(effBaseEggMode,n.bubble,n.eggCount || 1,n.polaroidStyle || '轻小表情',hasV23Egg ? v23 :null,rotIdx,effCarrierTextMap,n.gen,n.egg === '开' ? v23 :null));
 if (patch['彩蛋互动形态']) n.eggMode = patch['彩蛋互动形态'];
 }
-if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout') || carrierTextChanged || forceUniversal))
-assign(buildSingleProtocolVars(n.mix,n.bubble,n.mode,n.folioLayout || '双格手札',n.gen,effCarrierTextMap,v23));
-if (st.gen >= 31 && slots.has(UNIVERSAL_ATTACH_FIELD) && (forceUniversal || changed('bubble') || changed('mode') || mixChanged)) {
-patch[UNIVERSAL_ATTACH_FIELD] = buildUniversalAttachmentProtocol(v23,n.bubble,n.mode,n.gen);
-}
+if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout') || carrierTextChanged || forceUniversal || (n.gen >= 32 && changed('count'))))
+assign(buildSingleProtocolVars(n.mix,n.bubble,n.mode,n.folioLayout || '双格手札',n.gen,effCarrierTextMap,v23,n.count));
 const updated = replaceValues(content,slots,patch);
 const changes = syncContainerGatesFromEntry0(gates,n);
 changes.push(...tools.changes);
@@ -7195,7 +7224,7 @@ value = Math.max(kind === 'climax' ? 0 :1,Math.min(kind === 'count' ? 30 :kind =
 }
 return planBatch(target,{[kind]:value},{v23,forceWardrobe,forceEgg,forceCarrierText,forceUniversal,rotIdx});
 }
-return {MODES,POLAROID_TIERS,POLAROID_BACK_SCOPES,POLAROID_BACK_FLAVORS,SNS_ATTACHMENT_SCOPES,
+return {doubleFlavors,doubleHint,computeCleanSingleSlotBounds,MODES,POLAROID_TIERS,POLAROID_BACK_SCOPES,POLAROID_BACK_FLAVORS,SNS_ATTACHMENT_SCOPES,
 FOLIO_LAYOUT_TIERS,EGG_INTERACT_TIERS,EGG_ROTATION_POOL,
 PEEK_QUOTA_PRESETS,LINGERIE_FLAVORS,EGG_CARRIER_CATALOG,EGG_ASSIGN_MODES,CONCRETE_EGG_MODES,
 CARRIER_TEXT_FIELD,CARRIER_TEXT_DEFAULT,UNIVERSAL_ATTACH_FIELD,UNIVERSAL_ATTACH_DEFAULT,
@@ -8060,7 +8089,7 @@ const wardrobeHelp = '按剧情正常穿保留日常装。🎀内衣走光默认
 const FEATURE_CARDS = [
 ['mix','visual','card_visual_mode','','轮换种类与比例','自选普通画面与特殊画面的穿插种类和配比。','混搭池 配比 载体 推文双拼 自选轮换 封杀','mix_pool'],
 ['polaroidStyle','visual','card_visual_mode','mix','拍立得款式','选看气氛自动换、严肃无贴纸、清爽轻点缀、满框贴纸风或纯白框无字。','照片 白框 浓Emo 风味 拍立得 贴纸 正剧锋芒 严肃 无贴纸 钢笔 自动切 自动换','ctrl_polaroid'],
-['universalAttach','visual','card_visual_count','','图片额外彩蛋（翻背面 & 图下评论区）','点图片右下角翻背面看小彩蛋，或直接在任意图片下方接角色吐槽评论区。','翻面 翻背面 卷页 背签 盲盒 刮刮乐 闪卡 闲鱼 评论楼 评论区 挂件 正面角饰 花纹','ctrl_universal_attach'],
+['universalAttach','visual','card_visual_attach','','图片额外彩蛋（翻背面 & 图下评论区）','点图片右下角翻背面看小彩蛋，或直接在任意图片下方接角色吐槽评论区。','双面图 盲盒 塔罗 翻面 翻背面 卷页 背签 盲盒 刮刮乐 闪卡 闲鱼 评论楼 评论区 挂件 正面角饰 花纹','ctrl_universal_attach'],
 ['folioLayout','visual','card_visual_mode','mix','翻页手札内页','选上下两段反差、整页长信日记或交替混排。','日记 手账 内页 信笺 秘藏手札 长信','ctrl_folio_layout'],
 ['climax','visual','card_visual_count','','漫画整页大图特写','在多格漫画里留几页画一整页大画面。','漫画大图 高潮页 单格页 整页特写','ctrl_climax'],
 ['wardrobeMode','wardrobe','card_wd_global','','全员默认穿衣与二游皮肤','日常、内衣走光、两档真空走光与 20 款男女双版二游皮肤。','服装演出 穿衣 衣服 正常穿 内衣走光 真空擦边 真空直球 色气暴改 二游皮肤 泳装 适用性别 不换衣服 恢复全局 全员跟随','ctrl_wardrobe_mode'],
@@ -8068,7 +8097,7 @@ const FEATURE_CARDS = [
 ['lingerieStyle','wardrobe','card_wd_global','wardrobeMode','内衣走光尺度与自定义款式','外衣微短 70→50cm 防内衣外穿，支持 3 档风味与手填款式。','短裙 50cm 内衣款式 防外穿 蕾丝 纯棉 吊带袜 运动内衣 自定义内衣','ctrl_wardrobe_mode'],
 ['crew','wardrobe','card_wd_quickcast','','本场角色挑脸与完整衣柜','在预设页直接给在场角色挑动漫脸、单人免改或打开完整衣柜。','挑脸 换脸 借脸 本场角色 单人豁免 剧组 衣柜 锁正常穿 不随剧情换衣','ctrl_wardrobe_mode'],
 ['recognition','wardrobe','card_wd_rules','','自动认人与保护规则','切换原创/同人模式、新角色自动配脸、存原装与原作服装保护。','试镜 选角 故事类型 原创 同人 自动建档 原作保护 匹配要求','ctrl_wardrobe_gender'],
-['eggMode','egg','card_egg_main','','彩蛋张数与 10 种载体','末尾 1~5 张彩蛋，支持 10 种视觉载体与逐张指定不同载体。','彩蛋 彩蛋张数 彩蛋载体 彩蛋拍立得 末尾彩蛋 逐张指定 混抽 小漫 杂志 明信片 推文 手札 笔记 轮抽','ctrl_egg_mode'],
+['eggMode','egg','card_egg_main','','彩蛋张数与 10 种载体','末尾 1~5 张彩蛋，支持 10 种视觉载体与逐张指定不同载体。','彩蛋双面 塔罗 彩蛋 彩蛋张数 彩蛋载体 彩蛋拍立得 末尾彩蛋 逐张指定 混抽 小漫 杂志 明信片 推文 手札 笔记 轮抽','ctrl_egg_mode'],
 ['materials','egg','card_egg_materials','','图鉴彩蛋素材库','管理彩蛋灵感池，也可给单条素材绑定专属推荐载体。','彩蛋池 注入 题材 单条载体 推荐载体','ctrl_egg'],
 ['repair','tools','card_tools_repair','','预设内部开关自检与修复','核对 46/113 条开关一致性，一键归位冲突项。','门控 互斥 46 体检 重新检查 修复','overview'],
 ['toolCallGuide','tools','card_tools_toolcall','','ToolCall 工具调用外壳','全关可减少引导文本，全开可兼容依赖工具调用的渠道。','工具 提速 toolcall 强制工具 #01 兼容','overview'],
@@ -8153,8 +8182,8 @@ add('mix',pool,rotating && pool && !v.custom?.includes(scope),v.custom?.length ?
 rotating ? '抽到时生效' :'切到自选轮换后使用','自选轮换池需要双核 8 及以上');
 add('polaroidStyle',v.polaroidStyle,v.polaroidStyle && hit('拍立得','polaroid'),v.polaroidCustom ? '作者自定义款式' :(D.POLAROID_TIERS.find(t => t.key === v.polaroidStyle)?.label || v.polaroidStyle),
 hit('拍立得','polaroid') ? (rotating ? '抽到时生效' :'当前使用') :'选拍立得后生效','款式需要双核 14 及以上');
-add('universalAttach',v.gen >= 31,v.gen >= 31 && (v23.polaroidBackScope !== 'off' || v23.snsAttachmentScope !== 'tweet'),
-v23.polaroidBackScope === 'off' && v23.snsAttachmentScope === 'tweet' ? '未开启额外彩蛋' :'已开启图片彩蛋',
+add('universalAttach',v.gen >= 31,v.gen >= 31 && (v23.backCardMode !== 'off' || v23.snsAttachmentScope !== 'tweet'),
+v23.backCardMode === 'off' && v23.snsAttachmentScope === 'tweet' ? '未开启额外彩蛋' :'已开启图片彩蛋',
 '不改原画构图，点角翻背面或图下接评论','需要双核 31 及以上预设');
 add('folioLayout',v.folioLayout,v.folioLayout && hit('手札','folio') && text && config.enableSnsReplies !== false,v.folioLayout,!hit('手札','folio') ? '选手札并开文字后生效' :
 !text ? '开启画面文字才有内页' :config.enableSnsReplies === false ? '互动显示已关' :rotating ? '抽到时生效' :'当前使用',
@@ -8358,17 +8387,19 @@ syncHiddenPreset(ctx,view.presetName);
 return true;
 }
 function refreshUniversalAttach({view,target,ctx}) {
-if (!view?.writable || view.adapter !== 'dual-core' || view.gen < 31 || view.bubble !== '开') return false;
-const slot = target?.slots?.get(DirectorDualCore.UNIVERSAL_ATTACH_FIELD);
-if (!slot || slot.value !== DirectorDualCore.UNIVERSAL_ATTACH_DEFAULT) return false;
-const v23 = DirectorDualCore.normalizeV23Pref(cfg.directorV23);
-const next = DirectorDualCore.buildUniversalAttachmentProtocol(v23,view.bubble,view.mode,view.gen);
-if (!next || next === slot.value) return false;
+if (!view?.writable || view.adapter !== 'dual-core' || view.gen < 31) return false;
+const D = DirectorDualCore,v23 = D.normalizeV23Pref(cfg.directorV23);
 const {center,content} = target;
 try {
-const proto = DirectorDualCore.buildSingleProtocolVars(view.mix,view.bubble,view.mode,view.folioLayout || '双格手札',view.gen,v23.carrierTextMap,v23);
+const proto = DirectorDualCore.buildSingleProtocolVars(view.mix,view.bubble,view.mode,view.folioLayout || '双格手札',view.gen,v23.carrierTextMap,v23,view.count);
+const eggKey = '彩蛋形式与前端互动专规';
+if (view.gen >= 32 && (v23.eggDoubleBack || target.slots.get(eggKey)?.value.includes('<double_back>'))) {
+const pref = view.egg === '开' ? v23 :null;
+proto[eggKey] = D.buildEggFrontendVars(view.eggMode,view.bubble,view.eggCount,view.polaroidStyle,
+v23.eggAssignMode === 'unified' ? null :v23,cfg.directorEggRotIdx,v23.carrierTextMap,view.gen,pref)[eggKey];
+}
 const edits = [];
-for (const k of [DirectorDualCore.UNIVERSAL_ATTACH_FIELD,'单格轮换前端附加协议','多格轮换前端附加协议']) {
+for (const k of [D.UNIVERSAL_ATTACH_FIELD,'单格轮换前端附加协议','多格轮换前端附加协议',eggKey]) {
 const sl = target.slots.get(k);
 if (sl && proto[k] && sl.value !== proto[k]) edits.push({...sl,value:proto[k]});
 }
@@ -8389,7 +8420,8 @@ return true;
 function capture(opts) {
 try {
 let snapshot = locate(opts);
-if (!opts?.skipEditorCheck && (refreshLingerieRule(snapshot) || refreshUniversalAttach(snapshot))) snapshot = locate(opts);
+if (!opts?.skipEditorCheck && refreshLingerieRule(snapshot)) snapshot = locate(opts);
+if (!opts?.skipEditorCheck && refreshUniversalAttach(snapshot)) snapshot = locate(opts);
 const {view} = snapshot;
 if (view.writable) snapshots.set(view,snapshot);
 return view;
@@ -8518,11 +8550,11 @@ const nextRot = action.advanceRot ? ((cfg.directorEggRotIdx || 0) + 1) % Math.ma
 const autoRot = nextV23.eggAssignMode === 'rotate' || nextV23.eggAssignMode === 'pool_shuffle';
 const fw = !!action.forceWardrobe || nextV23.peekQuotaMode !== curV23.peekQuotaMode || nextV23.peekExactCount !== curV23.peekExactCount ||
 nextV23.lingerieFlavor !== curV23.lingerieFlavor || nextV23.lingerieCustomText !== curV23.lingerieCustomText;
-const fe = !!action.forceEgg || nextV23.eggAssignMode !== curV23.eggAssignMode || nextV23.eggUnifiedCarrier !== curV23.eggUnifiedCarrier ||
+const fe = !!action.forceEgg || nextV23.eggDoubleBack !== curV23.eggDoubleBack || nextV23.eggDoubleFlavor !== curV23.eggDoubleFlavor || nextV23.eggAssignMode !== curV23.eggAssignMode || nextV23.eggUnifiedCarrier !== curV23.eggUnifiedCarrier ||
 JSON.stringify(nextV23.eggPoolCarriers) !== JSON.stringify(curV23.eggPoolCarriers) ||
 JSON.stringify(nextV23.eggPerSlotCarriers) !== JSON.stringify(curV23.eggPerSlotCarriers) || !!action.advanceRot;
 const fct = !!action.forceCarrierText || JSON.stringify(nextV23.carrierTextMap || {}) !== JSON.stringify(curV23.carrierTextMap || {});
-const fu = !!action.forceUniversal || nextV23.polaroidBackScope !== curV23.polaroidBackScope ||
+const fu = !!action.forceUniversal || ['backCardMode','doubleBackMaxCount','doubleBackFlavor'].some(k => nextV23[k] !== curV23[k]) || nextV23.polaroidBackScope !== curV23.polaroidBackScope ||
 nextV23.polaroidBackFlavor !== curV23.polaroidBackFlavor || nextV23.snsAttachmentScope !== curV23.snsAttachmentScope;
 plan = after.adapter.plan(after.target,{kind:'v23',v23:nextV23,forceWardrobe:fw,forceEgg:fe,forceCarrierText:fct,forceUniversal:fu,rotIdx:nextRot});
 plan.local = {...(plan.local || {}),directorV23:nextV23,directorEggAutoRotate:autoRot,directorEggRotIdx:nextRot};
@@ -9186,7 +9218,7 @@ const v23 = DirectorDualCore.normalizeV23Pref(cfg.directorV23);
 const pbScopeLbl = DirectorDualCore.POLAROID_BACK_SCOPES.find(x => x.key === v23.polaroidBackScope)?.label || v23.polaroidBackScope;
 const pbFlavorLbl = DirectorDualCore.POLAROID_BACK_FLAVORS.find(x => x.key === v23.polaroidBackFlavor)?.label || v23.polaroidBackFlavor;
 const snsScopeLbl = DirectorDualCore.SNS_ATTACHMENT_SCOPES.find(x => x.key === v23.snsAttachmentScope)?.label || v23.snsAttachmentScope;
-return st.gen >= 31 ? `🔄 翻背面：${pbScopeLbl}（${pbFlavorLbl}）· 图下评论区：${snsScopeLbl} · 正面花纹：${v23.polaroidFrontOrnament === false ? '关' :'开'} · 半程定格：${v23.polaroidBackHold === true ? '开' :'关'}` :'当前预设版本低于双核 31，导入并选中 pri双核全体验31 后即可使用图片翻背面彩蛋与图下评论区。';
+return st.gen >= 31 ? `🔄 翻背面：${st.gen >= 32 && v23.backCardMode === 'double' ? '双面纯图' :v23.backCardMode === 'off' ? '关' :pbScopeLbl+'（'+pbFlavorLbl+'）'}· 图下评论区：${snsScopeLbl} · 正面花纹：${v23.polaroidFrontOrnament === false ? '关' :'开'} · 半程定格：${v23.polaroidBackHold === true ? '开' :'关'}` :'当前预设版本低于双核 31，导入并选中 pri双核全体验31 后即可使用图片翻背面彩蛋与图下评论区。';
 }
 if (helpKey === 'ctrl_polaroid') {
 const polLbl = DirectorDualCore.POLAROID_TIERS.find(t => t.key === st.polaroidStyle)?.label || st.polaroidStyle;
@@ -9221,6 +9253,99 @@ return '';
 }
 const atlasOverview = HELP_CATALOG[0].mech;
 return {HELP_CATALOG,HELP_INDEX_MAP,WARDROBE_HELP,buildLiveHelpHint,atlasOverview};
+})();
+const GuidePackLoader = (() => {
+const version = SCRIPT_VERSION + '-p32',store = 'meta_cache';
+const base = DirectorHelp.HELP_CATALOG.map(h => ({...h,mech:h.mech.slice()}));
+const clean = s => typeof s === 'string' ? s.trim().replace(/\\n/g,'\n') :'';
+const lines = s => clean(s).split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+const valid = p => p?.schema === 'fanwork-atlas-help-pack-v1' && p.version === version &&
+p.presetBaseline === 'pri双核全体验32' && p.directorHelp && typeof p.directorHelp === 'object' &&
+Array.isArray(p.guideModules) && p.guideModules.some(m => clean(m?.title) && Array.isArray(m.items));
+let current,loading,refreshing;
+function applyToCatalog(pack,catalog = DirectorHelp.HELP_CATALOG) {
+if (!valid(pack)) return false;
+const help = pack.directorHelp;
+for (const h of catalog) {
+const local = base.find(x => x.key === h.key);
+if (!local) continue;
+const row = help[local.key],mech = lines(row?.mech);
+for (const k of ['title','icon','effect','tip']) h[k] = clean(row?.[k]) || local[k];
+const list = mech.length ? mech :local.mech.slice();
+if (local.key === 'ctrl_wardrobe_mode') for (const k of ['ctrl_peek_quota','ctrl_lingerie']) {
+const extra = help[k];
+if (extra) list.push(...[extra.title,extra.effect,extra.mech,extra.tip].flatMap(lines));
+}
+h.mech.splice(0,h.mech.length,...list);
+}
+return true;
+}
+const cache = (fn,mode) => Chatu8DoubleImageRuntime.transaction(store,tx => fn(tx.objectStore(store)),mode);
+async function request(url) {
+try {
+const res = await fetchWithTimeout(url,{cache:'no-cache'},5000);
+if (!res.ok || +res.headers?.get?.('content-length') > 512000) return;
+const data = await res.json();
+if (valid(data) && JSON.stringify(data).length <= 512000) return data;
+} catch {}
+}
+function adopt(pack,save) {
+if (!isDestroyed && applyToCatalog(pack)) {
+current = pack;
+if (save) cache(s => {s.put({scriptVer:SCRIPT_VERSION,packVer:pack.version,pack},'guide');}).catch(() => {});
+render();
+}
+return current;
+}
+async function local() {
+const file = 'docs/help-pack.json';
+const pack = await request(isNativeBuild && NATIVE_EXT_URL ? new URL('../' + file,NATIVE_EXT_URL).href :file);
+if (pack) return adopt(pack,true);
+const hit = await cache(s => s.get('guide'),'readonly');
+if (hit?.scriptVer === SCRIPT_VERSION && hit.packVer === version && valid(hit.pack)) return adopt(hit.pack);
+return current || refreshSilently();
+}
+function refreshSilently() {
+if (!topWin.location?.origin || isDestroyed) return Promise.resolve(current);
+return refreshing ||= (async () => {
+const raw = 'https://raw.githubusercontent.com/' + RELEASE_REPO + '/main/docs/help-pack.json';
+const urls = typeof buildCloudCandidateUrls === 'function' ? buildCloudCandidateUrls(raw) :[raw];
+for (const u of urls) {
+const p = await request(u);
+if (p) return adopt(p,true);
+}
+return current;
+})().catch(() => current).finally(() => {refreshing = null;});
+}
+function load() {
+if (current) {render();return Promise.resolve(current);}
+return loading ||= local().catch(() => current).finally(() => {loading = null;render();});
+}
+function render() {
+const body = topDoc.getElementById('fg_guide_body');
+if (!body || isDestroyed) return;
+const esc = v => escapeHtml(clean(v));
+if (!current) {
+body.innerHTML = '<div class="fg-card">暂时无法加载完整说明。请在设置下载词库，开启绿灯后正常聊天。双面图翻面免费，点击生成才会使用额度。可在导演台点问号查阅各项说明。</div>';
+return;
+}
+const {intro,guideModules} = current;
+const search = body.querySelector('#fg_guide_search')?.value || '';
+body.innerHTML = '<div class="fg-card"><strong>' + esc(intro?.title) + '</strong><p>' + esc(intro?.subtitle) +
+'</p><input type="search" id="fg_guide_search" style="width:100%" aria-label="搜索使用说明" placeholder="' + esc(intro?.searchPlaceholder) + '"></div><div id="fg_guide_results"></div>';
+const input = body.querySelector('#fg_guide_search'),results = body.querySelector('#fg_guide_results');
+const filter = () => {
+const q = input.value.trim().toLowerCase();
+results.innerHTML = guideModules.filter(m => m && Array.isArray(m.items) && (!q || JSON.stringify(m).toLowerCase().includes(q))).map(m =>
+'<details class="fg-card"' + (q || m.id === 'quickstart' ? ' open' :'') + '><summary>' + esc(m.icon) + ' ' + esc(m.title) + ' · ' + esc(m.badge) +
+'</summary><p>' + esc(m.summary) + '</p>' + m.items.map(i => '<b>' + esc(i?.title) + '</b><p style="white-space:pre-wrap">' + esc(i?.body) + '</p>').join('') +
+'</details>').join('') || '<p>没有找到相关说明。</p>';
+};
+input.value = search;
+input.addEventListener('input',filter);
+filter();
+}
+return {load,refreshSilently,applyToCatalog,render};
 })();
 let directorPanel = null;
 function renderDirectorTab() {directorPanel?.refresh();}
@@ -9414,20 +9539,35 @@ pane.innerHTML = `<div class="fg-dir-flow">
             </div>
             <p class="fg-dir-note">只覆写当前这一种载体；「📖仅互动卡」画内不写字、画外仍照常输出翻页手札或评论楼。</p>
           </div>
-          <div class="fg-dir-subbox" id="fg_sub_universal_attach" data-dir-cap="universalAttachments">
-            <div class="fg-dir-row"><strong>🔄 图片额外彩蛋（翻背面 &amp; 图下评论区）</strong>${question('ctrl_universal_attach')}</div>
-            <p class="fg-dir-note">不影响原画构图：点图片右下角折角可翻到背面看彩蛋，图片下方也能直接挂一串角色围观吐槽。</p>
-            <div class="fg-dir-row"><span class="fg-dir-muted">哪些图可翻背面看彩蛋：</span></div>
-            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope',x.key,x.label)).join('')}${button('v23-pb-ornament','toggle','✨ 正面花纹角饰','title="在带背面彩蛋的图片正面四角加极细金色小花纹，关闭则保持纯原图"')}${button('v23-pb-hold','toggle','📌 拖拽半程定格','title="默认关闭：拖拽松手自动翻平；开启后可在半程倾斜角度停住欣赏光泽"')}</div>
-            <div class="fg-dir-row"><span class="fg-dir-muted">图片背面写什么：</span></div>
-            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_FLAVORS.map(x => button('v23-pb-flavor',x.key,x.label)).join('')}</div>
-            <p class="fg-dir-note" data-dir-text="pbFlavorDesc"></p>
+          <p data-dir-text="textHint" class="fg-dir-note"></p>
+          ${button('interaction','','','class="fg-dir-link" data-dir-text="interaction"')}
+        </section>
+        <section class="fg-dir-card" id="fg_card_visual_attach" data-dir-cap="universalAttachments">
+          <div id="fg_sub_universal_attach">
+            <div class="fg-dir-row"><strong>🔄 画外互动 · 翻背面与图下评论区</strong>${question('ctrl_universal_attach')}</div>
+            <div class="fg-dir-pol-tiers" data-dir-cap="doubleBack">
+              ${button('v23-backCardMode','off','关闭')}${button('v23-backCardMode','text','文字背签')}${button('v23-backCardMode','double','🖼️ 双面纯图')}
+            </div>
+            <div data-dir-show="dbOn">
+              <p class="fg-dir-note">仅纯插图、拍立得、明信片和电影黑边可双面。漫画正片和复杂版式自动让位。</p>
+              <div class="fg-dir-pol-tiers">${[1,2,3,30].map(n => button('v23-doubleBackMaxCount',n,n===30?'全部干净图':'最多 '+n+' 张')).join('')}</div>
+              <div class="fg-dir-pol-tiers">${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-doubleBackFlavor',k,l)).join('')}</div>
+            </div>
+            <div class="fg-dir-preview" data-dir-show="dbHint">
+              <span data-dir-text="dbHint"></span>
+              <div id="fg_db_actual" aria-live="polite"></div>
+            </div>
+            ${button('count',4,'⚡ 设为 4 张省额','data-dir-show="dbSave"')}
+            <div data-dir-show="pbOn">
+              <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope',x.key,x.label)).join('')}</div>
+              <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_FLAVORS.map(x => button('v23-pb-flavor',x.key,x.label)).join('')}</div>
+              <p class="fg-dir-note" data-dir-text="pbFlavorDesc"></p>
+            </div>
+            <div class="fg-dir-pol-tiers">${button('v23-pb-ornament','toggle','✨ 正面花纹角饰')}${button('v23-pb-hold','toggle','📌 拖拽半程定格')}</div>
             <div class="fg-dir-row"><span class="fg-dir-muted">哪些图下方加角色评论区：</span></div>
             <div class="fg-dir-pol-tiers">${D.SNS_ATTACHMENT_SCOPES.map(x => button('v23-sns-scope',x.key,x.label)).join('')}</div>
             <p class="fg-dir-note">普通插图、拍立得、电影黑边下方也能直接接围观吐槽，不会像推文卡那样多占一个左上角头像位。</p>
           </div>
-          <p data-dir-text="textHint" class="fg-dir-note"></p>
-          ${button('interaction','','','class="fg-dir-link" data-dir-text="interaction"')}
         </section>
       </div>
 
@@ -9524,6 +9664,9 @@ pane.innerHTML = `<div class="fg-dir-flow">
             <div class="fg-dir-pol-tiers">${EGG_ASSIGN_MODES.map(m => button('v23-egg-assign',m.key,m.label)).join('')}</div>
             <p class="fg-dir-note" data-dir-text="eggAssignDesc"></p>
             <div id="fg_dir_egg_carriers_body"></div>
+          </div>
+          <div class="fg-dir-pol-tiers" data-dir-cap="doubleBack">
+            ${button('v23-eggDoubleBack','','🔄 彩蛋双面')}${button('v23-eggDoubleFlavor','tarot','塔罗')}${button('v23-eggDoubleFlavor','mix3','智能三混')}
           </div>
           <p class="fg-dir-note" data-dir-text="eggHint"></p>
         </section>
@@ -9656,6 +9799,7 @@ if (input.value !== s) input.value = s;
 for (const el of labels) {
 const k = el.dataset.dirText;
 if (k === 'next') el.textContent = '下次生图：' + F.summary({...view,...eff});
+if (k === 'dbHint' && view.gen >= 32) el.textContent = D.doubleHint({...view,...eff},D.normalizeV23Pref(cfg.directorV23),cfg.directorEggRotIdx);
 if (k === 'count') el.textContent = String(nextCount);
 else if (k === 'limit') el.textContent = `0–${maxC} 页，计入基准页数。`;
 }
@@ -9715,8 +9859,8 @@ const nav = (delta,title) => button('help',HELP_CATALOG[(at + delta + size) % si
 const hint = directory ? '' :buildLiveHelpHint(helpKey,DirectorBridge.capture());
 const list = entries => '<ul>' + entries.map(line => `<li>${escapeHtml(line)}</li>`).join('') + '</ul>';
 const body = directory ? '<div class="fg-dir-tools">' + F.list(view).map(f => button('jump',f.id,escapeHtml(f.label))).join('') + '</div>' + [...new Set(HELP_CATALOG.map(h => h.cat))].map(cat =>
-`<h3>${cat}</h3><div class="fg-dir-index">${HELP_CATALOG.filter(h => h.cat === cat)
-.map(h => button('help',h.key,h.icon + ' ' + h.short,h.key === helpKey ? 'aria-current="true"' :'')).join('')}</div>`).join('') :
+`<h3>${escapeHtml(cat)}</h3><div class="fg-dir-index">${HELP_CATALOG.filter(h => h.cat === cat)
+.map(h => button('help',h.key,escapeHtml(h.icon + ' ' + h.short),h.key === helpKey ? 'aria-current="true"' :'')).join('')}</div>`).join('') :
 `${hint ? `<div class="fg-dir-preview">${escapeHtml(hint)}</div>` :''}
          <h3>核心效果</h3><p>${escapeHtml(item.effect)}</p>
          <h3>底层机制与开关联动</h3>${list(item.mech)}
@@ -9724,7 +9868,7 @@ const body = directory ? '<div class="fg-dir-tools">' + F.list(view).map(f => bu
          <h3>导演实战建议</h3><p>${escapeHtml(item.tip)}</p>`;
 help.innerHTML = `<section class="fg-dir-dialog">
         <header class="fg-dir-top">
-          <h2 id="fg_director_help_title">${directory ? `📚 导演台 ${size} 项功能速查目录` :item.icon + ' ' + item.title}</h2>
+          <h2 id="fg_director_help_title">${directory ? `📚 导演台 ${size} 项功能速查目录` :escapeHtml(item.icon + ' ' + item.title)}</h2>
           ${button('close-help','','×','aria-label="关闭说明"')}
         </header>
         <div class="fg-dir-scroll" tabindex="0">${body}</div>
@@ -10028,6 +10172,9 @@ const curStandaloneKey = (dual && cap.perCarrierText && !rotating && mode !== '�
 const cTextMap = cap.perCarrierText ? D.sanitizeCarrierTextMap(v23.carrierTextMap) :{};
 const curStandaloneState = curStandaloneKey ? (cTextMap[curStandaloneKey] || 'follow') :'follow';
 const show = {
+pbOn:!cap.doubleBack || v23.backCardMode === 'text',
+dbOn:cap.doubleBack && v23.backCardMode === 'double',
+dbHint:cap.doubleBack && (v23.backCardMode === 'double' || v23.eggDoubleBack),
 expanded:!collapsed,dualExpanded:dual && !collapsed,genExpanded:generic && !collapsed,
 genConnected:generic,dualConnected:dual,notDual:!dual,temporary:view.temporary,
 toolCallGuide:states.toolCallGuide.supported,
@@ -10052,6 +10199,7 @@ const flavorMeta = LINGERIE_FLAVORS.find(f => f.key === v23.lingerieFlavor) || L
 const assignMeta = EGG_ASSIGN_MODES.find(m => m.key === v23.eggAssignMode) || EGG_ASSIGN_MODES[0];
 const polMeta = POLAROID_TIERS.find(t => t.key === view.polaroidStyle) || POLAROID_TIERS[2];
 const pbFlavorMeta = D.POLAROID_BACK_FLAVORS.find(f => f.key === v23.polaroidBackFlavor) || D.POLAROID_BACK_FLAVORS[0];
+show.dbSave = show.dbHint && count > 4;
 const status = view.reason || view.schemaWarning || (dual ? (view.repairs ?
 `发现 ${view.repairs} 条门控开关与当前模式不符，请到「💾 方案与工具」一键修复。` :view.custom.length ?
 '检测到自定义轮换配方，已暂停数量联动。' :'已连接 · 调整后下次生图立即生效') :
@@ -10059,6 +10207,7 @@ const status = view.reason || view.schemaWarning || (dual ? (view.repairs ?
 const qRoles = wdSummary.quickRoles || [];
 const boundCnt = qRoles.filter(r => r.actorName).length;
 const text = {
+dbHint:show.dbHint ? D.doubleHint(view,v23,cfg.directorEggRotIdx) :'',
 ...directorStatusText(view),status,preset:view.presetName || '未选择预设',
 profile:view.profileName ? '· ' + view.profileName :'',
 notice:[P.notice,!P.saved && P.storageWarning].filter(Boolean).join(' '),
@@ -10128,6 +10277,7 @@ wardrobeMode:activePresetWardrobe,wardrobeGender:wdSummary.globalWardrobeGender 
 count:String(count),materials:eggCfg.enabled,
 'v23-peek-preset':v23.peekQuotaMode,
 'v23-lingerie-flavor':v23.lingerieFlavor,
+...Object.fromEntries(dbKeys.map(k => ['v23-'+k,k === 'eggDoubleBack' ? v23[k] :String(v23[k])])),
 'v23-egg-assign':v23.eggAssignMode,
 'v23-ctext-set':curStandaloneState,
 'v23-pb-scope':v23.polaroidBackScope,
@@ -10435,8 +10585,16 @@ P.bind(act === 'bind' ? id :'');
 closeHelp();refresh();
 flash(P.saved ? '已保存到本机' :P.storageWarning,!P.saved);
 }
+const dbKeys = ['backCardMode','doubleBackMaxCount','doubleBackFlavor','eggDoubleBack','eggDoubleFlavor'];
 function handleV23Action(kind,value) {
 const v23 = D.normalizeV23Pref(cfg.directorV23);
+const key = kind.slice(4);
+if (dbKeys.includes(key)) {
+if (view.gen < 32) return;
+const patch = {[key]:key === 'eggDoubleBack' ? !v23[key] :value};
+if (key === 'backCardMode' && value === 'text' && v23.polaroidBackScope === 'off') patch.polaroidBackScope = 'polaroid';
+return apply({kind:'v23',patch,label:'双面图'});
+}
 if (kind === 'v23-peek-preset') return apply({kind:'v23',patch:{peekQuotaMode:value},forceWardrobe:true,label:'走光张数配比'});
 if (kind === 'v23-peek-step') {
 const N = view?.count || 7,cur = D.resolvePeekQuotaCount(N,v23);
@@ -10476,7 +10634,7 @@ else nextMap[value] = nextSt;
 const stLbl = {follow:'随全局',on:'有字',card_only:'仅互动卡',off:'无字'}[nextSt];
 return apply({kind:'v23',patch:{carrierTextMap:nextMap},forceCarrierText:true,label:`${D.CARRIER_TEXT_LABELS[value] || value}·${stLbl}`});
 }
-if (kind === 'v23-pb-scope') return apply({kind:'v23',patch:{polaroidBackScope:value},forceUniversal:true,label:'图片翻背面范围'});
+if (kind === 'v23-pb-scope') return apply({kind:'v23',patch:{polaroidBackScope:value,backCardMode:value === 'off' ? 'off' :'text'},forceUniversal:true,label:'图片翻背面范围'});
 if (kind === 'v23-pb-flavor') return apply({kind:'v23',patch:{polaroidBackFlavor:value},forceUniversal:true,label:'图片背面内容'});
 if (kind === 'v23-sns-scope') return apply({kind:'v23',patch:{snsAttachmentScope:value},forceUniversal:true,label:'图下评论区范围'});
 if (kind === 'v23-pb-ornament') {
@@ -12602,89 +12760,8 @@ modal.innerHTML = `
               <strong style="font-size:14px;">📖 同人图鉴 · 使用说明（${SCRIPT_VERSION}）</strong>
               <button id="fg_guide_back" class="fg-btn sm sec" type="button">← 返回</button>
             </div>
-            <div class="fg-muted" style="font-size:12px;line-height:1.65;">
-              本脚本自动扫描最近 AI 回复中的同人角色，将命中角色的 5 行画图设定动态写入中转世界书（<code>${RELAY_BOOK_NAME}</code>），并自动同步给智绘姬（<code>st-chatu8</code> / <code>st-chatu8-dna</code>），同时支持 <b>柏宝绘（ST-BaiBai-Image）</b> 只读联动与 <b>🎁 彩蛋注入</b>；现已适配 <code>v5.37.0</code> 分片云端库（<b>21 万+</b> 纯简体中文精品角色 / <b>1.56 万+</b> 作品 / <b>10 万+</b> 服饰），并支持「仅扫/主场单名直触 + 云端系列作限定简称 + 统一云端资源中心」，实现零卡顿、低 Token 消耗出图。
-            </div>
           </div>
-
-          <div class="fg-card">
-            <strong style="font-size:13px;">🚀 新手三步上手</strong>
-            <ol style="margin:6px 0 0 18px;padding:0;font-size:12px;line-height:1.7;">
-              <li><b>导入词库</b>：切到「设置」，点「下载/更新」（支持分片秒更，也支持直接导入本地完整 <code>.zip</code> / <code>.json.gz</code> 数据包）。</li>
-              <li><b>开启自动扫描</b>：确认顶栏显示「● 运行中」，回到酒馆正常聊天，AI 回复后会自动极速同步中转世界书与智绘姬白名单。</li>
-              <li><b>检查命中</b>：打开「实时状态」可查看本楼命中的角色胶囊，点击胶囊可展开完整触发词与实际写入正文。</li>
-            </ol>
-          </div>
-
-          <details class="fg-card" id="fg_guide_prompt_order">
-            <summary style="cursor:pointer;font-weight:700;font-size:13px;">📖 提示词写作顺序速查（主画面 & 角色区）</summary>
-            <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;font-size:12px;line-height:1.65;">
-              <div style="padding:7px 9px;border-radius:9px;background:var(--fg-card-soft);border:1px solid var(--fg-border);">
-                <b>完整发送拼接顺序</b>：<code>顶栏🎨前置画风</code> → <b>① 主画面（正面大框 + 积木）</b> → <b>② 角色区（按槽位 1..N）</b> → <code>顶栏🎨后置画质</code>（点底栏 <b>👁️ 实发</b> 可随时透视真实英文）。
-              </div>
-              <div>
-                <b>① 主画面写什么 & 顺序</b>：
-                <ol style="margin:4px 0 0 18px;padding:0;">
-                  <li>人数与镜头构图（如 <code>1girl / 2girls, upper body, from above</code>）</li>
-                  <li>场景与背景（如 <code>classroom, sunset</code>）</li>
-                  <li>全局光影氛围（或点 <b>✨氛围</b>）</li>
-                  <li>多人互动与全局动作（画风画质词已由顶栏自动包好，不用手写）</li>
-                </ol>
-              </div>
-              <div>
-                <b>② 角色区写什么 & 顺序</b>：
-                <ol style="margin:4px 0 0 18px;padding:0;">
-                  <li>性别 + 角色名与作品名（从 19 万同人库选人会自动填）</li>
-                  <li>外貌发色瞳色</li>
-                  <li>服装与配饰（默认已脱原服，可点素材挂换装）</li>
-                  <li>该角色专属表情与动作</li>
-                  <li>站位坐标（默认 AI 自动，多人可在画布 <b>📍站位</b> 拖点）</li>
-                </ol>
-              </div>
-              <div style="padding:7px 9px;border-radius:9px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd);">
-                <b>新手 3 条避坑</b>：多人时把外貌/换装放角色区不串色；主画面人数要和启用角色数一致；想偷懒直接点 <b>🎲盲盒</b> 一键配齐。
-              </div>
-            </div>
-          </details>
-
-          <div class="fg-card">
-            <strong style="font-size:13px;">🎛️ 核心功能速查</strong>
-            <ul style="margin:6px 0 0 18px;padding:0;font-size:12px;line-height:1.7;">
-              <li><b>固定常驻（手动中转）</b>：在「作品分类 → 角色列表」或形态抽屉点「手动中转」，角色条目会以<b>蓝灯常驻（<code>constant</code>）+ 智绘姬 <code>force</code></b> 写入，无需正文触发词也能 100% 发送，且<b>不占用自动扫描人数名额</b>。</li>
-              <li><b>扫描上限无限制</b>：在「设置」中默认推荐 <code>12</code> 人（推荐区间 <code>5~30</code>），但已取消上下限约束——可填 <code>0</code>（仅用手动中转）或任意大数字。</li>
-              <li><b>书架分类与 D 站热度（v4.2+）</b>：作品广场支持<b>系列合集 / 独立作品</b>分栏、23 细类书架目录、地区/年代筛选，以及<b>按 Danbooru 热度排序与热度阈值筛选</b>（支持全形态独立热度）。</li>
-              <li><b>专属形态图鉴抽屉与细分筛选</b>：进入热门大作可按阵营 / 势力 / 学院 / 职阶等细分胶囊筛选；点角色卡右上「<code>N形态 ›</code>」可打开专属形态抽屉，查看原作设定与换装对比。</li>
-              <li><b>独立服装区与 🎁 彩蛋库</b>：服装区默认关闭正文自动触发防误触，点「穿上」即蓝灯常驻（不占角色名额）；彩蛋页支持独立云端分片包（含所长 N5/N4.5、梦神涩涩、韩网纯内容清洗版与构图风格）、按角色数自动配装/人设，并在详情中提供「仅前端阅读、绝不发送」的中文释义对照。</li>
-              <li><b>摸鱼台生图</b>。先在智绘姬设置生图引擎。打开「摸鱼台」，在「正面」写想生成的内容，在「负面」写要排除的内容。角色的专属正负面在「角色」编辑。点击「实发透视镜」核对提示词，再点「生成」。</li>
-              <li><b>摸鱼台词典</b>。点顶栏「📖 词典」，选择「云端同步」或「从文件导入」。本地支持 <code>tag_zh_dict.json.gz</code> 和 <code>danbooru_tags_curated.json.gz</code>，也支持解压后的 JSON。查到词后选「加到正面」或「加到负面」，点击词条插入英文标签。</li>
-              <li><b>角色与素材</b>。在「角色」添加人物，在「素材」选彩蛋或服装。关闭角色会暂停使用该角色的词和素材。NAI V4.5 最多发送 6 个分角色，V5 最多 18 个。</li>
-              <li><b>DIY 修改与自建 OC</b>：任意角色可点「✏️ DIY」修改触发词或画图设定，也能点「＋ 自建DIY」捏原创角色；所有 DIY 独立保存，云端更新词库不会覆盖。</li>
-            </ul>
-          </div>
-
-          <div class="fg-card">
-            <strong style="font-size:13px;">🙏 彩蛋与摸鱼台词库来源及原作者鸣谢</strong>
-            <div class="fg-muted" style="font-size:12px;line-height:1.65;margin-top:5px;">
-              彩蛋与摸鱼台收录的法典、韩网图包清洗素材及缩略图均整理自公开站点 <a href="https://novelai.quicktagcloud.com/" target="_blank" rel="noopener noreferrer" style="color:#ec4899;font-weight:700;">法典图鉴 · NovelAI 提示词（QuickTagCloud）</a>（站长 <b>Enter</b>），所有原始词条与例图版权归各位原作者及贡献者所有：
-            </div>
-            <ul style="margin:6px 0 0 18px;padding:0;font-size:11.5px;line-height:1.65;">
-              <li><b>一般所长（戒红所）</b>：所长 N4.5 / N5 常规与色色个人法典、韩网 N5 作品筛选整理（配图协助：<b>拉风de茶</b>等协作者）。</li>
-              <li><b>梦神</b>：梦神·涩涩法典（配图提供：<b>无间的种</b>）、N5 / V4.5 韩网精选图包整理。</li>
-              <li><b>凉夏之夜</b>：构图风格（镜头与场景氛围串）整理与配图提供。</li>
-              <li><b>中文词义词典与 16×64 分类词库</b>：仅用于前端界面中文释义与中文找标签、绝不发送至生图提示词；词库优先采用法典图鉴手工校对释义，融合 <a href="https://github.com/ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table" target="_blank" rel="noopener noreferrer" style="color:#ec4899;"><b>ffdkj Danbooru 中英文对照表（MIT）</b></a>、<b>Auto-NovelAI-Refactor（GPL-3.0）</b> 与 <b>Danbooru</b> 标签体系。</li>
-              <li><b>摸鱼台积木交互灵感鸣谢</b>：积木拼装、开关与权重微调交互思路参考开源项目 <a href="https://github.com/z15087716457-stack/W.O.F_NAI_Launcher" target="_blank" rel="noopener noreferrer" style="color:#ec4899;"><b>W.O.F NAI Studio（W.O.F_NAI_Launcher）</b></a>（Fork 自 <a href="https://github.com/Aaalice233/Aaalice_NAI_Launcher" target="_blank" rel="noopener noreferrer" style="color:#ec4899;"><b>Aaalice_NAI_Launcher</b></a>，MIT License），本脚本摸鱼台为 SillyTavern 浏览器环境纯原生独立实现。</li>
-            </ul>
-          </div>
-
-          <div class="fg-card">
-            <strong style="font-size:13px;">🛠️ 常见排查（没出图 / 没命中看这里）</strong>
-            <ul style="margin:6px 0 0 18px;padding:0;font-size:12px;line-height:1.7;">
-              <li><b>第 0 楼开场白没扫到？</b>脚本默认开启「跳过第 0 楼开场白」防开局误触，聊一轮让 AI 回复第 2 楼即可，或在「设置」里关掉该开关。</li>
-              <li><b>重名角色没触发？</b>只有全局唯一全名支持直通；常见短名（如「企业」「爱丽丝」）需在对话上下文里同时出现作品名，或直接点「手动中转」蓝灯常驻。</li>
-              <li><b>智绘姬自动生图没吃到最新角色？</b>脚本保留 200ms 稳妥防抖，并在智绘姬发出 <code>generate-image-request</code> 生图请求时门前拦截同步、写完中转书再放行，同时检测选区失效自动补写；若仍异常可在「实时状态」看「智绘姬同步」诊断行或点「⚡ 立即扫描」。</li>
-              <li><b>导入出错想反悔？</b>在「设置」点「撤销导入」即可无损恢复上一个可用词库版本。</li>
-            </ul>
-          </div>
+          <div id="fg_guide_body">正在加载说明…</div>
         </div>
 
         <div class="fg-pane" data-pane="baibai">
@@ -12809,6 +12886,7 @@ if (prevTab === 'director' || prevTab === 'status') flushDirectorPending();
 if (activeTab && activeTab !== 'guide' && nextTab === 'guide') lastNonGuideTab = activeTab;
 atlasNav.switchPage(activeTab,nextTab);
 activeTab = nextTab;
+if (nextTab === 'guide' || nextTab === 'director') GuidePackLoader.load();
 modal.classList.toggle('fg-mode-moyutai',activeTab === 'moyutai');
 if (prevTab !== 'moyutai' && activeTab === 'moyutai' && typeof moyutaiArmGenerateGuard === 'function') {
 moyutaiArmGenerateGuard(600);
@@ -17774,7 +17852,7 @@ if (!eggCfg.enabled || !eggCfg.autoRotateOnImage || eggLocked) return;
 scheduleEggRotateAfterImage(reason || '发起生成');
 }
 function isChatu8TriggerButton(el) {
-if (!el || el.nodeType !== 1 || el.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
+if (!el || el.nodeType !== 1 || el.closest?.('[data-back-kind="double"]') || el.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
 const modalEl = topDoc.getElementById(MODAL_ID);
 const btn = el.closest?.('button,[role="button"],.mes_button,.menu_button,a');
 if (!btn || modalEl?.contains(btn) || btn.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
@@ -17792,7 +17870,7 @@ eggRotateAndSyncNow('生图前拦截').finally(() => {try {btn.__fgEggPassThroug
 }
 function onEggChatu8ImageGenRequest(p) {
 if (!eggCfg.enabled || !eggCfg.autoRotateOnImage || eggLocked || isDestroyed || !p || typeof p !== 'object') return;
-if (p.__fgMoyutaiSandboxReq || p.isVideo || p.activeMode === 'video') return;
+if (p.__fgBackImageReq || p.__fgMoyutaiSandboxReq || p.isVideo || p.activeMode === 'video') return;
 const id = p.requestId || p.id || '';
 if (id) {
 if (eggSeenReqIds.has(id)) return;
@@ -28874,13 +28952,13 @@ const isPreLlm = eventName === 'ch-llm-image-gen-request' || eventName === 'ch-l
 if (!isDestroyed && p) {
 if (eventName === 'generate-image-request') {
 if (cfg.fixNaiTextNewlines !== false) captureChatu8RawTextSnapshots(p);
-if (typeof onEggChatu8ImageGenRequest === 'function') onEggChatu8ImageGenRequest(p);
+if (!p.__fgBackImageReq && typeof onEggChatu8ImageGenRequest === 'function') onEggChatu8ImageGenRequest(p);
 } else if (eventName === 'regex-st-chatu8-result-message' && cfg.enabled && /^chatDataUtils-/.test(p.id) && typeof p.message === 'string') {
 args[0] = {...p,message:WardrobeContinuity.stripSaves(p.message)};
 } else if (eventName === 'ch-llm-image-gen-response' || eventName === 'ch-llm-execute-response') {
 if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(p);
 } else if (eventName === 'generate-image-response') {
-if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(p);
+if (!/^fg_db_/.test(p.id || p.requestId) && typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(p);
 }
 }
 const epoch = chatSessionEpoch;
@@ -28896,7 +28974,7 @@ const pendingEggRefresh = typeof hasPendingEggConfigRefresh === 'function' && ha
 const needPreSync = Boolean(
 p && !isDestroyed && cfg.enabled && cfg.autoSelectBook &&
 (records.length > 0 || (typeof eggCfg !== 'undefined' && eggCfg.enabled)) &&
-!p.__fgMoyutaiSandboxReq && !preGenPassedPayloads.has(p) && (debounceTimer || syncing || pendingEggRefresh) &&
+!p.__fgBackImageReq && !p.__fgMoyutaiSandboxReq && !preGenPassedPayloads.has(p) && (debounceTimer || syncing || pendingEggRefresh) &&
 (isPreLlm || (eventName === 'generate-image-request' && typeof p.prompt === 'string')) &&
 !request?.continuityPlan?.isHistoricalReroll
 );
@@ -31378,6 +31456,410 @@ if (s && typeof s.destroy === 'function') s.destroy();
 });
 } catch {}
 }
+const Chatu8DoubleImageRuntime = (() => {
+const css = ".fg-face-back[data-back-kind=double]{background:#151827;color:#fff;justify-content:center;align-items:center;isolation:isolate;-webkit-touch-callout:none;user-select:none}.fg-db-tag,.fg-db-info,.fg-db-bar button{background:#171a30e8;color:white;padding:5px 9px;border:1px solid #d9dcff88;border-radius:16px;font:600 12px/1.45 sans-serif}.fg-db-tag{position:absolute;top:8px;left:50%;transform:translateX(-50%);white-space:nowrap;cursor:pointer;box-shadow:0 1px 9px #95e7ff88}.fg-db-info{max-width:82%;text-align:center;overflow-wrap:anywhere}.fg-db-bar{position:absolute;bottom:6%;left:10%;right:10%;display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap}.fg-db-bar button{cursor:pointer;flex:auto}.fg-db-bar button:disabled{opacity:.7}.fg-db-bar .fg-db-gen-btn{background:#4738a9ed}.fg-face-back img.fg-pb-back-art{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:contain;cursor:zoom-in;z-index:-1}.fg-face-back .fg-pb-back-art[hidden]{display:none!important}";
+const hash = s => Chatu8SnsProtocol.fnv1aHex(s);
+const validSize = s => typeof s === 'string' && /^\d{3,4}x\d{3,4}$/.test(s) && s.split('x').every(n => n >= 128 && n <= 4096);
+const validPath = s => typeof s === 'string' && s.length < 512 && /^\/?(?:user\/)?images\/fanwork_double_back\/[\w.-]+\.(?:png|webp|jpe?g)(?:\?v=[\w-]+)?$/i.test(s);
+const fits = s => typeof s === 'string' && s.length && s.length <= 16384 && new Blob([s]).size <= 16384;
+function parseXml(xml,size) {
+if (typeof xml !== 'string') return null;
+const clean = xml.replace(/<!--[\s\S]*?-->/g,'');
+const tail = clean.replace(/^\s*<image\b[^>]*>/i,'').split(/<\/?image\b/i)[0].split(/<\/prompts>/i)[1];
+const body = tail?.match(/<double_back\b[^>]*>([\s\S]*?)<\/double_back>/i)?.[1];
+if (!fits(body) || !validSize(size) || /<\/?(?:prompts|scene_composition|character_\d+|size|regex|title_styled|double_back|sns_replies|folio_note|polaroid_back)\b/i.test(body)) return null;
+const field = (s,tag) => (s.match(new RegExp('<back_' + tag + '>([\\s\\S]*?)</back_' + tag + '>','i'))?.[1] || '').replace(/;/g,',').replace(/\s+/g,' ').trim();
+const scene = field(body,'scene');
+if (!scene || (body.match(/<back_scene>/gi) || []).length !== 1) return null;
+const lines = ['Scene Composition: ' + scene + ';'],seen = new Set();
+for (const [,n,part] of body.matchAll(/<back_char_(\d+)>([\s\S]*?)<\/back_char_\1>/gi)) {
+const p = field(part,'prompt'),c = field(part,'centers'),u = field(part,'uc');
+if ((part.match(/<back_prompt>/gi) || []).length !== 1 || (part.match(/<back_centers>/gi) || []).length !== 1) return null;
+if (!p || !/^[1-9]\d?$/.test(n) || seen.has(n) || !/^\{\s*(?:0(?:\.\d+)?|1(?:\.0+)?)\s*,\s*(?:0(?:\.\d+)?|1(?:\.0+)?)\s*\}$/.test(c)) return null;
+seen.add(n);
+lines.push('Character ' + n + ' Prompt: ' + p + ' | centers: ' + c + ';');
+if (u) lines.push('Character ' + n + ' UC: ' + u + ';');
+}
+if (!seen.size || seen.size * 2 !== (body.match(/<\/?back_char_/gi) || []).length) return null;
+return unpack([1,lines.join('\n'),size]);
+}
+const decoded = new WeakMap();
+function unpack(raw) {
+if (!Array.isArray(raw)) return null;
+const [v,p,size,path] = raw;
+if (v !== 1) return null;
+let hit = decoded.get(raw);
+if (!hit || hit.backRequestPrompt !== p || hit.size !== size) {
+if (!validSize(size) || !fits(p) || !/^Scene Composition: [^;]+;\s+Character \d+ Prompt: [^;]+ \| centers: \{[^;]+\};/.test(p)) return null;
+hit = {backRequestPrompt:p,size,backRevision:hash(size + '|' + p) + '-' + p.length};
+decoded.set(raw,hit);
+}
+return {...hit,imgPath:validPath(path) ? path :''};
+}
+function pack(d) {
+const raw = [1,d.backRequestPrompt,d.size,validPath(d.imgPath) ? d.imgPath :''];
+return unpack(raw) ? raw :null;
+}
+const macroHint = /\$\s*\{|\}\s*\$|\{\s*"name"\s*:/;
+function preflight(p,ctx) {
+if (!macroHint.test(p)) return;
+const conf = findChatu8Config(ctx)?.conf || ctx?.extensionSettings?.['st-chatu8'] || {};
+const chars = conf.characterPresets || {},outfits = conf.outfitPresets || {};
+const active = conf.characterEnablePresets?.[conf.characterEnablePresetId]?.characters || [];
+const common = conf.characterCommonPresets?.[conf.characterCommonPresetId]?.characters || [];
+const enabled = conf.outfitEnablePresets?.[conf.outfitEnablePresetId]?.outfits || [];
+const norm = x => x.toLowerCase().replace(/-/g,' ').replace(/[`´]/g,"'").replace(/\s+/g,' ').trim();
+const bad = () => {throw Error('历史宏格式错误，请检查角色与服装');};
+for (const line of p.split(';')) {
+if (!macroHint.test(line)) continue;
+if (!/^\s*Character \d+ Prompt:/.test(line)) bad();
+const left = line.replace(/\$(\{[^$]*?\})\$/g,(_,json) => {
+let obj;
+try {obj = JSON.parse(json);} catch {bad();}
+const role = 'angle' in obj;
+if (typeof obj.name !== 'string' || !norm(obj.name) || (role ? typeof obj.angle !== 'string' :!('upperBody' in obj || 'lowerBody' in obj))) bad();
+for (const k of ['upperBody','lowerBody']) {
+if (k in obj && (typeof obj[k] !== 'string' || !(role ? /^(?:sfw|nsfw|hidden)$/i :/^(?:visible|hidden)$/i).test(obj[k]))) bad();
+}
+const dict = role ? chars :outfits;
+const groups = role ? [active,common] :[[...enabled,...active.flatMap(k => chars[k?.characterPresetName || k]?.outfits || [])]];
+for (const ids of [...groups,Object.keys(dict)]) {
+const name = norm(obj.name);
+let best = 0,ties = 0;
+for (const id of new Set(ids.map(i => i?.characterPresetName || i))) {
+let score = 0;
+for (const n of [dict[id]?.nameCN,dict[id]?.nameEN]) {
+if (typeof n !== 'string') continue;
+for (const a of n.split('|').map(norm).filter(Boolean))
+score = Math.max(score,a === name ? 1000+a.length :name.includes(a) ? 100+a.length :a.includes(name) ? 50+name.length :0);
+}
+if (score > best) {best = score;ties = 1;}
+else if (score === best) ties++;
+}
+if (best && ties > 1) throw Error('预设重名，无法确定 ' + obj.name);
+if (best) return '';
+}
+throw Error('找不到' + (role ? '角色' :'服装') + '预设 ' + obj.name);
+});
+if (macroHint.test(left)) bad();
+}
+}
+const images = 'back_images',meta = 'back_meta',limit = 28 * 1024 * 1024;
+const memory = new Map(),reads = new Map();
+let opening,last = 0;
+function openDb() {
+return opening ||= new Promise(resolve => {
+const fail = () => resolve(null);
+try {
+const r = topWin.indexedDB.open('ST_Fanwork_DoubleBack_DB',1);
+r.onupgradeneeded = () => {
+const db = r.result;
+db.createObjectStore(images);
+db.createObjectStore('meta_cache');
+db.createObjectStore(meta,{keyPath:'key'}).createIndex('lastAccess','lastAccess');
+};
+r.onblocked = r.onerror = fail;
+r.onsuccess = () => {
+const db = r.result;
+db.onversionchange = () => {db.close();opening = null;};
+resolve(db);
+};
+} catch {fail();}
+});
+}
+async function transaction(names,fn,mode = 'readwrite') {
+const db = await openDb();
+if (!db) return;
+return new Promise(resolve => {
+try {
+const tx = db.transaction(names,mode);
+const get = fn(tx);
+tx.oncomplete = () => resolve(get ? get.result :true);
+tx.onabort = tx.onerror = () => resolve();
+} catch {resolve();}
+});
+}
+function access(key,blob) {
+last = Math.max(Date.now(),last + 1);
+return {key,bytes:blob.size,lastAccess:last};
+}
+function prune(rows,drop) {
+let bytes = rows.reduce((s,r) => s + r.bytes,0);
+while (rows.length > 120 || bytes > limit) {
+const r = rows.shift();
+bytes -= r.bytes;
+drop(r.key);
+}
+}
+async function putBackImage(key,blob) {
+if (!blob?.size || blob.size > limit) throw Error('背面图片过大或无效');
+memory.delete(key);
+const ok = await transaction([images,meta],tx => {
+const m = tx.objectStore(meta),store = tx.objectStore(images);
+store.put(blob,key);
+m.put(access(key,blob));
+const r = m.index('lastAccess').getAll();
+r.onsuccess = () => prune(r.result,k => {store.delete(k);m.delete(k);});
+});
+if (!ok) {
+memory.set(key,blob);
+prune(Array.from(memory,([k,b]) => access(k,b)),k => memory.delete(k));
+}
+}
+function getBackImage(key) {
+const b = memory.get(key);
+if (b) {memory.delete(key);memory.set(key,b);return Promise.resolve(b);}
+if (!reads.has(key)) reads.set(key,transaction([images,meta],tx => {
+const r = tx.objectStore(images).get(key);
+r.onsuccess = () => {if (r.result) tx.objectStore(meta).put(access(key,r.result));};
+return r;
+}).finally(() => reads.delete(key)));
+return reads.get(key);
+}
+function dataUrl(blob) {
+return new Promise((resolve,reject) => {
+const r = new FileReader();
+r.onload = () => resolve(r.result);
+r.onerror = reject;
+r.readAsDataURL(blob);
+});
+}
+async function upload(src,key,ctx,signal) {
+const fetcher = typeof topWin?.fetch === 'function' ? topWin.fetch.bind(topWin) :fetch;
+const url = src.startsWith('blob:') ? await dataUrl(await (await fetcher(src,{signal})).blob()) :src;
+const [,type,image] = url.match(/^data:([^;,]*);base64,(.+)$/i);
+const rawFmt = type.match(/^image\/(png|webp|jpe?g)$/i)?.[1].toLowerCase() || 'png';
+const format = rawFmt === 'jpg' ? 'jpeg' :rawFmt;
+const rawHeaders = ctx.getRequestHeaders?.() || topWin.getRequestHeaders?.() || {};
+const headers = Object.keys(rawHeaders).some(k => k.toLowerCase() === 'content-type')
+? rawHeaders :{'Content-Type':'application/json',...rawHeaders};
+const res = await fetcher('/api/images/upload',{method:'POST',headers,signal,
+body:JSON.stringify({image,format,ch_name:'fanwork_double_back',filename:'db_' + hash(key)})});
+const path = res.ok && (await res.json()).path;
+if (!validPath(path)) throw Error('图床不可用');
+return path.split('?')[0] + '?v=' + Date.now().toString(36);
+}
+async function compress(src) {
+const img = topDoc.createElement('img');
+img.src = src;
+await img.decode();
+const cv = topDoc.createElement('canvas'),w = img.naturalWidth,h = img.naturalHeight;
+const scale = Math.min(1,1600/Math.max(w,h));
+cv.width = Math.round(w*scale);
+cv.height = Math.round(h*scale);
+cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+for (const type of ['image/webp','image/jpeg']) {
+const b = await new Promise(resolve => cv.toBlob(resolve,type,.92)).catch(() => null);
+if (b?.type === type && b.size) return b;
+}
+throw Error('背面图片压缩失败');
+}
+const queue = [];
+let serial = 0;
+function finish(job,error) {
+const i = queue.indexOf(job);
+if (i < 0) return;
+queue.splice(i,1);
+clearTimeout(job.timer);
+job.abort.abort();
+try {job.sub?.stop();} catch {}
+job.status('',error?.message || error);
+if (!i) queueMicrotask(pump);
+}
+function cancelAll() {
+for (const j of queue.slice()) finish(j);
+}
+function pump() {
+const j = queue[0];
+if (!j || j.started) return;
+if (!j.live()) return finish(j);
+if (moyutaiRuntime.sandboxBorrowed) {
+clearTimeout(j.timer);
+j.timer = setTimeout(pump,500);
+return;
+}
+j.started = true;
+const ctx = stAdapter.getContext(),es = ctx?.eventSource;
+const id = 'fg_db_' + Date.now() + '_' + ++serial;
+const fail = e => finish(j,e || '背面生图失败');
+const {backRequestPrompt:prompt,size} = j.d;
+const current = () => queue[0] === j && j.live();
+try {
+preflight(prompt,ctx);
+j.status('绘制中…');
+j.sub = stAdapter.eventOn('generate-image-response',async r => {
+if (r?.id !== id || j.received) return;
+j.received = true;
+try {
+j.sub.stop();
+if (!current()) return finish(j);
+const src = r.imageData;
+if (!r.success || !/^(data:image\/|blob:)/i.test(src)) return fail(r.error);
+let path = '',blob;
+try {path = await upload(src,j.key,ctx,j.abort.signal);}
+catch {
+if (!current()) return finish(j);
+blob = await compress(src);
+if (current()) await putBackImage(j.key,blob);
+}
+if (current()) {
+j.d.imgPath = path;
+Chatu8SnsStore.writeMessageCard(ctx,j.floor,j.card);
+j.display(path || blob);
+Chatu8BoundVault.syncDoubleBack?.(j.key,path,blob);
+}
+finish(j);
+} catch (e) {fail(e);}
+},es);
+if (!j.sub || !es?.emit) return fail('智绘姬未连接');
+j.timer = setTimeout(() => fail('等待超过 180 秒，请重试'),180000);
+const [width,height] = size.split('x').map(Number);
+const payload = {id,prompt,width,height};
+Object.defineProperty(payload,'__fgBackImageReq',{value:true});
+Promise.resolve(es.emit('generate-image-request',payload)).catch(e => {if (!j.received) fail(e);});
+} catch (e) {fail(e);}
+}
+function mount(back,card,api,ctx,floor) {
+const doc = back.ownerDocument || topDoc,d = card.doubleBack;
+if (!doc.getElementById('fg_db_css')) {
+const style = doc.createElement('style');
+style.id = 'fg_db_css';
+style.textContent = css;
+doc.head.appendChild(style);
+}
+const S = Chatu8SnsStore,msg = ctx?.chat?.[floor],chat = S.getCurrentChatKey(ctx);
+const uid = S.boxOf(msg)?.uid,swipe = S.getSwipeId(msg),epoch = chatSessionEpoch;
+const key = JSON.stringify([chat,uid,swipe,card.id,d.backRevision]);
+d.key = key;
+const el = (tag,cls,title = '') => {
+const n = doc.createElement(tag);
+if (cls) n.classList.add(cls);
+n.textContent = title;
+if (tag === 'button') n.type = tag;
+return n;
+};
+back.setAttribute('data-back-kind','double');
+const art = el('img','fg-pb-back-art'),bar = el('div','fg-db-bar'),info = el('div','fg-db-info');
+const ret = el('button','','↩ 翻回正面'),gen = el('button','fg-db-gen-btn'),star = el('button','','☆ 收藏');
+const badge = el('button','fg-db-tag','🔄 双面 · ☆ 收藏');
+const syncSaved = saved => {if (saved) {badge.textContent = '🔄 双面 · ⭐ 已藏';star.textContent = '⭐ 已藏';}};
+api.img.parentNode.appendChild(badge);
+badge.addEventListener('click',e => {stop(e);Chatu8BoundVault.collectDouble(card,api.img,badge).then(syncSaved);});
+const album = el('button','','相册');
+album.addEventListener('click',() => Chatu8FolioRuntime.openBoundAlbumModal());
+art.hidden = true;
+art.alt = '背面插画';
+bar.append(ret,star,album,gen);
+back.append(art,info,bar);
+let dead,revealed,url,objectUrl,version = 0,job;
+function live() {
+const now = stAdapter.getContext(),m = now?.chat?.[floor];
+return !dead && back.isConnected && !isDestroyed && epoch === chatSessionEpoch && S.getCurrentChatKey(now) === chat && m === msg &&
+S.getSwipeId(m) === swipe && S.boxOf(m)?.uid === uid && S.boxOf(m)?.cards?.some(c =>
+c.id === card.id && c.db?.[1] === d.backRequestPrompt && c.db[2] === d.size);
+}
+function status(busy,error) {
+gen.disabled = !!busy;
+gen.textContent = busy || (url ? '重画背面' :'生成背面画面');
+info.textContent = error || busy || (url ? '' :'双面盲盒 · 点击生成才消耗额度');
+info.hidden = !info.textContent;
+}
+function clear() {
+if (objectUrl) URL.revokeObjectURL(objectUrl);
+url = objectUrl = '';
+art.hidden = true;
+}
+async function lookup() {
+const id = ++version;
+status('读取中…');
+const blob = await getBackImage(key);
+if (id === version && live()) display(blob);
+}
+function display(src) {
+const id = ++version;
+clear();
+if (src) {
+const disk = typeof src === 'string';
+url = disk ? src :(objectUrl = URL.createObjectURL(src));
+art.onerror = () => {
+if (dead || id !== version) return;
+clear();
+if (disk) {d.imgPath = '';lookup();}
+else status('','图片加载失败，请重试');
+};
+art.hidden = false;
+art.src = url;
+}
+status();
+}
+function reveal() {
+if (revealed || dead) return;
+revealed = true;
+if (d.imgPath) display(d.imgPath);
+else return lookup();
+}
+const stop = e => e.stopPropagation();
+for (const ev of ['pointerdown','touchstart','mousedown','click']) back.addEventListener(ev,stop);
+for (const ev of ['dblclick','contextmenu','dragstart']) back.addEventListener(ev,e => {stop(e);e.preventDefault();});
+ret.addEventListener('click',api.returnFront);
+art.addEventListener('click',() => {if (url) moyutaiOpenLightbox(art.src,'背面插画');});
+star.addEventListener('click',() => Chatu8BoundVault.collectDouble(card,api.img,star).then(syncSaved));
+gen.addEventListener('click',() => {
+if (gen.disabled || queue.some(j => j.key === key)) return;
+if (!live()) return status('','楼层已变化，请重新打开');
+version++;
+job = {key,card,d,floor,live,status,display,abort:new AbortController()};
+queue.push(job);
+status('排队中…');
+pump();
+});
+return {reveal,key,live,destroy() {
+dead = true;
+art.onerror = null;
+if (job) finish(job);
+clear();
+}};
+}
+function accept(req,payload,blocks,query,unmount) {
+const floor = req?.targetFloorId;
+if (!Number.isInteger(floor) || floor < 0) return true;
+const S = Chatu8SnsStore,msg = stAdapter.getContext()?.chat?.[floor],box = S.boxOf(msg);
+if (req.invalid || req.backSwipe !== S.getSwipeId(msg) || (payload.floorId != null && +payload.floorId !== floor)) return false;
+if (!Array.isArray(box?.cards) || !box.cards.some(c => c.db)) return true;
+const kept = box.cards.filter(c => !c.db || blocks.some(b => !b.ambiguous && b.looseDigest === c.ld &&
+b.doubleBack?.backRequestPrompt === c.db[1] && b.doubleBack?.size === c.db[2]));
+if (kept.length !== box.cards.length) {
+box.cards = kept;
+const sw = msg.swipe_info?.[S.getSwipeId(msg)]?.extra;
+if (sw) sw.fg_sns_replies = box;
+S.scheduleChatSave(req.chatKey);
+const root = topDoc.querySelector('.mes[mesid="' + floor + '"]');
+for (const c of query(root,'.fg-polaroid-back-bound')) {
+const d = Chatu8PolaroidBackRuntime.getStage(c)?.double;
+if (d && !d.live()) unmount(c);
+}
+}
+return true;
+}
+function releaseDetached(el) {
+if (el.isConnected) return;
+const sel = '.fg-polaroid-back-bound';
+for (const c of el.matches?.(sel) ? [el] :(el.querySelectorAll?.(sel) || [])) {
+const api = Chatu8PolaroidBackRuntime.getStage(c);
+if (api?.double) api.destroy();
+}
+}
+function report(blocks) {
+const node = topDoc.getElementById?.('fg_db_actual');
+if (node) {
+const n = blocks.filter(b => b.doubleBack && !b.ambiguous).length;
+node.textContent = n ? '上轮实际写入 ' + blocks.length + ' 张正面、' + n + ' 张背面提示词' :'';
+}
+}
+return {accept,releaseDetached,report,parseXml,pack,unpack,preflight,transaction,putBackImage,getBackImage,upload,compress,dataUrl,mount,cancelAll,
+close() {cancelAll();opening?.then(db => db?.close());opening = null;}
+};
+})();
 const Chatu8SnsProtocol = (() => {
 const MAX_REPLIES = 30;
 const MAX_TEXT_LEN = 400;
@@ -31395,8 +31877,8 @@ rose:'velvet',nsfw:'velvet',boudoir:'velvet',lace:'velvet',secret:'velvet',
 };
 const FOLIO_NSFW_RE = /(?:^|[\s,;>])(?:nsfw|explicit|rating:\s*explicit)(?:[\s,;<]|$)/i;
 const LOOSE_FW_MAP = {'；':';','：':':','，':',','（':'(','）':')','！':'!','？':'?','《':'<','》':'>'};
-const HAS_INTERACTIVE_CARD_RE = /<(?:sns_replies|folio_note|polaroid_back)\b[^>]*>|^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:cover|upper|lower|p[1-4]|sign|seal|poster|reply|mode|line1|line2|foot|stamp|note)\s*[|｜:：]/im;
-const XML_TAG_LINE_RE = /^<\/?(?:image|prompts|scene_composition|character_\d+|prompt|centers|uc|size|regex|title_styled|sns_replies|folio_note|polaroid_back|wardrobe_save|Tag_think|think|thinking|reasoning|director_thinking)\b[^>]*>$/i;
+const HAS_INTERACTIVE_CARD_RE = /<(?:sns_replies|folio_note|polaroid_back|double_back)\b[^>]*>|^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:cover|upper|lower|p[1-4]|sign|seal|poster|reply|mode|line1|line2|foot|stamp|note)\s*[|｜:：]/im;
+const XML_TAG_LINE_RE = /^<\/?(?:image|prompts|scene_composition|character_\d+|prompt|centers|uc|size|regex|title_styled|sns_replies|folio_note|polaroid_back|double_back|wardrobe_save|Tag_think|think|thinking|reasoning|director_thinking)\b[^>]*>$/i;
 const cleanDirectiveLine = r => String(r || '').trim().replace(/^(?:[-*•·]|\d+[.)、])\s*/,'').trim().replace(/^`+|`+$/g,'').trim();
 const unescapeBodyNewlines = r => {const s = String(r || '');return s && /\\n\s*(?:[-*•·]|\d+[.)、])?\s*`?@/i.test(s) ? s.replace(/\\r\\n|\\n/g,'\n') :s;};
 function fnv1aHex(str) {
@@ -31449,7 +31931,7 @@ if (sc) segs.push(`Scene Composition:${sc};`);
 for (const [,i,b] of cms) {
 const g = k => (b.match(new RegExp(`<${k}>([\\s\\S]*?)<\\/${k}>`,'i'))?.[1] || '').trim();
 const p = g('prompt'),c = g('centers'),u = g('uc');
-if (p || c) segs.push(`Character ${i} Prompt:${p}|centers:${c};`);
+if (p) segs.push(`Character ${i} Prompt:${p}|centers:${c};`);
 if (u) segs.push(`Character ${i} UC:${u};`);
 }
 } else {const pl = addSize(promptsRaw);if (pl) segs.push(pl);}
@@ -31459,7 +31941,7 @@ function projectChatu8ImageBlock(xml) {
 const x = String(xml || ''),sizeRaw = (x.match(/<size>([\s\S]*?)<\/size>/i)?.[1] || '').trim();
 const sizeLast = extractLastSizeSegment(sizeRaw),rawLast = splitSizeParts(sizeRaw).at(-1) || '';
 const orient = parseOrientFromSize(sizeLast || rawLast || sizeRaw);
-const pRaw = (x.match(/<prompts>([\s\S]*?)(?:<\/prompts>|<(?:folio_note|sns_replies|polaroid_back)\b|$)/i)?.[1] || '').trim();
+const pRaw = (x.match(/<prompts>([\s\S]*?)(?:<\/prompts>|<(?:folio_note|sns_replies|polaroid_back|double_back)\b|$)/i)?.[1] || '').trim();
 if (!pRaw) return {canonicalTag:'',tagDigest:'',normDigest:'',rawTagDigest:'',rawNormDigest:'',looseDigest:'',skeletonDigest:'',sceneDigest:'',size:sizeLast || sizeRaw,orient};
 const ct = buildCanonicalTagFromPrompts(pRaw,sizeLast),rt = rawLast && rawLast !== sizeLast ? buildCanonicalTagFromPrompts(pRaw,rawLast) :ct,sk = ct ? skeletonPromptForDigest(ct) :'';
 return {canonicalTag:ct,tagDigest:ct ? fnv1aHex(ct) :'',normDigest:ct ? fnv1aHex(compactPromptForDigest(ct)) :'',
@@ -31475,7 +31957,7 @@ const s = String(raw || ''),m = s.match(TOOL_RE_1) || s.match(TOOL_RE_2) || s.ma
 return m?.[1] ? unescJson(m[1]) :(/\\r\\n|\\n|\\t|\\"/.test(s) ? unescJson(s) :s);
 }
 function extractScopedCardBody(raw,tagName,bareRe,afterPrompts) {
-const clean = stripCommentsAndThinking(raw),tagRe = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)(?:<\\/${tagName}>|(?=<(?:polaroid_back|sns_replies|folio_note)\\b|<\\/image\\b)|$)`,'i'),scopes = [];
+const clean = stripCommentsAndThinking(raw),tagRe = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)(?:<\\/${tagName}>|(?=<(?:polaroid_back|double_back|sns_replies|folio_note)\\b|<\\/image\\b)|$)`,'i'),scopes = [];
 if (afterPrompts) {
 const pe = clean.search(/<\/prompts>/i);
 if (pe !== -1) scopes.push(clean.slice(pe + 10));
@@ -31768,7 +32250,7 @@ const cleaned = stripCommentsAndThinking(rawLlmText);
 const targetText = cleaned;
 const autoVelvet = typeof cfg === 'undefined' ? true :(cfg.folioAutoVelvet !== false);
 const blocks = [];
-const imgRe = /<image\b[^>]*>((?:(?!<image\b)[\s\S])*?)(?:<\/image>|(?=<image\b))((?:\s*(?:<\/images>\s*)?(?:<(?:polaroid_back|sns_replies|folio_note)\b[^>]*>(?:(?!<image\b)[\s\S])*?(?:<\/(?:polaroid_back|sns_replies|folio_note)>|(?=<(?:image|polaroid_back|sns_replies|folio_note)\b)|$)|(?:[ \t]*(?:[-*•·]|\d+[.)、])?\s*`?@(?:poster|reply)\s*[|｜:：][^\r\n]*(?:\r?\n|$))+)){0,2})/gi;
+const imgRe = /<image\b[^>]*>((?:(?!<image\b)[\s\S])*?)(?:<\/image>|(?=<image\b))((?:\s*(?:<\/images>\s*)?(?:<(?:polaroid_back|double_back|sns_replies|folio_note)\b[^>]*>(?:(?!<image\b)[\s\S])*?(?:<\/(?:polaroid_back|double_back|sns_replies|folio_note)>|(?=<(?:image|polaroid_back|double_back|sns_replies|folio_note)\b)|$)|(?:[ \t]*(?:[-*•·]|\d+[.)、])?\s*`?@(?:poster|reply)\s*[|｜:：][^\r\n]*(?:\r?\n|$))+)){0,2})/gi;
 let m;
 let sourceIndex = 0;
 while ((m = imgRe.exec(targetText)) !== null) {
@@ -31780,11 +32262,13 @@ const title = trimCap(inner.match(/<title_styled>([\s\S]*?)<\/title_styled>/i)?.
 const isBonusEgg = isBonusEggTitle(title);
 const proj = projectChatu8ImageBlock(inner);
 const folio = parseFolioNoteFromXml(combined,{requireAfterPrompts:true,rawPromptsXml:inner,autoVelvet});
-const polaroidBack = folio ? null :parsePolaroidBackFromXml(combined,{requireAfterPrompts:true,rawPromptsXml:inner});
+const doubleBack = !folio && /<double_back\b/i.test(combined) ? Chatu8DoubleImageRuntime.parseXml(combined,proj.size) :null;
+const polaroidBack = folio || doubleBack ? null :parsePolaroidBackFromXml(combined,{requireAfterPrompts:true,rawPromptsXml:inner});
 const sns = folio ? null :parseSnsRepliesFromXml(combined,{requireAfterPrompts:true});
 const sigParts = [];
 if (folio) sigParts.push('f:' + folioSignature(folio));
 else {
+if (doubleBack) sigParts.push(doubleBack.backRevision);
 if (polaroidBack) sigParts.push('b:' + polaroidBackSignature(polaroidBack));
 if (sns) sigParts.push('s:' + snsSignature(sns));
 }
@@ -31805,7 +32289,7 @@ looseDigest:proj.looseDigest,
 skeletonDigest:proj.skeletonDigest,
 sceneDigest:proj.sceneDigest,
 folio,
-polaroidBack,
+polaroidBack,doubleBack,
 sns,
 snsSig:sigParts.join('+'),
 ambiguous:false,
@@ -31872,7 +32356,7 @@ const STORE_PREFS = 'prefs';
 const MAX_IDB_CARDS = 1000;
 const MAX_IDB_BYTES = 8 * 1024 * 1024;
 const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
-const MAX_CARDS_PER_MSG = 12;
+const MAX_CARDS_PER_MSG = 38;
 let snsDbPromise = null;
 let snsDbFailed = false;
 let saveChatTimer = null;
@@ -31922,6 +32406,7 @@ const f = c.folio,fo = [f.skin,f.code,f.time,f.title,f.author,f.upperSub,f.upper
 if (f.layout === 'letter' || f.letterParas?.length) fo.push(f.layout || 'letter',f.letterParas || [],f.signName || '');
 return {k:'f',...base,sk:c.skinOverride || '',to:c.timeOverride != null ? c.timeOverride :'',fo};
 }
+if (c.doubleBack) base.db = Chatu8DoubleImageRuntime.pack(c.doubleBack);
 const p = c.sns?.poster;
 const pb = c.polaroidBack ? [c.polaroidBack.mode || 'story',c.polaroidBack.skin || 'warm',c.polaroidBack.tier || 'UR',c.polaroidBack.badge || '',c.polaroidBack.author || '',c.polaroidBack.line1 || '',c.polaroidBack.line2 || '',c.polaroidBack.foot || ''] :null;
 return {...base,th:c.theme || '',p:p ? [p.name,p.handle,p.verified ? 1 :0,p.time,p.stats] :null,
@@ -31950,18 +32435,21 @@ const replies = Array.isArray(raw.r) ? raw.r.filter(Array.isArray).map(x => ({
 name:S(x[0],'吃瓜路人'),handle:S(x[1]),verified:Boolean(x[2]),time:S(x[3]),replyTo:S(x[4]),text:S(x[5]),
 likesNum:Number.isFinite(Number(x[6])) ? Number(x[6]) :16,
 })) :[];
-const polaroidBack = Array.isArray(raw.pb) && (raw.pb[5] || raw.pb[6]) ? {
+const doubleBack = raw.db && Chatu8DoubleImageRuntime.unpack(raw.db);
+const polaroidBack = !doubleBack && Array.isArray(raw.pb) && (raw.pb[5] || raw.pb[6]) ? {
 mode:S(raw.pb[0],'story'),skin:S(raw.pb[1],'warm'),tier:S(raw.pb[2],'UR'),
 badge:S(raw.pb[3]),author:S(raw.pb[4]),line1:S(raw.pb[5]),line2:S(raw.pb[6]),foot:S(raw.pb[7]),
 } :null;
 const sns = (poster || replies.length) ? {poster,replies} :null;
-if (!sns && !polaroidBack) return null;
-return {id:S(raw.id,(polaroidBack && !sns ? 'b_' :'c_') + (raw.ld || raw.nd || raw.td || raw.bd).slice(0,10)),...base,theme:raw.th === 'dark' || raw.th === 'light' ? raw.th :'',folio:null,polaroidBack,sns};
+if (!sns && !polaroidBack && !doubleBack) return null;
+return {id:S(raw.id,(polaroidBack && !sns ? 'b_' :'c_') + (raw.ld || raw.nd || raw.td || raw.bd).slice(0,10)),...base,theme:raw.th === 'dark' || raw.th === 'light' ? raw.th :'',folio:null,polaroidBack,doubleBack,sns};
+}
+function boxOf(msg) {
+const sw = getSwipeId(msg),d = msg?.extra?.fg_sns_replies;
+return d && (d.swipeId == null || d.swipeId === sw) ? d :msg?.swipe_info?.[sw]?.extra?.fg_sns_replies;
 }
 function readMessageCards(msg) {
-if (!msg || typeof msg !== 'object') return [];
-const sw = getSwipeId(msg),d = msg.extra?.fg_sns_replies;
-const box = d && (d.swipeId == null || d.swipeId === sw) ? d :(Array.isArray(msg.swipe_info) ? msg.swipe_info[sw]?.extra?.fg_sns_replies :null);
+const box = boxOf(msg);
 return Array.isArray(box?.cards) ? box.cards.map(decodeCardFromExtra).filter(Boolean) :[];
 }
 function writeMessageCard(ctx,mesId,card,{chatKey,persist = true} = {}) {
@@ -31969,10 +32457,14 @@ const msg = Array.isArray(ctx?.chat) ? ctx.chat[mesId] :null;
 if (!msg || typeof msg !== 'object') return null;
 const sw = getSwipeId(msg);
 if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
-const ex = msg.extra.fg_sns_replies,uid = (typeof ex?.uid === 'string' && ex.uid) || ensureMessageUid(msg);
-const prev = ex?.swipeId === sw && Array.isArray(ex.cards) ? ex.cards.slice() :[],enc = encodeCardForExtra(card);
+const cur = boxOf(msg),uid = cur?.uid || ensureMessageUid(msg);
+const prev = Array.isArray(cur?.cards) ? cur.cards.slice() :[],enc = encodeCardForExtra(card);
 const i = prev.findIndex(c => c && (c.id === enc.id || (enc.ld && c.ld === enc.ld) || (enc.nd && c.nd === enc.nd)));
-if (i >= 0) prev[i] = enc;
+if (i >= 0) {
+const old = prev[i].db;
+if (old && enc.db && !card.doubleBack?.key && old[1] === enc.db[1] && old[2] === enc.db[2]) enc.db[3] = old[3];
+prev[i] = enc;
+}
 else {prev.push(enc);if (prev.length > MAX_CARDS_PER_MSG) prev.splice(0,prev.length - MAX_CARDS_PER_MSG);}
 const box = {v:1,uid,swipeId:sw,cards:prev};
 msg.extra.fg_sns_replies = box;
@@ -31980,7 +32472,7 @@ const swInfo = Array.isArray(msg.swipe_info) && msg.swipe_info[sw];
 if (swInfo && typeof swInfo === 'object') (swInfo.extra && typeof swInfo.extra === 'object' ? swInfo.extra :(swInfo.extra = {})).fg_sns_replies = box;
 const ck = chatKey || getCurrentChatKey(ctx);
 putMemCard(ck,sw,card);
-putIdbCard(ck,uid,sw,card).catch(() => {});
+if (!card.doubleBack) putIdbCard(ck,uid,sw,card).catch(() => {});
 if (persist) scheduleChatSave(ck,chatSessionEpoch);
 return uid;
 }
@@ -32023,7 +32515,7 @@ return Number(await idbOp(await openSnsDb(),STORE_CARDS,'readonly',tx => tx.obje
 }
 const memKey = (ck,sw,d) => `${ck}|s${sw}|${d}`;
 function putMemCard(ck,sw,card) {
-if (!card) return;
+if (!card || card.doubleBack) return;
 for (const d of new Set([card.looseDigest,card.boundLinkDigest,card.skeletonDigest,card.normDigest,card.rawNormDigest,card.tagDigest,card.rawTagDigest].filter(Boolean))) {
 const k = memKey(ck || '',sw || 0,d);
 memCardMap.delete(k);memCardMap.set(k,card);
@@ -32121,7 +32613,7 @@ snsDbFailed = false;
 return {
 getChatId,getCurrentChatKey,
 getSwipeId,
-readMessageCards,
+boxOf,readMessageCards,
 writeMessageCard,
 updateMessageCardTheme,
 updateMessageCardFolioMeta,
@@ -32140,7 +32632,7 @@ decodeCardFromExtra,
 })();
 const Chatu8BoundVault = (() => {
 const DB_NAME = 'st_chatu8_bound_vault_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'saved_cards';
 const NATIVE_TOGGLE_KEY = 'st_fanwork_bound_native_album_v1';
 let dbPromise = null;
@@ -32166,8 +32658,14 @@ s.createIndex('characterId','characterId',{unique:false});
 s.createIndex('savedAt','savedAt',{unique:false});
 s.createIndex('imgUrl','imgUrl',{unique:false});
 }
+const store = req.transaction.objectStore(STORE_NAME);
+if (!store.indexNames?.contains?.('cardId')) store.createIndex('cardId','cardId');
 };
-req.onsuccess = () => resolve(req.result);
+req.onsuccess = () => {
+const db = req.result;
+db.onversionchange = () => {db.close();dbPromise = null;};
+resolve(db);
+};
 req.onerror = () => {dbFailed = true;dbPromise = null;resolve(null);};
 req.onblocked = () => {dbPromise = null;resolve(null);};
 } catch {
@@ -32187,7 +32685,7 @@ id:String(input?.id || `${charId || 'global'}_${Date.now()}_${Math.random().toSt
 cardId:String(input?.cardId || ''),
 characterId:charId,
 carrierType,
-imgUrl,
+imgUrl,backImgUrl:String(input.backImgUrl || '').trim(),
 size:String(input?.size || '832x1216'),
 title:String(input?.title || '收藏画面').slice(0,120),
 rawFrontendXml:String(input?.rawFrontendXml || ''),
@@ -32218,6 +32716,45 @@ return (jpg && jpg.startsWith('data:image/')) ? jpg :url;
 } catch {
 return url;
 }
+}
+async function collectDouble(card,img,btn) {
+if (btn.disabled) return null;
+btn.disabled = true;
+try {
+const d = card.doubleBack,D = Chatu8DoubleImageRuntime;
+const imgUrl = snapshotBlobImg(img,img.currentSrc || img.src);
+const blob = !d.imgPath && await D.getBackImage(d.key);
+const saved = await saveCard({
+id:'db_' + Chatu8SnsProtocol.fnv1aHex(d.key),cardId:card.id,imgUrl,
+characterId:stAdapter.getContext()?.characterId,size:card.size,isBonusEgg:card.isBonusEgg,
+carrierType:card.sns ? 'sns' :'image',title:'双面插画',
+rawFrontendXml:card.sns ? Chatu8SnsProtocol.serializeSnsRepliesToXml(card.sns) :'',
+backImgUrl:d.imgPath || (blob ? await D.dataUrl(blob) :'')
+});
+if (!saved) throw Error('原画尚未加载');
+btn.textContent = btn.classList?.contains?.('fg-db-tag') ? '🔄 双面 · ⭐ 已藏' :'⭐ 已藏';
+showToast('已收藏到图文相册');
+return saved;
+} catch (e) {showToast('收藏失败 ' + e.message,true);return null;}
+finally {btn.disabled = false;}
+}
+async function syncDoubleBack(key,imgPath,blob) {
+if (!key || (!imgPath && !blob)) return;
+const id = 'db_' + Chatu8SnsProtocol.fnv1aHex(key);
+let rec = memFallback.get(id);
+if (!rec) {
+const db = await openDb();
+if (db) rec = await new Promise(done => {
+try {
+const r = db.transaction(STORE_NAME,'readonly').objectStore(STORE_NAME).get(id);
+r.onsuccess = () => done(r.result || null);
+r.onerror = () => done(null);
+} catch {done(null);}
+});
+}
+if (!rec) return;
+const nextUrl = imgPath || (blob ? await Chatu8DoubleImageRuntime.dataUrl(blob) :'');
+if (nextUrl && rec.backImgUrl !== nextUrl) await saveCard({...rec,backImgUrl:nextUrl});
 }
 async function saveCard(input) {
 const rec = normalizeRecord(input);
@@ -32276,7 +32813,17 @@ async function findByUrl(imgUrl,carrierType = '',cardId = '') {
 const url = String(imgUrl || '').trim();
 const cid = String(cardId || '').trim();
 if (!url && !cid) return null;
-const all = await listCards();
+const db = await openDb();
+const all = [...memFallback.values()];
+if (db) for (const [index,key] of [['cardId',cid],['imgUrl',url]]) {
+if (key) await new Promise(done => {
+try {
+const r = db.transaction(STORE_NAME).objectStore(STORE_NAME).index(index).getAll(key);
+r.onsuccess = () => {all.push(...r.result);done();};
+r.onerror = () => done();
+} catch {done();}
+});
+}
 return all.find(r => r && (!carrierType || r.carrierType === carrierType) &&
 ((url && r.imgUrl === url) || (cid && r.cardId === cid))) || null;
 }
@@ -32314,7 +32861,7 @@ DB_NAME,
 STORE_NAME,
 getReadNativeAlbum,
 setReadNativeAlbum,
-snapshotBlobImg,
+snapshotBlobImg,collectDouble,syncDoubleBack,
 saveCard,
 removeCard,
 listCards,
@@ -40265,9 +40812,9 @@ try {await ensureRelayWorldbookGlobalActive();} catch {}
 }
 }
 const Chatu8FolioRuntime = (() => {
-const FOLIO_HOST_CSS = ".st-chatu8-image-container.fg-folio-bound{display: block !important;width: 100% !important;max-width: 430px !important;margin: 8px 0 !important;padding: 0 !important;border: 0 !important;background: transparent !important;box-shadow: none !important;overflow: visible !important;contain: layout style !important}.st-chatu8-image-container.fg-folio-bound[data-orient=\"landscape\"]{max-width: 560px !important}.st-chatu8-image-container.fg-folio-bound > img{display: none !important}.st-chatu8-collapse-wrapper.fg-sns-collapse[data-collapsed=\"false\"] .st-chatu8-collapse-content{max-height: none !important;overflow: visible !important}@media (max-width: 768px){.st-chatu8-image-container.fg-folio-bound,.st-chatu8-image-container.fg-folio-bound[data-orient=\"landscape\"]{max-width: 100% !important}}";
-const FOLIO_CARD_CSS = ":host{display: block;width: 100%;font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",\"Microsoft YaHei UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Noto Sans CJK SC\",\"Microsoft YaHei\",sans-serif;line-height: 1.5;color: #f4f6fb;text-align: left;text-shadow: none;letter-spacing: normal;word-spacing: normal;user-select: none}@media (-webkit-min-device-pixel-ratio: 2),(min-resolution: 2dppx){:host{-webkit-font-smoothing: antialiased;-moz-osx-font-smoothing: grayscale}}*,*::before,*::after{box-sizing: border-box}.zhj-folio-wrap{width: 100%;margin: 0;contain: layout style;--edge1: #e6dfd1;--edge2: #dad1bf;--edge-line: rgba(0,0,0,0.24);--edge-sh: rgba(0,0,0,0.24);--mt-line: rgba(255,255,255,0.26);--mt-glow: rgba(24,18,12,0.24);--mt-corner: rgba(255,248,236,0.72);--mt-foot: rgba(22,18,15,0.68);--bar-bg: #f3ede0;--bar-bd: rgba(92,74,56,0.2);--bar-fg: #4b3d30;--bar-btn-bg: rgba(92,74,56,0.08);--bar-btn-bd: rgba(92,74,56,0.2);--bar-dot: #a84e37;--bar-dot-off: rgba(92,74,56,0.25)}.zhj-folio-cradle{position: relative;width: 100%;border-radius: 5px 12px 12px 5px;box-shadow: 3px 1px 0 var(--edge1),0 6px 16px var(--edge-sh)}.zhj-folio-stage{display: block;width: 100%;position: relative;border-radius: 5px 11px 11px 5px;overflow: hidden;cursor: pointer;touch-action: pan-y;contain: layout paint}.zhj-folio-stage.is-flipping{perspective: 1400px}.zhj-folio-stage.is-flipping .zhj-folio-sheet{backface-visibility: hidden;will-change: transform}.zhj-folio-stage[data-page=\"3\"]{aspect-ratio: auto !important}.zhj-folio-sheet{position: absolute;inset: 0;width: 100%;height: 100%;transform-origin: 0% 50%;overflow: hidden;display: flex;flex-direction: column;transition: transform 0.42s cubic-bezier(0.22,0.61,0.36,1),opacity 0.2s ease-out}.zhj-folio-sheet.is-idle-hidden{visibility: hidden;pointer-events: none}.zhj-folio-stage[data-page=\"3\"] .zhj-sheet-essay{position: relative;inset: auto;height: auto;min-height: 240px;max-height: min(680px,76vh)}.zhj-folio-sheet::before{content: \"\";position: absolute;inset: 0 auto 0 0;width: 14px;background: linear-gradient(90deg,rgba(0,0,0,0.3),rgba(255,255,255,0.1) 4px,transparent);pointer-events: none;z-index: 9}.zhj-sheet-cover{z-index: 3}.zhj-sheet-art{z-index: 2;background: var(--art-bg,#141418)}.zhj-sheet-essay{z-index: 1}.zhj-folio-sheet.is-turned{transform: rotateY(-112deg);opacity: 0;pointer-events: none} .cov-classic{position: relative;flex: 1;display: flex;flex-direction: column;padding: 20px 18px 16px 26px}.cov-frame{position: absolute;inset: 12px 12px 12px 20px;border-radius: 3px 8px 8px 3px;pointer-events: none;z-index: 1}.cov-top{position: relative;z-index: 4;display: flex;align-items: center;justify-content: space-between;gap: 8px;font-size: 11px;letter-spacing: 0.06em;opacity: 0.9;min-width: 0}.cov-top-l{display: inline-flex;align-items: center;gap: 5px;flex-shrink: 0;min-width: 0}.cov-code{font-family: ui-monospace,Consolas,monospace;font-weight: 700;padding: 2px 7px;border-radius: 4px;border: 1px solid currentColor;white-space: nowrap}.cov-bonus-pill{display: inline-flex;align-items: center;padding: 2px 7px;border-radius: 99px;font-size: 10px;font-weight: 750;letter-spacing: 0.02em;background: rgba(245,158,11,0.2);color: inherit;border: 1px solid rgba(245,158,11,0.55);white-space: nowrap}.cov-time{font-size: 11.5px;letter-spacing: 0.03em;border-bottom: 1px dashed currentColor;padding-bottom: 1px;cursor: text;min-width: 0;max-width: 58%;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;text-align: right}.cov-time[hidden]{display: none}.cov-mid{position: relative;z-index: 4;flex: 1;display: flex;flex-direction: column;justify-content: center;padding: 12px 4px;gap: 10px}.cov-kicker{font-size: 10px;letter-spacing: 0.2em;opacity: 0.7;font-weight: 700}.cov-title{margin: 0;font-size: clamp(18px,4.6vw,22px);line-height: 1.4;font-weight: 750;word-break: break-word}.cov-rule{width: 48px;height: 2px;background: currentColor;opacity: 0.42;border-radius: 2px}.cov-author{font-size: 12px;opacity: 0.86;line-height: 1.5}.cov-foot{position: relative;z-index: 4;display: flex;align-items: flex-end;justify-content: space-between;gap: 8px;padding-top: 9px;border-top: 1px solid rgba(128,128,128,0.24);font-size: 10.5px}.cov-hint{opacity: 0.72}.cov-emblem{display: inline-flex;align-items: center;justify-content: center;padding: 3px 9px;border-radius: 99px;font-size: 10.5px;font-weight: 700} .skin-note .zhj-sheet-cover{background: repeating-linear-gradient(0deg,rgba(120,104,84,0.05) 0 1px,transparent 1px 18px),repeating-linear-gradient(90deg,rgba(120,104,84,0.045) 0 1px,transparent 1px 18px),linear-gradient(160deg,#f6f1e6 0%,#e9e0cf 100%);color: #362d26}.skin-note .cov-frame{border: 1px solid rgba(92,74,56,0.22);box-shadow: inset 0 0 0 3px rgba(255,255,255,0.36)}.skin-note .cov-frame::after{content: \"\";position: absolute;top: -12px;left: 52%;transform: translateX(-50%);width: 16px;height: 32px;background: linear-gradient(180deg,#c66b52,#a84e37);clip-path: polygon(0 0,100% 0,100% 100%,50% 80%,0 100%)}.skin-note .cov-code{background: rgba(255,255,255,0.55);border-color: rgba(92,74,56,0.35)}.skin-note .cov-emblem{background: rgba(168,78,55,0.13);color: #8c3d28;border: 1px solid rgba(168,78,55,0.32)} .skin-wax{--edge1: #8c6b43;--edge2: #624829;--mt-line: rgba(232,199,131,0.45);--mt-glow: rgba(28,14,6,0.42);--mt-corner: rgba(232,199,131,0.82);--mt-foot: rgba(28,15,8,0.78);--bar-bg: #26160d;--bar-bd: rgba(218,181,110,0.3);--bar-fg: #f0deb9;--bar-btn-bg: rgba(218,181,110,0.12);--bar-btn-bd: rgba(218,181,110,0.26);--bar-dot: #e8c783;--bar-dot-off: rgba(232,199,131,0.28)}.skin-wax .zhj-sheet-cover{background: radial-gradient(circle at 80% 18%,rgba(212,175,106,0.16),transparent 52%),linear-gradient(160deg,#3c2417 0%,#24140c 60%,#190d07 100%);color: #f3e2c0}.skin-wax .cov-frame{border: 1.5px solid rgba(218,181,110,0.56);box-shadow: inset 0 0 0 4px rgba(36,20,12,0.9),inset 0 0 0 5px rgba(218,181,110,0.34)}.skin-wax .cov-title{font-family: \"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.skin-wax .cov-code{border-color: rgba(218,181,110,0.55);color: #e8c783}.skin-wax .cov-rule{background: linear-gradient(90deg,#e8c783,transparent);width: 72px;opacity: 0.75}.skin-wax .cov-emblem{width: 40px;height: 40px;padding: 0;border-radius: 50%;background: radial-gradient(circle at 32% 30%,#c9373f 0%,#8f1b23 62%,#5e0f15 100%);color: #f8debd;border: 2px solid rgba(246,206,152,0.38);box-shadow: inset 0 0 0 3px rgba(70,10,14,0.55),0 4px 10px rgba(0,0,0,0.45)} .skin-talisman{--edge1: #e4dcc8;--edge2: #d3c8b1;--mt-line: rgba(184,59,50,0.36);--mt-glow: rgba(18,28,40,0.34);--mt-corner: rgba(196,62,52,0.78);--mt-foot: rgba(18,30,44,0.76);--bar-bg: #1c2d3e;--bar-bd: rgba(232,220,196,0.24);--bar-fg: #f0e6d2;--bar-btn-bg: rgba(232,220,196,0.1);--bar-btn-bd: rgba(232,220,196,0.24);--bar-dot: #d95348;--bar-dot-off: rgba(232,220,196,0.28)}.skin-talisman .zhj-sheet-cover{background: repeating-linear-gradient(135deg,rgba(255,255,255,0.025) 0 2px,transparent 2px 10px),linear-gradient(165deg,#213447 0%,#152332 62%,#0f1a26 100%);color: #f3ead5}.skin-talisman .zhj-sheet-cover::after{content: \"\";position: absolute;top: 24px;bottom: 24px;left: 16px;width: 6px;background: radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 8% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 36% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 64% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 92% / 6px 6px no-repeat,linear-gradient(180deg,transparent 8%,rgba(232,220,196,0.42) 8%,rgba(232,220,196,0.42) 92%,transparent 92%) 50% 0 / 1px 100% no-repeat;z-index: 7;pointer-events: none}.skin-talisman .cov-frame{inset: 14px 14px 14px 28px;border: 1px solid rgba(235,222,195,0.28)}.skin-talisman .cov-mid{align-items: flex-end;padding-right: 10px}.skin-talisman .cov-title{background: #f5eedf;color: #21262c;border: 1.5px solid #b83b32;box-shadow: inset 0 0 0 2px #f5eedf,inset 0 0 0 3px rgba(184,59,50,0.45),0 4px 14px rgba(0,0,0,0.32);padding: 12px 10px;writing-mode: vertical-rl;text-orientation: upright;max-height: 220px;font-family: \"Songti SC\",\"STSong\",\"KaiTi\",serif;font-size: 17px;letter-spacing: 0.14em}.skin-talisman .cov-kicker,.skin-talisman .cov-rule{display: none}.skin-talisman .cov-emblem{border-radius: 3px;background: #b9362e;color: #fdf6ec;border: 1px solid rgba(255,236,214,0.55);font-family: \"Songti SC\",\"KaiTi\",serif;padding: 3px 6px} .skin-classified{--edge1: #cbb288;--edge2: #b39669;--mt-line: rgba(36,30,25,0.28);--mt-glow: rgba(36,26,16,0.32);--mt-corner: rgba(159,37,32,0.72);--mt-foot: rgba(30,24,20,0.74);--bar-bg: #e7d7bc;--bar-bd: rgba(36,30,25,0.22);--bar-fg: #2b231c;--bar-btn-bg: rgba(36,30,25,0.08);--bar-btn-bd: rgba(36,30,25,0.2);--bar-dot: #9f2520;--bar-dot-off: rgba(36,30,25,0.24)}.skin-classified .zhj-sheet-cover{background: repeating-linear-gradient(90deg,rgba(60,44,26,0.04) 0 1px,transparent 1px 6px),linear-gradient(160deg,#cfb387 0%,#b79665 100%);color: #241e19}.skin-classified .cov-frame{border: 1.5px dashed rgba(36,30,25,0.36)}.skin-classified .cov-top{background: #231f1d;color: #ebd6b2;margin: -6px -6px 0;padding: 6px 10px;border-radius: 4px}.skin-classified .cov-code{border-color: rgba(235,214,178,0.5);color: #f6e4c4}.skin-classified .cov-emblem{border-radius: 4px;border: 2px solid #9f2520;color: #9f2520;background: rgba(159,37,32,0.08);transform: rotate(-6deg);font-family: ui-monospace,Consolas,monospace} .skin-sakura{--ink: #77234b;--night: #291622;--a: #ffa5cd;--pen: #773451;--edge1: #ffdbe8;--edge2: #f4bfd3;--edge-line: rgba(145,50,90,0.22);--mt-line: rgba(255,165,205,0.62);--mt-glow: rgba(120,28,70,0.26);--mt-corner: rgba(255,142,192,0.9);--mt-foot: rgba(56,18,38,0.74);--bar-bg: #fff1f6;--bar-bd: rgba(226,98,152,0.28);--bar-fg: #7a264d;--bar-btn-bg: rgba(255,102,168,0.1);--bar-btn-bd: rgba(226,98,152,0.28);--bar-dot: #ff4f97;--bar-dot-off: rgba(168,56,104,0.24);--face: linear-gradient(#fff 20%,#fff5fb 46%,#ffb4d9 49%,#ffe0ef 83%);--lit: 0 1px #fff6,0 2px #f8559e66,0 3px #de256759,0 0 8px #ff579644;--paper: linear-gradient(135deg,#0000 38%,#8d234333 49%,#ffffff 51%,#efbfd0 78%,#fff5f7 80%) right bottom / 16px 16px no-repeat,radial-gradient(4px 3px at 12px 6px,#fff5f7 85%,#0000) 0 0 / 34px 29px,radial-gradient(8px 6px at 8px 9px,#ffc9d644 48%,#c24a7033 54% 74%,#0000 82%) 0 0 / 34px 29px,radial-gradient(5px 7px at 25px 21px,#ffd4de66 40%,#b4346229 50% 71%,#0000 80%) 0 0 / 34px 29px,#fff5f7;--tape: radial-gradient(circle,#fff 1px,#0000 1.5px) 0 0 / 7px 7px,linear-gradient(110deg,#ff99bc,#fff9 35%,#ff9cbd 48%,#ffd0ab),#f67baf}.skin-lavender{--ink: #f4ebff;--night: #131022;--a: #80faff;--pen: #503681;--edge1: #3b3563;--edge2: #252142;--edge-line: rgba(128,250,255,0.24);--mt-line: rgba(128,250,255,0.52);--mt-glow: rgba(16,12,34,0.42);--mt-corner: rgba(128,250,255,0.88);--mt-foot: rgba(16,13,32,0.8);--bar-bg: #18162a;--bar-bd: rgba(148,122,232,0.34);--bar-fg: #e6dcff;--bar-btn-bg: rgba(128,250,255,0.1);--bar-btn-bd: rgba(148,122,232,0.3);--bar-dot: #80faff;--bar-dot-off: rgba(180,160,240,0.26);--face: linear-gradient(#fff 12%,#97ffff 44%,#fefaff 47%,#d9b1ff 53%,#efdeff);--lit: -1px 0 #00faff66,1px 1px #b14aff77,0 0 8px #974aff44;--paper: linear-gradient(116deg,#0000 21%,#4bf8ff30 26%,#e785ff30 32%,#0000 37%),repeating-linear-gradient(#fff1 0 1px,#0000 1px 4px),#1a192a;--tape: linear-gradient(118deg,#666784,#fff 14%,#7efbff 27%,#deb3ff 43%,#fff 49%,#8286ab 55%,#ffc8ef 76%,#affcff)}.skin-velvet{--ink: #f7dbe4;--night: #1d0911;--a: #ff8fb1;--pen: #7a1c3b;--edge1: #5a2234;--edge2: #3b1320;--edge-line: rgba(234,182,118,0.28);--mt-line: rgba(234,182,118,0.44);--mt-glow: rgba(34,7,16,0.44);--mt-corner: rgba(234,182,118,0.86);--mt-foot: rgba(32,7,16,0.8);--bar-bg: #240b15;--bar-bd: rgba(234,182,118,0.28);--bar-fg: #f3dce3;--bar-btn-bg: rgba(255,143,177,0.1);--bar-btn-bd: rgba(234,182,118,0.26);--bar-dot: #ff7ba6;--bar-dot-off: rgba(243,220,227,0.24);--face: linear-gradient(#fff7f9 18%,#ffd1df 48%,#ff9bb9 52%,#ffe4ec 86%);--lit: 0 1px #fff4,0 2px #9e1b4477,0 0 10px #d9266255;--paper: radial-gradient(circle at 84% 16%,rgba(214,58,108,0.24),transparent 50%),repeating-linear-gradient(135deg,rgba(255,210,224,0.04) 0 2px,transparent 2px 10px),linear-gradient(160deg,#4b0f22 0%,#2d0814 58%,#1a040c 100%);--tape: linear-gradient(110deg,#7f1232,#d44d76 35%,#f5c396 50%,#9b1b42 68%,#5e0c24)}.is-deco .print{position: relative;flex: 1;display: flex;flex-direction: column;padding: 27px 13px 13px 21px;background: var(--paper);color: var(--ink);box-shadow: inset 0 1px #fff6}.is-deco .print::before,.is-deco .print::after,.is-deco .view::after{position: absolute;content: \"\";pointer-events: none}.is-deco .print::before{top: 6px;left: 32%;width: 38%;height: 15px;background: var(--tape);transform: rotate(-2deg);box-shadow: 0 2px 3px #0003,inset 0 1px #fffb;z-index: 4}.skin-sakura .print::before{box-shadow: -8px 3px #fa8eb766,inset 0 1px #fff,0 2px 3px #0002}.skin-lavender .print::before{left: 22px;top: 9px;width: 44%;height: 8px;transform: skewX(-30deg)}.skin-velvet .print::before{left: 50%;transform: translateX(-50%);top: 0;width: 40px;height: 22px;clip-path: polygon(0 0,100% 0,100% 100%,50% 72%,0 100%)}.skin-sakura .print::after{content: \"♥\";top: 4px;left: 20px;font: 900 17px/1 system-ui;color: #ff508b;text-shadow: 1px 1px #fff,9px 2px #ffa8c8;z-index: 5}.skin-lavender .print::after{content: \"✦\";right: 14px;top: 1px;font: 22px/1 system-ui;color: #e9d5ff;z-index: 5}.skin-velvet .print::after{content: \"❦\";right: 14px;top: 4px;font: 18px/1 serif;color: #eab676;z-index: 5}.is-deco .view{position: relative;flex: 1;min-height: 0;display: flex;flex-direction: column;background: var(--night);color: #fff5fb;border-radius: 4px}.is-deco .view.cover{padding: 16px 14px;justify-content: space-between}.skin-sakura .view.cover{background: radial-gradient(#ffbada1a 1px,#0000 1.2px) 0 0 / 6px 6px,var(--night);outline: 1px dashed #ffc6da66;outline-offset: -7px}.skin-lavender .view.cover{background: linear-gradient(116deg,#0000 46%,#74eaff18 46.4%,#be91ff1f 57%,#0000 57.4%),var(--night)}.skin-velvet .view.cover{background: radial-gradient(circle at 50% 10%,rgba(214,48,98,0.22),transparent 58%),var(--night);outline: 1px solid rgba(234,182,118,0.45);outline-offset: -7px}.skin-sakura .view::after{right: 4px;top: -19px;width: 11px;height: 11px;border-radius: 50%;background: radial-gradient(circle at 35% 25%,#fff 15%,#ffe6eb 38%,#bb829c 74%,#fff);box-shadow: 0 1px 3px #7025;z-index: 5}.skin-lavender .view::after{inset: -5px;border: 2px solid var(--a);border-radius: 3px;-webkit-mask: conic-gradient(at 12px 12px,#0000 75%,#000 0) 0 0 / calc(100% - 12px) calc(100% - 12px);mask: conic-gradient(at 12px 12px,#0000 75%,#000 0) 0 0 / calc(100% - 12px) calc(100% - 12px)}.skin-velvet .view::after{inset: 3px;border: 1px dotted rgba(255,168,198,0.36);border-radius: 3px}.is-deco .cov-code{border-radius: 99px;border-color: var(--a);color: var(--a)}.is-deco .cov-kicker{color: var(--a);opacity: 0.92}.is-deco .cov-title{color: #fff;text-shadow: var(--lit);font-weight: 900}@media (forced-colors: none){@supports (background-clip: text){.is-deco .cov-title,.is-deco .zhj-ink-redact.revealed b,.skin-lavender .print::after{background: var(--face);-webkit-background-clip: text;background-clip: text;color: transparent}.skin-lavender .print::after{background-image: var(--tape)}}}.skin-velvet .cov-title{font-family: \"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.deco-stamp{display: flex;justify-content: space-between;align-items: center;gap: 6px;padding: 9px 4px 2px;font: 700 12px/1.35 ui-monospace,Consolas,monospace}.skin-sakura .deco-stamp i{font: italic 900 12.5px/1.35 system-ui;transform: rotate(-2deg);color: #b52a64}.skin-lavender .deco-stamp span{color: #80faff}.skin-velvet .deco-stamp i{font: italic 700 12px/1.35 Georgia,serif;color: #eab676} .zhj-sheet-art{background: var(--art-bg,#141418)}.art-img-full{width: 100%;height: 100%;object-fit: contain;display: block;background: var(--art-bg,#141418)}.art-mount{position: absolute;inset: 0;pointer-events: none;z-index: 4;box-shadow: inset 0 0 0 1px var(--mt-auto-line,var(--mt-line)),inset 0 0 14px var(--mt-edge-tint,var(--mt-glow))}.art-mount::before{content: \"\";position: absolute;inset: 7px;border-radius: 5px;border: 1px solid var(--mt-auto-line,var(--mt-line));opacity: 0.58}.art-mount::after{content: \"\";position: absolute;inset: 5px;border-radius: 6px;border: 1.5px solid var(--mt-auto-corner,var(--mt-corner));-webkit-mask: conic-gradient(at 11px 11px,#0000 75%,#000 0) 0 0 / calc(100% - 11px) calc(100% - 11px);mask: conic-gradient(at 11px 11px,#0000 75%,#000 0) 0 0 / calc(100% - 11px) calc(100% - 11px);opacity: 0.78}.zhj-sheet-art.art-tone-light .art-mount{box-shadow: inset 0 0 0 1px var(--mt-auto-line,rgba(92,74,56,0.24)),inset 0 0 12px var(--mt-edge-tint,rgba(255,250,240,0.4))}.skin-velvet .zhj-sheet-art:not(.art-tone-light) .art-mount{box-shadow: inset 0 0 0 1.5px rgba(234,182,118,0.36),inset 0 0 22px rgba(28,5,14,0.45)}.skin-sakura .zhj-sheet-art:not(.art-tone-light) .art-mount{box-shadow: inset 0 0 0 1.5px rgba(255,198,224,0.56),inset 0 0 18px rgba(132,30,76,0.24)}.skin-lavender .zhj-sheet-art:not(.art-tone-light) .art-mount{box-shadow: inset 0 0 0 1.5px rgba(128,250,255,0.42),inset 0 0 22px rgba(18,12,42,0.44)} .is-landscape .cov-classic{padding: 10px 14px 9px 21px}.is-landscape .cov-frame{inset: 7px 9px 7px 17px}.is-landscape .cov-kicker{display: none}.is-landscape .cov-code{padding: 1px 6px;font-size: 10px}.is-landscape .cov-bonus-pill{padding: 1px 5px;font-size: 9.5px}.is-landscape .cov-time{font-size: 10.5px}.is-landscape .cov-mid{padding: 4px 2px;gap: 5px}.is-landscape .cov-title{font-size: clamp(14.5px,3.6vw,18.5px);line-height: 1.3;display: -webkit-box;-webkit-line-clamp: 2;-webkit-box-orient: vertical;overflow: hidden}.is-landscape .cov-author{font-size: 11px;white-space: nowrap;overflow: hidden;text-overflow: ellipsis}.is-landscape .cov-foot{padding-top: 5px;font-size: 10px}.is-landscape.skin-talisman .cov-mid{align-items: stretch;padding-right: 2px}.is-landscape.skin-talisman .cov-title{writing-mode: horizontal-tb;max-height: none;padding: 6px 10px;font-size: 15px;align-self: flex-start}.is-landscape.is-deco .print{padding: 14px 10px 6px 16px}.is-landscape.is-deco .print::before{height: 11px;top: 3px}.is-landscape.skin-velvet .print::before{height: 14px;width: 32px;top: 0}.is-landscape.is-deco .view.cover{padding: 9px 11px}.is-landscape.is-deco .cov-hint{font-size: 10px}.is-landscape.is-deco .deco-stamp{padding-top: 5px;font-size: 10.5px}.is-landscape .zhj-sheet-essay{padding: 10px 0 9px;overscroll-behavior: contain}.is-landscape .essay-leaf{padding: 8px 14px 8px 22px;font-size: 14px;line-height: 1.72}.is-landscape .essay-foot{padding: 7px 14px 0 22px}.is-landscape .zhj-sheet-essay.is-letter{padding: 16px 18px 14px 30px}.is-landscape .letter-title{font-size: 15.5px;margin: 8px 0 7px}.is-landscape .letter-body{font-size: 14px;line-height: 1.72} .zhj-sheet-essay{overflow-y: auto;justify-content: space-between;padding: 12px 0 10px;background: #f7f3ea;color: #312a24;user-select: text}.skin-wax .zhj-sheet-essay{background: #f4ead6;color: #362516}.skin-talisman .zhj-sheet-essay{background: #f4efe2;color: #242b33}.skin-classified .zhj-sheet-essay{background: #efe4ce;color: #26201a}.is-deco .zhj-sheet-essay{background: var(--night);color: #fff5fb}.skin-velvet .zhj-sheet-essay{background: linear-gradient(180deg,#220a14 0%,#17060d 100%)}.essay-head{display: flex;justify-content: space-between;align-items: center;gap: 8px;padding: 0 14px 7px 22px;font: 700 11px/1.3 ui-monospace,Consolas,monospace;opacity: 0.78;border-bottom: 1px dashed rgba(128,128,128,0.28)}.is-deco .essay-head{color: var(--a);opacity: 0.92;border-bottom-color: rgba(255,255,255,0.16)}.essay-leaf{flex: 1 0 auto;padding: 10px 14px 10px 22px;background: repeating-linear-gradient(transparent 0 calc(1.72em - 1px),rgba(128,128,128,0.1) 0 1.72em) 0 10px;font-size: 14px;line-height: 1.72}.is-deco .essay-leaf{background: repeating-linear-gradient(transparent 0 calc(1.72em - 1px),rgba(255,255,255,0.07) 0 1.72em) 0 10px}.essay-upper{box-shadow: inset 0 -10px 10px -8px rgba(0,0,0,0.18)}.essay-lower{border-top: 1px solid rgba(128,128,128,0.26);box-shadow: inset 0 8px 8px -8px rgba(255,255,255,0.55)}.is-deco .essay-upper{box-shadow: inset 0 -10px 10px -8px #000c}.is-deco .essay-lower{border-top-color: rgba(255,255,255,0.2);box-shadow: inset 0 8px 8px -8px rgba(255,255,255,0.16)}.essay-sub{font: 800 11.5px/1.4 system-ui;margin-bottom: 4px;letter-spacing: 0.06em;color: #9c4a35}.skin-talisman .essay-sub{color: #9e2d25}.skin-classified .essay-sub{color: #7a231d}.is-deco .essay-sub{color: var(--a)}.essay-leaf p{margin: 0 0 6px;text-align: justify}.essay-leaf p:last-child{margin-bottom: 0} .zhj-folio-hl{padding: 0 3px;border-radius: 3px;font-weight: 600;background: linear-gradient(transparent 54%,rgba(242,198,92,0.45) 54% 94%,transparent 94%)}.is-deco .zhj-folio-hl{color: #fff;background: linear-gradient(transparent 56%,var(--pen) 56% 94%,transparent 94%)} .zhj-ink-redact{display: inline;padding: 1px 6px;border-radius: 4px;cursor: pointer;box-decoration-break: clone;-webkit-box-decoration-break: clone;background: #231e1b;color: transparent}.zhj-ink-redact b{visibility: hidden;font-weight: 700}.zhj-ink-redact.revealed{background: rgba(160,120,90,0.14);color: inherit;text-decoration: underline wavy rgba(168,78,55,0.55)}.zhj-ink-redact.revealed b{visibility: visible}.is-deco .zhj-ink-redact{background: repeating-linear-gradient(125deg,#fff5 0 3px,#0000 3px 7px),var(--a);box-shadow: inset 0 1px #fff9,0 2px #0006;color: var(--night)}.is-deco .zhj-ink-redact::before{content: \"✦\";margin-right: 3px;font-size: 11px;color: var(--night)}.skin-sakura .zhj-ink-redact::before{content: \"♥\"}.skin-velvet .zhj-ink-redact{background: repeating-linear-gradient(125deg,rgba(234,182,118,0.35) 0 3px,rgba(0,0,0,0.22) 3px 7px),#6b1230;border: 1px solid rgba(234,182,118,0.45)}.skin-velvet .zhj-ink-redact::before{content: \"❦\";color: #f6d5a3}.is-deco .zhj-ink-redact.revealed{background: transparent;border: 0;box-shadow: inset 0 -1px var(--a);color: #fff;text-decoration: none}.is-deco .zhj-ink-redact.revealed::before{color: var(--a)}.is-deco .zhj-ink-redact.revealed b{visibility: visible;font-weight: 850;color: #fff;text-shadow: var(--lit)}.essay-foot{display: flex;align-items: flex-end;justify-content: space-between;gap: 8px;padding: 8px 14px 0 22px;border-top: 1px dashed rgba(128,128,128,0.26)}.is-deco .essay-foot{border-top-color: rgba(255,255,255,0.16)}.essay-ps{font-size: 11px;font-style: italic;opacity: 0.78;flex: 1}.essay-stamp{flex: none;font: 800 11px/1.2 system-ui;padding: 3px 9px;border-radius: 4px;border: 1.5px solid currentColor;transform: rotate(-6deg)}.is-deco .essay-stamp{border-radius: 99px;border-color: var(--a);color: var(--a)} .zhj-sheet-essay.is-letter{padding: 18px 20px 16px 34px;overflow-y: auto;display: flex;flex-direction: column;justify-content: space-between;gap: 14px;background-image: linear-gradient(90deg,transparent 23px,rgba(168,78,55,0.22) 23px 24px,transparent 24px)}.is-deco .zhj-sheet-essay.is-letter{background-image: linear-gradient(90deg,transparent 23px,rgba(255,143,177,0.24) 23px 24px,transparent 24px)}.skin-lavender .zhj-sheet-essay.is-letter{background-image: linear-gradient(90deg,transparent 23px,rgba(128,250,255,0.26) 23px 24px,transparent 24px)}.skin-velvet .zhj-sheet-essay.is-letter{background-image: linear-gradient(90deg,transparent 23px,rgba(234,182,118,0.28) 23px 24px,transparent 24px),linear-gradient(180deg,#220a14 0%,#17060d 100%)}.skin-talisman .zhj-sheet-essay.is-letter{background-image: repeating-linear-gradient(90deg,transparent 0 27px,rgba(184,59,50,0.16) 27px 28px);font-family: \"Songti SC\",\"STSong\",\"Noto Serif SC\",\"Microsoft YaHei UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Noto Sans CJK SC\",sans-serif}.letter-top{display: flex;flex-direction: column;min-width: 0}.letter-head{display: flex;justify-content: space-between;align-items: center;gap: 8px;padding-bottom: 6px;border-bottom: 1px solid rgba(128,128,128,0.24);font: 700 11px/1.3 ui-monospace,Consolas,monospace;opacity: 0.8}.is-deco .letter-head{color: var(--a);opacity: 0.92;border-bottom-color: rgba(255,255,255,0.16)}.letter-title{margin: 10px 0 9px;font-size: 16.5px;font-weight: 780;line-height: 1.42;letter-spacing: 0.02em;word-break: break-word}.skin-wax .letter-title,.skin-velvet .letter-title{font-family: \"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.letter-body{font-size: 14px;line-height: 1.72;background-image: repeating-linear-gradient(0deg,transparent 0 27px,rgba(128,114,96,0.14) 27px 28px)}.is-deco .letter-body{background-image: repeating-linear-gradient(0deg,transparent 0 27px,rgba(255,255,255,0.07) 27px 28px)}.skin-talisman .letter-body{background-image: none}.letter-body p{margin: 0 0 10px;text-indent: 2em;line-height: 1.72;line-break: strict;overflow-wrap: break-word;text-align: justify}.letter-body p:last-child{margin-bottom: 0}.letter-foot{display: flex;align-items: flex-end;justify-content: space-between;gap: 10px;padding-top: 9px;border-top: 1px dashed rgba(128,128,128,0.28)}.is-deco .letter-foot{border-top-color: rgba(255,255,255,0.18)}.letter-ps{flex: 1;min-width: 0;font-size: 11px;font-style: italic;opacity: 0.78;line-height: 1.45;overflow-wrap: break-word}.letter-sign-box{flex: none;display: inline-flex;align-items: center;gap: 7px}.letter-sign{white-space: nowrap;font-size: 11.5px;font-weight: 600;opacity: 0.9}.letter-stamp{transform: rotate(-5deg)} .fg-folio-bar{margin-top: 7px;display: flex;align-items: center;justify-content: space-between;flex-wrap: wrap;gap: 6px;padding: 6px 9px;border-radius: 10px;background: var(--bar-bg);border: 1px solid var(--bar-bd);font-size: 11.5px;color: var(--bar-fg)}.fg-folio-dots{display: inline-flex;align-items: center;gap: 5px}.fg-folio-dot{width: 6px;height: 6px;border-radius: 50%;background: var(--bar-dot-off);border: 0;padding: 0;cursor: pointer}.fg-folio-dot.on{width: 15px;border-radius: 99px;background: var(--bar-dot)}.fg-folio-acts{display: inline-flex;align-items: center;gap: 5px;flex-wrap: wrap}.fg-folio-btn{padding: 3px 8px;border-radius: 7px;border: 1px solid var(--bar-btn-bd);background: var(--bar-btn-bg);color: var(--bar-fg);font-size: 11px;cursor: pointer}.fg-folio-btn.is-saved{border-color: #d97706;color: #b45309;background: rgba(245,158,11,0.18)}.skin-wax .fg-folio-btn.is-saved,.skin-talisman .fg-folio-btn.is-saved,.skin-lavender .fg-folio-btn.is-saved,.skin-velvet .fg-folio-btn.is-saved{border-color: #f59e0b;color: #fde68a}.fg-skin-pop{width: 100%;display: flex;flex-wrap: wrap;gap: 5px;padding-top: 6px;border-top: 1px solid var(--bar-bd)}.fg-skin-pop[hidden]{display: none}.fg-skin-chip{padding: 3px 8px;border-radius: 99px;border: 1px solid var(--bar-btn-bd);background: var(--bar-btn-bg);color: var(--bar-fg);font-size: 11px;cursor: pointer}.fg-skin-chip.on{border-color: var(--bar-dot);background: color-mix(in srgb,var(--bar-dot) 20%,transparent);font-weight: 700}";
-const FOLIO_ALBUM_CSS = "#fg_bound_album_mask{position: fixed;inset: 0;z-index: 2147483080;background: rgba(10,12,18,0.72);display: flex;align-items: center;justify-content: center;padding: 12px;box-sizing: border-box;text-shadow: none;letter-spacing: normal;word-spacing: normal}#fg_bound_album_mask *{box-sizing: border-box}.fg-album-dialog{width: min(860px,100%);max-height: min(88vh,88dvh);display: flex;flex-direction: column;background: #181b24;color: #f2f5fb;border: 1px solid rgba(255,255,255,0.12);border-radius: 16px;overflow: hidden;text-shadow: none;letter-spacing: normal;word-spacing: normal;font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",\"Microsoft YaHei UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Noto Sans CJK SC\",\"Microsoft YaHei\",sans-serif}.fg-album-hd{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 12px 16px;border-bottom: 1px solid rgba(255,255,255,0.1)}.fg-album-hd strong{font-size: 15px}.fg-album-bar{display: flex;align-items: center;justify-content: space-between;flex-wrap: wrap;gap: 8px;padding: 10px 16px;background: #1e222d;border-bottom: 1px solid rgba(255,255,255,0.08);font-size: 12px}.fg-album-pills{display: flex;gap: 6px;flex-wrap: wrap}.fg-album-btn{padding: 4px 10px;border-radius: 99px;border: 1px solid rgba(255,255,255,0.16);background: rgba(255,255,255,0.06);color: #e6ebf5;font-size: 12px;cursor: pointer}.fg-album-btn.on{background: #ad3c65;border-color: #ad3c65;color: #fff;font-weight: 700}.fg-album-body{flex: 1;min-height: 180px;overflow-y: auto;padding: 14px 16px}.fg-album-grid{display: grid;grid-template-columns: repeat(auto-fill,minmax(156px,1fr));gap: 12px}.fg-album-card{display: flex;flex-direction: column;border-radius: 11px;overflow: hidden;background: #222633;border: 1px solid rgba(255,255,255,0.1);cursor: pointer}.fg-album-thumb{width: 100%;aspect-ratio: 3 / 4;object-fit: cover;display: block;background: #12141c}.fg-album-meta{padding: 7px 9px;display: flex;flex-direction: column;gap: 3px}.fg-album-title{font-size: 12px;font-weight: 700;color: #f4f6fb;overflow: hidden;text-overflow: ellipsis;white-space: nowrap}.fg-album-sub{font-size: 10.5px;color: #9fa9bc;display: flex;justify-content: space-between;align-items: center}.fg-album-stage{display: flex;flex-direction: column;align-items: center;gap: 12px}.fg-album-stage-bar{width: 100%;display: flex;justify-content: space-between;align-items: center;gap: 8px}.fg-album-empty{text-align: center;padding: 42px 16px;color: #9ba5b8;font-size: 13px;line-height: 1.7}";
+const FOLIO_HOST_CSS = ".st-chatu8-image-container.fg-folio-bound{display:block !important;width:100% !important;max-width:430px !important;margin:8px 0 !important;padding:0 !important;border:0 !important;background:transparent !important;box-shadow:none !important;overflow:visible !important;contain:layout style !important}.st-chatu8-image-container.fg-folio-bound[data-orient=\"landscape\"]{max-width:560px !important}.st-chatu8-image-container.fg-folio-bound > img{display:none !important}.st-chatu8-collapse-wrapper.fg-sns-collapse[data-collapsed=\"false\"] .st-chatu8-collapse-content{max-height:none !important;overflow:visible !important}@media (max-width: 768px){.st-chatu8-image-container.fg-folio-bound,.st-chatu8-image-container.fg-folio-bound[data-orient=\"landscape\"]{max-width:100% !important}}";
+const FOLIO_CARD_CSS = ":host{display:block;width:100%;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",\"Microsoft YaHei UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Noto Sans CJK SC\",\"Microsoft YaHei\",sans-serif;line-height:1.5;color:#f4f6fb;text-align:left;text-shadow:none;letter-spacing:normal;word-spacing:normal;user-select:none}@media (-webkit-min-device-pixel-ratio: 2),(min-resolution: 2dppx){:host{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}}*,*::before,*::after{box-sizing:border-box}.zhj-folio-wrap{width:100%;margin:0;contain:layout style;--edge1: #e6dfd1;--edge2: #dad1bf;--edge-line:#0000003d;--edge-sh:#0000003d;--mt-line:#ffffff42;--mt-glow:#18120c3d;--mt-corner:#fff8ecb8;--mt-foot:#16120fad;--bar-bg:#f3ede0;--bar-bd:#5c4a3833;--bar-fg:#4b3d30;--bar-btn-bg:#5c4a3814;--bar-btn-bd:#5c4a3833;--bar-dot:#a84e37;--bar-dot-off:#5c4a3840}.zhj-folio-cradle{position:relative;width:100%;border-radius:5px 12px 12px 5px;box-shadow:3px 1px 0 var(--edge1),0 6px 16px var(--edge-sh)}.zhj-folio-stage{display:block;width:100%;position:relative;border-radius:5px 11px 11px 5px;overflow:hidden;cursor:pointer;touch-action:pan-y;contain:layout paint}.zhj-folio-stage.is-flipping{perspective:1400px}.zhj-folio-stage.is-flipping .zhj-folio-sheet{backface-visibility:hidden;will-change:transform}.zhj-folio-stage[data-page=\"3\"]{aspect-ratio:auto !important}.zhj-folio-sheet{position:absolute;inset:0;width:100%;height:100%;transform-origin:0% 50%;overflow:hidden;display:flex;flex-direction:column;transition:transform 0.42s cubic-bezier(0.22,0.61,0.36,1),opacity 0.2s ease-out}.zhj-folio-sheet.is-idle-hidden{visibility:hidden;pointer-events:none}.zhj-folio-stage[data-page=\"3\"] .zhj-sheet-essay{position:relative;inset:auto;height:auto;min-height:240px;max-height:min(680px,76vh)}.zhj-folio-sheet::before{content:\"\";position:absolute;inset:0 auto 0 0;width:14px;background:linear-gradient(90deg,#0000004d,#ffffff1a 4px,transparent);pointer-events:none;z-index:9}.zhj-sheet-cover{z-index:3}.zhj-sheet-art{z-index:2;background:var(--art-bg,#141418)}.zhj-sheet-essay{z-index:1}.zhj-folio-sheet.is-turned{transform:rotateY(-112deg);opacity:0;pointer-events:none} .cov-classic{position:relative;flex:1;display:flex;flex-direction:column;padding:20px 18px 16px 26px}.cov-frame{position:absolute;inset:12px 12px 12px 20px;border-radius:3px 8px 8px 3px;pointer-events:none;z-index:1}.cov-top{position:relative;z-index:4;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;letter-spacing:0.06em;opacity:0.9;min-width:0}.cov-top-l{display:inline-flex;align-items:center;gap:5px;flex-shrink:0;min-width:0}.cov-code{font-family:ui-monospace,Consolas,monospace;font-weight:700;padding:2px 7px;border-radius:4px;border:1px solid currentColor;white-space:nowrap}.cov-bonus-pill{display:inline-flex;align-items:center;padding:2px 7px;border-radius:99px;font-size:10px;font-weight:750;letter-spacing:0.02em;background:#f59e0b33;color:inherit;border:1px solid #f59e0b8c;white-space:nowrap}.cov-time{font-size:11.5px;letter-spacing:0.03em;border-bottom:1px dashed currentColor;padding-bottom:1px;cursor:text;min-width:0;max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}.cov-time[hidden]{display:none}.cov-mid{position:relative;z-index:4;flex:1;display:flex;flex-direction:column;justify-content:center;padding:12px 4px;gap:10px}.cov-kicker{font-size:10px;letter-spacing:0.2em;opacity:0.7;font-weight:700}.cov-title{margin:0;font-size:clamp(18px,4.6vw,22px);line-height:1.4;font-weight:750;word-break:break-word}.cov-rule{width:48px;height:2px;background:currentColor;opacity:0.42;border-radius:2px}.cov-author{font-size:12px;opacity:0.86;line-height:1.5}.cov-foot{position:relative;z-index:4;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding-top:9px;border-top:1px solid #8080803d;font-size:10.5px}.cov-hint{opacity:0.72}.cov-emblem{display:inline-flex;align-items:center;justify-content:center;padding:3px 9px;border-radius:99px;font-size:10.5px;font-weight:700} .skin-note .zhj-sheet-cover{background:repeating-linear-gradient(0deg,#7868540d 0 1px,transparent 1px 18px),repeating-linear-gradient(90deg,#7868540b 0 1px,transparent 1px 18px),linear-gradient(160deg,#f6f1e6 0%,#e9e0cf 100%);color:#362d26}.skin-note .cov-frame{border:1px solid #5c4a3838;box-shadow:inset 0 0 0 3px #ffffff5c}.skin-note .cov-frame::after{content:\"\";position:absolute;top:-12px;left:52%;transform:translateX(-50%);width:16px;height:32px;background:linear-gradient(180deg,#c66b52,#a84e37);clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%)}.skin-note .cov-code{background:#ffffff8c;border-color:#5c4a3859}.skin-note .cov-emblem{background:#a84e3721;color:#8c3d28;border:1px solid #a84e3752} .skin-wax{--edge1: #8c6b43;--edge2: #624829;--mt-line:#e8c78373;--mt-glow:#1c0e066b;--mt-corner:#e8c783d1;--mt-foot:#1c0f08c7;--bar-bg:#26160d;--bar-bd:#dab56e4d;--bar-fg:#f0deb9;--bar-btn-bg:#dab56e1f;--bar-btn-bd:#dab56e42;--bar-dot:#e8c783;--bar-dot-off:#e8c78347}.skin-wax .zhj-sheet-cover{background:radial-gradient(circle at 80% 18%,#d4af6a29,transparent 52%),linear-gradient(160deg,#3c2417 0%,#24140c 60%,#190d07 100%);color:#f3e2c0}.skin-wax .cov-frame{border:1.5px solid #dab56e8f;box-shadow:inset 0 0 0 4px #24140ce6,inset 0 0 0 5px #dab56e57}.skin-wax .cov-title{font-family:\"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.skin-wax .cov-code{border-color:#dab56e8c;color:#e8c783}.skin-wax .cov-rule{background:linear-gradient(90deg,#e8c783,transparent);width:72px;opacity:0.75}.skin-wax .cov-emblem{width:40px;height:40px;padding:0;border-radius:50%;background:radial-gradient(circle at 32% 30%,#c9373f 0%,#8f1b23 62%,#5e0f15 100%);color:#f8debd;border:2px solid #f6ce9861;box-shadow:inset 0 0 0 3px #460a0e8c,0 4px 10px #00000073} .skin-talisman{--edge1: #e4dcc8;--edge2: #d3c8b1;--mt-line:#b83b325c;--mt-glow:#121c2857;--mt-corner:#c43e34c7;--mt-foot:#121e2cc2;--bar-bg:#1c2d3e;--bar-bd:#e8dcc43d;--bar-fg:#f0e6d2;--bar-btn-bg:#e8dcc41a;--bar-btn-bd:#e8dcc43d;--bar-dot:#d95348;--bar-dot-off:#e8dcc447}.skin-talisman .zhj-sheet-cover{background:repeating-linear-gradient(135deg,#ffffff06 0 2px,transparent 2px 10px),linear-gradient(165deg,#213447 0%,#152332 62%,#0f1a26 100%);color:#f3ead5}.skin-talisman .zhj-sheet-cover::after{content:\"\";position:absolute;top:24px;bottom:24px;left:16px;width:6px;background:radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 8% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 36% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 64% / 6px 6px no-repeat,radial-gradient(circle,#e8dcc4 2.2px,transparent 2.5px) 50% 92% / 6px 6px no-repeat,linear-gradient(180deg,transparent 8%,#e8dcc46b 8%,#e8dcc46b 92%,transparent 92%) 50% 0 / 1px 100% no-repeat;z-index:7;pointer-events:none}.skin-talisman .cov-frame{inset:14px 14px 14px 28px;border:1px solid #ebdec347}.skin-talisman .cov-mid{align-items:flex-end;padding-right:10px}.skin-talisman .cov-title{background:#f5eedf;color:#21262c;border:1.5px solid #b83b32;box-shadow:inset 0 0 0 2px #f5eedf,inset 0 0 0 3px #b83b3273,0 4px 14px #00000052;padding:12px 10px;writing-mode:vertical-rl;text-orientation:upright;max-height:220px;font-family:\"Songti SC\",\"STSong\",\"KaiTi\",serif;font-size:17px;letter-spacing:0.14em}.skin-talisman .cov-kicker,.skin-talisman .cov-rule{display:none}.skin-talisman .cov-emblem{border-radius:3px;background:#b9362e;color:#fdf6ec;border:1px solid #ffecd68c;font-family:\"Songti SC\",\"KaiTi\",serif;padding:3px 6px} .skin-classified{--edge1: #cbb288;--edge2: #b39669;--mt-line:#241e1947;--mt-glow:#241a1052;--mt-corner:#9f2520b8;--mt-foot:#1e1814bd;--bar-bg:#e7d7bc;--bar-bd:#241e1938;--bar-fg:#2b231c;--bar-btn-bg:#241e1914;--bar-btn-bd:#241e1933;--bar-dot:#9f2520;--bar-dot-off:#241e193d}.skin-classified .zhj-sheet-cover{background:repeating-linear-gradient(90deg,#3c2c1a0a 0 1px,transparent 1px 6px),linear-gradient(160deg,#cfb387 0%,#b79665 100%);color:#241e19}.skin-classified .cov-frame{border:1.5px dashed #241e195c}.skin-classified .cov-top{background:#231f1d;color:#ebd6b2;margin:-6px -6px 0;padding:6px 10px;border-radius:4px}.skin-classified .cov-code{border-color:#ebd6b280;color:#f6e4c4}.skin-classified .cov-emblem{border-radius:4px;border:2px solid #9f2520;color:#9f2520;background:#9f252014;transform:rotate(-6deg);font-family:ui-monospace,Consolas,monospace} .skin-sakura{--ink:#77234b;--night:#291622;--a:#ffa5cd;--pen:#773451;--edge1: #ffdbe8;--edge2: #f4bfd3;--edge-line:#91325a38;--mt-line:#ffa5cd9e;--mt-glow:#781c4642;--mt-corner:#ff8ec0e6;--mt-foot:#381226bd;--bar-bg:#fff1f6;--bar-bd:#e2629847;--bar-fg:#7a264d;--bar-btn-bg:#ff66a81a;--bar-btn-bd:#e2629847;--bar-dot:#ff4f97;--bar-dot-off:#a838683d;--face:linear-gradient(#fff 20%,#fff5fb 46%,#ffb4d9 49%,#ffe0ef 83%);--lit:0 1px #fff6,0 2px #f8559e66,0 3px #de256759,0 0 8px #ff579644;--paper:linear-gradient(135deg,#0000 38%,#8d234333 49%,#ffffff 51%,#efbfd0 78%,#fff5f7 80%) right bottom / 16px 16px no-repeat,radial-gradient(4px 3px at 12px 6px,#fff5f7 85%,#0000) 0 0 / 34px 29px,radial-gradient(8px 6px at 8px 9px,#ffc9d644 48%,#c24a7033 54% 74%,#0000 82%) 0 0 / 34px 29px,radial-gradient(5px 7px at 25px 21px,#ffd4de66 40%,#b4346229 50% 71%,#0000 80%) 0 0 / 34px 29px,#fff5f7;--tape:radial-gradient(circle,#fff 1px,#0000 1.5px) 0 0 / 7px 7px,linear-gradient(110deg,#ff99bc,#fff9 35%,#ff9cbd 48%,#ffd0ab),#f67baf}.skin-lavender{--ink:#f4ebff;--night:#131022;--a:#80faff;--pen:#503681;--edge1: #3b3563;--edge2: #252142;--edge-line:#80faff3d;--mt-line:#80faff85;--mt-glow:#100c226b;--mt-corner:#80faffe0;--mt-foot:#100d20cc;--bar-bg:#18162a;--bar-bd:#947ae857;--bar-fg:#e6dcff;--bar-btn-bg:#80faff1a;--bar-btn-bd:#947ae84d;--bar-dot:#80faff;--bar-dot-off:#b4a0f042;--face:linear-gradient(#fff 12%,#97ffff 44%,#fefaff 47%,#d9b1ff 53%,#efdeff);--lit:-1px 0 #00faff66,1px 1px #b14aff77,0 0 8px #974aff44;--paper:linear-gradient(116deg,#0000 21%,#4bf8ff30 26%,#e785ff30 32%,#0000 37%),repeating-linear-gradient(#fff1 0 1px,#0000 1px 4px),#1a192a;--tape:linear-gradient(118deg,#666784,#fff 14%,#7efbff 27%,#deb3ff 43%,#fff 49%,#8286ab 55%,#ffc8ef 76%,#affcff)}.skin-velvet{--ink:#f7dbe4;--night:#1d0911;--a:#ff8fb1;--pen:#7a1c3b;--edge1: #5a2234;--edge2: #3b1320;--edge-line:#eab67647;--mt-line:#eab67670;--mt-glow:#22071070;--mt-corner:#eab676db;--mt-foot:#200710cc;--bar-bg:#240b15;--bar-bd:#eab67647;--bar-fg:#f3dce3;--bar-btn-bg:#ff8fb11a;--bar-btn-bd:#eab67642;--bar-dot:#ff7ba6;--bar-dot-off:#f3dce33d;--face:linear-gradient(#fff7f9 18%,#ffd1df 48%,#ff9bb9 52%,#ffe4ec 86%);--lit:0 1px #fff4,0 2px #9e1b4477,0 0 10px #d9266255;--paper:radial-gradient(circle at 84% 16%,#d63a6c3d,transparent 50%),repeating-linear-gradient(135deg,#ffd2e00a 0 2px,transparent 2px 10px),linear-gradient(160deg,#4b0f22 0%,#2d0814 58%,#1a040c 100%);--tape:linear-gradient(110deg,#7f1232,#d44d76 35%,#f5c396 50%,#9b1b42 68%,#5e0c24)}.is-deco .print{position:relative;flex:1;display:flex;flex-direction:column;padding:27px 13px 13px 21px;background:var(--paper);color:var(--ink);box-shadow:inset 0 1px #fff6}.is-deco .print::before,.is-deco .print::after,.is-deco .view::after{position:absolute;content:\"\";pointer-events:none}.is-deco .print::before{top:6px;left:32%;width:38%;height:15px;background:var(--tape);transform:rotate(-2deg);box-shadow:0 2px 3px #0003,inset 0 1px #fffb;z-index:4}.skin-sakura .print::before{box-shadow:-8px 3px #fa8eb766,inset 0 1px #fff,0 2px 3px #0002}.skin-lavender .print::before{left:22px;top:9px;width:44%;height:8px;transform:skewX(-30deg)}.skin-velvet .print::before{left:50%;transform:translateX(-50%);top:0;width:40px;height:22px;clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%)}.skin-sakura .print::after{content:\"♥\";top:4px;left:20px;font:900 17px/1 system-ui;color:#ff508b;text-shadow:1px 1px #fff,9px 2px #ffa8c8;z-index:5}.skin-lavender .print::after{content:\"✦\";right:14px;top:1px;font:22px/1 system-ui;color:#e9d5ff;z-index:5}.skin-velvet .print::after{content:\"❦\";right:14px;top:4px;font:18px/1 serif;color:#eab676;z-index:5}.is-deco .view{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;background:var(--night);color:#fff5fb;border-radius:4px}.is-deco .view.cover{padding:16px 14px;justify-content:space-between}.skin-sakura .view.cover{background:radial-gradient(#ffbada1a 1px,#0000 1.2px) 0 0 / 6px 6px,var(--night);outline:1px dashed #ffc6da66;outline-offset:-7px}.skin-lavender .view.cover{background:linear-gradient(116deg,#0000 46%,#74eaff18 46.4%,#be91ff1f 57%,#0000 57.4%),var(--night)}.skin-velvet .view.cover{background:radial-gradient(circle at 50% 10%,#d6306238,transparent 58%),var(--night);outline:1px solid #eab67673;outline-offset:-7px}.skin-sakura .view::after{right:4px;top:-19px;width:11px;height:11px;border-radius:50%;background:radial-gradient(circle at 35% 25%,#fff 15%,#ffe6eb 38%,#bb829c 74%,#fff);box-shadow:0 1px 3px #7025;z-index:5}.skin-lavender .view::after{inset:-5px;border:2px solid var(--a);border-radius:3px;-webkit-mask:conic-gradient(at 12px 12px,#0000 75%,#000 0) 0 0 / calc(100% - 12px) calc(100% - 12px);mask:conic-gradient(at 12px 12px,#0000 75%,#000 0) 0 0 / calc(100% - 12px) calc(100% - 12px)}.skin-velvet .view::after{inset:3px;border:1px dotted #ffa8c65c;border-radius:3px}.is-deco .cov-code{border-radius:99px;border-color:var(--a);color:var(--a)}.is-deco .cov-kicker{color:var(--a);opacity:0.92}.is-deco .cov-title{color:#fff;text-shadow:var(--lit);font-weight:900}@media (forced-colors: none){@supports (background-clip: text){.is-deco .cov-title,.is-deco .zhj-ink-redact.revealed b,.skin-lavender .print::after{background:var(--face);-webkit-background-clip:text;background-clip:text;color:transparent}.skin-lavender .print::after{background-image:var(--tape)}}}.skin-velvet .cov-title{font-family:\"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.deco-stamp{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:9px 4px 2px;font:700 12px/1.35 ui-monospace,Consolas,monospace}.skin-sakura .deco-stamp i{font:italic 900 12.5px/1.35 system-ui;transform:rotate(-2deg);color:#b52a64}.skin-lavender .deco-stamp span{color:#80faff}.skin-velvet .deco-stamp i{font:italic 700 12px/1.35 Georgia,serif;color:#eab676} .zhj-sheet-art{background:var(--art-bg,#141418)}.art-img-full{width:100%;height:100%;object-fit:contain;display:block;background:var(--art-bg,#141418)}.art-mount{position:absolute;inset:0;pointer-events:none;z-index:4;box-shadow:inset 0 0 0 1px var(--mt-auto-line,var(--mt-line)),inset 0 0 14px var(--mt-edge-tint,var(--mt-glow))}.art-mount::before{content:\"\";position:absolute;inset:7px;border-radius:5px;border:1px solid var(--mt-auto-line,var(--mt-line));opacity:0.58}.art-mount::after{content:\"\";position:absolute;inset:5px;border-radius:6px;border:1.5px solid var(--mt-auto-corner,var(--mt-corner));-webkit-mask:conic-gradient(at 11px 11px,#0000 75%,#000 0) 0 0 / calc(100% - 11px) calc(100% - 11px);mask:conic-gradient(at 11px 11px,#0000 75%,#000 0) 0 0 / calc(100% - 11px) calc(100% - 11px);opacity:0.78}.zhj-sheet-art.art-tone-light .art-mount{box-shadow:inset 0 0 0 1px var(--mt-auto-line,#5c4a383d),inset 0 0 12px var(--mt-edge-tint,#fffaf066)}.skin-velvet .zhj-sheet-art:not(.art-tone-light) .art-mount{box-shadow:inset 0 0 0 1.5px #eab6765c,inset 0 0 22px #1c050e73}.skin-sakura .zhj-sheet-art:not(.art-tone-light) .art-mount{box-shadow:inset 0 0 0 1.5px #ffc6e08f,inset 0 0 18px #841e4c3d}.skin-lavender .zhj-sheet-art:not(.art-tone-light) .art-mount{box-shadow:inset 0 0 0 1.5px #80faff6b,inset 0 0 22px #120c2a70} .is-landscape .cov-classic{padding:10px 14px 9px 21px}.is-landscape .cov-frame{inset:7px 9px 7px 17px}.is-landscape .cov-kicker{display:none}.is-landscape .cov-code{padding:1px 6px;font-size:10px}.is-landscape .cov-bonus-pill{padding:1px 5px;font-size:9.5px}.is-landscape .cov-time{font-size:10.5px}.is-landscape .cov-mid{padding:4px 2px;gap:5px}.is-landscape .cov-title{font-size:clamp(14.5px,3.6vw,18.5px);line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.is-landscape .cov-author{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.is-landscape .cov-foot{padding-top:5px;font-size:10px}.is-landscape.skin-talisman .cov-mid{align-items:stretch;padding-right:2px}.is-landscape.skin-talisman .cov-title{writing-mode:horizontal-tb;max-height:none;padding:6px 10px;font-size:15px;align-self:flex-start}.is-landscape.is-deco .print{padding:14px 10px 6px 16px}.is-landscape.is-deco .print::before{height:11px;top:3px}.is-landscape.skin-velvet .print::before{height:14px;width:32px;top:0}.is-landscape.is-deco .view.cover{padding:9px 11px}.is-landscape.is-deco .cov-hint{font-size:10px}.is-landscape.is-deco .deco-stamp{padding-top:5px;font-size:10.5px}.is-landscape .zhj-sheet-essay{padding:10px 0 9px;overscroll-behavior:contain}.is-landscape .essay-leaf{padding:8px 14px 8px 22px;font-size:14px;line-height:1.72}.is-landscape .essay-foot{padding:7px 14px 0 22px}.is-landscape .zhj-sheet-essay.is-letter{padding:16px 18px 14px 30px}.is-landscape .letter-title{font-size:15.5px;margin:8px 0 7px}.is-landscape .letter-body{font-size:14px;line-height:1.72} .zhj-sheet-essay{overflow-y:auto;justify-content:space-between;padding:12px 0 10px;background:#f7f3ea;color:#312a24;user-select:text}.skin-wax .zhj-sheet-essay{background:#f4ead6;color:#362516}.skin-talisman .zhj-sheet-essay{background:#f4efe2;color:#242b33}.skin-classified .zhj-sheet-essay{background:#efe4ce;color:#26201a}.is-deco .zhj-sheet-essay{background:var(--night);color:#fff5fb}.skin-velvet .zhj-sheet-essay{background:linear-gradient(180deg,#220a14 0%,#17060d 100%)}.essay-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 14px 7px 22px;font:700 11px/1.3 ui-monospace,Consolas,monospace;opacity:0.78;border-bottom:1px dashed #80808047}.is-deco .essay-head{color:var(--a);opacity:0.92;border-bottom-color:#ffffff29}.essay-leaf{flex:1 0 auto;padding:10px 14px 10px 22px;background:repeating-linear-gradient(transparent 0 calc(1.72em - 1px),#8080801a 0 1.72em) 0 10px;font-size:14px;line-height:1.72}.is-deco .essay-leaf{background:repeating-linear-gradient(transparent 0 calc(1.72em - 1px),#ffffff12 0 1.72em) 0 10px}.essay-upper{box-shadow:inset 0 -10px 10px -8px #0000002e}.essay-lower{border-top:1px solid #80808042;box-shadow:inset 0 8px 8px -8px #ffffff8c}.is-deco .essay-upper{box-shadow:inset 0 -10px 10px -8px #000c}.is-deco .essay-lower{border-top-color:#ffffff33;box-shadow:inset 0 8px 8px -8px #ffffff29}.essay-sub{font:800 11.5px/1.4 system-ui;margin-bottom:4px;letter-spacing:0.06em;color:#9c4a35}.skin-talisman .essay-sub{color:#9e2d25}.skin-classified .essay-sub{color:#7a231d}.is-deco .essay-sub{color:var(--a)}.essay-leaf p{margin:0 0 6px;text-align:justify}.essay-leaf p:last-child{margin-bottom:0} .zhj-folio-hl{padding:0 3px;border-radius:3px;font-weight:600;background:linear-gradient(transparent 54%,#f2c65c73 54% 94%,transparent 94%)}.is-deco .zhj-folio-hl{color:#fff;background:linear-gradient(transparent 56%,var(--pen) 56% 94%,transparent 94%)} .zhj-ink-redact{display:inline;padding:1px 6px;border-radius:4px;cursor:pointer;box-decoration-break:clone;-webkit-box-decoration-break:clone;background:#231e1b;color:transparent}.zhj-ink-redact b{visibility:hidden;font-weight:700}.zhj-ink-redact.revealed{background:#a0785a24;color:inherit;text-decoration:underline wavy #a84e378c}.zhj-ink-redact.revealed b{visibility:visible}.is-deco .zhj-ink-redact{background:repeating-linear-gradient(125deg,#fff5 0 3px,#0000 3px 7px),var(--a);box-shadow:inset 0 1px #fff9,0 2px #0006;color:var(--night)}.is-deco .zhj-ink-redact::before{content:\"✦\";margin-right:3px;font-size:11px;color:var(--night)}.skin-sakura .zhj-ink-redact::before{content:\"♥\"}.skin-velvet .zhj-ink-redact{background:repeating-linear-gradient(125deg,#eab67659 0 3px,#00000038 3px 7px),#6b1230;border:1px solid #eab67673}.skin-velvet .zhj-ink-redact::before{content:\"❦\";color:#f6d5a3}.is-deco .zhj-ink-redact.revealed{background:transparent;border:0;box-shadow:inset 0 -1px var(--a);color:#fff;text-decoration:none}.is-deco .zhj-ink-redact.revealed::before{color:var(--a)}.is-deco .zhj-ink-redact.revealed b{visibility:visible;font-weight:850;color:#fff;text-shadow:var(--lit)}.essay-foot{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:8px 14px 0 22px;border-top:1px dashed #80808042}.is-deco .essay-foot{border-top-color:#ffffff29}.essay-ps{font-size:11px;font-style:italic;opacity:0.78;flex:1}.essay-stamp{flex:none;font:800 11px/1.2 system-ui;padding:3px 9px;border-radius:4px;border:1.5px solid currentColor;transform:rotate(-6deg)}.is-deco .essay-stamp{border-radius:99px;border-color:var(--a);color:var(--a)} .zhj-sheet-essay.is-letter{padding:18px 20px 16px 34px;overflow-y:auto;display:flex;flex-direction:column;justify-content:space-between;gap:14px;background-image:linear-gradient(90deg,transparent 23px,#a84e3738 23px 24px,transparent 24px)}.is-deco .zhj-sheet-essay.is-letter{background-image:linear-gradient(90deg,transparent 23px,#ff8fb13d 23px 24px,transparent 24px)}.skin-lavender .zhj-sheet-essay.is-letter{background-image:linear-gradient(90deg,transparent 23px,#80faff42 23px 24px,transparent 24px)}.skin-velvet .zhj-sheet-essay.is-letter{background-image:linear-gradient(90deg,transparent 23px,#eab67647 23px 24px,transparent 24px),linear-gradient(180deg,#220a14 0%,#17060d 100%)}.skin-talisman .zhj-sheet-essay.is-letter{background-image:repeating-linear-gradient(90deg,transparent 0 27px,#b83b3229 27px 28px);font-family:\"Songti SC\",\"STSong\",\"Noto Serif SC\",\"Microsoft YaHei UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Noto Sans CJK SC\",sans-serif}.letter-top{display:flex;flex-direction:column;min-width:0}.letter-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-bottom:6px;border-bottom:1px solid #8080803d;font:700 11px/1.3 ui-monospace,Consolas,monospace;opacity:0.8}.is-deco .letter-head{color:var(--a);opacity:0.92;border-bottom-color:#ffffff29}.letter-title{margin:10px 0 9px;font-size:16.5px;font-weight:780;line-height:1.42;letter-spacing:0.02em;word-break:break-word}.skin-wax .letter-title,.skin-velvet .letter-title{font-family:\"Songti SC\",\"STSong\",\"Noto Serif SC\",Georgia,serif}.letter-body{font-size:14px;line-height:1.72;background-image:repeating-linear-gradient(0deg,transparent 0 27px,#80726024 27px 28px)}.is-deco .letter-body{background-image:repeating-linear-gradient(0deg,transparent 0 27px,#ffffff12 27px 28px)}.skin-talisman .letter-body{background-image:none}.letter-body p{margin:0 0 10px;text-indent:2em;line-height:1.72;line-break:strict;overflow-wrap:break-word;text-align:justify}.letter-body p:last-child{margin-bottom:0}.letter-foot{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;padding-top:9px;border-top:1px dashed #80808047}.is-deco .letter-foot{border-top-color:#ffffff2e}.letter-ps{flex:1;min-width:0;font-size:11px;font-style:italic;opacity:0.78;line-height:1.45;overflow-wrap:break-word}.letter-sign-box{flex:none;display:inline-flex;align-items:center;gap:7px}.letter-sign{white-space:nowrap;font-size:11.5px;font-weight:600;opacity:0.9}.letter-stamp{transform:rotate(-5deg)} .fg-folio-bar{margin-top:7px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:6px 9px;border-radius:10px;background:var(--bar-bg);border:1px solid var(--bar-bd);font-size:11.5px;color:var(--bar-fg)}.fg-folio-dots{display:inline-flex;align-items:center;gap:5px}.fg-folio-dot{width:6px;height:6px;border-radius:50%;background:var(--bar-dot-off);border:0;padding:0;cursor:pointer}.fg-folio-dot.on{width:15px;border-radius:99px;background:var(--bar-dot)}.fg-folio-acts{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}.fg-folio-btn{padding:3px 8px;border-radius:7px;border:1px solid var(--bar-btn-bd);background:var(--bar-btn-bg);color:var(--bar-fg);font-size:11px;cursor:pointer}.fg-folio-btn.is-saved{border-color:#d97706;color:#b45309;background:#f59e0b2e}.skin-wax .fg-folio-btn.is-saved,.skin-talisman .fg-folio-btn.is-saved,.skin-lavender .fg-folio-btn.is-saved,.skin-velvet .fg-folio-btn.is-saved{border-color:#f59e0b;color:#fde68a}.fg-skin-pop{width:100%;display:flex;flex-wrap:wrap;gap:5px;padding-top:6px;border-top:1px solid var(--bar-bd)}.fg-skin-pop[hidden]{display:none}.fg-skin-chip{padding:3px 8px;border-radius:99px;border:1px solid var(--bar-btn-bd);background:var(--bar-btn-bg);color:var(--bar-fg);font-size:11px;cursor:pointer}.fg-skin-chip.on{border-color:var(--bar-dot);background:color-mix(in srgb,var(--bar-dot) 20%,transparent);font-weight:700}";
+const FOLIO_ALBUM_CSS = "#fg_bound_album_mask{position:fixed;inset:0;z-index:2147483080;background:#0a0c12b8;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;text-shadow:none;letter-spacing:normal;word-spacing:normal}#fg_bound_album_mask *{box-sizing:border-box}.fg-album-dialog{width:min(860px,100%);max-height:min(88vh,88dvh);display:flex;flex-direction:column;background:#181b24;color:#f2f5fb;border:1px solid #ffffff1f;border-radius:16px;overflow:hidden;text-shadow:none;letter-spacing:normal;word-spacing:normal;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",\"Microsoft YaHei UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Noto Sans CJK SC\",\"Microsoft YaHei\",sans-serif}.fg-album-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-bottom:1px solid #ffffff1a}.fg-album-hd strong{font-size:15px}.fg-album-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 16px;background:#1e222d;border-bottom:1px solid #ffffff14;font-size:12px}.fg-album-pills{display:flex;gap:6px;flex-wrap:wrap}.fg-album-btn{padding:4px 10px;border-radius:99px;border:1px solid #ffffff29;background:#ffffff0f;color:#e6ebf5;font-size:12px;cursor:pointer}.fg-album-btn.on{background:#ad3c65;border-color:#ad3c65;color:#fff;font-weight:700}.fg-album-body{flex:1;min-height:180px;overflow-y:auto;padding:14px 16px}.fg-album-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:12px}.fg-album-dual{position:absolute;top:6px;right:6px;padding:3px 6px;border-radius:9px;color:white;background:#171a30dc}.fg-album-card{position:relative;display:flex;flex-direction:column;border-radius:11px;overflow:hidden;background:#222633;border:1px solid #ffffff1a;cursor:pointer}.fg-album-thumb{width:100%;aspect-ratio:3 / 4;object-fit:cover;display:block;background:#12141c}.fg-album-meta{padding:7px 9px;display:flex;flex-direction:column;gap:3px}.fg-album-title{font-size:12px;font-weight:700;color:#f4f6fb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fg-album-sub{font-size:10.5px;color:#9fa9bc;display:flex;justify-content:space-between;align-items:center}.fg-album-stage{display:flex;flex-direction:column;align-items:center;gap:12px}.fg-album-stage-bar{width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px}.fg-album-empty{text-align:center;padding:42px 16px;color:#9ba5b8;font-size:13px;line-height:1.7}";
 const HOST_STYLE_ID = 'fg_folio_host_style_v1';
 const ALBUM_STYLE_ID = 'fg_folio_album_style_v1';
 const ALBUM_MASK_ID = 'fg_bound_album_mask';
@@ -41007,6 +41554,22 @@ img.style.cssText = 'width:100%;border-radius:10px;display:block;';
 wrap.appendChild(img);
 }
 stage.appendChild(wrap);
+if (viewing.backImgUrl) {
+const flip = topDoc.createElement('button'),back = topDoc.createElement('img');
+flip.type = 'button';
+flip.className = 'fg-album-btn';
+flip.textContent = '🔄 查看背面插画';
+back.hidden = true;
+back.style.cssText = 'width:100%;max-height:80vh;object-fit:contain;';
+flip.addEventListener('click',() => {
+wrap.hidden = !wrap.hidden;
+back.hidden = !wrap.hidden;
+if (wrap.hidden && !back.src) back.src = viewing.backImgUrl;
+flip.textContent = wrap.hidden ? '↩ 查看正面原画' :'🔄 查看背面插画';
+});
+topBar.appendChild(flip);
+stage.appendChild(back);
+}
 body.appendChild(stage);
 topBar.querySelector('#fg_al_back')?.addEventListener('click',() => {viewing = null;renderAlbum();});
 topBar.querySelector('#fg_al_del')?.addEventListener('click',async () => {
@@ -41017,7 +41580,7 @@ renderAlbum();
 return;
 }
 if (!items.length) {
-body.innerHTML = `<div class="fg-album-empty">暂无收藏卡片。<br>在聊天区的手札或推文卡底部点击 <b>⭐收藏</b>，即可将图片与专属手记/推文评论一起永久留存。</div>`;
+body.innerHTML = `<div class="fg-album-empty">暂无收藏卡片。<br>在手札、推文或双面图上点击收藏。</div>`;
 return;
 }
 const grid = topDoc.createElement('div');
@@ -41025,9 +41588,10 @@ grid.className = 'fg-album-grid';
 for (const rec of items) {
 const card = topDoc.createElement('div');
 card.className = 'fg-album-card';
-const badge = `${rec.isBonusEgg ? '🎲 ' :''}${rec.carrierType === 'folio' ? '📔 手札' :(rec.carrierType === 'sns' ? '🐦 推文' :'🖼 原生纯图')}`;
+const badge = `${rec.isBonusEgg ? '🎲 ' :''}${rec.carrierType === 'folio' ? '📔 手札' :(rec.carrierType === 'sns' ? '🐦 推文' :'🖼 纯图')}`;
 card.innerHTML = `<img class="fg-album-thumb" src="${escHtml(rec.imgUrl)}" loading="lazy" decoding="async" alt="${escHtml(rec.title)}"/>
             <div class="fg-album-meta"><div class="fg-album-title">${escHtml(rec.title)}</div><div class="fg-album-sub"><span>${badge}</span></div></div>`;
+if (rec.backImgUrl) card.innerHTML += '<b class="fg-album-dual">🔄 双面</b>';
 card.addEventListener('click',() => {viewing = rec;renderAlbum();});
 grid.appendChild(card);
 }
@@ -41054,7 +41618,7 @@ closeBoundAlbumModal,
 };
 })();
 const Chatu8PolaroidBackRuntime = (() => {
-const PB_CSS = ".st-chatu8-image-container.fg-polaroid-back-bound{position: relative !important;overflow: visible !important}.fg-pb-stage{position: relative;width: 100%;user-select: none;overflow: visible;contain: layout style;z-index: 0;border-radius: 12px;--core: #bca174ff;--rim: #fff9e6ff}.st-chatu8-image-container.fg-sns-bound .fg-pb-stage{border-radius: 16px 16px 0 0}.fg-pb-ground-shadow{position: absolute;inset: 4px;border-radius: inherit;background: radial-gradient(ellipse closest-side,#06060a99 18%,#06060a52 63%,#06060a00);opacity: 0;pointer-events: none;z-index: 0}.fg-flip-inner{position: relative;width: 100%;z-index: 2;overflow: hidden;border-radius: inherit;transform: none;transform-origin: center}.fg-face-front{position: relative;width: 100%}.fg-face-front > img{display: block;width: 100%;height: auto;-webkit-user-drag: none}.fg-front-ornament{position: absolute;inset: 0;pointer-events: none;--orn-stroke: #f3e0b5ff;--orn-shadow: #120d0852;--orn-line-op: .36;--orn-corner-op: .74}.fg-pb-stage[data-skin=instax] .fg-front-ornament{--orn-stroke: #9c8257ff;--orn-shadow: #ffffff66;--orn-line-op: .24;--orn-corner-op: .46}.fg-front-ornament[hidden]{display: none}.fg-front-ornament::before{content: '';position: absolute;inset: 10px;border-radius: 7px;border: 1px solid var(--orn-stroke);opacity: var(--orn-line-op);box-shadow: inset 0 0 0 1px var(--orn-shadow)} .fg-orn-corner{position: absolute;width: 18px;height: 18px;opacity: var(--orn-corner-op);color: var(--orn-stroke);border: solid currentColor;border-width: 1px 0 0 1px;border-radius: 3px 0 0;transition: opacity .16s,transform .2s}.fg-orn-corner::before{content: '✦';position: absolute;inset: 4px;border: inherit;font: 10px/1px serif;text-indent: -4px}.fg-orn-corner.tl{top: 9px;left: 9px}.fg-orn-corner.tr{top: 9px;right: 9px;scale: -1 1}.fg-orn-corner.bl{bottom: 9px;left: 9px;scale: 1 -1}.fg-orn-corner.br{bottom: 9px;right: 9px;scale: -1 -1}.fg-orn-corner.tucked{opacity: 0;transform: translate(-5px,-5px) scale(.4)}.fg-face-back{position: absolute;inset: 0;display: flex;flex-direction: column;visibility: hidden;box-sizing: border-box;overflow: hidden;font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.6}.fg-face-back.skin-instax{padding: 4.5% 4.5% 0;background: linear-gradient(148deg,#fbf9f2ff 0%,#eae3d5ff 72%,#dfd6c4ff 100%);color: #3a3228ff;--pb-ink: #efeaddff;--pb-sub: #b5afa2ff;--pb-line: #fff3d62e;--pb-accent: #f3c978ff}.fg-face-back.skin-warm{padding: 4.5% 4.5% 0;background: repeating-linear-gradient(0deg,transparent,transparent 27px,#8b73551c 28px),linear-gradient(155deg,#fcf9f2ff 0%,#f1e9d8ff 100%);color: #2f261dff;--pb-ink: #2c231aff;--pb-sub: #6c5b48ff;--pb-line: #78624838;--pb-accent: #a64b2aff}.fg-pb-paper{flex: 1;min-height: 0;display: flex;flex-direction: column;border-radius: 6px;overflow: hidden;position: relative}.fg-face-back.skin-instax .fg-pb-paper{background: linear-gradient(180deg,#27292eff 0%,#1c1e22ff 100%);border: 1px solid #0e0f1299;box-shadow: inset 0 2px 10px #00000080;color: var(--pb-ink)}.fg-face-back.skin-warm .fg-pb-paper{background: #fffcf6cc;border: 1px dashed #7862484d;color: var(--pb-ink)}.fg-pb-scroll{flex: 1;min-height: 0;overflow-y: auto;padding: 16px 15px 14px;display: flex;flex-direction: column;gap: 10px}.fg-pb-serial{display: flex;justify-content: space-between;align-items: center;gap: 8px;font-family: ui-monospace,SFMono-Regular,Consolas,monospace;font-size: 10px;letter-spacing: .12em;text-transform: uppercase;color: var(--pb-sub);border-bottom: 1px dashed var(--pb-line);padding: 0 0 6px 18px}.fg-pb-badge{display: inline-flex;align-items: center;gap: 5px;align-self: flex-start;font-size: 11.5px;font-weight: 700;padding: 3px 9px;border-radius: 5px;border: 1px solid #d9534f66;background: #d9534f1f;color: #f48c84ff;transform: rotate(-1deg)}.fg-face-back.skin-warm .fg-pb-badge{color: #9e2a2bff;background: #9e2a2b14;border-color: #9e2a2b4d}.fg-pb-author{font-size: 11.5px;color: var(--pb-sub);font-weight: 600}.fg-pb-body{display: flex;flex-direction: column;gap: 10px;font-family: \"KaiTi\",\"STKaiti\",\"Kaiti SC\",\"Songti SC\",Georgia,serif;font-size: 14.5px;line-height: 1.78}.fg-pb-line{margin: 0;word-break: break-word}.fg-back-hl{background: #f5c24938;color: inherit;padding: 0 3px;border-radius: 3px;border-bottom: 1.5px solid #e0a82e8c} .fg-face-back[data-mode=\"duet\"] .fg-pb-line-1{color: #8cc8ffff;border-left: 2.5px solid #5aa8ff99;padding-left: 9px;transform: rotate(-.7deg)}.fg-face-back[data-mode=\"duet\"] .fg-pb-line-2{color: #ff9eb5ff;border-right: 2.5px solid #f4729099;padding-right: 9px;text-align: right;transform: rotate(.8deg)}.fg-face-back.skin-warm[data-mode=\"duet\"] .fg-pb-line-1{color: #1d4e89ff;border-left-color: #1d4e8988}.fg-face-back.skin-warm[data-mode=\"duet\"] .fg-pb-line-2{color: #a41623ff;border-right-color: #a4162388} .fg-pb-clapper{height: 12px;margin: -16px -15px 4px;background: repeating-linear-gradient(-55deg,#15161aff 0 11px,#f2ede2ff 11px 22px);border-bottom: 2px solid #d9382eff}.fg-face-back[data-mode=\"ng\"] .fg-pb-badge{background: #d9382e26;border-color: #ef535080;color: #ff7a70ff;letter-spacing: .06em}.fg-face-back.skin-warm[data-mode=\"ng\"] .fg-pb-badge{color: #b71c1cff} .fg-face-back[data-mode=\"tcg\"] .fg-pb-paper{border: 2px solid #d4a64aff;box-shadow: inset 0 0 0 2px #f6e09e40,0 0 0 1px #7c5c1f66}.fg-face-back[data-mode=\"tcg\"][data-tier=\"UR\"] .fg-pb-paper{border-color: #c084fcff;box-shadow: inset 0 0 0 2px #7dd3fc4d,0 0 0 1px #f472b666}.fg-pb-tcg-head{display: flex;justify-content: space-between;align-items: center;gap: 8px}.fg-pb-tcg-rank{appearance: none;cursor: pointer;font-family: ui-monospace,Consolas,monospace;font-size: 11px;font-weight: 700;letter-spacing: .1em;padding: 3px 9px;border-radius: 99px;border: 1px solid #f5d06199;background: linear-gradient(120deg,#b6842cff,#f3d77cff,#b6842cff);color: #211604ff}.fg-face-back[data-tier=\"UR\"] .fg-pb-tcg-rank{border-color: #e9d5ffff;background: linear-gradient(120deg,#a855f7ff,#38bdf8ff,#f472b6ff);color: #ffffffff}.fg-face-back[data-mode=\"tcg\"] .fg-pb-body{font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;font-size: 13.5px}.fg-face-back[data-mode=\"tcg\"] .fg-pb-line{padding: 7px 10px;border-radius: 6px;background: #ffffff0f;border: 1px solid var(--pb-line)}.fg-face-back.skin-warm[data-mode=\"tcg\"] .fg-pb-line{background: #b6842c12} .fg-face-back[data-mode=\"market\"] .fg-pb-badge{background: #f59e0b24;border-style: dashed;border-color: #f59e0b99;color: #fbbf24ff;transform: none}.fg-face-back.skin-warm[data-mode=\"market\"] .fg-pb-badge{color: #b45309ff}.fg-face-back[data-mode=\"market\"] .fg-pb-line-2{font-size: 13px;padding: 6px 9px;border-radius: 6px;border: 1px dashed var(--pb-line);background: #00000014}.fg-face-back.skin-warm[data-mode=\"market\"] .fg-pb-line-2{background: #a8793212} .redacted-ink{position: relative;display: inline;appearance: none;border: 0;margin: 0 2px;padding: 1px 5px;border-radius: 4px;background: transparent;font: inherit;color: inherit;cursor: pointer;text-align: inherit}.redacted-ink .ink-mask{position: absolute;inset: -1px -2px;border-radius: 4px;background: repeating-linear-gradient(-9deg,#14151aff 0 4px,#24262eff 4px 8px);opacity: 1;transition: opacity .28s ease}.fg-face-back.skin-instax .redacted-ink .ink-mask{background: repeating-linear-gradient(-9deg,#d7d0c3ff 0 4px,#bfb6a5ff 4px 8px)}.redacted-ink.is-revealed .ink-mask{opacity: .13;pointer-events: none}.redacted-ink .ink-secret{position: relative;z-index: 1;font-weight: 700;color: #fca5a5ff;opacity: 0;transition: opacity .24s ease}.fg-face-back.skin-warm .redacted-ink .ink-secret{color: #9e2a2bff}.redacted-ink.is-revealed .ink-secret{opacity: 1}.fg-scratch-strip{position: relative;display: block;width: 100%;appearance: none;border: 1px solid #cbd5e166;border-radius: 8px;padding: 10px 12px;background: #ffffff12;color: inherit;font: inherit;text-align: left;cursor: pointer;overflow: hidden}.fg-scratch-foil{position: absolute;inset: 0;display: flex;align-items: center;justify-content: center;font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif;font-size: 12px;font-weight: 700;letter-spacing: .04em;color: #334155ff;background: repeating-linear-gradient(125deg,#d8dee6ff 0 7px,#eef2f6ff 7px 14px,#c0c9d4ff 14px 21px);opacity: 1;transition: opacity .34s ease}.fg-scratch-strip.is-revealed .fg-scratch-foil{opacity: 0;pointer-events: none}.fg-scratch-secret{position: relative;z-index: 1;font-weight: 700;color: #fde68aff;opacity: 0;transition: opacity .28s ease}.fg-face-back.skin-warm .fg-scratch-secret{color: #b45309ff}.fg-scratch-strip.is-revealed .fg-scratch-secret{opacity: 1}.fg-pb-foot-note{margin-top: auto;padding-top: 8px;border-top: 1px dashed var(--pb-line);font-family: \"KaiTi\",\"STKaiti\",\"Kaiti SC\",serif;font-size: 13px;font-weight: 700;text-align: right;color: var(--pb-accent)}.fg-pb-footer{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 22px 10px}.fg-pb-return-btn{white-space: nowrap;appearance: none;border: 1px solid #0000002e;background: #ffffffcc;color: #1f2937ff;font-size: 11.5px;font-weight: 700;padding: 4px 10px;border-radius: 99px;cursor: pointer}.fg-pb-hint{font-size: 11px;color: #5c5346ff;overflow: hidden;text-overflow: ellipsis;white-space: nowrap} .fg-peel{position: absolute;left: 0;top: 0;width: 100px;height: 100px;z-index: 5;transform-origin: 0 0;transform: scale(0);pointer-events: none;background: radial-gradient(ellipse at 60% 62%,#23150594 10%,#291c0f33 40%,transparent 62%)}.fg-peel.tr,.fg-peel.br{left: 100%}.fg-peel.bl,.fg-peel.br{top: 100%}.fg-pb-stage:not(.moving):not(.is-held) .fg-peel{transition: transform .17s ease-out}.fg-pb-stage.peel-anim:not(.moving):not(.is-held) .fg-flip-inner{transition: clip-path .17s ease-out}.fg-peel::after{content: '✦';position: absolute;inset: 0;clip-path: path('M0 100L100 0C87 14 79 52 86 80Q88 88 80 86C48 79 15 86 0 100Z');background: linear-gradient(135deg,#776b59ff 40%,#e9dec9ff 48%,#ffffffff 56%,#d2c7b6ff 73%,#fffaeeff 90%);color: #8f775485;font: 24px/124px serif;text-align: center;text-indent: 24px}.fg-pb-stage[data-skin=instax]{--core: #24252bff;--rim: #999aa2ff}.fg-card-edge{position: absolute;z-index: 1;pointer-events: none;left: 0;top: calc(50% - 1.5px);width: 100%;height: 3px;background: linear-gradient(var(--rim),var(--core) 42% 74%,var(--rim))}.fg-card-edge.vertical{left: calc(50% - 1.5px);top: 0;width: 3px;height: 100%;background: linear-gradient(90deg,var(--rim),var(--core) 42% 74%,var(--rim))}.fg-card-sheen{position: absolute;inset: 0;z-index: 4;pointer-events: none;opacity: 0;background: linear-gradient(125deg,transparent 27%,#67e8f923 35%,#38bdf88c 41%,#a5f3fc99 44%,#faf5ffbf 47%,#c084fcb0 50%,#f472b684 56%,#fbcfe83d 60%,transparent 66%),linear-gradient(125deg,transparent 53%,#fdf4ff66 54%,transparent 56%,#67e8f940 62%,transparent 70%),linear-gradient(320deg,#150e2270,#050c1a14);background-size: 230% 230%} .fg-corner-hit{position: absolute;z-index: 7;width: min(56px,23%);height: min(56px,25%);margin: 0;border: 0;border-radius: 0;padding: 0;background: transparent;box-shadow: none;touch-action: none;cursor: grab}.fg-corner-hit[data-corner=\"tl\"]{top: 0;left: 0;clip-path: polygon(0 0,100% 0,0 100%)}.fg-corner-hit[data-corner=\"tr\"]{top: 0;right: 0;clip-path: polygon(0 0,100% 0,100% 100%)}.fg-corner-hit[data-corner=\"bl\"]{bottom: 0;left: 0;clip-path: polygon(0 0,100% 100%,0 100%)}.fg-corner-hit[data-corner=\"br\"]{bottom: 0;right: 0;clip-path: polygon(100% 0,100% 100%,0 100%)}.fg-corner-hit:active{cursor: grabbing}.fg-corner-hit:focus-visible{background: #38bdf84d}.fg-pb-stage[data-fg-pb-face=back] .fg-corner-hit{width: min(42px,14%);height: min(42px,22%)}.fg-peel-tip{position: absolute;bottom: 16%;right: 10px;z-index: 6;font-size: 11px;font-weight: 600;background: #17191edb;color: #fff5e4ff;border: 1px solid #fff3d52e;border-radius: 8px 8px 2px 8px;padding: 4px 9px;pointer-events: none;opacity: 0;transition: opacity .22s}.fg-pb-stage:hover .fg-peel-tip:not([hidden]){opacity: 1}.fg-pb-stage.moving .fg-flip-inner,.fg-pb-stage.is-held .fg-face-front{pointer-events: none}.fg-pb-stage.is-held{cursor: pointer}@media (prefers-reduced-motion:reduce){.fg-pb-stage .fg-peel,.fg-pb-stage .fg-flip-inner,.fg-orn-corner{transition: none !important}}";
+const PB_CSS = ".st-chatu8-image-container.fg-polaroid-back-bound{position:relative !important;overflow:visible !important}.fg-pb-stage{position:relative;width:100%;user-select:none;overflow:visible;contain:layout style;z-index:0;border-radius:12px;--core:#bca174;--rim:#fff9e6}.st-chatu8-image-container.fg-sns-bound .fg-pb-stage{border-radius:16px 16px 0 0}.fg-pb-ground-shadow{position:absolute;inset:4px;border-radius:inherit;background:radial-gradient(ellipse closest-side,#06060a99 18%,#06060a52 63%,#06060a00);opacity:0;pointer-events:none;z-index:0}.fg-flip-inner{position:relative;width:100%;z-index:2;overflow:hidden;border-radius:inherit;transform:none;transform-origin:center}.fg-face-front{position:relative;width:100%}.fg-face-front > img{display:block;width:100%;height:auto;-webkit-user-drag:none}.fg-front-ornament{position:absolute;inset:0;pointer-events:none;--orn-stroke:#f3e0b5;--orn-shadow:#120d0852;--orn-line-op:.36;--orn-corner-op:.74}.fg-pb-stage[data-skin=instax] .fg-front-ornament{--orn-stroke:#9c8257;--orn-shadow:#ffffff66;--orn-line-op:.24;--orn-corner-op:.46}.fg-front-ornament[hidden]{display:none}.fg-front-ornament::before{content:'';position:absolute;inset:10px;border-radius:7px;border:1px solid var(--orn-stroke);opacity:var(--orn-line-op);box-shadow:inset 0 0 0 1px var(--orn-shadow)} .fg-orn-corner{position:absolute;width:18px;height:18px;opacity:var(--orn-corner-op);color:var(--orn-stroke);border:solid currentColor;border-width:1px 0 0 1px;border-radius:3px 0 0;transition:opacity .16s,transform .2s}.fg-orn-corner::before{content:'✦';position:absolute;inset:4px;border:inherit;font:10px/1px serif;text-indent:-4px}.fg-orn-corner.tl{top:9px;left:9px}.fg-orn-corner.tr{top:9px;right:9px;scale:-1 1}.fg-orn-corner.bl{bottom:9px;left:9px;scale:1 -1}.fg-orn-corner.br{bottom:9px;right:9px;scale:-1 -1}.fg-orn-corner.tucked{opacity:0;transform:translate(-5px,-5px) scale(.4)}.fg-face-back{position:absolute;inset:0;display:flex;flex-direction:column;visibility:hidden;box-sizing:border-box;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align:left;line-height:1.6}.fg-face-back.skin-instax{padding:4.5% 4.5% 0;background:linear-gradient(148deg,#fbf9f2 0%,#eae3d5 72%,#dfd6c4 100%);color:#3a3228;--pb-ink:#efeadd;--pb-sub:#b5afa2;--pb-line:#fff3d62e;--pb-accent:#f3c978}.fg-face-back.skin-warm{padding:4.5% 4.5% 0;background:repeating-linear-gradient(0deg,transparent,transparent 27px,#8b73551c 28px),linear-gradient(155deg,#fcf9f2 0%,#f1e9d8 100%);color:#2f261d;--pb-ink:#2c231a;--pb-sub:#6c5b48;--pb-line:#78624838;--pb-accent:#a64b2a}.fg-pb-paper{flex:1;min-height:0;display:flex;flex-direction:column;border-radius:6px;overflow:hidden;position:relative}.fg-face-back.skin-instax .fg-pb-paper{background:linear-gradient(180deg,#27292e 0%,#1c1e22 100%);border:1px solid #0e0f1299;box-shadow:inset 0 2px 10px #00000080;color:var(--pb-ink)}.fg-face-back.skin-warm .fg-pb-paper{background:#fffcf6cc;border:1px dashed #7862484d;color:var(--pb-ink)}.fg-pb-scroll{flex:1;min-height:0;overflow-y:auto;padding:16px 15px 14px;display:flex;flex-direction:column;gap:10px}.fg-pb-serial{display:flex;justify-content:space-between;align-items:center;gap:8px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--pb-sub);border-bottom:1px dashed var(--pb-line);padding:0 0 6px 18px}.fg-pb-badge{display:inline-flex;align-items:center;gap:5px;align-self:flex-start;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:5px;border:1px solid #d9534f66;background:#d9534f1f;color:#f48c84;transform:rotate(-1deg)}.fg-face-back.skin-warm .fg-pb-badge{color:#9e2a2b;background:#9e2a2b14;border-color:#9e2a2b4d}.fg-pb-author{font-size:11.5px;color:var(--pb-sub);font-weight:600}.fg-pb-body{display:flex;flex-direction:column;gap:10px;font-family:\"KaiTi\",\"STKaiti\",\"Kaiti SC\",\"Songti SC\",Georgia,serif;font-size:14.5px;line-height:1.78}.fg-pb-line{margin:0;word-break:break-word}.fg-back-hl{background:#f5c24938;color:inherit;padding:0 3px;border-radius:3px;border-bottom:1.5px solid #e0a82e8c} .fg-face-back[data-mode=duet] .fg-pb-line-1{color:#8cc8ff;border-left:2.5px solid #5aa8ff99;padding-left:9px;transform:rotate(-.7deg)}.fg-face-back[data-mode=duet] .fg-pb-line-2{color:#ff9eb5;border-right:2.5px solid #f4729099;padding-right:9px;text-align:right;transform:rotate(.8deg)}.fg-face-back.skin-warm[data-mode=duet] .fg-pb-line-1{color:#1d4e89;border-left-color:#1d4e8988}.fg-face-back.skin-warm[data-mode=duet] .fg-pb-line-2{color:#a41623;border-right-color:#a4162388} .fg-pb-clapper{height:12px;margin:-16px -15px 4px;background:repeating-linear-gradient(-55deg,#15161a 0 11px,#f2ede2 11px 22px);border-bottom:2px solid #d9382e}.fg-face-back[data-mode=ng] .fg-pb-badge{background:#d9382e26;border-color:#ef535080;color:#ff7a70;letter-spacing:.06em}.fg-face-back.skin-warm[data-mode=ng] .fg-pb-badge{color:#b71c1c} .fg-face-back[data-mode=tcg] .fg-pb-paper{border:2px solid #d4a64a;box-shadow:inset 0 0 0 2px #f6e09e40,0 0 0 1px #7c5c1f66}.fg-face-back[data-mode=tcg][data-tier=UR] .fg-pb-paper{border-color:#c084fc;box-shadow:inset 0 0 0 2px #7dd3fc4d,0 0 0 1px #f472b666}.fg-pb-tcg-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.fg-pb-tcg-rank{appearance:none;cursor:pointer;font-family:ui-monospace,Consolas,monospace;font-size:11px;font-weight:700;letter-spacing:.1em;padding:3px 9px;border-radius:99px;border:1px solid #f5d06199;background:linear-gradient(120deg,#b6842c,#f3d77c,#b6842c);color:#211604}.fg-face-back[data-tier=UR] .fg-pb-tcg-rank{border-color:#e9d5ff;background:linear-gradient(120deg,#a855f7,#38bdf8,#f472b6);color:#ffffff}.fg-face-back[data-mode=tcg] .fg-pb-body{font-family:-apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;font-size:13.5px}.fg-face-back[data-mode=tcg] .fg-pb-line{padding:7px 10px;border-radius:6px;background:#ffffff0f;border:1px solid var(--pb-line)}.fg-face-back.skin-warm[data-mode=tcg] .fg-pb-line{background:#b6842c12} .fg-face-back[data-mode=market] .fg-pb-badge{background:#f59e0b24;border-style:dashed;border-color:#f59e0b99;color:#fbbf24;transform:none}.fg-face-back.skin-warm[data-mode=market] .fg-pb-badge{color:#b45309}.fg-face-back[data-mode=market] .fg-pb-line-2{font-size:13px;padding:6px 9px;border-radius:6px;border:1px dashed var(--pb-line);background:#00000014}.fg-face-back.skin-warm[data-mode=market] .fg-pb-line-2{background:#a8793212} .redacted-ink{position:relative;display:inline;appearance:none;border:0;margin:0 2px;padding:1px 5px;border-radius:4px;background:transparent;font:inherit;color:inherit;cursor:pointer;text-align:inherit}.redacted-ink .ink-mask{position:absolute;inset:-1px -2px;border-radius:4px;background:repeating-linear-gradient(-9deg,#14151a 0 4px,#24262e 4px 8px);opacity:1;transition:opacity .28s ease}.fg-face-back.skin-instax .redacted-ink .ink-mask{background:repeating-linear-gradient(-9deg,#d7d0c3 0 4px,#bfb6a5 4px 8px)}.redacted-ink.is-revealed .ink-mask{opacity:.13;pointer-events:none}.redacted-ink .ink-secret{position:relative;z-index:1;font-weight:700;color:#fca5a5;opacity:0;transition:opacity .24s ease}.fg-face-back.skin-warm .redacted-ink .ink-secret{color:#9e2a2b}.redacted-ink.is-revealed .ink-secret{opacity:1}.fg-scratch-strip{position:relative;display:block;width:100%;appearance:none;border:1px solid #cbd5e166;border-radius:8px;padding:10px 12px;background:#ffffff12;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow:hidden}.fg-scratch-foil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif;font-size:12px;font-weight:700;letter-spacing:.04em;color:#334155;background:repeating-linear-gradient(125deg,#d8dee6 0 7px,#eef2f6 7px 14px,#c0c9d4 14px 21px);opacity:1;transition:opacity .34s ease}.fg-scratch-strip.is-revealed .fg-scratch-foil{opacity:0;pointer-events:none}.fg-scratch-secret{position:relative;z-index:1;font-weight:700;color:#fde68a;opacity:0;transition:opacity .28s ease}.fg-face-back.skin-warm .fg-scratch-secret{color:#b45309}.fg-scratch-strip.is-revealed .fg-scratch-secret{opacity:1}.fg-pb-foot-note{margin-top:auto;padding-top:8px;border-top:1px dashed var(--pb-line);font-family:\"KaiTi\",\"STKaiti\",\"Kaiti SC\",serif;font-size:13px;font-weight:700;text-align:right;color:var(--pb-accent)}.fg-pb-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 22px 10px}.fg-pb-return-btn{white-space:nowrap;appearance:none;border:1px solid #0000002e;background:#ffffffcc;color:#1f2937;font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:99px;cursor:pointer}.fg-pb-hint{font-size:11px;color:#5c5346;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .fg-peel{position:absolute;left:0;top:0;width:100px;height:100px;z-index:5;transform-origin:0 0;transform:scale(0);pointer-events:none;background:radial-gradient(ellipse at 60% 62%,#23150594 10%,#291c0f33 40%,transparent 62%)}.fg-peel.tr,.fg-peel.br{left:100%}.fg-peel.bl,.fg-peel.br{top:100%}.fg-pb-stage:not(.moving):not(.is-held) .fg-peel{transition:transform .17s ease-out}.fg-pb-stage.peel-anim:not(.moving):not(.is-held) .fg-flip-inner{transition:clip-path .17s ease-out}.fg-peel::after{content:'✦';position:absolute;inset:0;clip-path:path('M0 100L100 0C87 14 79 52 86 80Q88 88 80 86C48 79 15 86 0 100Z');background:linear-gradient(135deg,#776b59 40%,#e9dec9 48%,#ffffff 56%,#d2c7b6 73%,#fffaee 90%);color:#8f775485;font:24px/124px serif;text-align:center;text-indent:24px}.fg-pb-stage[data-skin=instax]{--core:#24252b;--rim:#999aa2}.fg-card-edge{position:absolute;z-index:1;pointer-events:none;left:0;top:calc(50% - 1.5px);width:100%;height:3px;background:linear-gradient(var(--rim),var(--core) 42% 74%,var(--rim))}.fg-card-edge.vertical{left:calc(50% - 1.5px);top:0;width:3px;height:100%;background:linear-gradient(90deg,var(--rim),var(--core) 42% 74%,var(--rim))}.fg-card-sheen{position:absolute;inset:0;z-index:4;pointer-events:none;opacity:0;background:linear-gradient(125deg,transparent 27%,#67e8f923 35%,#38bdf88c 41%,#a5f3fc99 44%,#faf5ffbf 47%,#c084fcb0 50%,#f472b684 56%,#fbcfe83d 60%,transparent 66%),linear-gradient(125deg,transparent 53%,#fdf4ff66 54%,transparent 56%,#67e8f940 62%,transparent 70%),linear-gradient(320deg,#150e2270,#050c1a14);background-size:230% 230%} .fg-corner-hit{position:absolute;z-index:7;width:min(56px,23%);height:min(56px,25%);margin:0;border:0;border-radius:0;padding:0;background:transparent;box-shadow:none;touch-action:none;cursor:grab}.fg-corner-hit[data-corner=tl]{top:0;left:0;clip-path:polygon(0 0,100% 0,0 100%)}.fg-corner-hit[data-corner=tr]{top:0;right:0;clip-path:polygon(0 0,100% 0,100% 100%)}.fg-corner-hit[data-corner=bl]{bottom:0;left:0;clip-path:polygon(0 0,100% 100%,0 100%)}.fg-corner-hit[data-corner=br]{bottom:0;right:0;clip-path:polygon(100% 0,100% 100%,0 100%)}.fg-corner-hit:active{cursor:grabbing}.fg-corner-hit:focus-visible{background:#38bdf84d}.fg-pb-stage[data-fg-pb-face=back] .fg-corner-hit{width:min(42px,14%);height:min(42px,22%)}.fg-peel-tip{position:absolute;bottom:16%;right:10px;z-index:6;font-size:11px;font-weight:600;background:#17191edb;color:#fff5e4;border:1px solid #fff3d52e;border-radius:8px 8px 2px 8px;padding:4px 9px;pointer-events:none;opacity:0;transition:opacity .22s}.fg-pb-stage:hover .fg-peel-tip:not([hidden]){opacity:1}.fg-pb-stage.moving .fg-flip-inner,.fg-pb-stage.is-held .fg-face-front{pointer-events:none}.fg-pb-stage.is-held{cursor:pointer}@media (prefers-reduced-motion:reduce){.fg-pb-stage .fg-peel,.fg-pb-stage .fg-flip-inner,.fg-orn-corner{transition:none !important}}";
 const STYLE_ID = 'fg_polaroid_back_style_v1';
 const boundStages = new WeakMap();
 const MODE_META = Object.freeze({
@@ -41124,12 +41688,12 @@ function isContainerBoundWith(container,img,cardId = '') {
 const rec = boundStages.get(container);
 return !!rec?.stage.isConnected && (!cardId || rec.id === cardId) && (!img || rec.img === img);
 }
-function mountPolaroidBackOnContainer(img,container,card) {
-if (!img || !container || !card?.polaroidBack) return false;
-const {polaroidBack:pb,id} = card;
+function mountPolaroidBackOnContainer(img,container,card,ctx,floor) {
+if (!img || !container || !(card?.polaroidBack || card?.doubleBack)) return false;
+const {id,doubleBack:d} = card,pb = d || card.polaroidBack;
 const old = boundStages.get(container);
-if (old?.id === id && isContainerBoundWith(container,img)) return true;
-old?.destroy();
+if (old?.id === id && old.rev === d?.backRevision && isContainerBoundWith(container,img)) return true;
+old?.dispose();
 if (old?.stage.parentNode === container) {
 if (img.parentNode !== container) container.insertBefore?.(img,old.stage);
 old.stage.remove();
@@ -41153,7 +41717,7 @@ orn.hidden = prefs().polaroidFrontOrnament === false;
 orn.setAttribute('aria-hidden','true');
 back.setAttribute('data-mode',stage.dataset.fgPbMode);
 if (pb.mode === 'tcg') back.setAttribute('data-tier',pb.tier === 'SSR' ? 'SSR' :'UR');
-back.innerHTML = buildBackHtml(pb);
+if (!d) back.innerHTML = buildBackHtml(pb);
 tip.textContent = '点按或拖动任意角翻面';
 const next = img.parentNode === container && img.nextSibling;
 front.append(img,orn);
@@ -41179,7 +41743,11 @@ container.classList.add('fg-polaroid-back-bound');
 container.setAttribute('data-fg-card-id',id);
 let origin = false,corner = 3,u = 0,drag,frame,hot,reduced,grip = 28,pTmr;
 let W,H,x,y;
-const api = {id,img,stage,flatten,destroy() {clearTimeout(pTmr);drag?.release();stop();unlock();}};
+const api = {id,img,stage,flatten,rev:d?.backRevision,
+reveal:() => api.double?.reveal(),
+returnFront() {if (!u) {corner = 0;measure();} animate(origin ? 1 :0);},
+destroy() {if (boundStages.get(container) === api) unmountPolaroidBackFromContainer(container);},
+dispose() {api.double?.destroy();clearTimeout(pTmr);drag?.release();stop();unlock();}};
 boundStages.set(container,api);
 const raf = fn => topWin.requestAnimationFrame?.(fn) ?? setTimeout(() => fn(Date.now()),16);
 function stop() {
@@ -41278,6 +41846,7 @@ if (target) origin = !origin;
 u = 0;
 grip = 28;
 corner = origin ? 0 :3;
+if (origin) api.reveal();
 }
 paint();
 frame = t < 1 ? raf(tick) :null;
@@ -41416,8 +41985,7 @@ function onBackClick(e) {
 e.stopPropagation?.();
 const btn = e.target?.closest?.('button');
 if (btn?.classList.contains('fg-pb-return-btn')) {
-if (!u) {corner = 0;measure();}
-animate(origin ? 1 :0);
+api.returnFront();
 return;
 }
 settle();
@@ -41427,15 +41995,18 @@ back.setAttribute('data-tier',tier);
 btn.textContent = tier + ' · FOIL';
 } else if (btn) btn.setAttribute('aria-pressed',String(btn.classList.toggle('is-revealed')));
 }
+if (d) api.double = Chatu8DoubleImageRuntime.mount(back,card,api,ctx,floor);
+else {
 back.addEventListener('click',onBackClick);
 for (const btn of back.querySelectorAll('button')) btn.addEventListener('click',onBackClick);
+}
 paint();
 return true;
 }
 function unmountPolaroidBackFromContainer(container) {
 if (!container) return false;
 const old = boundStages.get(container);
-old?.destroy();
+old?.dispose();
 boundStages.delete(container);
 const st = old?.stage || container.querySelector?.('.fg-pb-stage');
 const im = old?.img || st?.querySelector?.('.fg-face-front > img') || st?.querySelector?.('img');
@@ -41453,6 +42024,7 @@ for (const d of new Set([topDoc,...(docs || [])].filter(Boolean))) {
 try {
 for (const c of (d.querySelectorAll?.('.fg-polaroid-back-bound') || [])) unmountPolaroidBackFromContainer(c);
 d.getElementById?.(STYLE_ID)?.remove?.();
+d.getElementById?.('fg_db_css')?.remove?.();
 } catch {}
 }
 }
@@ -41462,7 +42034,7 @@ try {for (const el of (d.querySelectorAll?.('.fg-front-ornament') || [])) el.hid
 }
 }
 return {
-MODE_META,
+getStage:c => boundStages.get(c),MODE_META,
 mountPolaroidBackOnContainer,
 unmountPolaroidBackFromContainer,
 unmountAllPolaroidBacks,
@@ -41474,8 +42046,9 @@ formatRichBackText,
 };
 })();
 const Chatu8SnsRuntime = (() => {
-const SNS_HOST_CSS = ".st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{--sns-bg: #ffffff;--sns-fg: #0f1419;--sns-sub: #536471;--sns-border: #eff3f4;--sns-accent: #1d9bf0;--sns-like: #f91880;--sns-hover: rgba(15,20,25,0.035);box-sizing: border-box !important;display: flex !important;flex-direction: column !important;width: 100% !important;max-width: 100% !important;min-width: 0 !important;min-height: 0 !important;height: auto !important;margin: 10px auto !important;padding: 0 !important;border-radius: 16px !important;overflow: hidden !important;background: var(--sns-bg) !important;color: var(--sns-fg) !important;border: 1px solid rgba(128,128,128,0.22) !important;box-shadow: 0 8px 26px rgba(0,0,0,0.18) !important;text-align: left !important;line-height: normal !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::before,.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::after{content: none !important;display: none !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card.theme-dark{--sns-bg: #0f1419;--sns-fg: #e7e9ea;--sns-sub: #71767b;--sns-border: #2f3336;--sns-hover: rgba(255,255,255,0.035);border-color: #2f3336 !important;box-shadow: 0 10px 30px rgba(0,0,0,0.52) !important}@media (min-width: 640px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"portrait\"]{width: min(100%,430px) !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"landscape\"]{width: min(100%,580px) !important}}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > img{display: block !important;width: 100% !important;max-width: 100% !important;max-height: none !important;height: auto !important;margin: 0 !important;padding: 0 !important;border: 0 !important;border-radius: 0 !important;box-shadow: none !important;box-sizing: border-box !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > .fg-sns-thread{display: block;width: 100%;margin: 0;padding: 0;box-sizing: border-box}.st-chatu8-collapse-wrapper.fg-sns-collapse[data-collapsed=\"false\"] > .st-chatu8-collapse-content{max-height: none !important}@media (max-width: 480px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{border-radius: 13px !important;margin: 8px 0 !important}}";
-const SNS_THREAD_CSS = ":host{display: block;width: 100%;box-sizing: border-box;background: var(--sns-bg,#ffffff);color: var(--sns-fg,#0f1419);font-family: -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Microsoft YaHei UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Noto Sans CJK SC\",\"Microsoft YaHei\",sans-serif;text-align: left;text-shadow: none;letter-spacing: normal;word-spacing: normal;line-height: 1.45}*{box-sizing: border-box}.sns-meta{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 14px;border-top: 1px solid var(--sns-border,#eff3f4);border-bottom: 1px solid var(--sns-border,#eff3f4);font-size: 12.5px;color: var(--sns-sub,#536471);flex-wrap: wrap}.sns-poster{display: inline-flex;align-items: center;gap: 4px;min-width: 0;max-width: 100%}.sns-bonus-pill{display: inline-flex;align-items: center;padding: 1px 6px;border-radius: 99px;font-size: 10.5px;font-weight: 700;letter-spacing: 0.02em;background: rgba(245,158,11,0.16);color: #b45309;border: 1px solid rgba(245,158,11,0.36);white-space: nowrap;flex-shrink: 0}:host-context(.theme-dark) .sns-bonus-pill{background: rgba(251,191,36,0.16);color: #fcd34d;border-color: rgba(251,191,36,0.36)}.sns-name{font-weight: 700;color: var(--sns-fg,#0f1419);white-space: nowrap;flex-shrink: 0}.sns-handle{color: var(--sns-sub,#536471);overflow: hidden;text-overflow: ellipsis;white-space: nowrap;min-width: 0;flex-shrink: 1}.sns-v{width: 15px;height: 15px;flex-shrink: 0;fill: var(--sns-accent,#1d9bf0)}.sns-list{display: flex;flex-direction: column}.sns-item{padding: 10px 14px;border-bottom: 1px solid var(--sns-border,#eff3f4);transition: background-color 0.14s ease}.sns-item:last-child{border-bottom: none}.sns-item:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}.sns-item.is-folded{display: none}.sns-head{display: flex;align-items: center;gap: 5px;font-size: 13.5px;min-width: 0}.sns-dot,.sns-time{color: var(--sns-sub,#536471);font-size: 12.5px;white-space: nowrap;flex-shrink: 0}.sns-replyto{font-size: 12px;color: var(--sns-sub,#536471);margin-top: 1px}.sns-replyto span{color: var(--sns-accent,#1d9bf0)}.sns-body{margin-top: 4px;font-size: 14px;color: var(--sns-fg,#0f1419);word-break: break-word;white-space: pre-wrap}.sns-acts{display: flex;align-items: center;gap: 22px;margin-top: 6px;font-size: 12px;color: var(--sns-sub,#536471);user-select: none}.sns-likebtn,.sns-toolbtn{all: unset;cursor: pointer;display: inline-flex;align-items: center;gap: 4px;color: var(--sns-sub,#536471);transition: color 0.14s ease,transform 0.12s ease}.sns-toolbtn{padding: 2px 7px;min-height: 24px;border-radius: 99px;font-size: 11.5px;border: 1px solid var(--sns-border,#eff3f4);background: var(--sns-hover,rgba(128,128,128,0.08))}.sns-toolbtn:hover{color: var(--sns-fg,#0f1419);transform: scale(1.04)}.sns-toolbtn.is-saved{color: #f59e0b;border-color: rgba(245,158,11,0.55);background: rgba(245,158,11,0.16);font-weight: 700}.sns-likebtn:hover,.sns-likebtn.liked{color: var(--sns-like,#f91880)}.sns-likebtn.liked{font-weight: 600}.sns-likebtn.liked:active{transform: scale(1.16)}.sns-more{all: unset;box-sizing: border-box;width: 100%;padding: 9px 14px;font-size: 13px;color: var(--sns-accent,#1d9bf0);cursor: pointer;border-top: 1px solid var(--sns-border,#eff3f4)}.sns-more:hover{background: var(--sns-hover,rgba(15,20,25,0.035))}@media (max-width: 480px){.sns-meta,.sns-item{padding: 8px 11px}.sns-head{font-size: 13px}.sns-body{font-size: 13.5px}}";
+const Store = Chatu8SnsStore,Protocol = Chatu8SnsProtocol,Double = Chatu8DoubleImageRuntime;
+const SNS_HOST_CSS = ".st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{--sns-bg:#ffffff;--sns-fg:#0f1419;--sns-sub:#536471;--sns-border:#eff3f4;--sns-accent:#1d9bf0;--sns-like:#f91880;--sns-hover:#0f141909;box-sizing:border-box !important;display:flex !important;flex-direction:column !important;width:100% !important;max-width:100% !important;min-width:0 !important;min-height:0 !important;height:auto !important;margin:10px auto !important;padding:0 !important;border-radius:16px !important;overflow:hidden !important;background:var(--sns-bg) !important;color:var(--sns-fg) !important;border:1px solid #80808038 !important;box-shadow:0 8px 26px #0000002e !important;text-align:left !important;line-height:normal !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::before,.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card::after{content:none !important;display:none !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card.theme-dark{--sns-bg:#0f1419;--sns-fg:#e7e9ea;--sns-sub:#71767b;--sns-border:#2f3336;--sns-hover:#ffffff09;border-color:#2f3336 !important;box-shadow:0 10px 30px #00000085 !important}@media (min-width: 640px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"portrait\"]{width:min(100%,430px) !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card[data-orient=\"landscape\"]{width:min(100%,580px) !important}}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > img{display:block !important;width:100% !important;max-width:100% !important;max-height:none !important;height:auto !important;margin:0 !important;padding:0 !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;box-sizing:border-box !important}.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card > .fg-sns-thread{display:block;width:100%;margin:0;padding:0;box-sizing:border-box}.st-chatu8-collapse-wrapper.fg-sns-collapse[data-collapsed=\"false\"] > .st-chatu8-collapse-content{max-height:none !important}@media (max-width: 480px){.st-chatu8-image-container.fg-sns-bound.st-chatu8-sns-card{border-radius:13px !important;margin:8px 0 !important}}";
+const SNS_THREAD_CSS = ":host{display:block;width:100%;box-sizing:border-box;background:var(--sns-bg,#ffffff);color:var(--sns-fg,#0f1419);font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Microsoft YaHei UI\",\"PingFang SC\",\"Hiragino Sans GB\",\"Noto Sans CJK SC\",\"Microsoft YaHei\",sans-serif;text-align:left;text-shadow:none;letter-spacing:normal;word-spacing:normal;line-height:1.45}*{box-sizing:border-box}.sns-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;border-top:1px solid var(--sns-border,#eff3f4);border-bottom:1px solid var(--sns-border,#eff3f4);font-size:12.5px;color:var(--sns-sub,#536471);flex-wrap:wrap}.sns-poster{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%}.sns-bonus-pill{display:inline-flex;align-items:center;padding:1px 6px;border-radius:99px;font-size:10.5px;font-weight:700;letter-spacing:0.02em;background:#f59e0b29;color:#b45309;border:1px solid #f59e0b5c;white-space:nowrap;flex-shrink:0}:host-context(.theme-dark) .sns-bonus-pill{background:#fbbf2429;color:#fcd34d;border-color:#fbbf245c}.sns-name{font-weight:700;color:var(--sns-fg,#0f1419);white-space:nowrap;flex-shrink:0}.sns-handle{color:var(--sns-sub,#536471);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex-shrink:1}.sns-v{width:15px;height:15px;flex-shrink:0;fill:var(--sns-accent,#1d9bf0)}.sns-list{display:flex;flex-direction:column}.sns-item{padding:10px 14px;border-bottom:1px solid var(--sns-border,#eff3f4);transition:background-color 0.14s ease}.sns-item:last-child{border-bottom:none}.sns-item:hover{background:var(--sns-hover,#0f141909)}.sns-item.is-folded{display:none}.sns-head{display:flex;align-items:center;gap:5px;font-size:13.5px;min-width:0}.sns-dot,.sns-time{color:var(--sns-sub,#536471);font-size:12.5px;white-space:nowrap;flex-shrink:0}.sns-replyto{font-size:12px;color:var(--sns-sub,#536471);margin-top:1px}.sns-replyto span{color:var(--sns-accent,#1d9bf0)}.sns-body{margin-top:4px;font-size:14px;color:var(--sns-fg,#0f1419);word-break:break-word;white-space:pre-wrap}.sns-acts{display:flex;align-items:center;gap:22px;margin-top:6px;font-size:12px;color:var(--sns-sub,#536471);user-select:none}.sns-likebtn,.sns-toolbtn{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px;color:var(--sns-sub,#536471);transition:color 0.14s ease,transform 0.12s ease}.sns-toolbtn{padding:2px 7px;min-height:24px;border-radius:99px;font-size:11.5px;border:1px solid var(--sns-border,#eff3f4);background:var(--sns-hover,#80808014)}.sns-toolbtn:hover{color:var(--sns-fg,#0f1419);transform:scale(1.04)}.sns-toolbtn.is-saved{color:#f59e0b;border-color:#f59e0b8c;background:#f59e0b29;font-weight:700}.sns-likebtn:hover,.sns-likebtn.liked{color:var(--sns-like,#f91880)}.sns-likebtn.liked{font-weight:600}.sns-likebtn.liked:active{transform:scale(1.16)}.sns-more{all:unset;box-sizing:border-box;width:100%;padding:9px 14px;font-size:13px;color:var(--sns-accent,#1d9bf0);cursor:pointer;border-top:1px solid var(--sns-border,#eff3f4)}.sns-more:hover{background:var(--sns-hover,#0f141909)}@media (max-width: 480px){.sns-meta,.sns-item{padding:8px 11px}.sns-head{font-size:13px}.sns-body{font-size:13.5px}}";
 const STYLE_ID = 'fg_sns_card_style_v1';
 const FOLD_THRESHOLD = 3;
 const BATCH_TTL_MS = 10 * 60 * 1000;
@@ -41502,7 +42075,7 @@ const pendingBatches = new Map();
 const boundContainers = new WeakMap();
 const stats = {domScans:0,mounts:0,themeSamples:0,ignoredAmbiguous:0};
 const isEnabled = () => Boolean(cfg && cfg.enableSnsReplies !== false);
-const hasCardPayload = x => Boolean(x && (x.folio || x.sns || x.polaroidBack));
+const hasCardPayload = x => Boolean(x && (x.folio || x.sns || x.polaroidBack || x.doubleBack));
 const pruneMap = (m,pred) => {
 for (const [k,v] of m) if (pred(v)) m.delete(k);
 while (m.size > MAX_BATCHES) m.delete(m.keys().next().value);
@@ -41580,7 +42153,7 @@ root.appendChild(st);
 ensureHostStyle(doc,true);
 }
 const sns = card.sns;
-const pref = Chatu8SnsStore.getPrefSync(card.id);
+const pref = Store.getPrefSync(card.id);
 const likedSet = new Set(pref.liked || []);
 const resolveImgSrc = () => String((typeof getImgSrc === 'function' ? getImgSrc() :'') || imgSrc || '').trim();
 const mountTools = (right,titleFallback) => {
@@ -41601,6 +42174,7 @@ if (savedId) {
 await Chatu8BoundVault.removeCard(savedId);setSavedUi('');
 if (typeof showToast === 'function') showToast('已从图文相册移除');
 } else {
+if (card.doubleBack) {const s = await Chatu8BoundVault.collectDouble(card,getImgEl(),saveBtn);if (s) setSavedUi(s.id);return;}
 const liveUrl = resolveImgSrc();
 if (!liveUrl) {if (typeof showToast === 'function') showToast('图片尚未加载完成，请稍候再点收藏',true);return;}
 const imgNode = typeof getImgEl === 'function' ? getImgEl() :null;
@@ -41609,7 +42183,7 @@ const ctx = stAdapter.getContext();
 const saved = await Chatu8BoundVault.saveCard({
 cardId:card.id || '',characterId:ctx?.characterId ?? '',carrierType:'sns',
 imgUrl:persistUrl,size:card.size || '832x1216',title:titleFallback || '推文收藏',
-rawFrontendXml:Chatu8SnsProtocol.serializeSnsRepliesToXml(sns),isBonusEgg:Boolean(card.isBonusEgg),
+rawFrontendXml:Protocol.serializeSnsRepliesToXml(sns),isBonusEgg:Boolean(card.isBonusEgg),
 });
 if (saved) {setSavedUi(saved.id);if (typeof showToast === 'function') showToast('⭐ 已收藏推文图文至相册');}
 else if (typeof showToast === 'function') showToast('收藏失败：未获取到有效图片地址',true);
@@ -41618,7 +42192,7 @@ else if (typeof showToast === 'function') showToast('收藏失败：未获取到
 finally {saving = false;}
 });
 const initUrl = resolveImgSrc();
-if (initUrl || card.id) {
+if (!card.doubleBack && (initUrl || card.id)) {
 Chatu8BoundVault.findByUrl(initUrl,'sns',card.id || '').then(hit => {
 if (hit && host.isConnected) setSavedUi(hit.id);
 }).catch(() => {});
@@ -41685,8 +42259,8 @@ likeBtn.classList.toggle('liked',nowLiked);
 ic.textContent = nowLiked ? '♥' :'♡';
 num.textContent = String(nowLiked ? r.likesNum + 1 :r.likesNum);
 if (nowLiked) likedSet.add(idx);else likedSet.delete(idx);
-const cur = Chatu8SnsStore.getPrefSync(card.id);
-Chatu8SnsStore.savePref(card.id,{...cur,liked:[...likedSet]});
+const cur = Store.getPrefSync(card.id);
+Store.savePref(card.id,{...cur,liked:[...likedSet]});
 });
 likeButtons.push({idx,likeBtn,ic,num,base:r.likesNum});
 acts.appendChild(likeBtn);
@@ -41703,12 +42277,12 @@ e.stopPropagation();
 const folded = list.querySelectorAll?.('.is-folded') || [];
 for (const f of folded) f.classList.remove('is-folded');
 moreBtn.remove();
-const cur = Chatu8SnsStore.getPrefSync(card.id);
-Chatu8SnsStore.savePref(card.id,{...cur,expanded:true});
+const cur = Store.getPrefSync(card.id);
+Store.savePref(card.id,{...cur,expanded:true});
 });
 root.appendChild(moreBtn);
 }
-Chatu8SnsStore.loadPref(card.id).then((loaded) => {
+const hydrate = () => Store.loadPref(card.id).then((loaded) => {
 if (!host.isConnected || !loaded) return;
 if (Array.isArray(loaded.liked) && loaded.liked.length) {
 for (const lb of likeButtons) {
@@ -41726,6 +42300,8 @@ for (const f of folded) f.classList.remove('is-folded');
 root.querySelector?.('.sns-more')?.remove?.();
 }
 }).catch(() => {});
+if (card.doubleBack) host.addEventListener('pointerenter',hydrate,{once:true});
+else hydrate();
 }
 return host;
 }
@@ -41740,7 +42316,7 @@ container.classList.toggle('theme-dark',theme === 'dark');
 container.classList.toggle('theme-light',theme !== 'dark');
 if (card.theme !== theme) {
 card.theme = theme;
-if (ctx && mesId >= 0) Chatu8SnsStore.updateMessageCardTheme(ctx,mesId,card.id,theme);
+if (ctx && mesId >= 0) Store.updateMessageCardTheme(ctx,mesId,card.id,theme);
 }
 }
 }
@@ -41753,7 +42329,7 @@ img.src = imgUrl;
 img.style.cssText = 'width:100%;display:block;';
 box.appendChild(img);
 if (snsData) {
-box.appendChild(buildThreadElement(doc,{id:'al_' + Chatu8SnsProtocol.fnv1aHex(imgUrl),sns:snsData,isBonusEgg:Boolean(opts.isBonusEgg)},{imgSrc:imgUrl,inAlbum:true}));
+box.appendChild(buildThreadElement(doc,{id:'al_' + Protocol.fnv1aHex(imgUrl),sns:snsData,isBonusEgg:Boolean(opts.isBonusEgg)},{imgSrc:imgUrl,inAlbum:true}));
 }
 return box;
 }
@@ -41791,7 +42367,7 @@ if (ok) {container.setAttribute('data-fg-card-id',card.id);watchBoundSpan(contai
 return ok;
 }
 let mountedBack = false;
-if (card.polaroidBack && typeof Chatu8PolaroidBackRuntime !== 'undefined') {
+if ((card.polaroidBack || card.doubleBack) && typeof Chatu8PolaroidBackRuntime !== 'undefined') {
 mountedBack = Chatu8PolaroidBackRuntime.mountPolaroidBackOnContainer(img,container,card,ctx,mesId);
 if (mountedBack) {
 watchBoundSpan(container.closest?.('.st-chatu8-image-span'));
@@ -41806,7 +42382,7 @@ if (existing.boundSrc !== imgSrc || existing.imgEl !== img) {existing.boundSrc =
 return true;
 }
 for (const st of (container.querySelectorAll?.('.fg-sns-thread, .fg-folio-host') || [])) st.remove();
-const initOrient = (img.naturalWidth && img.naturalHeight) ? (img.naturalWidth > img.naturalHeight ? 'landscape' :'portrait') :Chatu8SnsProtocol.parseOrientFromSize(card.size);
+const initOrient = (img.naturalWidth && img.naturalHeight) ? (img.naturalWidth > img.naturalHeight ? 'landscape' :'portrait') :Protocol.parseOrientFromSize(card.size);
 const initTheme = card.theme === 'dark' ? 'dark' :'light';
 container.classList.add('fg-sns-bound','st-chatu8-sns-card');container.setAttribute('data-fg-card-id',card.id);
 container.classList.toggle('theme-dark',initTheme === 'dark');container.classList.toggle('theme-light',initTheme !== 'dark');
@@ -41859,7 +42435,7 @@ applyVisualCalibration(img,container,card,ctx,mesId);
 }
 return true;
 }
-const IMG_SEL = '.st-chatu8-image-container img:not(.fg-folio-art):not(.fg-sns-avatar)';
+const IMG_SEL = '.st-chatu8-image-container img:not(.fg-folio-art):not(.fg-sns-avatar):not(.fg-pb-back-art)';
 const claimedBtnBySpan = new WeakMap();
 function watchBoundSpan(span) {
 if (!span || watchedSpans.has(span) || typeof topWin?.MutationObserver !== 'function') return;
@@ -41868,6 +42444,7 @@ if (!spanReplaceObserver) {
 spanReplaceObserver = new topWin.MutationObserver((muts) => {
 if (!active || !isEnabled()) return;
 for (const m of muts) {
+for (const el of m.removedNodes || []) Double.releaseDetached(el);
 const targetSpan = m.target;
 if (!targetSpan || !targetSpan.isConnected) continue;
 const newImg = targetSpan.querySelector?.(IMG_SEL);
@@ -41894,11 +42471,11 @@ const link = btn?.dataset?.link || '';
 if (!link) return null;
 const hit = btnDigestCache.get(btn);
 if (hit && hit.link === link) return hit.digests;
-const digests = Chatu8SnsProtocol.digestChatu8ButtonLink(link);
+const digests = Protocol.digestChatu8ButtonLink(link);
 btnDigestCache.set(btn,{link,digests});
 return digests;
 }
-const cardsSigOf = cards => Array.isArray(cards) && cards.length ? cards.length + ':' + cards.map(c => c.id).join(',') :'0';
+const cardsSigOf = cards => Array.isArray(cards) && cards.length ? cards.length + ':' + cards.map(c => c.id + (c.doubleBack?.backRevision || '')).join(',') :'0';
 const hasPendingBatchForFloor = (chatKey,mesId) => {
 for (const b of pendingBatches.values()) {
 if (b.epoch !== snsEpoch || (b.chatKey && chatKey && b.chatKey !== chatKey)) continue;
@@ -41962,7 +42539,7 @@ if (cur.nodeType === 3) {if (cur.textContent?.trim()) return null;continue;}
 if (!isEl(cur) || isImgTagButton(cur) || cur.classList?.contains?.('st-chatu8-image-span') || cur.classList?.contains?.('st-chatu8-collapse-wrapper') || !isTitlePrefixNode(cur)) return null;
 const f = String(cur.tagName || '').toUpperCase() === 'FONT' ? cur :(cur.querySelector?.('font[color="steelblue"], font') || cur);
 const txt = String(f?.textContent || '').trim().replace(/^\[|\]$/g,'').trim();
-return txt ? Chatu8SnsProtocol.isBonusEggTitle(txt) :null;
+return txt ? Protocol.isBonusEggTitle(txt) :null;
 }
 return undefined;
 };
@@ -42043,7 +42620,7 @@ return !nextSiblingNode(anc?.parentNode) || anc?.parentNode === (scopeEl || mesE
 function findSingleUnmountedBonusEgg(container,mesEl,msg,chatKey,mesId = -1,scopeEl = null,domEggHint = null) {
 if ((!mesEl && !scopeEl) || !container || domEggHint === false || (domEggHint !== true && !isTerminalClusterSlot(container,mesEl,scopeEl))) return null;
 const mountedIds = new Set(queryFloorAll(mesEl,'.st-chatu8-image-container',scopeEl).map(el => el.getAttribute?.('data-fg-card-id')).filter(Boolean));
-const pEggs = (msg ? Chatu8SnsStore.readMessageCards(msg) :[]).filter(c => c.isBonusEgg && !mountedIds.has(c.id));
+const pEggs = (msg ? Store.readMessageCards(msg) :[]).filter(c => c.isBonusEgg && !mountedIds.has(c.id));
 if (pEggs.length === 1) return {card:pEggs[0],block:null};
 const uEggs = [];
 for (const batch of pendingBatches.values()) {
@@ -42127,7 +42704,7 @@ const h = pool.filter(c => c.anchorText && btnMatchesAnchorText(btn,scopeEl || m
 if (h.length === 1) return {card:h[0],isExact:false};
 }
 if (btnIndex >= 0 && totalBtns > 0) {
-const h = pool.filter(c => c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns));
+const h = pool.filter(c => !c.doubleBack && c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns));
 if (h.length === 1) return {card:h[0],isExact:false};
 }
 return null;
@@ -42162,10 +42739,10 @@ if (!pool.length) continue;
 if (btn || mesEl || scopeEl) {
 const hits = pool.filter(b => b.anchorText && btnMatchesAnchorText(btn,scopeEl || mesEl,b.anchorText,totalBtns));
 if (hits.length === 1) return {block:hits[0],batch,ambiguous:false,matchedPlain:false};
-const ord = hits.length > 1 && btnIndex >= 0 && hits.find(b => b.sourceIndex === btnIndex);
+const ord = hits.length > 1 && btnIndex >= 0 && hits.find(b => !b.doubleBack && b.sourceIndex === btnIndex);
 if (ord) return {block:ord,batch,ambiguous:false,matchedPlain:false};
 }
-if (btnIndex >= 0 && totalBtns > 0 && batch.blocks.length === totalBtns && pool.includes(batch.blocks[btnIndex])) {
+if (btnIndex >= 0 && totalBtns > 0 && batch.blocks.length === totalBtns && !batch.blocks[btnIndex]?.doubleBack && pool.includes(batch.blocks[btnIndex])) {
 return {block:batch.blocks[btnIndex],batch,ambiguous:false,matchedPlain:false};
 }
 }
@@ -42180,7 +42757,7 @@ boundLinkDigest:bd?.looseDigest || bd?.normDigest || '',sceneDigest:b.sceneDiges
 anchorDigest:b.anchorDigest,anchorText:b.anchorText || '',sourceIndex:Number.isInteger(b.sourceIndex) ? b.sourceIndex :-1,
 totalBlocks:Number.isInteger(totalBlocks) && totalBlocks > 0 ? totalBlocks :0,
 size:b.size,isBonusEgg:Boolean(b.isBonusEgg),theme:'',skinOverride:'',timeOverride:'',
-folio:b.folio || null,polaroidBack:b.folio ? null :(b.polaroidBack || null),sns:b.folio ? null :(b.sns || null),
+folio:b.folio || null,doubleBack:b.doubleBack,polaroidBack:b.folio ? null :(b.polaroidBack || null),sns:b.folio ? null :(b.sns || null),
 });
 function prebindButtonsInDoc(rootEl,mesId,ctx,chatKey) {
 const msg = rootEl && ctx?.chat?.[mesId];
@@ -42194,14 +42771,14 @@ const tryBind = (e,allowFuzzy) => {
 const d = e.digests;
 if (!d || (!d.looseDigest && !d.normDigest && !d.skeletonDigest)) {e.settled = true;return;}
 const fb = {btn:e.btn,btnIndex:e.btnIndex,totalBtns,mesEl:rootEl,scopeEl:rootEl,mesId,domEggHint:e.domEggHint,allBtns:btns,allBtnDigests,allowFuzzy};
-if (matchCardInList(Chatu8SnsStore.readMessageCards(msg),d,fb)) {e.settled = true;return;}
+if (allowFuzzy && matchCardInList(Store.readMessageCards(msg),d,fb)) {e.settled = true;return;}
 const m = matchPendingBlock(d,chatKey,snsEpoch,fb);
 if (m.ambiguous) {stats.ignoredAmbiguous++;e.settled = true;return;}
 if (m.matchedPlain) {e.settled = true;return;}
 if (m.block && hasCardPayload(m.block)) {
 const card = createCardFromBlock(m.block,d,m.batch?.blocks?.length || 0);
 m.block.bound = true;
-Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
+Store.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
 boundNow++;e.settled = true;
 }
 };
@@ -42218,20 +42795,22 @@ if (boundNow > 0) pruneStaleBatches();
 return boundNow;
 }
 function resolveAndMountImg(img,floorHint = null) {
-if (!active || !isEnabled() || !img || !img.isConnected) return false;
+if (!active || !isEnabled() || !img || !img.isConnected || img.classList.contains('fg-pb-back-art')) return false;
 const container = img.closest?.('.st-chatu8-image-container');
 if (!container) return false;
+const face = Chatu8PolaroidBackRuntime.getStage(container)?.double;
+if (face && !face.live()) unmountCardFromContainer(container);
 if (container.classList.contains('fg-folio-bound') && typeof Chatu8FolioRuntime !== 'undefined' && Chatu8FolioRuntime.isContainerBoundWith?.(container,img)) return true;
 if (container.classList.contains('fg-polaroid-back-bound') && !container.classList.contains('fg-sns-bound') && typeof Chatu8PolaroidBackRuntime !== 'undefined' && Chatu8PolaroidBackRuntime.isContainerBoundWith?.(container,img)) return true;
 const existingSns = boundContainers.get(container),curSrc = img.currentSrc || img.src || '';
 if (existingSns && existingSns.imgEl === img && existingSns.boundSrc === curSrc && existingSns.threadEl?.isConnected && existingSns.threadEl.parentNode === container) return true;
-const ctx = floorHint?.ctx || stAdapter.getContext(),chatKey = floorHint?.chatKey || Chatu8SnsStore.getCurrentChatKey(ctx);
+const ctx = floorHint?.ctx || stAdapter.getContext(),chatKey = floorHint?.chatKey || Store.getCurrentChatKey(ctx);
 const {btn,mesEl,scopeEl,mesId,rawLink,domEggHint} = extractButtonAndMes(img,container);
 const msg = (ctx?.chat && mesId >= 0) ? ctx.chat[mesId] :null;
-const persisted = (floorHint && floorHint.mesId === mesId) ? floorHint.persisted :(msg ? Chatu8SnsStore.readMessageCards(msg) :[]);
+const persisted = (floorHint && floorHint.mesId === mesId) ? floorHint.persisted :(msg ? Store.readMessageCards(msg) :[]);
 const cardSig = (floorHint && floorHint.mesId === mesId) ? floorHint.cardSig :cardsSigOf(persisted);
 const pendingFloor = hasPendingBatchForFloor(chatKey,mesId);
-const swipeId = Chatu8SnsStore.getSwipeId(msg);
+const swipeId = Store.getSwipeId(msg);
 if (!pendingFloor && rawLink) {
 const skip = plainSkipCache.get(container);
 if (skip && skip.img === img && skip.src === curSrc && skip.rawLink === rawLink && skip.epoch === snsEpoch && skip.swipeId === swipeId && skip.cardSig === cardSig) return false;
@@ -42248,7 +42827,7 @@ const byOrder = matchPendingBlock(null,chatKey,snsEpoch,fallbackCtx);
 if (byOrder.block && hasCardPayload(byOrder.block)) {
 const card = createCardFromBlock(byOrder.block,null,byOrder.batch?.blocks?.length || 0);
 byOrder.block.bound = true;
-if (msg && mesId >= 0) Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
+if (msg && mesId >= 0) Store.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
 pruneStaleBatches();
 return mountCardOnContainer(img,container,card,ctx,mesId);
 }
@@ -42257,16 +42836,16 @@ if (fb?.card) return mountCardOnContainer(img,container,fb.card,ctx,mesId);
 if (fb?.block) {
 const card = createCardFromBlock(fb.block);
 fb.block.bound = true;
-if (msg && mesId >= 0) Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
+if (msg && mesId >= 0) Store.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
 pruneStaleBatches();
 return mountCardOnContainer(img,container,card,ctx,mesId);
 }
 return false;
 }
-const digests = (btn && allBtnDigests && btnIndex >= 0 && allBtnDigests[btnIndex]) || getButtonDigests(btn) || Chatu8SnsProtocol.digestChatu8ButtonLink(rawLink);
+const digests = (btn && allBtnDigests && btnIndex >= 0 && allBtnDigests[btnIndex]) || getButtonDigests(btn) || Protocol.digestChatu8ButtonLink(rawLink);
 if (!digests.normDigest && !digests.looseDigest && !digests.skeletonDigest) return false;
 if (mesEl && mesId >= 0 && pendingFloor) prebindButtonsInElement(mesEl,mesId,ctx,chatKey);
-const livePersisted = (msg && pendingFloor) ? Chatu8SnsStore.readMessageCards(msg) :persisted;
+const livePersisted = (msg && pendingFloor) ? Store.readMessageCards(msg) :persisted;
 if (msg) {
 const foundHit = matchCardInList(livePersisted,digests,fallbackCtx);
 if (foundHit?.card) {
@@ -42286,12 +42865,12 @@ if (matched.block && hasCardPayload(matched.block)) {
 plainSkipCache.delete(container);
 const card = createCardFromBlock(matched.block,digests,matched.batch?.blocks?.length || 0);
 matched.block.bound = true;
-if (msg && mesId >= 0) Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
+if (msg && mesId >= 0) Store.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
 pruneStaleBatches();
 reclaimCardFromOtherContainers(card.id,container,mesEl);
 return mountCardOnContainer(img,container,card,ctx,mesId);
 }
-const memHit = Chatu8SnsStore.getMemCard(chatKey,swipeId,digests);
+const memHit = Store.getMemCard(chatKey,swipeId,digests);
 if (memHit && !isCardMountedOnOtherContainer(memHit.id,container,mesEl,scopeEl)) {
 plainSkipCache.delete(container);
 return mountCardOnContainer(img,container,memHit,ctx,mesId);
@@ -42301,7 +42880,7 @@ if (!pendingFloor) plainSkipCache.set(container,{img,src:curSrc,rawLink,epoch:sn
 const mountedCnt = allContainers.reduce((n,c) => n + (c.getAttribute?.('data-fg-card-id') ? 1 :0),0);
 if (livePersisted.length > 0 && mountedCnt >= livePersisted.length) return false;
 const captureEpoch = snsEpoch;
-Chatu8SnsStore.getIdbCard(chatKey,swipeId,digests).then(idbCard => {
+Store.getIdbCard(chatKey,swipeId,digests).then(idbCard => {
 if (!idbCard || !active || !isEnabled() || captureEpoch !== snsEpoch || !img.isConnected || isCardMountedOnOtherContainer(idbCard.id,container,mesEl,scopeEl)) return;
 plainSkipCache.delete(container);
 mountCardOnContainer(img,container,idbCard,stAdapter.getContext(),mesId);
@@ -42328,9 +42907,9 @@ function scanFloorElement(mesEl,ctx = null,chatKey = '',mesId = -1,persisted = n
 if (!mesEl || !active || !isEnabled()) return;
 stats.domScans++;
 const effCtx = ctx || stAdapter.getContext();
-const effKey = chatKey || Chatu8SnsStore.getCurrentChatKey(effCtx);
+const effKey = chatKey || Store.getCurrentChatKey(effCtx);
 const effId = mesId >= 0 ? mesId :parseMesId(mesEl);
-const effCards = persisted || (effCtx?.chat?.[effId] ? Chatu8SnsStore.readMessageCards(effCtx.chat[effId]) :[]);
+const effCards = persisted || (effCtx?.chat?.[effId] ? Store.readMessageCards(effCtx.chat[effId]) :[]);
 const allBtns = queryFloorAll(mesEl,BTN_SEL);
 const allContainers = queryFloorAll(mesEl,'.st-chatu8-image-container');
 const allBtnDigests = allBtns.length > 1 ? allBtns.map(getButtonDigests) :null;
@@ -42349,10 +42928,10 @@ function sweepKnownSnsFloors() {
 if (!active || !isEnabled()) return {pendingFloors:0};
 const ctx = stAdapter.getContext(),chat = ctx?.chat;
 if (!Array.isArray(chat) || !topDoc?.querySelector) return {pendingFloors:0};
-const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx),targetMesIds = new Set();
+const chatKey = Store.getCurrentChatKey(ctx),targetMesIds = new Set();
 const persistedByFloor = new Map();
 for (let i = 0;i < chat.length;i++) {
-const cards = Chatu8SnsStore.readMessageCards(chat[i]);
+const cards = Store.readMessageCards(chat[i]);
 if (cards.length > 0) {targetMesIds.add(i);persistedByFloor.set(i,cards);}
 }
 const chatRoot = topDoc.getElementById?.('chat') || topDoc;
@@ -42375,7 +42954,7 @@ for (const id of Array.from(mesById.keys()).slice(-4)) batchFloorIds.add(id);
 }
 for (const id of batchFloorIds) {
 const el = mesById.get(id) || topDoc.querySelector(`.mes[mesid="${id}"]`);
-if (el) {prebindButtonsInElement(el,id,ctx,chatKey);targetMesIds.add(id);}
+if (el) {if (prebindButtonsInElement(el,id,ctx,chatKey)) persistedByFloor.delete(id);targetMesIds.add(id);}
 }
 }
 if (!targetMesIds.size) return {pendingFloors:0};
@@ -42390,8 +42969,8 @@ const mesEl = mesById.get(mesId) || topDoc.querySelector(`.mes[mesid="${mesId}"]
 if (!mesEl) continue;
 const pendingFloor = hasPendingBatchForFloor(chatKey,mesId);
 if (pendingFloor) prebindButtonsInElement(mesEl,mesId,ctx,chatKey);
-const cards = pendingFloor ? Chatu8SnsStore.readMessageCards(chat[mesId]) :(persistedByFloor.get(mesId) || Chatu8SnsStore.readMessageCards(chat[mesId]));
-const expected = cards.length,cardSig = cardsSigOf(cards);
+const cards = pendingFloor ? Store.readMessageCards(chat[mesId]) :(persistedByFloor.get(mesId) || Store.readMessageCards(chat[mesId]));
+const expected = cards.length,cardSig = cardsSigOf(cards) + '/' + Store.getSwipeId(chat[mesId]) + Store.boxOf(chat[mesId])?.uid;
 const preContainers = queryFloorAll(mesEl,'.st-chatu8-image-container');
 const preMounted = countBound(preContainers);
 if (!pendingFloor && expected > 0 && preMounted >= expected) {
@@ -42442,7 +43021,7 @@ const clearImgRespTimers = () => clearTimerList(imgRespTimers);
 function probeIdbWorkIfIdle() {
 if (hasWork || !active || !isEnabled() || !activeChatKey) return;
 const cap = snsEpoch;
-Chatu8SnsStore.hasIdbCardsForChat(activeChatKey).then(found => {
+Store.hasIdbCardsForChat(activeChatKey).then(found => {
 if (found && active && isEnabled() && cap === snsEpoch) {hasWork = true;scheduleHydrationSweep();}
 }).catch(() => {});
 }
@@ -42460,7 +43039,7 @@ if (p && typeof p === 'object' && !Array.isArray(p)) {
 const found = ALLOWED_TOOL_ARG_KEYS.filter(k => typeof p[k] === 'string' && p[k].trim()).map(k => p[k]);
 if (found.length) {chunks.push(found.join('\n\n'));continue;}
 }
-} catch {chunks.push(Chatu8SnsProtocol.extractFallbackToolArgString(t));continue;}
+} catch {chunks.push(Protocol.extractFallbackToolArgString(t));continue;}
 }
 chunks.push(raw);
 }
@@ -42469,7 +43048,7 @@ return chunks.join('\n\n');
 function messageText(msg,full = false) {
 const content = typeof msg.content === 'string' ? msg.content.trim() :'';
 const toolText = extractToolCallText(msg.tool_calls).trim();
-if (!toolText || (full ? content :Chatu8SnsProtocol.stripCommentsAndThinking(content)).includes(toolText)) return content;
+if (!toolText || (full ? content :Protocol.stripCommentsAndThinking(content)).includes(toolText)) return content;
 if (toolText.includes(content)) return toolText;
 return content + '\n\n' + toolText;
 }
@@ -42487,8 +43066,9 @@ const reqId = String(payload.id ?? payload.requestId ?? '');
 if (!reqId) return;
 if (refresh && !reqMetaMap.has(reqId)) return null;
 pruneStaleBatches();
-const chatKey = Chatu8SnsStore.getCurrentChatKey();
+const chatKey = Store.getCurrentChatKey();
 const record = WardrobeCasting.captureCandidateSnapshot(chatKey,payload,refresh ? reqMetaMap.get(reqId) :null);
+record.backSwipe = Store.getSwipeId(stAdapter.getContext()?.chat?.[record.targetFloorId]);
 for (const old of reqMetaMap.values()) {
 if (old.requestId === reqId) {
 if (refresh) continue;
@@ -42513,7 +43093,7 @@ if (!answer) return;
 const reqId = String(payload.id ?? payload.requestId ?? ('b_' + Date.now() + '_' + Math.random()));
 pruneStaleBatches();
 const reqMeta = reqMetaMap.get(reqId);
-const chatKey = Chatu8SnsStore.getCurrentChatKey();
+const chatKey = Store.getCurrentChatKey();
 if (reqMeta && (reqMeta.chatKey !== chatKey || reqMeta.chatEpoch !== chatSessionEpoch)) return;
 let wardrobeSave = null;
 if (reqMeta && !reqMeta.consumed && /<wardrobe_save>/i.test(answer) &&
@@ -42522,11 +43102,15 @@ reqMeta.consumed = true;
 wardrobeSave = WardrobeCasting.parseAndApplyWardrobeSave(answer,chatKey,null,null,reqMeta,payload).catch(() => null);
 }
 const hasImageXml = /<image\b/i.test(answer);
-if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch) || !Chatu8SnsProtocol.HAS_INTERACTIVE_CARD_RE.test(answer)) {
+if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch)) {
 if (hasImageXml) scheduleAutoEggRotate();
 return wardrobeSave;
 }
-const blocks = Chatu8SnsProtocol.extractChatu8ImageBlocks(answer);
+const blocks = Protocol.extractChatu8ImageBlocks(answer);
+if (hasImageXml) {
+if (!Double.accept(reqMeta,payload,blocks,queryFloorAll,unmountCardFromContainer)) return wardrobeSave;
+Double.report(blocks);
+}
 if (!blocks.some(b => hasCardPayload(b) && !b.ambiguous)) {
 if (blocks.some(b => b.ambiguous)) stats.ignoredAmbiguous++;
 if (hasImageXml) scheduleAutoEggRotate();
@@ -42548,7 +43132,7 @@ return wardrobeSave;
 function onDocImageLoad(ev) {
 if (!active || !hasWork || !isEnabled()) return;
 const img = ev?.target;
-if (!img || img.tagName !== 'IMG') return;
+if (!img || img.tagName !== 'IMG' || img.classList.contains('fg-pb-back-art')) return;
 if (!img.closest?.('.st-chatu8-image-container')) return;
 scheduleImgMount(img);
 }
@@ -42563,7 +43147,7 @@ if (!active || !isEnabled() || !wrapper.isConnected) return;
 const {mesEl,mesId} = resolveFloorContext(wrapper);
 if (mesEl && mesId >= 0 && pendingBatches.size > 0) {
 const ctx = stAdapter.getContext();
-prebindButtonsInElement(mesEl,mesId,ctx,Chatu8SnsStore.getCurrentChatKey(ctx));
+prebindButtonsInElement(mesEl,mesId,ctx,Store.getCurrentChatKey(ctx));
 }
 const imgs = wrapper.querySelectorAll?.(IMG_SEL) || [];
 for (const img of imgs) resolveAndMountImg(img);
@@ -42581,6 +43165,7 @@ attachedDocs.add(doc);
 } catch {}
 }
 function onChatChanged() {
+Double.cancelAll();Double.report([]);
 snsEpoch++;
 clearRetryTimers();
 clearHydrateTimers();
@@ -42588,7 +43173,7 @@ clearImgRespTimers();
 clearWatchedSpans();
 pendingBatches.clear();
 pendingImgQueue.clear();
-activeChatKey = Chatu8SnsStore.getCurrentChatKey();
+activeChatKey = Store.getCurrentChatKey();
 if (!active || !isEnabled()) return;
 refreshHasWorkFlag();
 if (hasWork) scheduleHydrationSweep();
@@ -42603,8 +43188,8 @@ const mesEl = topDoc?.querySelector?.(`.mes[mesid="${Number(mesId)}"]`);
 if (mesEl) {
 const ctx = stAdapter.getContext();
 const msg = ctx?.chat?.[Number(mesId)];
-if (pendingBatches.size > 0 || Chatu8SnsStore.readMessageCards(msg).length > 0) {
-if (pendingBatches.size > 0) prebindButtonsInElement(mesEl,Number(mesId),ctx,Chatu8SnsStore.getCurrentChatKey(ctx));
+if (pendingBatches.size > 0 || Store.readMessageCards(msg).length > 0) {
+if (pendingBatches.size > 0) prebindButtonsInElement(mesEl,Number(mesId),ctx,Store.getCurrentChatKey(ctx));
 scanFloorElement(mesEl);
 scheduleHydrationSweep();
 }
@@ -42616,7 +43201,7 @@ scheduleHydrationSweep();
 }
 function onGenerateImageResponse(payload) {
 if (!active || !isEnabled() || !hasWork) return;
-if (payload && payload.success === false) return;
+if (payload?.success === false || /^fg_db_/.test(payload?.id || payload?.requestId)) return;
 const reqId = payload?.id ? String(payload.id) :'';
 const capturedEpoch = snsEpoch;
 let done = false;
@@ -42659,13 +43244,14 @@ styledDocs.clear();
 function start() {
 if (active || isDestroyed || !isEnabled()) return;
 active = true;snsEpoch++;snsAbort = new AbortController();
-activeChatKey = Chatu8SnsStore.getCurrentChatKey();
+activeChatKey = Store.getCurrentChatKey();
 ensureDocListeners(topDoc);
 if (typeof installChatu8PreGenGate === 'function') installChatu8PreGenGate();
 refreshHasWorkFlag();
 if (hasWork) {sweepKnownSnsFloors();scheduleHydrationSweep();} else probeIdbWorkIfIdle();
 }
 function stop({restoreDom = true} = {}) {
+Double.close();
 active = false;clearRetryTimers();clearHydrateTimers();clearImgRespTimers();clearWatchedSpans();
 if (rafHandle) {try {(topWin?.cancelAnimationFrame || clearTimeout)(rafHandle);} catch {} rafHandle = 0;}
 pendingImgQueue.clear();pendingBatches.clear();
@@ -42688,7 +43274,7 @@ showToast('已关闭推文评论区无缝拼接（已还原原图显示，历史
 }
 }
 function clearCacheWithToast() {
-return Chatu8SnsStore.clearSnsLocalCache()
+return Store.clearSnsLocalCache()
 .then(() => showToast('🧹 已清空本机推文评论缓存'))
 .catch(() => showToast('清空推文缓存失败，请重试'));
 }
@@ -44280,7 +44866,7 @@ setChatu8FullReplyViewerEnabled,
 mountChatu8FullReplyBar,
 openChatu8FullReplyModal,
 closeChatu8FullReplyModal,
-Chatu8PolaroidBackRuntime,
+Chatu8PolaroidBackRuntime,Chatu8DoubleImageRuntime,GuidePackLoader,isChatu8TriggerButton,onEggChatu8ImageGenRequest,
 };
 } else {
 topWin[CTRL_KEY] = atlasController;

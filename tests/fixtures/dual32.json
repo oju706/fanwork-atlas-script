@@ -1,0 +1,789 @@
+[
+  {
+    "id": "entry_ide_config_center",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "//* 【配置中心】pri双核全体验32（恒定46条物理门控版 · 纯双面盲盒与全载体挂件版 · 勿改条目ID前缀与变量名） *//\n{@setvar::引擎::单格@}\n{@setvar::创作模式::单格_轮换@}\n{@setvar::生图数量::7@}\n{@setvar::高潮页数量::2@}\n{@setvar::气泡开关::开@}\n{@setvar::载体独立控字专规::当前各载体画内文字状态均跟随全局文字开关（未单独覆写单载体有字/无字；⑤风味杂志固定跟随全局文字开关）。@}\n{@setvar::彩蛋开关::开@}\n{@setvar::彩蛋数量::1@}\n{@setvar::彩蛋互动形态::纯画作@}\n{@setvar::彩蛋形式与前端互动专规::【当前彩蛋互动形态：🖼️ 纯画作（无附加前端块）】彩蛋不强制画成多格漫画，完全按抽到的绿灯内容或画面张力自由选用**单图、二格或多格漫画、分屏或媒介 UI**；若选用单图则用 `This is a single borderless full-page panel` 或常规单图写法；若选用分格漫画，每格单帧定格、格间有视线/因果/时间联动、`<uc>` 中绝不排斥 `comic`；除非画面内容本身含角色对白或场景固有文字，否则不在画内写彩蛋标题 `Text:`；在 `</prompts>` 后直接闭合 `</image>`，不输出任何前端附加标签。@}\n{@setvar::拍立得风味档位::轻小表情@}\n{@setvar::拍立得导演风味说明::【当前拍立得款式：✨轻小表情+手写字（现款清爽默认）】画面主体保持 100% 清透干净原画质感（严禁加胶片颗粒、严禁往人物脸上涂猫胡须或贴满屏贴纸！），仅在底边宽白框或右下角空隙处轻巧点缀 1~2 个发光荧光小简笔图案（如发光小兔线稿、双闪小星✧或小爱心）+ 底边发光手写短句@}\n{@setvar::拍立得正向风味Tag::subtle minimal glowing neon marker doodle accent in the lower corner margin, tiny drawn sparkles,@}\n{@setvar::拍立得轮换文字指令::开启文字时在主串尾写 `, chinese text, text. Text: 6~14字手写短句`，焦点 1 槽尾接纯英文零引号句 `. Glowing neon handwritten script with a tiny cute corner doodle accent on the wide bottom white polaroid margin. Text: 6~14字手写短句`@}\n{@setvar::拍立得负面追加Tag::cluttered stickers, heavy film grain, drawn whiskers on face@}\n{@setvar::服装演出模式::原装@}\n{@setvar::服装演出适用性别::仅女角@}\n{@setvar::服装演出全局专规::【当前全局服装演出：👗 原装剧情服】未在 `<历史前文>` 单独下发【👗衣柜已锁定 / 单人暴改·泳装指令】的角色均按正文与原装设定正常着装；若 `<历史前文>` 下发了某角色的单人衣柜锁定（含无DNA存档的首套原装锁定 `base`）或单人暴改/泳装指令，则对该角色按单人指令执行。@}\n{@setvar::手札内页版式::双格手札@}\n{@setvar::单格手札内页规则说明::     - **【前端三页真掀页 `<folio_note>` 协议（当前内页版式：📖上下双格反差手札 · 100~180字）】**：\n       · 开启文字时，在 `</prompts>` **之后**、`</image>` **之前**输出 4 行双格反差版 `<folio_note>`（严禁塞进 `<prompts>` 内！单行竖线 `|` 分隔，禁止写 HTML 尖括号标签）：\n         1. `@cover|题材底皮(7选1：现代日常填 note / 西幻冒险填 wax / 东方古风填 talisman / 悬疑刑侦赛博填 classified / 日系辣妹甜系大头贴填 sakura / Y2K夜色霓虹CCD填 lavender / 福利私房深夜情欲或本图分级含 nsfw/explicit 时优先填 velvet)|编号(如 NO.014 或 藏笺·叁)|情境时点(⚠️防穿帮铁律：仅当原文明确写出具体日期/钟点时才原样摘抄；若原文未写或已被正则过滤，绝对严禁瞎编 X月X日 或 XX:XX，一律改写纯画面天象/情境时点如 阵雨初歇的午后，或填 - 由前端隐藏)|手札封面标题(6~16字)|执笔人署名`\n         2. `@upper|上半页小标题(如 P.03 · 现场观察速记)|50~95字第一人称或观察者视角写的上半页表面纪事（可用 **重点词句** 标记荧光笔划线）`\n         3. `@lower|下半页小标题(如 P.04 · 事后夹页私语)|50~95字事后复盘、口嫌体正直内心独白或私密感想（可用 ~~涂黑半句真心话~~ 标记前端点击刮开的涂黑字迹！）`\n         4. `@seal|页尾简短附注PS(无则填 -)|2~6字方印盖章词(如 私藏禁阅 / 火漆秘封 / 敕封私藏 / SECRET)`@}\n{@setvar::单格手札思维链提示::输出双格反差版 `<folio_note>`（@upper 表面纪事 50~95字 + @lower 事后真心话 50~95字）@}\n{@setvar::单格手札前端附加协议::<folio_note>\n@cover|note(或wax/talisman/classified/sakura/lavender/velvet，福利私房或高尺度分级优先velvet)|编号(如 NO.01)|情境时点(原文无明确日历时严禁瞎编X月X日，写如 阵雨初歇的午后 或填 -)|6~16字手札封面标题|执笔人署名(如 白发少女的私密手账)\n@upper|上半页小标题(如 现场观察速记)|50~95字第一人称或观察者视角写的上半页表面经过(可用 **重点词** 标记荧光划线)\n@lower|下半页小标题(如 夹页事后私语)|50~95字口嫌体正直复盘或内心独白(可用 ~~涂黑真心话~~ 标记点击刮开的涂黑字迹)\n@seal|简短附注PS(或填 -)|2~6字方印词(如 私藏禁阅)\n</folio_note>@}\n{@setvar::单格轮换配比说明::本轮共 7 张图，必须严格按 4:3 配比输出：4 张【纯净无框原画】主力底盘 + 3 张从下方【单格允许载体白名单】中轮换穿插（各载体尽量不重样、打散穿插不连刷！）@}\n{@setvar::单格允许载体白名单::①拍立得相卡(polaroid photo)、②特典纪念明信片(postcard)、③剧场版电影黑遮幅(letterboxed)、④视觉小说事件CG底部台词栏(visual novel cg, dialogue box)、⑤全题材主编风味杂志封面/宽幅画报(fake magazine cover)、⑥大头贴贴纸框(purikura)或取景框/起雾玻璃划字、⑧秘藏手札和纸胶带贴画页(scrapbook, pastel washi tape corners)（仅限从这 7 种已勾选载体中选取！）@}\n{@setvar::单格禁用载体黑名单::⑦动态推文社交帖卡片(social media post)，以及烫金闪卡框(ornate border)（以上未勾选载体本轮 100% 严禁出现！）@}\n{@setvar::单格轮换前端附加协议::[轮换前端互动必检：当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，必须在 </prompts> 后、</image> 前闭合输出 <folio_note>（每条 @ 指令独占单行勿段内换行，行首禁加 - 或 1. 序号）：\n<folio_note>\n@cover|note/wax/talisman/classified/sakura/lavender/velvet(高尺度优先velvet)|编号(如 NO.01)|情境时点(原文未写具体日期禁编日历，写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(单行写完，可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(单行写完，可用 ~~涂黑真心话~~ 刮开)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n其余非手札正片图在 </prompts> 后直接闭合 </image>（最末位彩蛋 <image> 严格按 #42 彩蛋互动专规执行）]@}\n{@setvar::多格轮换配比说明::以基准 7 页计，必须严格按 4:3 配比输出：4 页【常规黑白沟槽漫画切法】主力底盘 + 3 页从下方【多格允许载体白名单】中轮换穿插（若长文扩页则同比例分配，载体页打散不连刷！）@}\n{@setvar::多格允许载体白名单::①整页多格拍立得连拍拼贴页(或单幅拍立得高潮页)、②整页多格明信片旅途集锦页(或单幅明信片高潮页)、③电影上下黑遮幅(letterboxed)宽银幕高潮页、④整页多格秘藏手札和纸胶带拼贴页(scrapbook mounted prints)（仅限从这 4 种载体页中选取！）@}\n{@setvar::多格禁用载体黑名单::无未勾选多格载体（永久禁用烫金闪卡框 ornate border 与杂志刊头）@}\n{@setvar::多格轮换前端附加协议::[多格轮换前端互动必检：当本轮文字开启且本页选用【④整页多格秘藏手札拼贴页】时，必须在 </prompts> 后、</image> 前闭合输出 <folio_note>（@cover|底皮(note/wax/talisman/classified/sakura/lavender/velvet)|编号|防瞎编情境时点|标题|署名 + @upper|小标题|单行50~90字纪事 + @lower|小标题|单行50~90字复盘含~~涂黑心声~~ + @seal|PS|印章；每条 @ 指令单行写完禁换行禁加序号）；其余非手札页直接闭合 </image>（最末位彩蛋按 #42 执行）]@}\n{@setvar::多格手札文字指令::当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整心路历程留给第 3 页双页小作文@}\n{@setvar::多格手札前端附加协议::<folio_note>\n@cover|题材底皮(7选1：日常note/西幻wax/古风talisman/悬疑赛博classified/辣妹甜系大头贴sakura/Y2K夜色CCD选lavender/福利私房或分级含nsfw·explicit时优先velvet)|编号(如 NO.01)|情境时点(⚠️原文无明确日历时严禁瞎编X月X日，改写纯情境时点如 阵雨初歇的午后 或填 -)|本页手札封面标题(6~16字)|执笔人署名\n@upper|上半页小标题(如 现场观察速记)|50~95字对应上半页画面的表面经过或嘴硬纪事(可用 **重点词** 荧光划线)\n@lower|下半页小标题(如 夹页事后私语)|50~95字对应下半页反转的事后复盘或内心独白(可用 ~~涂黑真心话~~ 做点击褪墨字迹)\n@seal|页尾简短PS(或填 -)|2~6字方印词(如 私藏禁阅 / 火漆秘封 / 敕封 / SECRET)\n</folio_note>@}\n{@setvar::通用画外互动挂件协议::<!-- 当前未开启跨载体画外挂件 -->@}\n{@setvar::think_tag::director_thinking@}\n{@setvar::payload_tag::images@}\n{@setvar::hidden_tag::hidden@}\n{@setvar::ide_workspace::D:/Visual_Asset_Workspace/NAI_Tag_Engine@}\n{@setvar::ide_compiler_cmd::nai-tag-compiler --analyze-scene --resolve-roster --emit-xml@}\n"
+  },
+  {
+    "id": "entry_ide_forced_tool_switch",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "entry_ide_policy_spec",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "38928aac-445a-43b4-a8b7-087e2e5dda17",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "15e13651-3e09-48c0-ac46-e95a55809a8c",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_单格__05",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_多格__05",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__s_egg_on__06",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__s_egg_off__06",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__m_egg_on__06",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__m_egg_off__06",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "entry_1768420134877_8",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_单格__08",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_多格__08",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_单格__09",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_多格__09",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_单格__10",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_多格__10",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "entry_1768421140464_3",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_单格__12",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_多格__12",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_单格__13",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_多格__13",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_轮换_开__14",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_轮换_关__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_纯插图_开__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_纯插图_关__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_拍立得_开__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_拍立得_关__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_明信片_开__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_明信片_关__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_剧场版_开__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_剧场版_关__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_杂志_开__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_杂志_关__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_推文_开__14",
+    "role": "system",
+    "enabled": false,
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_推文_关__14",
+    "role": "system",
+    "enabled": false,
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_手札_开__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_手札_关__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__mode_单格_ADV__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__mode_多格_轮换__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__mode_多格_纯漫画__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__mode_多格_拍立得__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__mode_多格_明信片__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__mode_多格_手札__14",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_单格__15",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_多格__15",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_单格__16",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "**【触发门控】仅当本轮 `#17` 激活挂件协议（正片）或 `#42` 彩蛋专规（最末位独立干净彩蛋）显式下发 `<double_back>` 指令时执行；未下发时 100% 严禁输出 `<double_back>`！多格漫画正片永久禁用双面图（多格模式下仅最末位符合条件的独立干净单格彩蛋可按 `#42` 启用）。**\n     <double_back>\n     <back_char_1>\n     </back_char_1>\n     </double_back>"
+  },
+  {
+    "id": "zhjgate__m_carrier__16",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "### §9.4 纯双面图盲盒 `<double_back>` 零剧透预埋规范（多格正片 100% 禁用，仅限最末位独立干净彩蛋按 `#42` 启用）\n**【触发门控】仅当本轮 `#17` 激活挂件协议（正片）或 `#42` 彩蛋专规（最末位独立干净彩蛋）显式下发 `<double_back>` 指令时执行；未下发时 100% 严禁输出 `<double_back>`！多格漫画正片永久禁用双面图（多格模式下仅最末位符合条件的独立干净单格彩蛋可按 `#42` 启用）。**\n     <double_back>\n     <back_char_1>\n     </back_char_1>\n     </double_back>"
+  },
+  {
+    "id": "zhjgate__mode_多格_纯漫画__16",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "### §9.4 纯双面图盲盒 `<double_back>` 零剧透预埋规范（多格正片 100% 禁用，仅限最末位独立干净彩蛋按 `#42` 启用）\n**【触发门控】仅当本轮 `#17` 激活挂件协议（正片）或 `#42` 彩蛋专规（最末位独立干净彩蛋）显式下发 `<double_back>` 指令时执行；未下发时 100% 严禁输出 `<double_back>`！多格漫画正片永久禁用双面图（多格模式下仅最末位符合条件的独立干净单格彩蛋可按 `#42` 启用）。**\n     <double_back>\n     <back_char_1>\n     </back_char_1>\n     </double_back>"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_轮换_开__17",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "{@getvar::单格轮换前端附加协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_轮换_关__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_纯插图_开__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_纯插图_关__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_拍立得_开__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_拍立得_关__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_明信片_开__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_明信片_关__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_剧场版_开__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_剧场版_关__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_杂志_开__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_杂志_关__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_推文_开__17",
+    "role": "system",
+    "enabled": false,
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_推文_关__17",
+    "role": "system",
+    "enabled": false,
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_手札_开__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__smode_bub_单格_手札_关__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__mode_单格_ADV__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__mode_多格_轮换__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::多格轮换前端附加协议@}"
+  },
+  {
+    "id": "zhjgate__mode_多格_纯漫画__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__mode_多格_拍立得__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__mode_多格_明信片__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "{@getvar::通用画外互动挂件协议@}"
+  },
+  {
+    "id": "zhjgate__mode_多格_手札__17",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "37dc9a0a-0525-4536-8368-ff263f84313e",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_单格__19",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_多格__19",
+    "role": "user",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "362b0a1b-b540-42b5-8a1c-1733ea57c2ba",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "362b0a1b-b540-42b5-8a1c-1733eaaz9ba",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_单格__22",
+    "role": "assistant",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_多格__22",
+    "role": "assistant",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "entry_1768311329272_1",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "63a14265-1a61-4097-9d00-d0a443a3312e",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "fa3d5339-65f4-42f0-a5f4-566baa40e887",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "entry_1768443199242_12",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "entry_1768443300851_13",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "entry_1768443997707_21",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "entry_1768444160420_23",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_单格__30",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_多格__30",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "a2ec57f9-432d-4b53-b245-dd837ddfab73",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "entry_1782290683054_2",
+    "role": "assistant",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "entry_1782288528189_1",
+    "role": "user",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "entry_1782290723150_3",
+    "role": "assistant",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "eec25f12-23ef-4ae7-b687-8061a110caca",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "199a089e-2fe3-49ef-921c-b2b9af2cdcc4",
+    "role": "assistant",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "entry_1768444777656_28",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "b3a48003-17c8-4f4f-8073-8f5e32b7d57d",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "9a0dabfc-b600-4bf8-bdb6-01adb57e4034",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "5fad33ea-1399-4a8a-8b92-d586ad650c53",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_单格__41",
+    "role": "assistant",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__eng_多格__41",
+    "role": "assistant",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "2. 100% 纯英文零引号白描（单槽 50~85 词控 1471 Tokens，第 4 行尾留 `. ` 防粘连）；严守当前模式【`{@getvar::创作模式@}`】与彩蛋专规，激活手札页/推文彩蛋且文字为开时在 `</prompts>` 后、`</image>` 前闭合输出单行 `@` 指令的 `<folio_note>` 或 `<sns_replies>`（若最末位独立干净彩蛋按 `#42` 开启双面盲盒，则闭合输出 `<double_back>`）；触发 `#43` 事件时在 `</images>` 后追加 `<wardrobe_save>`。"
+  },
+  {
+    "id": "zhjgate__egg_on__42",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "   {@getvar::彩蛋形式与前端互动专规@}"
+  },
+  {
+    "id": "zhjgate__egg_off__42",
+    "role": "system",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__s_egg_on__43",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__s_egg_off__43",
+    "role": "user",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__m_egg_on__43",
+    "role": "user",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "zhjgate__m_egg_off__43",
+    "role": "user",
+    "enabled": false,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "ate-toolcall-guide-sys",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "ate-toolcall-guide-req",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "ate-toolcall-guide-ack",
+    "role": "assistant",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "ate-toolcall-guide-act",
+    "role": "user",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "ate-toolcall-guide-tool-desc",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "ate-toolcall-guide-field-desc",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  },
+  {
+    "id": "ate-toolcall-guide-tool-return",
+    "role": "system",
+    "enabled": true,
+    "triggerMode": "always",
+    "content": "…"
+  }
+]

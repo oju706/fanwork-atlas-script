@@ -16,8 +16,8 @@
     };
     const FOLIO_NSFW_RE = /(?:^|[\s,;>])(?:nsfw|explicit|rating:\s*explicit)(?:[\s,;<]|$)/i;
     const LOOSE_FW_MAP = { '；': ';', '：': ':', '，': ',', '（': '(', '）': ')', '！': '!', '？': '?', '《': '<', '》': '>' };
-    const HAS_INTERACTIVE_CARD_RE = /<(?:sns_replies|folio_note|polaroid_back)\b[^>]*>|^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:cover|upper|lower|p[1-4]|sign|seal|poster|reply|mode|line1|line2|foot|stamp|note)\s*[|｜:：]/im;
-    const XML_TAG_LINE_RE = /^<\/?(?:image|prompts|scene_composition|character_\d+|prompt|centers|uc|size|regex|title_styled|sns_replies|folio_note|polaroid_back|wardrobe_save|Tag_think|think|thinking|reasoning|director_thinking)\b[^>]*>$/i;
+    const HAS_INTERACTIVE_CARD_RE = /<(?:sns_replies|folio_note|polaroid_back|double_back)\b[^>]*>|^\s*(?:[-*•·]|\d+[.)、])?\s*`?@(?:cover|upper|lower|p[1-4]|sign|seal|poster|reply|mode|line1|line2|foot|stamp|note)\s*[|｜:：]/im;
+    const XML_TAG_LINE_RE = /^<\/?(?:image|prompts|scene_composition|character_\d+|prompt|centers|uc|size|regex|title_styled|sns_replies|folio_note|polaroid_back|double_back|wardrobe_save|Tag_think|think|thinking|reasoning|director_thinking)\b[^>]*>$/i;
 
     const cleanDirectiveLine = r => String(r || '').trim().replace(/^(?:[-*•·]|\d+[.)、])\s*/, '').trim().replace(/^`+|`+$/g, '').trim();
     const unescapeBodyNewlines = r => { const s = String(r || ''); return s && /\\n\s*(?:[-*•·]|\d+[.)、])?\s*`?@/i.test(s) ? s.replace(/\\r\\n|\\n/g, '\n') : s; };
@@ -71,7 +71,7 @@
         for (const [, i, b] of cms) {
           const g = k => (b.match(new RegExp(`<${k}>([\\s\\S]*?)<\\/${k}>`, 'i'))?.[1] || '').trim();
           const p = g('prompt'), c = g('centers'), u = g('uc');
-          if (p || c) segs.push(`Character ${i} Prompt:${p}|centers:${c};`);
+          if (p) segs.push(`Character ${i} Prompt:${p}|centers:${c};`);
           if (u) segs.push(`Character ${i} UC:${u};`);
         }
       } else { const pl = addSize(promptsRaw); if (pl) segs.push(pl); }
@@ -81,7 +81,7 @@
       const x = String(xml || ''), sizeRaw = (x.match(/<size>([\s\S]*?)<\/size>/i)?.[1] || '').trim();
       const sizeLast = extractLastSizeSegment(sizeRaw), rawLast = splitSizeParts(sizeRaw).at(-1) || '';
       const orient = parseOrientFromSize(sizeLast || rawLast || sizeRaw);
-      const pRaw = (x.match(/<prompts>([\s\S]*?)(?:<\/prompts>|<(?:folio_note|sns_replies|polaroid_back)\b|$)/i)?.[1] || '').trim();
+      const pRaw = (x.match(/<prompts>([\s\S]*?)(?:<\/prompts>|<(?:folio_note|sns_replies|polaroid_back|double_back)\b|$)/i)?.[1] || '').trim();
       if (!pRaw) return { canonicalTag:'', tagDigest:'', normDigest:'', rawTagDigest:'', rawNormDigest:'', looseDigest:'', skeletonDigest:'', sceneDigest:'', size: sizeLast || sizeRaw, orient };
       const ct = buildCanonicalTagFromPrompts(pRaw, sizeLast), rt = rawLast && rawLast !== sizeLast ? buildCanonicalTagFromPrompts(pRaw, rawLast) : ct, sk = ct ? skeletonPromptForDigest(ct) : '';
       return { canonicalTag: ct, tagDigest: ct ? fnv1aHex(ct) : '', normDigest: ct ? fnv1aHex(compactPromptForDigest(ct)) : '',
@@ -97,7 +97,7 @@
       return m?.[1] ? unescJson(m[1]) : (/\\r\\n|\\n|\\t|\\"/.test(s) ? unescJson(s) : s);
     }
     function extractScopedCardBody(raw, tagName, bareRe, afterPrompts) {
-      const clean = stripCommentsAndThinking(raw), tagRe = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)(?:<\\/${tagName}>|(?=<(?:polaroid_back|sns_replies|folio_note)\\b|<\\/image\\b)|$)`, 'i'), scopes = [];
+      const clean = stripCommentsAndThinking(raw), tagRe = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)(?:<\\/${tagName}>|(?=<(?:polaroid_back|double_back|sns_replies|folio_note)\\b|<\\/image\\b)|$)`, 'i'), scopes = [];
       if (afterPrompts) {
         const pe = clean.search(/<\/prompts>/i);
         if (pe !== -1) scopes.push(clean.slice(pe + 10));
@@ -410,7 +410,7 @@
       const autoVelvet = typeof cfg === 'undefined' ? true : (cfg.folioAutoVelvet !== false);
       const blocks = [];
       // 兼容模型偶尔把 <polaroid_back>、<sns_replies> 或 <folio_note> 紧跟写在 </image> 之后（允许 <polaroid_back> + <sns_replies> 同图双挂）
-      const imgRe = /<image\b[^>]*>((?:(?!<image\b)[\s\S])*?)(?:<\/image>|(?=<image\b))((?:\s*(?:<\/images>\s*)?(?:<(?:polaroid_back|sns_replies|folio_note)\b[^>]*>(?:(?!<image\b)[\s\S])*?(?:<\/(?:polaroid_back|sns_replies|folio_note)>|(?=<(?:image|polaroid_back|sns_replies|folio_note)\b)|$)|(?:[ \t]*(?:[-*•·]|\d+[.)、])?\s*`?@(?:poster|reply)\s*[|｜:：][^\r\n]*(?:\r?\n|$))+)){0,2})/gi;
+      const imgRe = /<image\b[^>]*>((?:(?!<image\b)[\s\S])*?)(?:<\/image>|(?=<image\b))((?:\s*(?:<\/images>\s*)?(?:<(?:polaroid_back|double_back|sns_replies|folio_note)\b[^>]*>(?:(?!<image\b)[\s\S])*?(?:<\/(?:polaroid_back|double_back|sns_replies|folio_note)>|(?=<(?:image|polaroid_back|double_back|sns_replies|folio_note)\b)|$)|(?:[ \t]*(?:[-*•·]|\d+[.)、])?\s*`?@(?:poster|reply)\s*[|｜:：][^\r\n]*(?:\r?\n|$))+)){0,2})/gi;
       let m;
       let sourceIndex = 0;
       while ((m = imgRe.exec(targetText)) !== null) {
@@ -422,11 +422,13 @@
         const isBonusEgg = isBonusEggTitle(title);
         const proj = projectChatu8ImageBlock(inner);
         const folio = parseFolioNoteFromXml(combined, { requireAfterPrompts: true, rawPromptsXml: inner, autoVelvet });
-        const polaroidBack = folio ? null : parsePolaroidBackFromXml(combined, { requireAfterPrompts: true, rawPromptsXml: inner });
+        const doubleBack = !folio && /<double_back\b/i.test(combined) ? Chatu8DoubleImageRuntime.parseXml(combined, proj.size) : null;
+        const polaroidBack = folio || doubleBack ? null : parsePolaroidBackFromXml(combined, { requireAfterPrompts: true, rawPromptsXml: inner });
         const sns = folio ? null : parseSnsRepliesFromXml(combined, { requireAfterPrompts: true });
         const sigParts = [];
         if (folio) sigParts.push('f:' + folioSignature(folio));
         else {
+          if (doubleBack) sigParts.push(doubleBack.backRevision);
           if (polaroidBack) sigParts.push('b:' + polaroidBackSignature(polaroidBack));
           if (sns) sigParts.push('s:' + snsSignature(sns));
         }
@@ -447,7 +449,7 @@
           skeletonDigest: proj.skeletonDigest,
           sceneDigest: proj.sceneDigest,
           folio,
-          polaroidBack,
+          polaroidBack, doubleBack,
           sns,
           snsSig: sigParts.join('+'),
           ambiguous: false,

@@ -1,0 +1,709 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fixture } from './helpers/v690-wardrobe.mjs';
+import { mounted } from './helpers/v690-director.mjs';
+import { createRealChatu8DomHarness, simulateStChatu8FloorInsertion } from './helpers/chatu8-dom.mjs';
+
+const read = name => fs.readFileSync(new URL(name,import.meta.url),'utf8');
+const preset = () => JSON.parse(read('./fixtures/dual32.json'));
+const pack = () => JSON.parse(read('../docs/help-pack.json'));
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const art = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+const disk = 'user/images/fanwork_double_back/db_a.png';
+const sns = '<sns_replies>\n@poster|阿叶|@ye|v|刚刚|♡ 20\n@reply|小蓝|看见港口了|♡ 8\n</sns_replies>';
+const text = '<polaroid_back>\n@line1|手写字\n</polaroid_back>';
+const back = (prompt = 'green coat', scene = 'back view') =>
+  '<double_back><back_scene>'+scene+'</back_scene><back_char_1><back_prompt>'+prompt+'</back_prompt><back_centers>{0.500,0.540}</back_centers><back_uc>blur; watermark</back_uc></back_char_1></double_back>';
+const image = (i, tail = back(), anchor = '') => '<image><regex>'+anchor+'</regex><size>832x1216</size><prompts><scene_composition>old harbor, scene number '+i+'</scene_composition></prompts>'+tail+'</image>';
+const cardOf = (a,i,tail) => ({...a.Chatu8SnsProtocol.extractChatu8ImageBlocks(image(i,tail))[0],id:'d_'+i});
+const mock = (t,k,v) => {
+  const desc = Object.getOwnPropertyDescriptor(globalThis,k);
+  Object.defineProperty(globalThis,k,{value:v,writable:true,configurable:true});
+  t.after(() => desc ? Object.defineProperty(globalThis,k,desc) : delete globalThis[k]);
+};
+function fileReader(t) {
+  mock(t,'FileReader',class {
+    async readAsDataURL(b) {
+      this.result = 'data:'+b.type+';base64,'+Buffer.from(await b.arrayBuffer()).toString('base64');
+      this.onload();
+    }
+  });
+}
+
+// 只实现测试使用的 IDB 请求/事务顺序。计数落在数据库边界，能抓到新模块绕过旧 SNS 监控的读盘。
+function idb() {
+  const tables = new Map(), logs = [], dbs = new Map();
+  const events = (op,name) => logs.filter(x => x[0] === op && (!name || x[1] === name)).length;
+  const request = result => {
+    const r = { result };
+    queueMicrotask(() => r.onsuccess?.());
+    return r;
+  };
+  function store(name) {
+    if (!tables.has(name)) tables.set(name,new Map());
+    const table = tables.get(name);
+    return {
+      createIndex() {},
+      put(v,key) { table.set(key ?? v.key ?? v.id,structuredClone(v)); },
+      get(k) { logs.push(['get',name,k]); return request(table.get(k)); },
+      delete(k) { table.delete(k); },
+      getAll() { logs.push(['all',name]); return request([...table.values()]); },
+      index(field) {
+        return {getAll(k) {
+          logs.push(['index',name,field]);
+          const rows = [...table.values()];
+          return request(k == null ? rows.sort((a,b) => a[field]-b[field]) : rows.filter(x => x[field] === k));
+        }};
+      },
+    };
+  }
+  return {tables,logs,events,dbs,open(name,v) {
+    logs.push(['open',name,v]);
+    const r = {};
+    queueMicrotask(() => {
+      const fresh = !dbs.has(name);
+      const db = r.result = {objectStoreNames:{contains:k=>tables.has(k)},createObjectStore:store,
+        close(){ logs.push(['close',name]); },
+        transaction(names,mode) {
+          logs.push(['tx',name,names,mode]);
+          const tx = { objectStore:store };
+          queueMicrotask(() => queueMicrotask(() => tx.oncomplete?.()));
+          return tx;
+        }};
+      dbs.set(name,db);
+      r.transaction = {objectStore:store};
+      if (fresh) r.onupgradeneeded?.();
+      r.onsuccess?.();
+    });
+    return r;
+  }};
+}
+function setup(t, options={}) {
+  const h = fixture(t, {config:{enableSnsReplies:true,autoSelectBook:false},...options});
+  const {ctx,atlas,env} = h, bus = new Map(), sent = [];
+  ctx.eventSource = {
+    on(k,f){ if (!bus.has(k)) bus.set(k,new Set()); bus.get(k).add(f); },
+    off(k,f){ bus.get(k)?.delete(f); },
+    emit(k,p) {
+      if (k === 'generate-image-request') sent.push(p);
+      return Promise.all([...(bus.get(k)||[])].map(f=>f(p)));
+    },
+  };
+  ctx.getRequestHeaders = () => ({'Content-Type':'application/json','X-CSRF-Token':'test'});
+  const S = atlas.Chatu8SnsStore, P = atlas.Chatu8SnsProtocol, D = atlas.Chatu8DoubleImageRuntime;
+  const PB = atlas.Chatu8PolaroidBackRuntime, R = atlas.Chatu8SnsRuntime;
+  function mount(i, card = cardOf(atlas,i), floor=1) {
+    if (card) S.writeMessageCard(ctx,floor,card,{persist:false});
+    else card = S.readMessageCards(ctx.chat[floor]).find(c=>c.id==='d_'+i);
+    const c = env.makeEl('div'), img = env.makeEl('img');
+    c.classList.add('st-chatu8-image-container');
+    c.insertBefore = ch => c.appendChild(ch);
+    img.src = 'https://example.test/'+i+'.png';
+    c.appendChild(img);
+    env.doc.body.appendChild(c);
+    assert.ok(PB.mountPolaroidBackOnContainer(img,c,card,ctx,floor));
+    const api = PB.getStage(c);
+    return {api,c,img,card,key:api.double.key,art:c.querySelector('.fg-pb-back-art'),gen:c.querySelector('.fg-db-gen-btn'),info:c.querySelector('.fg-db-info')};
+  }
+  const reply = (req,src=art) => ctx.eventSource.emit('generate-image-response',{id:req.id,success:!!src,imageData:src});
+  return {...h,S,P,D,PB,R,bus,sent,mount,reply};
+}
+
+test('v6150 · 仅解析本图 prompts 之后的背面，正文分号不截断，坏尺寸/空角色/编号与坐标拒绝', t => {
+  const {P,D} = setup(t);
+  const xml = image(1,back('red; hat','night; rain'));
+  const d = P.extractChatu8ImageBlocks(xml)[0].doubleBack;
+  assert.equal(d.size,'832x1216');
+  assert.equal(d.backRequestPrompt,'Scene Composition: night, rain;\nCharacter 1 Prompt: red, hat | centers: {0.500,0.540};\nCharacter 1 UC: blur, watermark;');
+  for (const bad of [back(''),back('   '),back('x',''),back().replace('0.540','1.1'),back().replace('0.500','NaN'),
+    back().replace('</double_back>',back().slice(back().indexOf('<back_char_1>'))),back('界'.repeat(6000))]) {
+    assert.equal(D.parseXml(image(0,bad),'832x1216'),null);
+  }
+  assert.equal(D.parseXml(back(),'832x1216'),null);
+  assert.equal(D.parseXml(xml,'0x0'),null);
+  assert.equal(D.parseXml(xml,'8192x8192'),null);
+  assert.equal(D.parseXml(image(1,'')+xml,'832x1216'),null);
+  assert.equal(P.extractChatu8ImageBlocks(image(0,'').replace('</prompts>',back()+'</prompts>'))[0].doubleBack,null);
+  assert.notEqual(D.parseXml(image(1,back('AB C')),'832x1216').backRevision,D.parseXml(image(1,back('A BC')),'832x1216').backRevision);
+  const blocks = P.extractChatu8ImageBlocks(image(1,back()+text+sns)+image(2,back()+'<folio_note>\n@cover|note|01|今天|手札|叶\n@upper|抬头|入夜\n@lower|纪事|码头\n</folio_note>')+image(3,'')+back()+sns);
+  assert.equal(blocks[0].polaroidBack,null);
+  assert.ok(blocks[1].folio && !blocks[1].doubleBack);
+  for (const i of [0,2]) {
+    assert.ok(blocks[i].doubleBack);
+    assert.equal(blocks[i].sns.poster.name,'阿叶');
+    assert.equal(blocks[i].sns.replies.length,1);
+    assert.equal(blocks[i].sns.replies[0].text,'看见港口了');
+    assert.doesNotMatch(blocks[i].canonicalTag,/green coat/);
+  }
+  assert.ok(P.extractChatu8ImageBlocks(image(2,back('a'))+image(2,back('b'))).every(x=>x.ambiguous));
+});
+
+test('v6150 · 38 卡持久化、分支与背面版本隔离，原画复挂继承硬盘路径', t => {
+  const {atlas,ctx,S,mount} = setup(t), msg = ctx.chat[1];
+  msg.swipe_info = [{},{}];
+  for(let i=0;i<38;i++) S.writeMessageCard(ctx,1,cardOf(atlas,i,i===8?back()+sns:back()));
+  let cards = S.readMessageCards(msg);
+  assert.equal(cards.length,38);
+  assert.ok(cards.every(c=>c.skeletonDigest && c.doubleBack));
+  assert.equal(cards[8].sns.poster.name,'阿叶');
+  assert.equal(cards[8].sns.replies.length,1);
+  const a = mount(0,null);
+  a.card.doubleBack.imgPath = disk+'?v=1';
+  S.writeMessageCard(ctx,1,a.card);
+  assert.equal(mount(0,null).card.doubleBack.imgPath,disk+'?v=1');
+  assert.equal(mount(0,null).key,a.key);
+  msg.swipe_id = 1;
+  assert.equal(S.readMessageCards(msg).length,0);
+  const b = mount(0);
+  assert.notEqual(b.key,a.key);
+  assert.ok(!a.api.double.live());
+  msg.swipe_id = 0;
+  assert.equal(S.readMessageCards(msg)[0].doubleBack.imgPath,disk+'?v=1');
+  const d = mount(0,cardOf(atlas,0,back('changed')));
+  assert.notEqual(a.key,d.key);
+  assert.equal(d.card.doubleBack.imgPath,'');
+  assert.equal(S.readMessageCards(msg).length,38);
+  assert.doesNotMatch(JSON.stringify(msg.extra),/base64|blob:|backRequestPrompt/);
+});
+
+test('v6150 · 200 卡冷挂载与复挂零 IDB 零图片请求，翻面才合并读库，坏路径回退与跨标签关闭', async t => {
+  const db = idb(), {atlas,D,ctx,mount,PB} = setup(t,{idb:db});
+  const cards = [];
+  for (let i=0;i<200;i++) {
+    ctx.chat[i+2] = {mes:'楼层'+i};
+    const card = cardOf(atlas,i);
+    if (i===1) card.doubleBack.imgPath = disk;
+    cards.push(mount(i,card,i+2));
+  }
+  for (const {c,img,card,art} of cards) {
+    assert.ok(PB.mountPolaroidBackOnContainer(img,c,card,ctx,2+Number(card.id.slice(2))));
+    assert.ok(!art.src);
+  }
+  assert.equal(db.logs.length,0);
+  const a = cards[0];
+  await Promise.all([a.api.reveal(),a.api.reveal(),D.getBackImage(a.key)]);
+  assert.equal(db.events('open'),1);
+  assert.equal(db.events('tx'),1);
+  assert.equal(db.events('get','back_images'),1);
+  await a.api.reveal();
+  assert.equal(db.events('get','back_images'),1);
+  const b = cards[1];
+  await b.api.reveal();
+  assert.equal(b.art.src,disk);
+  assert.equal(db.events('tx'),1);
+  b.art.onerror();
+  await tick();
+  assert.equal(db.events('get','back_images'),2);
+  assert.equal(b.gen.textContent,'生成背面画面');
+  assert.ok(!b.gen.disabled);
+  db.dbs.get('ST_Fanwork_DoubleBack_DB').onversionchange();
+  assert.equal(db.events('close'),1);
+  await D.getBackImage('no');
+  assert.equal(db.events('open'),2);
+});
+
+test('v6150 · 原 PNG 不转码，blob 原样上传，重画同名覆盖、刷新短路径并持久化', async t => {
+  const {S,ctx,mount,reply,sent,D,atlas} = setup(t,{idb:idb()});
+  fileReader(t);
+  const uploads = [];
+  mock(t,'fetch',async (url,opts)=>{
+    if (url === 'blob:original') return {blob:async()=>new Blob([Uint8Array.of(1,2,3)],{type:'image/jpeg'})};
+    uploads.push({url,...opts,body:JSON.parse(opts.body)});
+    return {ok:true,json:async()=>({path:disk})};
+  });
+  const a = mount(1);
+  await a.api.reveal();
+  a.gen.click();
+  assert.equal(sent.length,1);
+  await reply(sent[0]);
+  assert.equal(uploads.length,1);
+  const first = uploads[0];
+  assert.equal(first.url,'/api/images/upload');
+  assert.equal(first.method,'POST');
+  assert.deepEqual(first.headers,ctx.getRequestHeaders());
+  assert.deepEqual(first.body,{image:art.split(',')[1],format:'png',ch_name:'fanwork_double_back',filename:first.body.filename});
+  assert.match(first.body.filename,/^db_[a-z0-9]+$/);
+  const url1 = a.art.src;
+  assert.ok(url1.startsWith(disk+'?v='));
+  assert.equal(a.gen.textContent,'重画背面');
+  assert.equal(S.readMessageCards(ctx.chat[1])[0].doubleBack.imgPath,url1);
+  await new Promise(resolve => setTimeout(resolve,3));
+  a.gen.click();
+  await reply(sent[1]);
+  assert.equal(uploads[1].body.filename,first.body.filename);
+  assert.notEqual(a.art.src,url1);
+  assert.equal(S.readMessageCards(ctx.chat[1])[0].doubleBack.imgPath,a.art.src);
+  assert.doesNotMatch(JSON.stringify(ctx.chat),/base64|iVBOR/);
+  await D.upload('blob:original',a.key,ctx);
+  assert.equal(uploads[2].body.image,'AQID');
+  assert.equal(uploads[2].body.format,'jpeg');
+  const other = mount(1,cardOf(atlas,1,back('other')));
+  assert.notEqual(other.key,a.key);
+});
+function canvas(h, wrong=false) {
+  const doc = h.env.doc, create = doc.createElement;
+  const formats = [];
+  doc.createElement = tag => {
+    const el = create(tag);
+    if (tag==='img') Object.assign(el,{naturalWidth:2048,naturalHeight:1024,decode:async()=>{}});
+    if (tag==='canvas') Object.assign(el,{getContext:()=>({drawImage(){}}),toBlob(cb,type) {
+      formats.push(type);
+      queueMicrotask(()=>cb(new Blob(['original'],{type:wrong && type==='image/webp'?'image/png':type})));
+    }});
+    return el;
+  };
+  return formats;
+}
+test('v6150 · 上传失败才异步压 WebP，校验 MIME 后降级 JPEG，图片库异常退回内存',async t=>{
+  const db = idb(), h=setup(t,{idb:db});
+  const {mount,sent,reply,D}=h;
+  mock(t,'fetch',async()=>({ok:false,status:403}));
+  const formats=canvas(h);
+  const c=mount(1);
+  await c.api.reveal();
+  c.gen.click();
+  await reply(sent[0]);
+  assert.deepEqual(formats,['image/webp']);
+  assert.equal(db.tables.get('back_images').get(c.key).type,'image/webp');
+  assert.match(c.art.src,/^blob:/);
+  assert.equal(c.card.doubleBack.imgPath,'');
+  const jpeg=canvas(h,true);
+  assert.equal((await D.compress(art)).type,'image/jpeg');
+  assert.deepEqual(jpeg,['image/webp','image/jpeg']);
+  db.dbs.get('ST_Fanwork_DoubleBack_DB').transaction=()=>{throw Error('private');};
+  const b=new Blob(['cached'],{type:'image/webp'});
+  await D.putBackImage('memory',b);
+  assert.equal(await D.getBackImage('memory'),b);
+  h.PB.unmountPolaroidBackFromContainer(c.c);
+  assert.equal(c.art.onerror,null);
+});
+test('v6150 · 120 张与 28 MiB 双上限按最后读取淘汰，整库扫描只读轻量元数据',async t=>{
+  const db=idb(), {D}=setup(t,{idb:db}), small=new Blob(['test'],{type:'image/webp'});
+  for(let i=0;i<120;i++) await D.putBackImage('k'+i,small);
+  const table=db.tables.get('back_images');
+  const old=db.tables.get('back_meta').get('k0').lastAccess;
+  await D.getBackImage('k0');
+  assert.ok(db.tables.get('back_meta').get('k0').lastAccess>old);
+  await D.putBackImage('k120',small);
+  assert.equal(table.size,120);
+  assert.ok(table.has('k0') && !table.has('k1'));
+  const big=new Blob([new Uint8Array(15*1024*1024)],{type:'image/jpeg'});
+  await D.putBackImage('a',big);
+  await D.putBackImage('b',big);
+  assert.deepEqual([...table.keys()],['b']);
+  assert.equal(db.events('all','back_images'),0);
+  assert.equal(db.events('index','back_images'),0);
+  await assert.rejects(D.putBackImage('giant',new Blob([big,big])),/过大/);
+  assert.equal(table.size,1);
+});
+
+test('v6150 · 串行队列、捕获阶段隔离、四轮扫楼旁路、重复响应与切聊天/卸载清理',async t=>{
+  const {atlas,env,ctx,mount,sent,reply,bus,R,PB}=setup(t);
+  const {patchDoc}=createRealChatu8DomHarness(env);
+  const dom=patchDoc(env.doc,env.doc.documentElement);
+  const create=env.doc.createElement;
+  env.doc.createElement=tag=>dom.attach(create(tag));
+  let scans=0;
+  const original=R._onGenerateImageResponse;
+  R._onGenerateImageResponse=p=>{scans++;original(p);};
+  atlas.installChatu8PreGenGate();
+  const a=mount(1),b=mount(2),c=mount(3);
+  await Promise.all([a.api.reveal(),b.api.reveal(),c.api.reveal()]);
+  const trigger=env.doc.createElement('button');
+  trigger.textContent='重画';
+  a.c.appendChild(trigger);
+  assert.equal(atlas.isChatu8TriggerButton(trigger),true);
+  assert.equal(atlas.isChatu8TriggerButton(a.gen),false);
+  const rt=atlas.moyutaiGetRuntime();
+  rt.sandboxBorrowed=true;
+  a.gen.click(); b.gen.click(); a.gen.click();
+  assert.equal(sent.length,0);
+  rt.sandboxBorrowed=false;
+  c.gen.click();
+  assert.equal(sent.length,1);
+  assert.ok(sent[0].__fgBackImageReq && /^fg_db_/.test(sent[0].id));
+  assert.equal(sent[0].width,832);
+  assert.equal(sent[0].height,1216);
+  assert.match(b.gen.textContent,/排队/);
+  await Promise.all([reply(sent[0],null),reply(sent[0],null)]);
+  assert.equal(sent.length,2);
+  assert.equal(scans,0);
+  assert.equal(bus.get('generate-image-response').size,1);
+  assert.match(a.info.textContent,/失败/);
+  PB.unmountPolaroidBackFromContainer(b.c);
+  await tick();
+  assert.equal(sent.length,3);
+  R._onChatChanged();
+  await reply(sent[2],null);
+  assert.equal(bus.get('generate-image-response').size,0);
+  assert.equal(scans,0);
+  await ctx.eventSource.emit('generate-image-response',{id:'front'});
+  assert.equal(scans,1);
+  assert.equal(c.gen.disabled,false);
+  const fail=mount(9);
+  await fail.api.reveal();
+  ctx.eventSource.emit=()=>Promise.reject(Error('emit failed'));
+  fail.gen.click();
+  await tick();
+  assert.equal(fail.gen.disabled,false);
+  assert.match(fail.info.textContent,/emit failed/);
+  assert.equal(bus.get('generate-image-response').size,0);
+  ctx.eventSource.on=undefined;
+  fail.gen.click();
+  assert.match(fail.info.textContent,/未连接/);
+});
+test('v6150 · 超时释放订阅，晚到的响应不得回写其他分支',async t=>{
+  const {mount,sent,reply,ctx,bus}=setup(t);
+  let timeout;
+  const timer=globalThis.setTimeout;
+  mock(t,'setTimeout',(fn,ms,...args)=>ms===180000?(timeout=fn,0):timer(fn,ms,...args));
+  const c=mount(0);
+  await c.api.reveal();
+  c.gen.click();
+  assert.equal(typeof timeout,'function');
+  timeout();
+  assert.match(c.info.textContent,/180/);
+  assert.equal(bus.get('generate-image-response').size,0);
+  c.gen.click();
+  ctx.chat[1].swipe_id=3;
+  await reply(sent[1]);
+  assert.equal(c.card.doubleBack.imgPath,'');
+  assert.equal(bus.get('generate-image-response').size,0);
+});
+test('v6150 · 原生展开保留未激活宏，预设缺失、重名、畸形、错误位置在 emit 之前阻止',async t=>{
+  const {atlas,ctx,mount,sent,reply,D}=setup(t);
+  const conf=ctx.extensionSettings['st-chatu8']={worldBookConfig:{},characterPresets:{c:{nameEN:'Ana Maria|Amber'}},outfitPresets:{o:{nameCN:'大衣|风衣'}}};
+  const ch='$'+'{"name":"ANA-Maria","angle":"from behind"}$', coat='$'+'{"name":"风衣","upperBody":"visible"}$';
+  const c=mount(1,cardOf(atlas,1,back(ch+', '+coat)));
+  await c.api.reveal();
+  c.gen.click();
+  assert.equal(sent.length,1);
+  assert.ok(sent[0].prompt.includes(ch+', '+coat));
+  await reply(sent[0],null);
+  conf.outfitPresets.x={nameCN:'风衣'};
+  c.gen.click();
+  assert.match(c.info.textContent,/重名/);
+  conf.outfitPresets={};
+  c.gen.click();
+  assert.match(c.info.textContent,/找不到服装预设/);
+  conf.characterPresets={};
+  c.gen.click();
+  assert.match(c.info.textContent,/找不到角色预设/);
+  assert.equal(sent.length,1);
+  for (const s of ['${bad}$','${"name": ""}$','${"angle":"side"}$','${"name":"a"}','${}$'])
+    assert.throws(()=>D.preflight('Character 1 Prompt: '+s,ctx),/格式/);
+  assert.throws(()=>D.preflight('Scene Composition: '+ch,ctx),/格式/);
+  assert.throws(()=>D.preflight('Character 1 UC: '+ch,ctx),/格式/);
+});
+
+test('v6150 · 同段头插三图倒序，双面与 SNS 共存，原画重画、复扫及背图 load 隔离',async t=>{
+  const db=idb(), {R,P,S,env,PB,ctx,atlas}=setup(t,{idb:db});
+  const {patchDoc}=createRealChatu8DomHarness(env);
+  const dom=patchDoc(env.doc,env.doc.documentElement);
+  const mes=dom.makeEl('div'),mesText=dom.makeEl('div');
+  mes.classList.add('mes'); mes.setAttribute('mesid','1');
+  mesText.classList.add('mes_text'); mes.appendChild(mesText); env.doc.body.appendChild(mes);
+  const anchors=['海港灯火通明','旅人来到码头','看见篝火燃起'];
+  const xml=anchors.map((s,i)=>image(i,back('coat '+i)+(i===1?sns:''),s)).join('');
+  ctx.chat[1].mes=anchors.join('。');
+  const blocks=P.extractChatu8ImageBlocks(xml);
+  const slots=simulateStChatu8FloorInsertion({dom,mesText,paragraphs:[ctx.chat[1].mes],xmlItems:blocks.map((b,i)=>({regex:anchors[i],rawLink:'image###'+b.canonicalTag+'###'}))});
+  assert.deepEqual(mes.querySelectorAll('button.image-tag-button').map(b=>b.dataset.link),slots.map(s=>s.btn.dataset.link).reverse());
+  R.start();
+  await ctx.eventSource.emit('ch-llm-image-gen-request',{id:'triple',floorId:1});
+  await ctx.eventSource.emit('ch-llm-image-gen-response',{id:'triple',success:true,data:{reply:xml}});
+  R.sweepKnownSnsFloors();
+  const rendered=slots.map(s=>s.renderImage());
+  R.sweepKnownSnsFloors();
+  assert.equal(S.readMessageCards(ctx.chat[1]).length,3);
+  for (const [i,r] of rendered.entries()) {
+    assert.equal(r.container.classList.contains('fg-sns-bound'),i===1);
+    assert.equal(PB.getStage(r.container).rev,blocks[i].doubleBack.backRevision);
+  }
+  const r=rendered[0], before=PB.getStage(r.container);
+  r.img.src='redrawn.png';
+  assert.ok(R.resolveAndMountImg(r.img));
+  assert.equal(PB.getStage(r.container).double.key,before.double.key);
+  const count=R.getStats().domScans;
+  R.sweepKnownSnsFloors();
+  assert.equal(R.getStats().domScans,count);
+  const backImg=r.container.querySelector('.fg-pb-back-art');
+  assert.equal(R.resolveAndMountImg(backImg),false);
+  env.doc.dispatchEvent({type:'load',target:backImg});
+  assert.equal(db.events('open','ST_Fanwork_DoubleBack_DB'),0);
+  assert.equal(atlas.Chatu8SnsRuntime.getStats().mounts,3);
+});
+
+const apply = plan => { for(const c of plan.changes) c.item[c.key]=c.value; };
+const doublePref = {backCardMode:'double',doubleBackMaxCount:2,eggDoubleBack:true,eggDoubleFlavor:'tarot'};
+const eggKey = '彩蛋形式与前端互动专规';
+const mixKey = '单格轮换前端附加协议';
+const univ = '通用画外互动挂件协议';
+
+test('v6150 · 真实 32 门控夹具，14 模式 × 气泡 × 彩蛋 × ToolCall 共 112 组，正片仅一条生效协议',t=>{
+  const {atlas}=setup(t), D=atlas.DirectorDualCore;
+  const original=preset();
+  assert.equal(original.length,113);
+  assert.equal(D.inspect(original).state.repairs,0);
+  for(const x of original.slice(47,50)) {
+    assert.doesNotMatch(x.content,/getvar::/);
+    assert.match(x.content,/double_back/);
+  }
+  let combos=0;
+  for(const m of D.MODES) for(const bubble of ['关','开']) for(const egg of ['关','开']) for(const toolCallGuide of [true,false]){
+    const entries=structuredClone(original);
+    const t0=D.inspect(entries);
+    apply(D.planBatch(t0,{mode:m.key,egg,bubble,toolCallGuide},{v23:D.normalizeV23Pref(doublePref),forceUniversal:true,forceEgg:true}));
+    const next=D.inspect(entries), slot=k=>next.slots.get(k).value;
+    assert.equal(next.state.gen,32);
+    assert.equal(next.state.repairs,0);
+    assert.equal(next.state.activeEntries,toolCallGuide?46:39);
+    assert.equal(slot('生图数量'),'7');
+    const effective=entries.filter(x=>x.enabled).map(x=>x.content.replace(/\{@getvar::([^@]+)@\}/g,(_,k)=>next.slots.get(k)?.value || '')).slice(1).join('\n');
+    const ok=['单格_轮换','单格_纯插图','单格_拍立得','单格_明信片','单格_剧场版'].includes(m.key);
+    assert.equal((effective.match(/【正片双面】/g)||[]).length,ok?1:0,m.key+'/'+bubble);
+    assert.equal(slot(univ).includes('<double_back>'),ok);
+    assert.equal(slot(eggKey).includes('<double_back>'),egg==='开');
+    if (m.engine==='多格') assert.doesNotMatch(slot('多格轮换前端附加协议'),/double_back/);
+    combos++;
+  }
+  assert.equal(combos,112);
+});
+
+test('v6150 · #00 不暗改，关总字单载体开时两个通道都写，混排配额随模式、张数更新，旧偏好迁移',t=>{
+  const {atlas}=setup(t), D=atlas.DirectorDualCore, entries=preset();
+  const pref=D.normalizeV23Pref({...doublePref,doubleBackMaxCount:30,carrierTextMap:{polaroid:'on'},snsAttachmentScope:'all'});
+  assert.equal(D.normalizeV23Pref({polaroidBackScope:'off'}).backCardMode,'off');
+  assert.equal(D.normalizeV23Pref({polaroidBackScope:'all'}).backCardMode,'text');
+  assert.equal(D.capabilities(31).doubleBack,false);
+  assert.doesNotMatch(D.buildUniversalAttachmentProtocol(pref,'开','单格_纯插图',31),/double_back/);
+  assert.doesNotMatch(D.buildEggFrontendVars('纯画作','开',1,'轻小表情',pref,0,{},31)[eggKey],/double_back/);
+  const step=(payload,opts={})=>{
+    apply(D.planBatch(D.inspect(entries),payload,{v23:pref,...opts}));
+    return D.inspect(entries);
+  };
+  const initial=step({bubble:'关',carrierTextMap:{polaroid:'on'}},{forceUniversal:true});
+  assert.equal(initial.state.count,7);
+  assert.equal(entries[50].enabled,true);
+  assert.equal(entries[51].enabled,false);
+  for (const k of [univ,mixKey]) {
+    assert.match(initial.slots.get(k).value,/最多 7 张/);
+    assert.match(initial.slots.get(k).value,/<double_back>/);
+    assert.doesNotMatch(initial.slots.get(k).value,/<polaroid_back>|<sns_replies>/);
+  }
+  const smaller=step({count:3});
+  assert.equal(smaller.state.count,3);
+  for (const k of [univ,mixKey]) assert.match(smaller.slots.get(k).value,/最多 3 张/);
+  const no=step({mode:'多格_纯漫画'});
+  assert.doesNotMatch(no.slots.get(univ).value,/double_back/);
+  const lim=(base,ids)=>D.computeCleanSingleSlotBounds(7,'单格_轮换',{...D.defaultMixPref(32),sBase:base,sCarriers:ids});
+  assert.deepEqual(lim(false,['adv','magazine']),{minClean:0,maxClean:0});
+  assert.deepEqual(lim(true,['adv']),{minClean:4,maxClean:4});
+  assert.deepEqual(lim(true,['adv','postcard']),{minClean:4,maxClean:7});
+  assert.deepEqual(lim(false,['movie','postcard']),{minClean:7,maxClean:7});
+  assert.deepEqual(lim(true,[]),{minClean:7,maxClean:7});
+});
+
+test('v6150 · 多格彩蛋独立启用双面，统一/轮换/混抽/逐张指定仅干净槽位附加',t=>{
+  const {atlas}=setup(t), D=atlas.DirectorDualCore;
+  const list=['纯画作','番外推文','电影黑边','分格小漫','拍立得'];
+  for(const mode of ['unified','rotate','pool_shuffle','per_egg']) {
+    const v23=D.normalizeV23Pref({...doublePref,eggAssignMode:mode,eggUnifiedCarrier:'明信片',eggPoolCarriers:list,eggPerSlotCarriers:list});
+    const entries=preset();
+    apply(D.planBatch(D.inspect(entries),{mode:'多格_轮换',eggCount:5,bubble:'关'},{v23,forceEgg:true,forceUniversal:true,rotIdx:2}));
+    const target=D.inspect(entries),rule=target.slots.get(eggKey).value;
+    assert.doesNotMatch(target.slots.get(univ).value,/double_back/);
+    assert.equal((rule.match(/<double_back>/g)||[]).length,['rotate','unified'].includes(mode)?1:3);
+    for (const line of rule.split('\n').filter(s=>s.includes('<double_back>'))) {
+      assert.match(line,/tarot/);
+      assert.doesNotMatch(line,/直接闭合|无附加前端块/);
+    }
+    assert.equal(target.state.count,7);
+  }
+  for (const {key} of D.EGG_CARRIER_CATALOG) {
+    const pref={...doublePref,eggUnifiedCarrier:key};
+    const rule=D.buildEggFrontendVars(key,'开',3,'轻小表情',pref)[eggKey];
+    assert.equal(rule.includes('<double_back>'),['纯画作','电影黑边','明信片','拍立得'].includes(key),key);
+  }
+});
+
+test('v6150 · 导演台修复过期协议，实时预算与显式设为 4 张进入标准撤销记录',async t=>{
+  const h=await mounted(t,32,{directorV23:doublePref});
+  h.preset.entries=preset();
+  h.preset.entries[0].content=h.preset.entries[0].content.replace(h.D.UNIVERSAL_ATTACH_DEFAULT,'旧版挂件协议');
+  h.tab('director');
+  const view=h.B.capture(), state=()=>h.D.inspect(h.preset.entries);
+  assert.equal(view.count,7);
+  assert.match(state().slots.get(univ).value,/double_back/);
+  assert.ok(h.byId('fg_card_visual_attach'));
+  assert.match(h.label('dbHint'),/正面 8 张.*背面最多 3 张.*11 份提示词.*正片.*彩蛋.*消耗额度/);
+  h.click('v23-doubleBackMaxCount','1');
+  assert.equal(state().state.count,7);
+  assert.match(h.label('dbHint'),/背面最多 2 张/);
+  assert.ok(!h.find('count','4').hidden);
+  h.click('count','4');
+  assert.equal(state().state.count,4);
+  assert.ok(h.find('count','4').hidden);
+  h.click('ctrl-undo');
+  assert.equal(state().state.count,7);
+  h.click('v23-backCardMode','off');
+  assert.doesNotMatch(state().slots.get(univ).value,/double_back|polaroid_back/);
+  assert.match(state().slots.get(eggKey).value,/double_back/);
+});
+
+test('v6150 · 外挂说明 33 合 31，mech 拆行、衣柜合并、恶意正文与标题均转义，支持搜索',async t=>{
+  const data=pack();
+  const h=await mounted(t,32);
+  const L=h.atlas.GuidePackLoader, catalog=h.atlas.DirectorHelp.HELP_CATALOG;
+  const keys=catalog.map(h=>h.key);
+  assert.equal(Object.keys(data.directorHelp).length,33);
+  const evil='<img src=x onerror=alert(1)>';
+  Object.assign(data.directorHelp.overview,{mech:'第一行\n第二行',title:evil,icon:evil,cat:evil,short:evil});
+  data.guideModules[0].items[0].body=evil;
+  data.directorHelp.unknown={key:'other'};
+  mock(t,'fetch',async()=>({ok:true,json:async()=>data}));
+  await tick();
+  await L.load();
+  assert.deepEqual(catalog.map(h=>h.key),keys);
+  assert.equal(keys.length,31);
+  assert.ok(catalog.every(h=>Array.isArray(h.mech)&&h.mech.length));
+  assert.deepEqual(catalog[0].mech,['第一行','第二行']);
+  assert.notEqual(catalog[0].cat,evil);
+  assert.notEqual(catalog[0].short,evil);
+  const extra=catalog.find(h=>h.key==='ctrl_wardrobe_mode').mech;
+  assert.ok(extra.includes(data.directorHelp.ctrl_lingerie.title) && extra.includes(data.directorHelp.ctrl_peek_quota.title));
+  h.click('help','overview');
+  const dialog=h.byId('fg_director_help');
+  assert.ok(!dialog.innerHTML.includes(evil));
+  assert.match(dialog.innerHTML,/&lt;img/);
+  const results=h.byId('fg_guide_results'),field=h.byId('fg_guide_search');
+  assert.ok(!results.innerHTML.includes(evil));
+  assert.match(results.innerHTML,/&lt;img/);
+  field.value='塔罗'; field.dispatchEvent({type:'input'});
+  assert.match(results.innerHTML,/双面/);
+  assert.doesNotMatch(results.innerHTML,/新手必看/);
+  assert.equal(L.applyToCatalog({...data,version:'past'}),false);
+  assert.equal(L.applyToCatalog({...data,schema:'bad'}),false);
+});
+test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步说明目录',async t=>{
+  const db=idb(), {atlas}=setup(t,{idb:db}), L=atlas.GuidePackLoader;
+  let requests=0;
+  mock(t,'fetch',async url=>{requests++;assert.match(String(url),/docs\/help-pack.json/);return {ok:true,json:async()=>pack()};});
+  assert.equal((await L.load()).version,'6.15.0-p32');
+  await tick();
+  const row=db.tables.get('meta_cache').get('guide');
+  assert.equal(row.scriptVer,'6.15.0');
+  assert.equal(row.packVer,row.pack.version);
+  assert.equal(db.events('get','meta_cache'),0);
+  await L.load();
+  assert.equal(requests,1);
+});
+for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
+  const db=idb(),{atlas}=setup(t,{idb:db});
+  const p=pack(), row={scriptVer:'6.15.0',packVer:p.version,pack:p};
+  if(stale) row[stale]='old';
+  db.tables.set('meta_cache',new Map([['guide',row]]));
+  mock(t,'fetch',async()=>{throw Error('offline');});
+  const result=await atlas.GuidePackLoader.load();
+  assert.equal(!!result,!stale);
+  assert.equal(db.events('get','meta_cache'),1);
+  assert.equal(atlas.DirectorHelp.HELP_CATALOG.length,31);
+});
+test('v6150 · 藏品相册保存未生成、硬盘和 LRU 独立快照，详情双向切换',async t=>{
+  const db=idb(), {atlas,mount,env,D}=setup(t,{idb:db});
+  fileReader(t);
+  const V=atlas.Chatu8BoundVault;
+  const a=mount(1), b=mount(2,cardOf(atlas,2,back()+sns)), c=mount(3);
+  b.card.doubleBack.imgPath=disk+'?v=9';
+  await D.putBackImage(c.key,new Blob(['independent'],{type:'image/webp'}));
+  for(const x of [a,b,c]) await V.collectDouble(x.card,x.img,env.makeEl('button'));
+  const rows=await V.listCards();
+  assert.equal(rows.length,3);
+  const get=i=>rows.find(r=>r.cardId==='d_'+i);
+  assert.equal(get(1).backImgUrl,'');
+  assert.equal(get(2).backImgUrl,disk+'?v=9');
+  assert.match(get(2).rawFrontendXml,/阿叶/);
+  assert.match(get(3).backImgUrl,/^data:image\/webp;base64,/);
+  db.tables.get('back_images').clear();
+  assert.ok((await V.listCards()).find(r=>r.cardId==='d_3').backImgUrl);
+  await atlas.Chatu8FolioRuntime.openBoundAlbumModal();
+  const body=env.doc.getElementById('fg_album_body');
+  const cards=body.firstChild.children;
+  const item=cards.find(x=>x.innerHTML.includes('https://example.test/3.png'));
+  assert.match(item.innerHTML,/🔄 双面/);
+  item.click();
+  await tick();
+  const stage=env.doc.getElementById('fg_album_body').firstChild;
+  const flip=stage.querySelectorAll('button').find(x=>x.textContent==='🔄 查看背面插画');
+  assert.ok(flip);
+  flip.click();
+  assert.equal(flip.textContent,'↩ 查看正面原画');
+  assert.equal(stage.children[2].src,get(3).backImgUrl);
+  assert.ok(stage.children[1].hidden);
+  flip.click();
+  assert.ok(!stage.children[1].hidden && stage.children[2].hidden);
+});
+
+test('v6150 · 新模块与翻面样式禁止高开销样式和聊天输入框耦合',()=>{
+  for (const file of ['chatu8-double-image','chatu8-polaroid-back']) for (const ext of ['js','css'])
+    assert.doesNotMatch(read('../src/integrations/'+file+'.'+ext),/backdrop-filter|font-weight:\s*650|preserve-3d|rgba\s*\(|send_textarea/i);
+});
+
+test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换行压平、CDN 镜像回退、先藏后画补录背面与预算兜底',async t=>{
+  const db = idb(), {atlas,ctx,mount,reply,sent,D,P} = setup(t,{idb:db});
+  fileReader(t);
+  // 1) 换行压平 + 普通美元符号不误杀
+  const nlXml = image(1, back('price tag $5,\nstanding', 'neon $100 sign,\nnight'));
+  const parsed = P.extractChatu8ImageBlocks(nlXml)[0].doubleBack;
+  assert.equal(parsed.backRequestPrompt.split('\n').length, 3);
+  assert.doesNotThrow(() => D.preflight(parsed.backRequestPrompt, ctx));
+  // 2) image/jpg 归一 jpeg + 自动补 Content-Type + 源码确认 topWin.fetch 优先
+  const uploads = [];
+  mock(t, 'fetch', async (url, opts) => {
+    uploads.push({ url, headers: opts.headers, body: JSON.parse(opts.body) });
+    return { ok: true, json: async () => ({ path: disk }) };
+  });
+  ctx.getRequestHeaders = () => ({ 'X-CSRF-Token': 'csrf-only' });
+  const upPath = await D.upload('data:image/jpg;base64,AQID', 'k_jpg', ctx);
+  assert.ok(upPath.startsWith(disk + '?v='));
+  assert.equal(uploads[0].body.format, 'jpeg');
+  assert.equal(uploads[0].headers['Content-Type'], 'application/json');
+  assert.equal(uploads[0].headers['X-CSRF-Token'], 'csrf-only');
+  assert.match(read('../src/integrations/chatu8-double-image.js'), /typeof topWin\?\.fetch === 'function'/);
+  assert.match(read('../src/integrations/chatu8-double-image.css'), /left:50%;transform:translateX\(-50%\)/);
+  // 3) 先收藏正面（未画背面），正/背按钮文案同步，随后生成背面自动补写相册 backImgUrl
+  const c = mount(5);
+  const badge = c.c.querySelector('.fg-db-tag');
+  const star = [...c.c.querySelectorAll('button')].find(b => b.textContent === '☆ 收藏');
+  badge.click();
+  await tick(); await tick();
+  assert.equal(badge.textContent, '🔄 双面 · ⭐ 已藏');
+  assert.equal(star.textContent, '⭐ 已藏');
+  let savedRow = (await atlas.Chatu8BoundVault.listCards()).find(r => r.cardId === 'd_5');
+  assert.equal(savedRow.backImgUrl, '');
+  await c.api.reveal();
+  c.gen.click();
+  await reply(sent[0]);
+  await tick(); await tick();
+  savedRow = (await atlas.Chatu8BoundVault.listCards()).find(r => r.cardId === 'd_5');
+  assert.ok(savedRow.backImgUrl.startsWith(disk + '?v='));
+  // 4) 外置说明包云端走 jsDelivr 镜像回退
+  const tried = [];
+  mock(t, 'location', { origin: 'http://127.0.0.1:8000' });
+  mock(t, 'fetch', async url => {
+    tried.push(String(url));
+    if (String(url).includes('fastly.jsdelivr.net')) return { ok: true, json: async () => pack() };
+    throw new Error('blocked');
+  });
+  const got = await atlas.GuidePackLoader.refreshSilently();
+  assert.equal(got?.version, '6.15.0-p32');
+  assert.ok(tried.some(u => u.includes('cdn.jsdelivr.net')) && tried.some(u => u.includes('fastly.jsdelivr.net')));
+  // 5) doubleHint 统一彩蛋模式遇旧非具体 eggMode 回退取 eggUnifiedCarrier
+  const hint = atlas.DirectorDualCore.doubleHint(
+    { count: 7, mode: '单格_纯插图', engine: '单格', gen: 32, egg: '开', eggCount: 2, eggMode: '自动轮抽', mix: atlas.DirectorDualCore.defaultMixPref(32) },
+    atlas.DirectorDualCore.normalizeV23Pref({ backCardMode: 'off', eggDoubleBack: true, eggAssignMode: 'unified', eggUnifiedCarrier: '拍立得' }),
+    0,
+  );
+  assert.match(hint, /彩蛋 2＋2/);
+});

@@ -397,13 +397,13 @@
         if (!isDestroyed && p) {
           if (eventName === 'generate-image-request') {
             if (cfg.fixNaiTextNewlines !== false) captureChatu8RawTextSnapshots(p);
-            if (typeof onEggChatu8ImageGenRequest === 'function') onEggChatu8ImageGenRequest(p);
+            if (!p.__fgBackImageReq && typeof onEggChatu8ImageGenRequest === 'function') onEggChatu8ImageGenRequest(p);
           } else if (eventName === 'regex-st-chatu8-result-message' && cfg.enabled && /^chatDataUtils-/.test(p.id) && typeof p.message === 'string') {
             args[0] = { ...p, message: WardrobeContinuity.stripSaves(p.message) };
           } else if (eventName === 'ch-llm-image-gen-response' || eventName === 'ch-llm-execute-response') {
             if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(p);
           } else if (eventName === 'generate-image-response') {
-            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(p);
+            if (!/^fg_db_/.test(p.id || p.requestId) && typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(p);
           }
         }
         const epoch = chatSessionEpoch;
@@ -419,7 +419,7 @@
         const needPreSync = Boolean(
           p && !isDestroyed && cfg.enabled && cfg.autoSelectBook &&
           (records.length > 0 || (typeof eggCfg !== 'undefined' && eggCfg.enabled)) &&
-          !p.__fgMoyutaiSandboxReq && !preGenPassedPayloads.has(p) && (debounceTimer || syncing || pendingEggRefresh) &&
+          !p.__fgBackImageReq && !p.__fgMoyutaiSandboxReq && !preGenPassedPayloads.has(p) && (debounceTimer || syncing || pendingEggRefresh) &&
           (isPreLlm || (eventName === 'generate-image-request' && typeof p.prompt === 'string')) &&
           !request?.continuityPlan?.isHistoricalReroll
         );

@@ -13,7 +13,7 @@
     const FEATURE_CARDS = [
       ['mix', 'visual', 'card_visual_mode', '', '轮换种类与比例', '自选普通画面与特殊画面的穿插种类和配比。', '混搭池 配比 载体 推文双拼 自选轮换 封杀', 'mix_pool'],
       ['polaroidStyle', 'visual', 'card_visual_mode', 'mix', '拍立得款式', '选看气氛自动换、严肃无贴纸、清爽轻点缀、满框贴纸风或纯白框无字。', '照片 白框 浓Emo 风味 拍立得 贴纸 正剧锋芒 严肃 无贴纸 钢笔 自动切 自动换', 'ctrl_polaroid'],
-      ['universalAttach', 'visual', 'card_visual_count', '', '图片额外彩蛋（翻背面 & 图下评论区）', '点图片右下角翻背面看小彩蛋，或直接在任意图片下方接角色吐槽评论区。', '翻面 翻背面 卷页 背签 盲盒 刮刮乐 闪卡 闲鱼 评论楼 评论区 挂件 正面角饰 花纹', 'ctrl_universal_attach'],
+      ['universalAttach', 'visual', 'card_visual_attach', '', '图片额外彩蛋（翻背面 & 图下评论区）', '点图片右下角翻背面看小彩蛋，或直接在任意图片下方接角色吐槽评论区。', '双面图 盲盒 塔罗 翻面 翻背面 卷页 背签 盲盒 刮刮乐 闪卡 闲鱼 评论楼 评论区 挂件 正面角饰 花纹', 'ctrl_universal_attach'],
       ['folioLayout', 'visual', 'card_visual_mode', 'mix', '翻页手札内页', '选上下两段反差、整页长信日记或交替混排。', '日记 手账 内页 信笺 秘藏手札 长信', 'ctrl_folio_layout'],
       ['climax', 'visual', 'card_visual_count', '', '漫画整页大图特写', '在多格漫画里留几页画一整页大画面。', '漫画大图 高潮页 单格页 整页特写', 'ctrl_climax'],
       ['wardrobeMode', 'wardrobe', 'card_wd_global', '', '全员默认穿衣与二游皮肤', '日常、内衣走光、两档真空走光与 20 款男女双版二游皮肤。', '服装演出 穿衣 衣服 正常穿 内衣走光 真空擦边 真空直球 色气暴改 二游皮肤 泳装 适用性别 不换衣服 恢复全局 全员跟随', 'ctrl_wardrobe_mode'],
@@ -21,7 +21,7 @@
       ['lingerieStyle', 'wardrobe', 'card_wd_global', 'wardrobeMode', '内衣走光尺度与自定义款式', '外衣微短 70→50cm 防内衣外穿，支持 3 档风味与手填款式。', '短裙 50cm 内衣款式 防外穿 蕾丝 纯棉 吊带袜 运动内衣 自定义内衣', 'ctrl_wardrobe_mode'],
       ['crew', 'wardrobe', 'card_wd_quickcast', '', '本场角色挑脸与完整衣柜', '在预设页直接给在场角色挑动漫脸、单人免改或打开完整衣柜。', '挑脸 换脸 借脸 本场角色 单人豁免 剧组 衣柜 锁正常穿 不随剧情换衣', 'ctrl_wardrobe_mode'],
       ['recognition', 'wardrobe', 'card_wd_rules', '', '自动认人与保护规则', '切换原创/同人模式、新角色自动配脸、存原装与原作服装保护。', '试镜 选角 故事类型 原创 同人 自动建档 原作保护 匹配要求', 'ctrl_wardrobe_gender'],
-      ['eggMode', 'egg', 'card_egg_main', '', '彩蛋张数与 10 种载体', '末尾 1~5 张彩蛋，支持 10 种视觉载体与逐张指定不同载体。', '彩蛋 彩蛋张数 彩蛋载体 彩蛋拍立得 末尾彩蛋 逐张指定 混抽 小漫 杂志 明信片 推文 手札 笔记 轮抽', 'ctrl_egg_mode'],
+      ['eggMode', 'egg', 'card_egg_main', '', '彩蛋张数与 10 种载体', '末尾 1~5 张彩蛋，支持 10 种视觉载体与逐张指定不同载体。', '彩蛋双面 塔罗 彩蛋 彩蛋张数 彩蛋载体 彩蛋拍立得 末尾彩蛋 逐张指定 混抽 小漫 杂志 明信片 推文 手札 笔记 轮抽', 'ctrl_egg_mode'],
       ['materials', 'egg', 'card_egg_materials', '', '图鉴彩蛋素材库', '管理彩蛋灵感池，也可给单条素材绑定专属推荐载体。', '彩蛋池 注入 题材 单条载体 推荐载体', 'ctrl_egg'],
       ['repair', 'tools', 'card_tools_repair', '', '预设内部开关自检与修复', '核对 46/113 条开关一致性，一键归位冲突项。', '门控 互斥 46 体检 重新检查 修复', 'overview'],
       ['toolCallGuide', 'tools', 'card_tools_toolcall', '', 'ToolCall 工具调用外壳', '全关可减少引导文本，全开可兼容依赖工具调用的渠道。', '工具 提速 toolcall 强制工具 #01 兼容', 'overview'],
@@ -106,8 +106,8 @@
         rotating ? '抽到时生效' : '切到自选轮换后使用', '自选轮换池需要双核 8 及以上');
       add('polaroidStyle', v.polaroidStyle, v.polaroidStyle && hit('拍立得', 'polaroid'), v.polaroidCustom ? '作者自定义款式' : (D.POLAROID_TIERS.find(t => t.key === v.polaroidStyle)?.label || v.polaroidStyle),
         hit('拍立得', 'polaroid') ? (rotating ? '抽到时生效' : '当前使用') : '选拍立得后生效', '款式需要双核 14 及以上');
-      add('universalAttach', v.gen >= 31, v.gen >= 31 && (v23.polaroidBackScope !== 'off' || v23.snsAttachmentScope !== 'tweet'),
-        v23.polaroidBackScope === 'off' && v23.snsAttachmentScope === 'tweet' ? '未开启额外彩蛋' : '已开启图片彩蛋',
+      add('universalAttach', v.gen >= 31, v.gen >= 31 && (v23.backCardMode !== 'off' || v23.snsAttachmentScope !== 'tweet'),
+        v23.backCardMode === 'off' && v23.snsAttachmentScope === 'tweet' ? '未开启额外彩蛋' : '已开启图片彩蛋',
         '不改原画构图，点角翻背面或图下接评论', '需要双核 31 及以上预设');
       add('folioLayout', v.folioLayout, v.folioLayout && hit('手札', 'folio') && text && config.enableSnsReplies !== false, v.folioLayout, !hit('手札', 'folio') ? '选手札并开文字后生效' :
         !text ? '开启画面文字才有内页' : config.enableSnsReplies === false ? '互动显示已关' : rotating ? '抽到时生效' : '当前使用',

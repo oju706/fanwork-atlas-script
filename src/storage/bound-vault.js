@@ -1,8 +1,8 @@
   // ==================== 极简图文绑定相册存储 (storage/bound-vault.js) ====================
-  // 数据库：st_chatu8_bound_vault_v1 / 表：saved_cards（仅存 1~2 KB 纯文本 + imgUrl 引用，不存大体积 Base64）
+  // 数据库：st_chatu8_bound_vault_v1 / 表：saved_cards（原图路径优先，降级背图独立快照）
   const Chatu8BoundVault = (() => {
     const DB_NAME = 'st_chatu8_bound_vault_v1';
-    const DB_VERSION = 1;
+    const DB_VERSION = 2;
     const STORE_NAME = 'saved_cards';
     const NATIVE_TOGGLE_KEY = 'st_fanwork_bound_native_album_v1';
 
@@ -31,8 +31,14 @@
               s.createIndex('savedAt', 'savedAt', { unique: false });
               s.createIndex('imgUrl', 'imgUrl', { unique: false });
             }
+            const store = req.transaction.objectStore(STORE_NAME);
+            if (!store.indexNames?.contains?.('cardId')) store.createIndex('cardId','cardId');
           };
-          req.onsuccess = () => resolve(req.result);
+          req.onsuccess = () => {
+            const db = req.result;
+            db.onversionchange = () => { db.close(); dbPromise = null; };
+            resolve(db);
+          };
           req.onerror = () => { dbFailed = true; dbPromise = null; resolve(null); };
           req.onblocked = () => { dbPromise = null; resolve(null); };
         } catch {
@@ -53,7 +59,7 @@
         cardId: String(input?.cardId || ''),
         characterId: charId,
         carrierType,
-        imgUrl,
+        imgUrl, backImgUrl: String(input.backImgUrl || '').trim(),
         size: String(input?.size || '832x1216'),
         title: String(input?.title || '收藏画面').slice(0, 120),
         rawFrontendXml: String(input?.rawFrontendXml || ''),
@@ -87,6 +93,45 @@
       }
     }
 
+    async function collectDouble(card,img,btn) {
+      if (btn.disabled) return null;
+      btn.disabled = true;
+      try {
+        const d = card.doubleBack, D = Chatu8DoubleImageRuntime;
+        const imgUrl = snapshotBlobImg(img,img.currentSrc || img.src);
+        const blob = !d.imgPath && await D.getBackImage(d.key);
+        const saved = await saveCard({
+          id:'db_' + Chatu8SnsProtocol.fnv1aHex(d.key), cardId:card.id, imgUrl,
+          characterId:stAdapter.getContext()?.characterId, size:card.size, isBonusEgg:card.isBonusEgg,
+          carrierType:card.sns ? 'sns' : 'image', title:'双面插画',
+          rawFrontendXml:card.sns ? Chatu8SnsProtocol.serializeSnsRepliesToXml(card.sns) : '',
+          backImgUrl:d.imgPath || (blob ? await D.dataUrl(blob) : '')
+        });
+        if (!saved) throw Error('原画尚未加载');
+        btn.textContent = btn.classList?.contains?.('fg-db-tag') ? '🔄 双面 · ⭐ 已藏' : '⭐ 已藏';
+        showToast('已收藏到图文相册');
+        return saved;
+      } catch (e) { showToast('收藏失败 ' + e.message,true); return null; }
+      finally { btn.disabled = false; }
+    }
+    async function syncDoubleBack(key,imgPath,blob) {
+      if (!key || (!imgPath && !blob)) return;
+      const id = 'db_' + Chatu8SnsProtocol.fnv1aHex(key);
+      let rec = memFallback.get(id);
+      if (!rec) {
+        const db = await openDb();
+        if (db) rec = await new Promise(done => {
+          try {
+            const r = db.transaction(STORE_NAME,'readonly').objectStore(STORE_NAME).get(id);
+            r.onsuccess = () => done(r.result || null);
+            r.onerror = () => done(null);
+          } catch { done(null); }
+        });
+      }
+      if (!rec) return;
+      const nextUrl = imgPath || (blob ? await Chatu8DoubleImageRuntime.dataUrl(blob) : '');
+      if (nextUrl && rec.backImgUrl !== nextUrl) await saveCard({ ...rec, backImgUrl: nextUrl });
+    }
     async function saveCard(input) {
       const rec = normalizeRecord(input);
       if (!rec.imgUrl) return null;
@@ -147,7 +192,17 @@
       const url = String(imgUrl || '').trim();
       const cid = String(cardId || '').trim();
       if (!url && !cid) return null;
-      const all = await listCards();
+      const db = await openDb();
+      const all = [...memFallback.values()];
+      if (db) for (const [index,key] of [['cardId',cid],['imgUrl',url]]) {
+        if (key) await new Promise(done => {
+          try {
+            const r = db.transaction(STORE_NAME).objectStore(STORE_NAME).index(index).getAll(key);
+            r.onsuccess = () => { all.push(...r.result); done(); };
+            r.onerror = () => done();
+          } catch { done(); }
+        });
+      }
       return all.find(r => r && (!carrierType || r.carrierType === carrierType) &&
         ((url && r.imgUrl === url) || (cid && r.cardId === cid))) || null;
     }
@@ -189,7 +244,7 @@
       STORE_NAME,
       getReadNativeAlbum,
       setReadNativeAlbum,
-      snapshotBlobImg,
+      snapshotBlobImg, collectDouble, syncDoubleBack,
       saveCard,
       removeCard,
       listCards,

@@ -529,7 +529,7 @@
   }
 
   function isChatu8TriggerButton(el) {
-    if (!el || el.nodeType !== 1 || el.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
+    if (!el || el.nodeType !== 1 || el.closest?.('[data-back-kind="double"]') || el.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
     const modalEl = topDoc.getElementById(MODAL_ID);
     const btn = el.closest?.('button,[role="button"],.mes_button,.menu_button,a');
     if (!btn || modalEl?.contains(btn) || btn.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
@@ -549,7 +549,7 @@
 
   function onEggChatu8ImageGenRequest(p) {
     if (!eggCfg.enabled || !eggCfg.autoRotateOnImage || eggLocked || isDestroyed || !p || typeof p !== 'object') return;
-    if (p.__fgMoyutaiSandboxReq || p.isVideo || p.activeMode === 'video') return;
+    if (p.__fgBackImageReq || p.__fgMoyutaiSandboxReq || p.isVideo || p.activeMode === 'video') return;
     const id = p.requestId || p.id || '';
     if (id) {
       if (eggSeenReqIds.has(id)) return;

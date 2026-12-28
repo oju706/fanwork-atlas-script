@@ -320,7 +320,7 @@
       mountChatu8FullReplyBar,
       openChatu8FullReplyModal,
       closeChatu8FullReplyModal,
-      Chatu8PolaroidBackRuntime,
+      Chatu8PolaroidBackRuntime, Chatu8DoubleImageRuntime, GuidePackLoader, isChatu8TriggerButton, onEggChatu8ImageGenRequest,
     };
   } else {
     topWin[CTRL_KEY] = atlasController;

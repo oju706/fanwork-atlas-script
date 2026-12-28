@@ -6,4 +6,5 @@ node_modules/
 .DS_Store
 Thumbs.db
 AGENTS.md
-docs/
+docs/*
+!docs/help-pack.json

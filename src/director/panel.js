@@ -198,20 +198,35 @@
             </div>
             <p class="fg-dir-note">只覆写当前这一种载体；「📖仅互动卡」画内不写字、画外仍照常输出翻页手札或评论楼。</p>
           </div>
-          <div class="fg-dir-subbox" id="fg_sub_universal_attach" data-dir-cap="universalAttachments">
-            <div class="fg-dir-row"><strong>🔄 图片额外彩蛋（翻背面 &amp; 图下评论区）</strong>${question('ctrl_universal_attach')}</div>
-            <p class="fg-dir-note">不影响原画构图：点图片右下角折角可翻到背面看彩蛋，图片下方也能直接挂一串角色围观吐槽。</p>
-            <div class="fg-dir-row"><span class="fg-dir-muted">哪些图可翻背面看彩蛋：</span></div>
-            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope', x.key, x.label)).join('')}${button('v23-pb-ornament', 'toggle', '✨ 正面花纹角饰', 'title="在带背面彩蛋的图片正面四角加极细金色小花纹，关闭则保持纯原图"')}${button('v23-pb-hold', 'toggle', '📌 拖拽半程定格', 'title="默认关闭：拖拽松手自动翻平；开启后可在半程倾斜角度停住欣赏光泽"')}</div>
-            <div class="fg-dir-row"><span class="fg-dir-muted">图片背面写什么：</span></div>
-            <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_FLAVORS.map(x => button('v23-pb-flavor', x.key, x.label)).join('')}</div>
-            <p class="fg-dir-note" data-dir-text="pbFlavorDesc"></p>
+          <p data-dir-text="textHint" class="fg-dir-note"></p>
+          ${button('interaction', '', '', 'class="fg-dir-link" data-dir-text="interaction"')}
+        </section>
+        <section class="fg-dir-card" id="fg_card_visual_attach" data-dir-cap="universalAttachments">
+          <div id="fg_sub_universal_attach">
+            <div class="fg-dir-row"><strong>🔄 画外互动 · 翻背面与图下评论区</strong>${question('ctrl_universal_attach')}</div>
+            <div class="fg-dir-pol-tiers" data-dir-cap="doubleBack">
+              ${button('v23-backCardMode','off','关闭')}${button('v23-backCardMode','text','文字背签')}${button('v23-backCardMode','double','🖼️ 双面纯图')}
+            </div>
+            <div data-dir-show="dbOn">
+              <p class="fg-dir-note">仅纯插图、拍立得、明信片和电影黑边可双面。漫画正片和复杂版式自动让位。</p>
+              <div class="fg-dir-pol-tiers">${[1,2,3,30].map(n => button('v23-doubleBackMaxCount',n,n===30?'全部干净图':'最多 '+n+' 张')).join('')}</div>
+              <div class="fg-dir-pol-tiers">${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-doubleBackFlavor',k,l)).join('')}</div>
+            </div>
+            <div class="fg-dir-preview" data-dir-show="dbHint">
+              <span data-dir-text="dbHint"></span>
+              <div id="fg_db_actual" aria-live="polite"></div>
+            </div>
+            ${button('count',4,'⚡ 设为 4 张省额','data-dir-show="dbSave"')}
+            <div data-dir-show="pbOn">
+              <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope', x.key, x.label)).join('')}</div>
+              <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_FLAVORS.map(x => button('v23-pb-flavor', x.key, x.label)).join('')}</div>
+              <p class="fg-dir-note" data-dir-text="pbFlavorDesc"></p>
+            </div>
+            <div class="fg-dir-pol-tiers">${button('v23-pb-ornament','toggle','✨ 正面花纹角饰')}${button('v23-pb-hold','toggle','📌 拖拽半程定格')}</div>
             <div class="fg-dir-row"><span class="fg-dir-muted">哪些图下方加角色评论区：</span></div>
             <div class="fg-dir-pol-tiers">${D.SNS_ATTACHMENT_SCOPES.map(x => button('v23-sns-scope', x.key, x.label)).join('')}</div>
             <p class="fg-dir-note">普通插图、拍立得、电影黑边下方也能直接接围观吐槽，不会像推文卡那样多占一个左上角头像位。</p>
           </div>
-          <p data-dir-text="textHint" class="fg-dir-note"></p>
-          ${button('interaction', '', '', 'class="fg-dir-link" data-dir-text="interaction"')}
         </section>
       </div>
 
@@ -308,6 +323,9 @@
             <div class="fg-dir-pol-tiers">${EGG_ASSIGN_MODES.map(m => button('v23-egg-assign', m.key, m.label)).join('')}</div>
             <p class="fg-dir-note" data-dir-text="eggAssignDesc"></p>
             <div id="fg_dir_egg_carriers_body"></div>
+          </div>
+          <div class="fg-dir-pol-tiers" data-dir-cap="doubleBack">
+            ${button('v23-eggDoubleBack','','🔄 彩蛋双面')}${button('v23-eggDoubleFlavor','tarot','塔罗')}${button('v23-eggDoubleFlavor','mix3','智能三混')}
           </div>
           <p class="fg-dir-note" data-dir-text="eggHint"></p>
         </section>
@@ -443,6 +461,7 @@
       for (const el of labels) {
         const k = el.dataset.dirText;
         if (k === 'next') el.textContent = '下次生图：' + F.summary({ ...view, ...eff });
+        if (k === 'dbHint' && view.gen >= 32) el.textContent = D.doubleHint({...view,...eff},D.normalizeV23Pref(cfg.directorV23),cfg.directorEggRotIdx);
         if (k === 'count') el.textContent = String(nextCount);
         else if (k === 'limit') el.textContent = `0–${maxC} 页，计入基准页数。`;
       }
@@ -502,8 +521,8 @@
       const hint = directory ? '' : buildLiveHelpHint(helpKey, DirectorBridge.capture());
       const list = entries => '<ul>' + entries.map(line => `<li>${escapeHtml(line)}</li>`).join('') + '</ul>';
       const body = directory ? '<div class="fg-dir-tools">' + F.list(view).map(f => button('jump', f.id, escapeHtml(f.label))).join('') + '</div>' + [...new Set(HELP_CATALOG.map(h => h.cat))].map(cat =>
-        `<h3>${cat}</h3><div class="fg-dir-index">${HELP_CATALOG.filter(h => h.cat === cat)
-          .map(h => button('help', h.key, h.icon + ' ' + h.short, h.key === helpKey ? 'aria-current="true"' : '')).join('')}</div>`).join('') :
+        `<h3>${escapeHtml(cat)}</h3><div class="fg-dir-index">${HELP_CATALOG.filter(h => h.cat === cat)
+          .map(h => button('help', h.key, escapeHtml(h.icon + ' ' + h.short), h.key === helpKey ? 'aria-current="true"' : '')).join('')}</div>`).join('') :
         `${hint ? `<div class="fg-dir-preview">${escapeHtml(hint)}</div>` : ''}
          <h3>核心效果</h3><p>${escapeHtml(item.effect)}</p>
          <h3>底层机制与开关联动</h3>${list(item.mech)}
@@ -511,7 +530,7 @@
          <h3>导演实战建议</h3><p>${escapeHtml(item.tip)}</p>`;
       help.innerHTML = `<section class="fg-dir-dialog">
         <header class="fg-dir-top">
-          <h2 id="fg_director_help_title">${directory ? `📚 导演台 ${size} 项功能速查目录` : item.icon + ' ' + item.title}</h2>
+          <h2 id="fg_director_help_title">${directory ? `📚 导演台 ${size} 项功能速查目录` : escapeHtml(item.icon + ' ' + item.title)}</h2>
           ${button('close-help', '', '×', 'aria-label="关闭说明"')}
         </header>
         <div class="fg-dir-scroll" tabindex="0">${body}</div>
@@ -829,6 +848,9 @@
       const cTextMap = cap.perCarrierText ? D.sanitizeCarrierTextMap(v23.carrierTextMap) : {};
       const curStandaloneState = curStandaloneKey ? (cTextMap[curStandaloneKey] || 'follow') : 'follow';
       const show = {
+        pbOn:!cap.doubleBack || v23.backCardMode === 'text',
+        dbOn:cap.doubleBack && v23.backCardMode === 'double',
+        dbHint:cap.doubleBack && (v23.backCardMode === 'double' || v23.eggDoubleBack),
         expanded: !collapsed, dualExpanded: dual && !collapsed, genExpanded: generic && !collapsed,
         genConnected: generic, dualConnected: dual, notDual: !dual, temporary: view.temporary,
         toolCallGuide: states.toolCallGuide.supported,
@@ -854,6 +876,7 @@
       const polMeta = POLAROID_TIERS.find(t => t.key === view.polaroidStyle) || POLAROID_TIERS[2];
       const pbFlavorMeta = D.POLAROID_BACK_FLAVORS.find(f => f.key === v23.polaroidBackFlavor) || D.POLAROID_BACK_FLAVORS[0];
 
+      show.dbSave = show.dbHint && count > 4;
       const status = view.reason || view.schemaWarning || (dual ? (view.repairs ?
         `发现 ${view.repairs} 条门控开关与当前模式不符，请到「💾 方案与工具」一键修复。` : view.custom.length ?
         '检测到自定义轮换配方，已暂停数量联动。' : '已连接 · 调整后下次生图立即生效') :
@@ -861,6 +884,7 @@
       const qRoles = wdSummary.quickRoles || [];
       const boundCnt = qRoles.filter(r => r.actorName).length;
       const text = {
+        dbHint:show.dbHint ? D.doubleHint(view,v23,cfg.directorEggRotIdx) : '',
         ...directorStatusText(view), status, preset: view.presetName || '未选择预设',
         profile: view.profileName ? '· ' + view.profileName : '',
         notice: [P.notice, !P.saved && P.storageWarning].filter(Boolean).join(' '),
@@ -930,6 +954,7 @@
         count: String(count), materials: eggCfg.enabled,
         'v23-peek-preset': v23.peekQuotaMode,
         'v23-lingerie-flavor': v23.lingerieFlavor,
+        ...Object.fromEntries(dbKeys.map(k => ['v23-'+k, k === 'eggDoubleBack' ? v23[k] : String(v23[k])])),
         'v23-egg-assign': v23.eggAssignMode,
         'v23-ctext-set': curStandaloneState,
         'v23-pb-scope': v23.polaroidBackScope,
@@ -1242,8 +1267,16 @@
       flash(P.saved ? '已保存到本机' : P.storageWarning, !P.saved);
     }
 
+    const dbKeys = ['backCardMode','doubleBackMaxCount','doubleBackFlavor','eggDoubleBack','eggDoubleFlavor'];
     function handleV23Action(kind, value) {
       const v23 = D.normalizeV23Pref(cfg.directorV23);
+      const key = kind.slice(4);
+      if (dbKeys.includes(key)) {
+        if (view.gen < 32) return;
+        const patch = { [key]:key === 'eggDoubleBack' ? !v23[key] : value };
+        if (key === 'backCardMode' && value === 'text' && v23.polaroidBackScope === 'off') patch.polaroidBackScope = 'polaroid';
+        return apply({kind:'v23',patch,label:'双面图'});
+      }
       if (kind === 'v23-peek-preset') return apply({ kind: 'v23', patch: { peekQuotaMode: value }, forceWardrobe: true, label: '走光张数配比' });
       if (kind === 'v23-peek-step') {
         const N = view?.count || 7, cur = D.resolvePeekQuotaCount(N, v23);
@@ -1283,7 +1316,7 @@
         const stLbl = { follow: '随全局', on: '有字', card_only: '仅互动卡', off: '无字' }[nextSt];
         return apply({ kind: 'v23', patch: { carrierTextMap: nextMap }, forceCarrierText: true, label: `${D.CARRIER_TEXT_LABELS[value] || value}·${stLbl}` });
       }
-      if (kind === 'v23-pb-scope') return apply({ kind: 'v23', patch: { polaroidBackScope: value }, forceUniversal: true, label: '图片翻背面范围' });
+      if (kind === 'v23-pb-scope') return apply({ kind: 'v23', patch: { polaroidBackScope: value, backCardMode:value === 'off' ? 'off' : 'text' }, forceUniversal: true, label: '图片翻背面范围' });
       if (kind === 'v23-pb-flavor') return apply({ kind: 'v23', patch: { polaroidBackFlavor: value }, forceUniversal: true, label: '图片背面内容' });
       if (kind === 'v23-sns-scope') return apply({ kind: 'v23', patch: { snsAttachmentScope: value }, forceUniversal: true, label: '图下评论区范围' });
       if (kind === 'v23-pb-ornament') {

@@ -81,12 +81,12 @@
       return !!rec?.stage.isConnected && (!cardId || rec.id === cardId) && (!img || rec.img === img);
     }
 
-    function mountPolaroidBackOnContainer(img, container, card) {
-      if (!img || !container || !card?.polaroidBack) return false;
-      const { polaroidBack: pb, id } = card;
+    function mountPolaroidBackOnContainer(img, container, card, ctx, floor) {
+      if (!img || !container || !(card?.polaroidBack || card?.doubleBack)) return false;
+      const { id, doubleBack:d } = card, pb = d || card.polaroidBack;
       const old = boundStages.get(container);
-      if (old?.id === id && isContainerBoundWith(container, img)) return true;
-      old?.destroy();
+      if (old?.id === id && old.rev === d?.backRevision && isContainerBoundWith(container, img)) return true;
+      old?.dispose();
       if (old?.stage.parentNode === container) {
         if (img.parentNode !== container) container.insertBefore?.(img, old.stage);
         old.stage.remove();
@@ -110,7 +110,7 @@
       orn.setAttribute('aria-hidden', 'true');
       back.setAttribute('data-mode', stage.dataset.fgPbMode);
       if (pb.mode === 'tcg') back.setAttribute('data-tier', pb.tier === 'SSR' ? 'SSR' : 'UR');
-      back.innerHTML = buildBackHtml(pb);
+      if (!d) back.innerHTML = buildBackHtml(pb);
       tip.textContent = '点按或拖动任意角翻面';
       const next = img.parentNode === container && img.nextSibling;
       front.append(img, orn);
@@ -137,7 +137,11 @@
 
       let origin = false, corner = 3, u = 0, drag, frame, hot, reduced, grip = 28, pTmr;
       let W, H, x, y;
-      const api = { id, img, stage, flatten, destroy() { clearTimeout(pTmr); drag?.release(); stop(); unlock(); } };
+      const api = { id, img, stage, flatten, rev:d?.backRevision,
+        reveal:() => api.double?.reveal(),
+        returnFront() { if (!u) { corner = 0; measure(); } animate(origin ? 1 : 0); },
+        destroy() { if (boundStages.get(container) === api) unmountPolaroidBackFromContainer(container); },
+        dispose() { api.double?.destroy(); clearTimeout(pTmr); drag?.release(); stop(); unlock(); } };
       boundStages.set(container, api);
       const raf = fn => topWin.requestAnimationFrame?.(fn) ?? setTimeout(() => fn(Date.now()), 16);
       function stop() {
@@ -242,6 +246,7 @@
             u = 0;
             grip = 28;
             corner = origin ? 0 : 3;
+            if (origin) api.reveal();
           }
           paint();
           frame = t < 1 ? raf(tick) : null;
@@ -389,8 +394,7 @@
         e.stopPropagation?.();
         const btn = e.target?.closest?.('button');
         if (btn?.classList.contains('fg-pb-return-btn')) {
-          if (!u) { corner = 0; measure(); }
-          animate(origin ? 1 : 0);
+          api.returnFront();
           return;
         }
         settle();
@@ -400,8 +404,11 @@
           btn.textContent = tier + ' · FOIL';
         } else if (btn) btn.setAttribute('aria-pressed', String(btn.classList.toggle('is-revealed')));
       }
-      back.addEventListener('click', onBackClick);
-      for (const btn of back.querySelectorAll('button')) btn.addEventListener('click', onBackClick);
+      if (d) api.double = Chatu8DoubleImageRuntime.mount(back,card,api,ctx,floor);
+      else {
+        back.addEventListener('click', onBackClick);
+        for (const btn of back.querySelectorAll('button')) btn.addEventListener('click', onBackClick);
+      }
       paint();
       return true;
     }
@@ -409,7 +416,7 @@
     function unmountPolaroidBackFromContainer(container) {
       if (!container) return false;
       const old = boundStages.get(container);
-      old?.destroy();
+      old?.dispose();
       boundStages.delete(container);
       const st = old?.stage || container.querySelector?.('.fg-pb-stage');
       const im = old?.img || st?.querySelector?.('.fg-face-front > img') || st?.querySelector?.('img');
@@ -428,6 +435,7 @@
         try {
           for (const c of (d.querySelectorAll?.('.fg-polaroid-back-bound') || [])) unmountPolaroidBackFromContainer(c);
           d.getElementById?.(STYLE_ID)?.remove?.();
+          d.getElementById?.('fg_db_css')?.remove?.();
         } catch {}
       }
     }
@@ -439,7 +447,7 @@
     }
 
     return {
-      MODE_META,
+      getStage:c => boundStages.get(c), MODE_META,
       mountPolaroidBackOnContainer,
       unmountPolaroidBackFromContainer,
       unmountAllPolaroidBacks,

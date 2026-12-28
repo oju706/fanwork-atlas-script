@@ -8,7 +8,7 @@
     const MAX_IDB_CARDS = 1000;
     const MAX_IDB_BYTES = 8 * 1024 * 1024;
     const MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
-    const MAX_CARDS_PER_MSG = 12;
+    const MAX_CARDS_PER_MSG = 38;
 
     let snsDbPromise = null;
     let snsDbFailed = false;
@@ -65,6 +65,7 @@
         if (f.layout === 'letter' || f.letterParas?.length) fo.push(f.layout || 'letter', f.letterParas || [], f.signName || '');
         return { k: 'f', ...base, sk: c.skinOverride || '', to: c.timeOverride != null ? c.timeOverride : '', fo };
       }
+      if (c.doubleBack) base.db = Chatu8DoubleImageRuntime.pack(c.doubleBack);
       const p = c.sns?.poster;
       const pb = c.polaroidBack ? [c.polaroidBack.mode || 'story', c.polaroidBack.skin || 'warm', c.polaroidBack.tier || 'UR', c.polaroidBack.badge || '', c.polaroidBack.author || '', c.polaroidBack.line1 || '', c.polaroidBack.line2 || '', c.polaroidBack.foot || ''] : null;
       return { ...base, th: c.theme || '', p: p ? [p.name, p.handle, p.verified ? 1 : 0, p.time, p.stats] : null,
@@ -94,19 +95,22 @@
         name: S(x[0], '吃瓜路人'), handle: S(x[1]), verified: Boolean(x[2]), time: S(x[3]), replyTo: S(x[4]), text: S(x[5]),
         likesNum: Number.isFinite(Number(x[6])) ? Number(x[6]) : 16,
       })) : [];
-      const polaroidBack = Array.isArray(raw.pb) && (raw.pb[5] || raw.pb[6]) ? {
+      const doubleBack = raw.db && Chatu8DoubleImageRuntime.unpack(raw.db);
+      const polaroidBack = !doubleBack && Array.isArray(raw.pb) && (raw.pb[5] || raw.pb[6]) ? {
         mode: S(raw.pb[0], 'story'), skin: S(raw.pb[1], 'warm'), tier: S(raw.pb[2], 'UR'),
         badge: S(raw.pb[3]), author: S(raw.pb[4]), line1: S(raw.pb[5]), line2: S(raw.pb[6]), foot: S(raw.pb[7]),
       } : null;
       const sns = (poster || replies.length) ? { poster, replies } : null;
-      if (!sns && !polaroidBack) return null;
-      return { id: S(raw.id, (polaroidBack && !sns ? 'b_' : 'c_') + (raw.ld || raw.nd || raw.td || raw.bd).slice(0, 10)), ...base, theme: raw.th === 'dark' || raw.th === 'light' ? raw.th : '', folio: null, polaroidBack, sns };
+      if (!sns && !polaroidBack && !doubleBack) return null;
+      return { id: S(raw.id, (polaroidBack && !sns ? 'b_' : 'c_') + (raw.ld || raw.nd || raw.td || raw.bd).slice(0, 10)), ...base, theme: raw.th === 'dark' || raw.th === 'light' ? raw.th : '', folio: null, polaroidBack, doubleBack, sns };
     }
 
+    function boxOf(msg) {
+      const sw = getSwipeId(msg), d = msg?.extra?.fg_sns_replies;
+      return d && (d.swipeId == null || d.swipeId === sw) ? d : msg?.swipe_info?.[sw]?.extra?.fg_sns_replies;
+    }
     function readMessageCards(msg) {
-      if (!msg || typeof msg !== 'object') return [];
-      const sw = getSwipeId(msg), d = msg.extra?.fg_sns_replies;
-      const box = d && (d.swipeId == null || d.swipeId === sw) ? d : (Array.isArray(msg.swipe_info) ? msg.swipe_info[sw]?.extra?.fg_sns_replies : null);
+      const box = boxOf(msg);
       return Array.isArray(box?.cards) ? box.cards.map(decodeCardFromExtra).filter(Boolean) : [];
     }
 
@@ -115,10 +119,14 @@
       if (!msg || typeof msg !== 'object') return null;
       const sw = getSwipeId(msg);
       if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
-      const ex = msg.extra.fg_sns_replies, uid = (typeof ex?.uid === 'string' && ex.uid) || ensureMessageUid(msg);
-      const prev = ex?.swipeId === sw && Array.isArray(ex.cards) ? ex.cards.slice() : [], enc = encodeCardForExtra(card);
+      const cur = boxOf(msg), uid = cur?.uid || ensureMessageUid(msg);
+      const prev = Array.isArray(cur?.cards) ? cur.cards.slice() : [], enc = encodeCardForExtra(card);
       const i = prev.findIndex(c => c && (c.id === enc.id || (enc.ld && c.ld === enc.ld) || (enc.nd && c.nd === enc.nd)));
-      if (i >= 0) prev[i] = enc;
+      if (i >= 0) {
+        const old = prev[i].db;
+        if (old && enc.db && !card.doubleBack?.key && old[1] === enc.db[1] && old[2] === enc.db[2]) enc.db[3] = old[3];
+        prev[i] = enc;
+      }
       else { prev.push(enc); if (prev.length > MAX_CARDS_PER_MSG) prev.splice(0, prev.length - MAX_CARDS_PER_MSG); }
       const box = { v: 1, uid, swipeId: sw, cards: prev };
       msg.extra.fg_sns_replies = box;
@@ -126,7 +134,7 @@
       if (swInfo && typeof swInfo === 'object') (swInfo.extra && typeof swInfo.extra === 'object' ? swInfo.extra : (swInfo.extra = {})).fg_sns_replies = box;
       const ck = chatKey || getCurrentChatKey(ctx);
       putMemCard(ck, sw, card);
-      putIdbCard(ck, uid, sw, card).catch(() => {});
+      if (!card.doubleBack) putIdbCard(ck, uid, sw, card).catch(() => {});
       if (persist) scheduleChatSave(ck, chatSessionEpoch);
       return uid;
     }
@@ -175,7 +183,7 @@
 
     const memKey = (ck, sw, d) => `${ck}|s${sw}|${d}`;
     function putMemCard(ck, sw, card) {
-      if (!card) return;
+      if (!card || card.doubleBack) return;
       for (const d of new Set([card.looseDigest, card.boundLinkDigest, card.skeletonDigest, card.normDigest, card.rawNormDigest, card.tagDigest, card.rawTagDigest].filter(Boolean))) {
         const k = memKey(ck || '', sw || 0, d);
         memCardMap.delete(k); memCardMap.set(k, card);
@@ -279,7 +287,7 @@
     return {
       getChatId, getCurrentChatKey,
       getSwipeId,
-      readMessageCards,
+      boxOf, readMessageCards,
       writeMessageCard,
       updateMessageCardTheme,
       updateMessageCardFolioMeta,

@@ -31,12 +31,13 @@ const NATIVE_STYLE = 'ui/native-extension.css';
 const DIRECTOR_STYLE = 'director/director.css';
 const SNS_STYLE = 'integrations/chatu8-sns.css';
 const FOLIO_STYLE = 'integrations/chatu8-folio.css';
+const DOUBLE_IMAGE_STYLE = 'integrations/chatu8-double-image.css';
 const POLAROID_BACK_STYLE = 'integrations/chatu8-polaroid-back.css';
 const UI_STYLES = [STYLES_REL_PATH, 'ui/interface.css', 'ui/appearance.css', MOYUTAI_CSS_REL_PATH, DIRECTOR_STYLE];
 
 const readSource = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 
-function minifyCssSafe(css) {
+function minifyCssSafe(css, tight = false) {
   let out = '';
   const n = css.length;
   let i = 0;
@@ -75,6 +76,13 @@ function minifyCssSafe(css) {
       out += ch;
       i++;
       while (i < n && (css[i] === ' ' || css[i] === '\t' || css[i] === '\n' || css[i] === '\r')) i++;
+      continue;
+    }
+    // 卡面样式只压缩声明的冒号后空白。保留引号内容、选择器及 calc 运算符两侧的空白。
+    if (tight && ch === ':' && /[;{][a-z-]+$/i.test(out.slice(-64))) {
+      out += ':';
+      i++;
+      while (/\s/.test(css[i] || '')) i++;
       continue;
     }
     if (ch === ',') {
@@ -299,8 +307,8 @@ const readSnsStyles = (dir, { minify = true } = {}) => {
   const hostRaw = idx >= 0 ? raw.slice(0, idx) : raw;
   const threadRaw = idx >= 0 ? raw.slice(idx + sep.length) : '';
   return {
-    hostCss: minify ? minifyCssSafe(hostRaw) : hostRaw,
-    threadCss: minify ? minifyCssSafe(threadRaw) : threadRaw,
+    hostCss: minify ? minifyCssSafe(hostRaw, true) : hostRaw,
+    threadCss: minify ? minifyCssSafe(threadRaw, true) : threadRaw,
   };
 };
 
@@ -314,15 +322,20 @@ const readFolioStyles = (dir, { minify = true } = {}) => {
   const cardRaw = iF >= 0 ? raw.slice(iF + sepFolio.length, iA >= 0 ? iA : raw.length) : '';
   const albumRaw = iA >= 0 ? raw.slice(iA + sepAlbum.length) : '';
   return {
-    hostCss: minify ? minifyCssSafe(hostRaw) : hostRaw,
-    cardCss: minify ? minifyCssSafe(cardRaw) : cardRaw,
-    albumCss: minify ? minifyCssSafe(albumRaw) : albumRaw,
+    hostCss: minify ? minifyCssSafe(hostRaw, true) : hostRaw,
+    cardCss: minify ? minifyCssSafe(cardRaw, true) : cardRaw,
+    albumCss: minify ? minifyCssSafe(albumRaw, true) : albumRaw,
   };
+};
+
+const readDoubleImageStyle = (dir, { minify = true } = {}) => {
+  const raw = readSource(path.join(dir, DOUBLE_IMAGE_STYLE));
+  return minify ? minifyCssSafe(raw) : raw;
 };
 
 const readPolaroidBackStyle = (dir, { minify = true } = {}) => {
   const raw = readSource(path.join(dir, POLAROID_BACK_STYLE));
-  return minify ? minifyCssSafe(raw) : raw;
+  return minify ? minifyCssSafe(raw, true) : raw;
 };
 
 function assembleWorkerSource(srcDir = SRC_ROOT, { slim = true } = {}) {
@@ -368,6 +381,7 @@ const MODULE_MANIFEST = [
   'director/bridge.js',
   'director/profiles.js',
   'director/help-data.js',
+  'ui/guide-loader.js',
   'director/panel.js',
   'director/nai-text.js',
   'ui/theme.js',
@@ -392,6 +406,7 @@ const MODULE_MANIFEST = [
   // 6. 酒馆世界书写入、智绘姬/DNA 联动、智绘姬双语对照、推文评论区无缝拼接、柏宝绘只读自检、主同步流与扩展总线 API
   'integrations/chatu8.js',
   'integrations/chatu8-bilingual.js',
+  'integrations/chatu8-double-image.js',
   'integrations/chatu8-sns-protocol.js',
   'storage/sns-store.js',
   'storage/bound-vault.js',
@@ -435,6 +450,7 @@ function validateAllModules(srcDir = SRC_ROOT) {
   if (!folioStyles.hostCss || !folioStyles.cardCss || !folioStyles.albumCss) {
     throw new Error(`${FOLIO_STYLE} 缺少宿主、手札或相册样式段`);
   }
+  if (!readDoubleImageStyle(srcDir)) throw new Error(`${DOUBLE_IMAGE_STYLE} 样式为空`);
   const polaroidBackCss = readPolaroidBackStyle(srcDir, { minify: true });
   if (!polaroidBackCss) throw new Error(`${POLAROID_BACK_STYLE} 样式为空`);
   for (const token of ['__FLOAT_ID__', '__TOAST_ID__', '__BACKDROP_ID__', '__MODAL_ID__']) {
@@ -499,6 +515,9 @@ function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true, target = 'jsr' } 
     if (part.includes('__INJECTED_FOLIO_ALBUM_CSS__')) {
       part = part.replace('__INJECTED_FOLIO_ALBUM_CSS__', () => JSON.stringify(folioStyles.albumCss));
     }
+    if (part.includes('__INJECTED_DOUBLE_IMAGE_CSS__')) {
+      part = part.replace('__INJECTED_DOUBLE_IMAGE_CSS__', () => JSON.stringify(readDoubleImageStyle(srcDir, { minify: slim })));
+    }
     if (part.includes('__INJECTED_POLAROID_BACK_CSS__')) {
       part = part.replace('__INJECTED_POLAROID_BACK_CSS__', () => JSON.stringify(polaroidBackCss));
     }
@@ -517,6 +536,7 @@ function assembleAtlasSource(srcDir = SRC_ROOT, { slim = true, target = 'jsr' } 
     assembled.includes('__INJECTED_FOLIO_HOST_CSS__') ||
     assembled.includes('__INJECTED_FOLIO_CARD_CSS__') ||
     assembled.includes('__INJECTED_FOLIO_ALBUM_CSS__') ||
+    assembled.includes('__INJECTED_DOUBLE_IMAGE_CSS__') ||
     assembled.includes('__INJECTED_POLAROID_BACK_CSS__') ||
     assembled.includes('__INJECTED_SCAN_CORE_SRC__')
   ) {
@@ -541,6 +561,8 @@ module.exports = {
   POLAROID_BACK_STYLE,
   readSnsStyles,
   readFolioStyles,
+  readDoubleImageStyle,
+  DOUBLE_IMAGE_STYLE,
   readPolaroidBackStyle,
   minifyCssSafe,
   slimJsSafe,

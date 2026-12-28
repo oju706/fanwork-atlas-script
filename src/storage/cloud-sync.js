@@ -173,7 +173,9 @@
   }
 
   async function fetchFreshCloudManifest(url) {
-    return fetchAndDecodeJsonCandidates(url, undefined, undefined, false, true);
+    const result = await fetchAndDecodeJsonCandidates(url, undefined, undefined, false, true);
+    GuidePackLoader.refreshSilently();
+    return result;
   }
 
   async function decodeJsonBytes(bytes, onStatus) {

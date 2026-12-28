@@ -620,89 +620,8 @@
               <strong style="font-size:14px;">📖 同人图鉴 · 使用说明（${SCRIPT_VERSION}）</strong>
               <button id="fg_guide_back" class="fg-btn sm sec" type="button">← 返回</button>
             </div>
-            <div class="fg-muted" style="font-size:12px;line-height:1.65;">
-              本脚本自动扫描最近 AI 回复中的同人角色，将命中角色的 5 行画图设定动态写入中转世界书（<code>${RELAY_BOOK_NAME}</code>），并自动同步给智绘姬（<code>st-chatu8</code> / <code>st-chatu8-dna</code>），同时支持 <b>柏宝绘（ST-BaiBai-Image）</b> 只读联动与 <b>🎁 彩蛋注入</b>；现已适配 <code>v5.37.0</code> 分片云端库（<b>21 万+</b> 纯简体中文精品角色 / <b>1.56 万+</b> 作品 / <b>10 万+</b> 服饰），并支持「仅扫/主场单名直触 + 云端系列作限定简称 + 统一云端资源中心」，实现零卡顿、低 Token 消耗出图。
-            </div>
           </div>
-
-          <div class="fg-card">
-            <strong style="font-size:13px;">🚀 新手三步上手</strong>
-            <ol style="margin:6px 0 0 18px;padding:0;font-size:12px;line-height:1.7;">
-              <li><b>导入词库</b>：切到「设置」，点「下载/更新」（支持分片秒更，也支持直接导入本地完整 <code>.zip</code> / <code>.json.gz</code> 数据包）。</li>
-              <li><b>开启自动扫描</b>：确认顶栏显示「● 运行中」，回到酒馆正常聊天，AI 回复后会自动极速同步中转世界书与智绘姬白名单。</li>
-              <li><b>检查命中</b>：打开「实时状态」可查看本楼命中的角色胶囊，点击胶囊可展开完整触发词与实际写入正文。</li>
-            </ol>
-          </div>
-
-          <details class="fg-card" id="fg_guide_prompt_order">
-            <summary style="cursor:pointer;font-weight:700;font-size:13px;">📖 提示词写作顺序速查（主画面 & 角色区）</summary>
-            <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;font-size:12px;line-height:1.65;">
-              <div style="padding:7px 9px;border-radius:9px;background:var(--fg-card-soft);border:1px solid var(--fg-border);">
-                <b>完整发送拼接顺序</b>：<code>顶栏🎨前置画风</code> → <b>① 主画面（正面大框 + 积木）</b> → <b>② 角色区（按槽位 1..N）</b> → <code>顶栏🎨后置画质</code>（点底栏 <b>👁️ 实发</b> 可随时透视真实英文）。
-              </div>
-              <div>
-                <b>① 主画面写什么 & 顺序</b>：
-                <ol style="margin:4px 0 0 18px;padding:0;">
-                  <li>人数与镜头构图（如 <code>1girl / 2girls, upper body, from above</code>）</li>
-                  <li>场景与背景（如 <code>classroom, sunset</code>）</li>
-                  <li>全局光影氛围（或点 <b>✨氛围</b>）</li>
-                  <li>多人互动与全局动作（画风画质词已由顶栏自动包好，不用手写）</li>
-                </ol>
-              </div>
-              <div>
-                <b>② 角色区写什么 & 顺序</b>：
-                <ol style="margin:4px 0 0 18px;padding:0;">
-                  <li>性别 + 角色名与作品名（从 19 万同人库选人会自动填）</li>
-                  <li>外貌发色瞳色</li>
-                  <li>服装与配饰（默认已脱原服，可点素材挂换装）</li>
-                  <li>该角色专属表情与动作</li>
-                  <li>站位坐标（默认 AI 自动，多人可在画布 <b>📍站位</b> 拖点）</li>
-                </ol>
-              </div>
-              <div style="padding:7px 9px;border-radius:9px;background:var(--fg-pin-bg);border:1px solid var(--fg-pin-bd);">
-                <b>新手 3 条避坑</b>：多人时把外貌/换装放角色区不串色；主画面人数要和启用角色数一致；想偷懒直接点 <b>🎲盲盒</b> 一键配齐。
-              </div>
-            </div>
-          </details>
-
-          <div class="fg-card">
-            <strong style="font-size:13px;">🎛️ 核心功能速查</strong>
-            <ul style="margin:6px 0 0 18px;padding:0;font-size:12px;line-height:1.7;">
-              <li><b>固定常驻（手动中转）</b>：在「作品分类 → 角色列表」或形态抽屉点「手动中转」，角色条目会以<b>蓝灯常驻（<code>constant</code>）+ 智绘姬 <code>force</code></b> 写入，无需正文触发词也能 100% 发送，且<b>不占用自动扫描人数名额</b>。</li>
-              <li><b>扫描上限无限制</b>：在「设置」中默认推荐 <code>12</code> 人（推荐区间 <code>5~30</code>），但已取消上下限约束——可填 <code>0</code>（仅用手动中转）或任意大数字。</li>
-              <li><b>书架分类与 D 站热度（v4.2+）</b>：作品广场支持<b>系列合集 / 独立作品</b>分栏、23 细类书架目录、地区/年代筛选，以及<b>按 Danbooru 热度排序与热度阈值筛选</b>（支持全形态独立热度）。</li>
-              <li><b>专属形态图鉴抽屉与细分筛选</b>：进入热门大作可按阵营 / 势力 / 学院 / 职阶等细分胶囊筛选；点角色卡右上「<code>N形态 ›</code>」可打开专属形态抽屉，查看原作设定与换装对比。</li>
-              <li><b>独立服装区与 🎁 彩蛋库</b>：服装区默认关闭正文自动触发防误触，点「穿上」即蓝灯常驻（不占角色名额）；彩蛋页支持独立云端分片包（含所长 N5/N4.5、梦神涩涩、韩网纯内容清洗版与构图风格）、按角色数自动配装/人设，并在详情中提供「仅前端阅读、绝不发送」的中文释义对照。</li>
-              <li><b>摸鱼台生图</b>。先在智绘姬设置生图引擎。打开「摸鱼台」，在「正面」写想生成的内容，在「负面」写要排除的内容。角色的专属正负面在「角色」编辑。点击「实发透视镜」核对提示词，再点「生成」。</li>
-              <li><b>摸鱼台词典</b>。点顶栏「📖 词典」，选择「云端同步」或「从文件导入」。本地支持 <code>tag_zh_dict.json.gz</code> 和 <code>danbooru_tags_curated.json.gz</code>，也支持解压后的 JSON。查到词后选「加到正面」或「加到负面」，点击词条插入英文标签。</li>
-              <li><b>角色与素材</b>。在「角色」添加人物，在「素材」选彩蛋或服装。关闭角色会暂停使用该角色的词和素材。NAI V4.5 最多发送 6 个分角色，V5 最多 18 个。</li>
-              <li><b>DIY 修改与自建 OC</b>：任意角色可点「✏️ DIY」修改触发词或画图设定，也能点「＋ 自建DIY」捏原创角色；所有 DIY 独立保存，云端更新词库不会覆盖。</li>
-            </ul>
-          </div>
-
-          <div class="fg-card">
-            <strong style="font-size:13px;">🙏 彩蛋与摸鱼台词库来源及原作者鸣谢</strong>
-            <div class="fg-muted" style="font-size:12px;line-height:1.65;margin-top:5px;">
-              彩蛋与摸鱼台收录的法典、韩网图包清洗素材及缩略图均整理自公开站点 <a href="https://novelai.quicktagcloud.com/" target="_blank" rel="noopener noreferrer" style="color:#ec4899;font-weight:700;">法典图鉴 · NovelAI 提示词（QuickTagCloud）</a>（站长 <b>Enter</b>），所有原始词条与例图版权归各位原作者及贡献者所有：
-            </div>
-            <ul style="margin:6px 0 0 18px;padding:0;font-size:11.5px;line-height:1.65;">
-              <li><b>一般所长（戒红所）</b>：所长 N4.5 / N5 常规与色色个人法典、韩网 N5 作品筛选整理（配图协助：<b>拉风de茶</b>等协作者）。</li>
-              <li><b>梦神</b>：梦神·涩涩法典（配图提供：<b>无间的种</b>）、N5 / V4.5 韩网精选图包整理。</li>
-              <li><b>凉夏之夜</b>：构图风格（镜头与场景氛围串）整理与配图提供。</li>
-              <li><b>中文词义词典与 16×64 分类词库</b>：仅用于前端界面中文释义与中文找标签、绝不发送至生图提示词；词库优先采用法典图鉴手工校对释义，融合 <a href="https://github.com/ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table" target="_blank" rel="noopener noreferrer" style="color:#ec4899;"><b>ffdkj Danbooru 中英文对照表（MIT）</b></a>、<b>Auto-NovelAI-Refactor（GPL-3.0）</b> 与 <b>Danbooru</b> 标签体系。</li>
-              <li><b>摸鱼台积木交互灵感鸣谢</b>：积木拼装、开关与权重微调交互思路参考开源项目 <a href="https://github.com/z15087716457-stack/W.O.F_NAI_Launcher" target="_blank" rel="noopener noreferrer" style="color:#ec4899;"><b>W.O.F NAI Studio（W.O.F_NAI_Launcher）</b></a>（Fork 自 <a href="https://github.com/Aaalice233/Aaalice_NAI_Launcher" target="_blank" rel="noopener noreferrer" style="color:#ec4899;"><b>Aaalice_NAI_Launcher</b></a>，MIT License），本脚本摸鱼台为 SillyTavern 浏览器环境纯原生独立实现。</li>
-            </ul>
-          </div>
-
-          <div class="fg-card">
-            <strong style="font-size:13px;">🛠️ 常见排查（没出图 / 没命中看这里）</strong>
-            <ul style="margin:6px 0 0 18px;padding:0;font-size:12px;line-height:1.7;">
-              <li><b>第 0 楼开场白没扫到？</b>脚本默认开启「跳过第 0 楼开场白」防开局误触，聊一轮让 AI 回复第 2 楼即可，或在「设置」里关掉该开关。</li>
-              <li><b>重名角色没触发？</b>只有全局唯一全名支持直通；常见短名（如「企业」「爱丽丝」）需在对话上下文里同时出现作品名，或直接点「手动中转」蓝灯常驻。</li>
-              <li><b>智绘姬自动生图没吃到最新角色？</b>脚本保留 200ms 稳妥防抖，并在智绘姬发出 <code>generate-image-request</code> 生图请求时门前拦截同步、写完中转书再放行，同时检测选区失效自动补写；若仍异常可在「实时状态」看「智绘姬同步」诊断行或点「⚡ 立即扫描」。</li>
-              <li><b>导入出错想反悔？</b>在「设置」点「撤销导入」即可无损恢复上一个可用词库版本。</li>
-            </ul>
-          </div>
+          <div id="fg_guide_body">正在加载说明…</div>
         </div>
 
         <div class="fg-pane" data-pane="baibai">
@@ -830,6 +749,7 @@
         if (activeTab && activeTab !== 'guide' && nextTab === 'guide') lastNonGuideTab = activeTab;
         atlasNav.switchPage(activeTab, nextTab);
         activeTab = nextTab;
+        if (nextTab === 'guide' || nextTab === 'director') GuidePackLoader.load();
         modal.classList.toggle('fg-mode-moyutai', activeTab === 'moyutai');
         if (prevTab !== 'moyutai' && activeTab === 'moyutai' && typeof moyutaiArmGenerateGuard === 'function') {
           moyutaiArmGenerateGuard(600);

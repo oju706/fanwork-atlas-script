@@ -802,6 +802,22 @@
             wrap.appendChild(img);
           }
           stage.appendChild(wrap);
+          if (viewing.backImgUrl) {
+            const flip = topDoc.createElement('button'), back = topDoc.createElement('img');
+            flip.type = 'button';
+            flip.className = 'fg-album-btn';
+            flip.textContent = '🔄 查看背面插画';
+            back.hidden = true;
+            back.style.cssText = 'width:100%;max-height:80vh;object-fit:contain;';
+            flip.addEventListener('click',() => {
+              wrap.hidden = !wrap.hidden;
+              back.hidden = !wrap.hidden;
+              if (wrap.hidden && !back.src) back.src = viewing.backImgUrl;
+              flip.textContent = wrap.hidden ? '↩ 查看正面原画' : '🔄 查看背面插画';
+            });
+            topBar.appendChild(flip);
+            stage.appendChild(back);
+          }
           body.appendChild(stage);
           topBar.querySelector('#fg_al_back')?.addEventListener('click', () => { viewing = null; renderAlbum(); });
           topBar.querySelector('#fg_al_del')?.addEventListener('click', async () => {
@@ -813,7 +829,7 @@
         }
 
         if (!items.length) {
-          body.innerHTML = `<div class="fg-album-empty">暂无收藏卡片。<br>在聊天区的手札或推文卡底部点击 <b>⭐收藏</b>，即可将图片与专属手记/推文评论一起永久留存。</div>`;
+          body.innerHTML = `<div class="fg-album-empty">暂无收藏卡片。<br>在手札、推文或双面图上点击收藏。</div>`;
           return;
         }
 
@@ -822,9 +838,10 @@
         for (const rec of items) {
           const card = topDoc.createElement('div');
           card.className = 'fg-album-card';
-          const badge = `${rec.isBonusEgg ? '🎲 ' : ''}${rec.carrierType === 'folio' ? '📔 手札' : (rec.carrierType === 'sns' ? '🐦 推文' : '🖼 原生纯图')}`;
+          const badge = `${rec.isBonusEgg ? '🎲 ' : ''}${rec.carrierType === 'folio' ? '📔 手札' : (rec.carrierType === 'sns' ? '🐦 推文' : '🖼 纯图')}`;
           card.innerHTML = `<img class="fg-album-thumb" src="${escHtml(rec.imgUrl)}" loading="lazy" decoding="async" alt="${escHtml(rec.title)}"/>
             <div class="fg-album-meta"><div class="fg-album-title">${escHtml(rec.title)}</div><div class="fg-album-sub"><span>${badge}</span></div></div>`;
+          if (rec.backImgUrl) card.innerHTML += '<b class="fg-album-dual">🔄 双面</b>';
           card.addEventListener('click', () => { viewing = rec; renderAlbum(); });
           grid.appendChild(card);
         }

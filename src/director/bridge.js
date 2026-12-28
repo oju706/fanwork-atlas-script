@@ -155,17 +155,19 @@
     }
 
     function refreshUniversalAttach({ view, target, ctx }) {
-      if (!view?.writable || view.adapter !== 'dual-core' || view.gen < 31 || view.bubble !== '开') return false;
-      const slot = target?.slots?.get(DirectorDualCore.UNIVERSAL_ATTACH_FIELD);
-      if (!slot || slot.value !== DirectorDualCore.UNIVERSAL_ATTACH_DEFAULT) return false;
-      const v23 = DirectorDualCore.normalizeV23Pref(cfg.directorV23);
-      const next = DirectorDualCore.buildUniversalAttachmentProtocol(v23, view.bubble, view.mode, view.gen);
-      if (!next || next === slot.value) return false;
+      if (!view?.writable || view.adapter !== 'dual-core' || view.gen < 31) return false;
+      const D = DirectorDualCore, v23 = D.normalizeV23Pref(cfg.directorV23);
       const { center, content } = target;
       try {
-        const proto = DirectorDualCore.buildSingleProtocolVars(view.mix, view.bubble, view.mode, view.folioLayout || '双格手札', view.gen, v23.carrierTextMap, v23);
+        const proto = DirectorDualCore.buildSingleProtocolVars(view.mix, view.bubble, view.mode, view.folioLayout || '双格手札', view.gen, v23.carrierTextMap, v23, view.count);
+        const eggKey = '彩蛋形式与前端互动专规';
+        if (view.gen >= 32 && (v23.eggDoubleBack || target.slots.get(eggKey)?.value.includes('<double_back>'))) {
+          const pref = view.egg === '开' ? v23 : null;
+          proto[eggKey] = D.buildEggFrontendVars(view.eggMode,view.bubble,view.eggCount,view.polaroidStyle,
+            v23.eggAssignMode === 'unified' ? null : v23,cfg.directorEggRotIdx,v23.carrierTextMap,view.gen,pref)[eggKey];
+        }
         const edits = [];
-        for (const k of [DirectorDualCore.UNIVERSAL_ATTACH_FIELD, '单格轮换前端附加协议', '多格轮换前端附加协议']) {
+        for (const k of [D.UNIVERSAL_ATTACH_FIELD, '单格轮换前端附加协议', '多格轮换前端附加协议',eggKey]) {
           const sl = target.slots.get(k);
           if (sl && proto[k] && sl.value !== proto[k]) edits.push({ ...sl, value: proto[k] });
         }
@@ -187,7 +189,8 @@
     function capture(opts) {
       try {
         let snapshot = locate(opts);
-        if (!opts?.skipEditorCheck && (refreshLingerieRule(snapshot) || refreshUniversalAttach(snapshot))) snapshot = locate(opts);
+        if (!opts?.skipEditorCheck && refreshLingerieRule(snapshot)) snapshot = locate(opts);
+        if (!opts?.skipEditorCheck && refreshUniversalAttach(snapshot)) snapshot = locate(opts);
         const { view } = snapshot;
         if (view.writable) snapshots.set(view, snapshot);
         return view;
@@ -319,11 +322,11 @@
           const autoRot = nextV23.eggAssignMode === 'rotate' || nextV23.eggAssignMode === 'pool_shuffle';
           const fw = !!action.forceWardrobe || nextV23.peekQuotaMode !== curV23.peekQuotaMode || nextV23.peekExactCount !== curV23.peekExactCount ||
             nextV23.lingerieFlavor !== curV23.lingerieFlavor || nextV23.lingerieCustomText !== curV23.lingerieCustomText;
-          const fe = !!action.forceEgg || nextV23.eggAssignMode !== curV23.eggAssignMode || nextV23.eggUnifiedCarrier !== curV23.eggUnifiedCarrier ||
+          const fe = !!action.forceEgg || nextV23.eggDoubleBack !== curV23.eggDoubleBack || nextV23.eggDoubleFlavor !== curV23.eggDoubleFlavor || nextV23.eggAssignMode !== curV23.eggAssignMode || nextV23.eggUnifiedCarrier !== curV23.eggUnifiedCarrier ||
             JSON.stringify(nextV23.eggPoolCarriers) !== JSON.stringify(curV23.eggPoolCarriers) ||
             JSON.stringify(nextV23.eggPerSlotCarriers) !== JSON.stringify(curV23.eggPerSlotCarriers) || !!action.advanceRot;
           const fct = !!action.forceCarrierText || JSON.stringify(nextV23.carrierTextMap || {}) !== JSON.stringify(curV23.carrierTextMap || {});
-          const fu = !!action.forceUniversal || nextV23.polaroidBackScope !== curV23.polaroidBackScope ||
+          const fu = !!action.forceUniversal || ['backCardMode','doubleBackMaxCount','doubleBackFlavor'].some(k => nextV23[k] !== curV23[k]) || nextV23.polaroidBackScope !== curV23.polaroidBackScope ||
             nextV23.polaroidBackFlavor !== curV23.polaroidBackFlavor || nextV23.snsAttachmentScope !== curV23.snsAttachmentScope;
           plan = after.adapter.plan(after.target, { kind: 'v23', v23: nextV23, forceWardrobe: fw, forceEgg: fe, forceCarrierText: fct, forceUniversal: fu, rotIdx: nextRot });
           plan.local = { ...(plan.local || {}), directorV23: nextV23, directorEggAutoRotate: autoRot, directorEggRotIdx: nextRot };

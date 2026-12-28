@@ -1,0 +1,10 @@
+.fg-face-back[data-back-kind=double] {background:#151827;color:#fff;justify-content:center;align-items:center;isolation:isolate;-webkit-touch-callout:none;user-select:none}
+.fg-db-tag,.fg-db-info,.fg-db-bar button {background:#171a30e8;color:white;padding:5px 9px;border:1px solid #d9dcff88;border-radius:16px;font:600 12px/1.45 sans-serif}
+.fg-db-tag {position:absolute;top:8px;left:50%;transform:translateX(-50%);white-space:nowrap;cursor:pointer;box-shadow:0 1px 9px #95e7ff88}
+.fg-db-info {max-width:82%;text-align:center;overflow-wrap:anywhere}
+.fg-db-bar {position:absolute;bottom:6%;left:10%;right:10%;display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.fg-db-bar button {cursor:pointer;flex:auto}
+.fg-db-bar button:disabled {opacity:.7}
+.fg-db-bar .fg-db-gen-btn {background:#4738a9ed}
+.fg-face-back img.fg-pb-back-art {position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:contain;cursor:zoom-in;z-index:-1}
+.fg-face-back .fg-pb-back-art[hidden] {display:none!important}
