@@ -43,11 +43,16 @@
       .replace(/[；：，（）！？《》]/g, c => LOOSE_FW_MAP[c] || c)
       .replace(/,?\s*(\d{3,4})\s*[xX×]\s*(\d{3,4})(?:\s*\([^)]*\))?(?=\s*(?:;|$))/g, ',$1x$2')
       .toLowerCase().replace(/\s+/g, '').replace(/,{2,}/g, ',').replace(/,;/g, ';').replace(/[,;]+$/g, '');
+    const TEXT_END_LA = '(?=\\s*(?:,\\s*\\d{3,4}\\s*[xX×]\\s*\\d{3,4}(?:\\s*[（(][^）)]*[）)])?\\s*(?:;|$)|\\|centers:|;\\s*character\\s+\\d+\\s+(?:prompt|uc)\\s*:|;\\s*$|$))';
+    const TEXT_TAIL_RE = new RegExp(`(?:,\\s*)?(?:(?:chinese|english)\\s+text\\s*,?\\s*|speech\\s+bubble\\s*,?\\s*)*(?:\\btext\\s*[.,]?\\s*)?\\btext\\s*[:：][\\s\\S]*?${TEXT_END_LA}`, 'gi');
+    const stripDynamicTextAndMacros = t => String(t || '').replace(TEXT_TAIL_RE, '')
+      .replace(/\{\{[\s\S]*?\}\}|\$\{[\s\S]*?\}\$|<(?:user|char)>/gi, '').replace(/[^\x20-\x7e]+/g, '');
+    const skeletonPromptForDigest = t => loosePromptForDigest(stripDynamicTextAndMacros(t));
     function extractSceneCoreDigest(t) {
-      const m = String(t || '').match(/scene\s*composition\s*:([^;]+)/i); if (!m) return '';
-      const core = m[1].replace(/,?\s*\d{3,4}\s*[xX×]\s*\d{3,4}(?:\s*[（(][^）)]*[）)])?\s*$/i, '')
+      const m = String(t || '').match(/scene\s*composition\s*:([\s\S]*?)(?=;\s*character\s+\d+\s+(?:prompt|uc)\s*:|;\s*$|$)/i); if (!m) return '';
+      const core = stripDynamicTextAndMacros(m[1]).replace(/,?\s*\d{3,4}\s*[xX×]\s*\d{3,4}(?:\s*[（(][^）)]*[）)])?\s*$/i, '')
         .replace(/[；：，（）！？《》]/g, c => LOOSE_FW_MAP[c] || c).toLowerCase().replace(/\s+/g, '').replace(/,{2,}/g, ',').replace(/^,+|,+$/g, '');
-      return core.length >= 12 ? fnv1aHex(core) : '';
+      return core.length >= 10 ? fnv1aHex(core) : '';
     }
     const parseOrientFromSize = s => { const m = String(s || '').match(/(\d+)\s*[xX×]\s*(\d+)/); return m && +m[1] > +m[2] ? 'landscape' : 'portrait'; };
     const splitSizeParts = r => String(r || '').trim().replace(/，/g, ',').split(',').map(x => x.trim()).filter(Boolean);
@@ -77,12 +82,11 @@
       const sizeLast = extractLastSizeSegment(sizeRaw), rawLast = splitSizeParts(sizeRaw).at(-1) || '';
       const orient = parseOrientFromSize(sizeLast || rawLast || sizeRaw);
       const pRaw = (x.match(/<prompts>([\s\S]*?)(?:<\/prompts>|<(?:folio_note|sns_replies|polaroid_back)\b|$)/i)?.[1] || '').trim();
-      if (!pRaw) return { canonicalTag:'', tagDigest:'', normDigest:'', rawTagDigest:'', rawNormDigest:'', looseDigest:'', sceneDigest:'', size: sizeLast || sizeRaw, orient };
-      const ct = buildCanonicalTagFromPrompts(pRaw, sizeLast);
-      const rt = rawLast && rawLast !== sizeLast ? buildCanonicalTagFromPrompts(pRaw, rawLast) : ct;
+      if (!pRaw) return { canonicalTag:'', tagDigest:'', normDigest:'', rawTagDigest:'', rawNormDigest:'', looseDigest:'', skeletonDigest:'', sceneDigest:'', size: sizeLast || sizeRaw, orient };
+      const ct = buildCanonicalTagFromPrompts(pRaw, sizeLast), rt = rawLast && rawLast !== sizeLast ? buildCanonicalTagFromPrompts(pRaw, rawLast) : ct, sk = ct ? skeletonPromptForDigest(ct) : '';
       return { canonicalTag: ct, tagDigest: ct ? fnv1aHex(ct) : '', normDigest: ct ? fnv1aHex(compactPromptForDigest(ct)) : '',
         rawTagDigest: rt ? fnv1aHex(rt) : '', rawNormDigest: rt ? fnv1aHex(compactPromptForDigest(rt)) : '',
-        looseDigest: ct ? fnv1aHex(loosePromptForDigest(ct)) : '', sceneDigest: ct ? extractSceneCoreDigest(ct) : '', size: sizeLast || sizeRaw, orient };
+        looseDigest: ct ? fnv1aHex(loosePromptForDigest(ct)) : '', skeletonDigest: sk.length >= 10 ? fnv1aHex(sk) : '', sceneDigest: ct ? extractSceneCoreDigest(ct) : '', size: sizeLast || sizeRaw, orient };
     }
     const TOOL_K = '(?:buffer_content|content|reply|text|output|result|xml|payload|message)';
     const TOOL_RE_1 = new RegExp(`"${TOOL_K}"\\s*:\\s*"([\\s\\S]*?)"\\s*(?=,\\s*"[\\w-]+"\\s*:|\\}\\s*$)`);
@@ -93,7 +97,7 @@
       return m?.[1] ? unescJson(m[1]) : (/\\r\\n|\\n|\\t|\\"/.test(s) ? unescJson(s) : s);
     }
     function extractScopedCardBody(raw, tagName, bareRe, afterPrompts) {
-      const clean = stripCommentsAndThinking(raw), tagRe = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)(?:<\\/${tagName}>|$)`, 'i'), scopes = [];
+      const clean = stripCommentsAndThinking(raw), tagRe = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)(?:<\\/${tagName}>|(?=<(?:polaroid_back|sns_replies|folio_note)\\b|<\\/image\\b)|$)`, 'i'), scopes = [];
       if (afterPrompts) {
         const pe = clean.search(/<\/prompts>/i);
         if (pe !== -1) scopes.push(clean.slice(pe + 10));
@@ -134,53 +138,44 @@
           const kind = dm[1].toLowerCase();
           const rest = dm[3];
           const parts = [kind, ...rest.split(/[|｜]/).map(s => s.trim())];
-          if (kind === '@poster' && parts.length >= 3) {
-            const name = trimCap(parts[1], MAX_FIELD_LEN) || '匿名用户';
-            const handle = normalizeHandle(parts[2]);
-            if (name === '发帖角色显示名' && handle === '@趣味账号ID') continue;
-            poster = {
-              name,
-              handle,
-              verified: /^v$/i.test(parts[3] || '') || parts[3] === '认证',
-              time: trimCap(parts[4], 40) || '刚刚',
-              stats: trimCap(parts.slice(5).join(' · '), MAX_FIELD_LEN) || '🔁 12 · ♡ 64',
-            };
+          const isVer = v => /^(?:-|无|none|v|认证|✓|✔)$/i.test(v), isTrueVer = v => /^(?:v|认证|✓|✔)$/i.test(v);
+          const isLikes = v => /^(?:[♡♥❤❤️👍]|赞|likes?)\s*\d[\d.,]*[万kKmM]?$|^\d[\d.,]*[万kKmM]?(?:\s*(?:赞|likes?))?$/i.test(v);
+          const isStats = v => /^(?:[🔁♡♥❤❤️👍👁️]|\d[\d.,]*[万kKmM]?\s*(?:查看|阅读|转发|赞|likes?|views?))/i.test(v);
+          const isHdl = v => /^(?:-|无|none|@[^\s|｜]{1,48}|[a-zA-Z0-9_.-]{1,36})$/.test(v);
+          const isTime = v => /^(?:-|刚刚|刚才|方才|此刻|昨[天夜晩]|前天|今[天日夜晩早晨]|半小时前|\d+\s*(?:秒|分钟?|小时|天|周|星期|个?月|年|s|sec|m|min|h|hr|d)前?|\d{1,2}:\d{2})$/i.test(v);
+          if (kind === '@poster' && parts.length >= 2) {
+            const c = parts.slice(1), name = trimCap(c[0], MAX_FIELD_LEN) || '匿名用户';
+            let L = 1, handle = '', verified = false, time = '刚刚';
+            if (L < c.length && isHdl(c[L]) && !isStats(c[L])) handle = normalizeHandle(c[L++]);
+            if (name === '发帖角色显示名' && (!handle || handle === '@趣味账号ID')) continue;
+            if (L < c.length && isVer(c[L])) verified = isTrueVer(c[L++]);
+            if (L < c.length && !isStats(c[L])) { const t = trimCap(c[L++], 40); time = (t && t !== '-') ? t : '刚刚'; }
+            const stats = trimCap(c.slice(L).filter(x => x && x !== '-').join(' · '), MAX_FIELD_LEN) || '🔁 12 · ♡ 64';
+            poster = { name, handle, verified, time, stats };
             approxBytes += 120;
-          } else if (kind === '@reply' && parts.length >= 4) {
+          } else if (kind === '@reply' && parts.length >= 3) {
             if (replies.length >= MAX_REPLIES) break;
-            const hasFullCols = parts.length >= 7;
-            const hasLikesCol = parts.length >= 8;
-            const isLegacyFiveCol = parts.length === 5 &&
-              /^(?:[♡♥❤❤️👍]|赞|likes?)?\s*\d[\d.,]*[万kKmM]?$/i.test(parts[4]) &&
-              parts[3] && !/^(?:-|v|认证)$/i.test(parts[3]);
-            const rawText = hasFullCols
-              ? parts.slice(6, hasLikesCol ? parts.length - 1 : parts.length).join(' | ')
-              : isLegacyFiveCol
-                ? parts[3]
-                : (parts[parts.length - 1] || '');
-            const text = trimCap(rawText, MAX_TEXT_LEN);
-            const name = trimCap(parts[1], MAX_FIELD_LEN) || '吃瓜路人';
-            const handle = normalizeHandle(parts[2]);
-            if (name === '评论角色名1' && handle === '@评论者ID_1') continue;
-            const rawLikes = hasLikesCol ? parts[parts.length - 1] : (isLegacyFiveCol ? parts[4] : '♡ 18');
-            const item = {
-              name,
-              handle,
-              verified: !isLegacyFiveCol && (/^v$/i.test(parts[3] || '') || parts[3] === '认证'),
-              time: !isLegacyFiveCol ? (trimCap(parts[4], 40) || '1分钟前') : '刚刚',
-              replyTo: hasFullCols ? normalizeHandle(parts[5]) : (poster?.handle || ''),
-              text,
-              likesNum: extractLikeInt(rawLikes),
-            };
-            if (!text) {
-              pendingReply = item;
-              continue;
+            const c = parts.slice(1), name = trimCap(c[0], MAX_FIELD_LEN) || '吃瓜路人';
+            let L = 1, R = c.length - 1, rawLikes = '♡ 18', handle = '', verified = false, time = '1分钟前', hasT = false, replyTo = poster?.handle || '';
+            if (R > L && isLikes(c[R])) rawLikes = c[R--];
+            if (L < R && isHdl(c[L])) handle = normalizeHandle(c[L++]);
+            else if (L === R && /^@[^\s|｜]{1,48}$/.test(c[L])) handle = normalizeHandle(c[L++]);
+            if (name === '评论角色名1' && (!handle || handle === '@评论者ID_1' || handle === '@评论ID_1')) continue;
+            if (L < R && isVer(c[L])) verified = isTrueVer(c[L++]);
+            if (L + 1 <= R && /^(?:-|无|none|@[^\s|｜]{1,48})$/.test(c[L + 1]) && (L + 1 < R || !c[R])) {
+              const t = trimCap(c[L], 40); time = (t && t !== '-') ? t : '1分钟前'; hasT = true; replyTo = normalizeHandle(c[L + 1]); L += 2;
+            } else if (L < R) {
+              if (/^@[^\s|｜]{1,48}$/.test(c[L])) replyTo = normalizeHandle(c[L++]);
+              else if (isTime(c[L])) { const t = trimCap(c[L++], 40); time = (t && t !== '-') ? t : '1分钟前'; hasT = true; }
             }
-            if (!hasFullCols && !isLegacyFiveCol && /^(?:[♡♥❤❤️👍]|赞|likes?)?\s*\d[\d.,]*[万kKmM]?$/i.test(text)) continue;
+            if (!hasT && c.length <= 4) time = '刚刚';
+            const text = trimCap(L <= R ? c.slice(L, R + 1).join(' | ') : '', MAX_TEXT_LEN);
+            const item = { name, handle, verified, time, replyTo, text, likesNum: extractLikeInt(rawLikes) };
+            if (!text) { pendingReply = item; continue; }
+            if (isLikes(text)) continue;
             approxBytes += 80 + text.length * 3;
             if (approxBytes > MAX_CARD_BYTES) break;
-            replies.push(item);
-            activeReply = item;
+            replies.push(item); activeReply = item;
           }
         } else if (!line.startsWith('@')) {
           if (pendingReply) {
@@ -415,7 +410,7 @@
       const autoVelvet = typeof cfg === 'undefined' ? true : (cfg.folioAutoVelvet !== false);
       const blocks = [];
       // 兼容模型偶尔把 <polaroid_back>、<sns_replies> 或 <folio_note> 紧跟写在 </image> 之后（允许 <polaroid_back> + <sns_replies> 同图双挂）
-      const imgRe = /<image\b[^>]*>((?:(?!<image\b)[\s\S])*?)(?:<\/image>|(?=<image\b))((?:\s*(?:<\/images>\s*)?<(?:polaroid_back|sns_replies|folio_note)\b[^>]*>(?:(?!<image\b)[\s\S])*?(?:<\/(?:polaroid_back|sns_replies|folio_note)>|(?=<(?:image|polaroid_back|sns_replies|folio_note)\b)|$)){0,2})/gi;
+      const imgRe = /<image\b[^>]*>((?:(?!<image\b)[\s\S])*?)(?:<\/image>|(?=<image\b))((?:\s*(?:<\/images>\s*)?(?:<(?:polaroid_back|sns_replies|folio_note)\b[^>]*>(?:(?!<image\b)[\s\S])*?(?:<\/(?:polaroid_back|sns_replies|folio_note)>|(?=<(?:image|polaroid_back|sns_replies|folio_note)\b)|$)|(?:[ \t]*(?:[-*•·]|\d+[.)、])?\s*`?@(?:poster|reply)\s*[|｜:：][^\r\n]*(?:\r?\n|$))+)){0,2})/gi;
       let m;
       let sourceIndex = 0;
       while ((m = imgRe.exec(targetText)) !== null) {
@@ -449,6 +444,7 @@
           rawTagDigest: proj.rawTagDigest,
           rawNormDigest: proj.rawNormDigest,
           looseDigest: proj.looseDigest,
+          skeletonDigest: proj.skeletonDigest,
           sceneDigest: proj.sceneDigest,
           folio,
           polaroidBack,
@@ -478,14 +474,10 @@
 
     function digestChatu8ButtonLink(linkStr) {
       const canonical = normalizeChatu8PromptTag(linkStr);
-      if (!canonical) return { canonical: '', tagDigest: '', normDigest: '', looseDigest: '', sceneDigest: '' };
-      return {
-        canonical,
-        tagDigest: fnv1aHex(canonical),
-        normDigest: fnv1aHex(compactPromptForDigest(canonical)),
-        looseDigest: fnv1aHex(loosePromptForDigest(canonical)),
-        sceneDigest: extractSceneCoreDigest(canonical),
-      };
+      if (!canonical) return { canonical: '', tagDigest: '', normDigest: '', looseDigest: '', skeletonDigest: '', sceneDigest: '' };
+      const sk = skeletonPromptForDigest(canonical);
+      return { canonical, tagDigest: fnv1aHex(canonical), normDigest: fnv1aHex(compactPromptForDigest(canonical)),
+        looseDigest: fnv1aHex(loosePromptForDigest(canonical)), skeletonDigest: sk.length >= 10 ? fnv1aHex(sk) : '', sceneDigest: extractSceneCoreDigest(canonical) };
     }
 
     return {
@@ -498,6 +490,8 @@
       normalizeChatu8PromptTag,
       compactPromptForDigest,
       loosePromptForDigest,
+      stripDynamicTextAndMacros,
+      skeletonPromptForDigest,
       parseOrientFromSize,
       projectChatu8ImageBlock,
       parseSnsRepliesFromXml,

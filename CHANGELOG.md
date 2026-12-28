@@ -1,3 +1,19 @@
+# v6.14.6 定位与推文丢失全链路根治 · 5 道工程防线与智绘姬实机物理仿真
+
+- **【P0 · FIX 01】免疫 `Text:` / 宏展开 / 词表替换的骨架指纹 `skeletonDigest`**（`src/integrations/chatu8-sns-protocol.js` / `src/storage/sns-store.js`）：
+  - 新增紧邻剥离版 `stripDynamicTextAndMacros` 与 `skeletonPromptForDigest`（精准剔除 `Text:` 动态文案、`{{user}}/{{char}}` 宏与非 ASCII 替换词，绝不跨场景词吞并导致不同推文撞哈希），同步净化 `sceneDigest`，并以短键 `kd` 落盘与接入 mem/IDB 索引。
+- **【P0 · FIX 02】重写左右双指针 `@poster / @reply` 解析器 + 尾随裸推文救援**（`src/integrations/chatu8-sns-protocol.js`）：
+  - 右端优先剥离点赞列、左端按特征消费可选元数据，3~9+ 列（省 `-`、无账号、正文含 `|`）全部保住完整正文零静默误删；`imgRe` 兜底捕获紧贴 `</image>` 后的裸 `@poster/@reply`，未闭合块遇下一卡片标签即截断不互吞。
+- **【P0 · FIX 03 & FIX 04】两阶段预绑定、同段头插倒置免疫、正彩硬隔离与双防偷门禁**（`src/integrations/chatu8-sns.js`）：
+  - 废除怕智绘姬同段头插倒置的 `sourceIndex !== btnIndex` 硬杀锁；`prebindButtonsInDoc` 升级严格两阶段（Pass 1 全楼高置信指纹认领并标记已知纯原画退场，Pass 2 受 `isReservedForAnotherBtn` 保护跑模糊兜底），保留 `requestId` 归属互斥防抢占；
+  - 读取 `<font color="steelblue">[标题]</font>`（含跨 `<p>` 兼容）产出 `domEggHint` 实现正片与彩蛋硬隔离，放宽末段头插簇 `isTerminalClusterSlot` 识别。
+- **【P1 · FIX 05】打通 Iframe 楼层宿主反查与跨 `<p>` 段落锚点回溯**（`src/integrations/chatu8-sns.js`）：
+  - 新增 `resolveFloorContext`（跨 `iframe.contentDocument` 反查宿主 `.mes[mesid]`）与 `queryFloorAll`，`btnMatchesAnchorText` 支持跳过标题前缀与跨 `<p>` 回溯。
+- **【P1 · FIX 06】修复导演台全载体评论楼模板缺失、单格轮换指令冲突与专场过滤**（`src/director/dual-core.js`）：
+  - 抽离共享 `buildSnsRepliesXmlExample` 补齐 `<sns_replies>` 完整标签与 6/8 列示例，消除全载体挂件激活时的「严禁输出 `<sns_replies>`」自相矛盾禁令；手札专场（`单格_手札 / 多格_手札`）自动豁免，非拍立得专场自动跳过默认 `polaroid` 背签注入。
+- **【P2 · FIX 07】5 道永久工程防线与智绘姬实机物理仿真回归集**（`AGENTS.md` / `tests/v6146-positioning-and-sns-loss.test.mjs` / `tests/v610-architecture-slimming.test.mjs`）：
+  - 固化 5 道防复发规范，新增 `simulateStChatu8FloorInsertion` 实机物理仿真回归集覆盖同段三图倒置、宏/词表替换、全列数残缺 `@reply`、Iframe 水合与导演协议零冲突。
+
 # v6.14.5 根治跨段落乱序生图串背面 / 串推文评论全链路补丁
 
 - **【P0 · BUG 06】修复 `extractButtonAndMes` 越段偷抓前文未生图按钮（串背面头号真凶）**（`src/integrations/chatu8-sns.js`）：

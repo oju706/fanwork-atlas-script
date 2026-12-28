@@ -52,6 +52,7 @@
 
     function encodeCardForExtra(c) {
       const base = { id: c.id, td: c.tagDigest, nd: c.normDigest, ld: c.looseDigest || '', sd: c.sceneDigest || '', ad: c.anchorDigest || '', sz: c.size || '' };
+      if (c.skeletonDigest) base.kd = c.skeletonDigest;
       if (c.boundLinkDigest) base.bd = c.boundLinkDigest;
       if (c.rawTagDigest && c.rawTagDigest !== c.tagDigest) base.rtd = c.rawTagDigest;
       if (c.rawNormDigest && c.rawNormDigest !== c.normDigest) base.rnd = c.rawNormDigest;
@@ -75,7 +76,7 @@
       if (!raw || typeof raw !== 'object' || (!raw.td && !raw.nd && !raw.ld && !raw.bd)) return null;
       const S = (v, d = '') => String(v || d);
       const base = {
-        tagDigest: S(raw.td), normDigest: S(raw.nd), looseDigest: S(raw.ld), boundLinkDigest: S(raw.bd),
+        tagDigest: S(raw.td), normDigest: S(raw.nd), looseDigest: S(raw.ld), skeletonDigest: S(raw.kd), boundLinkDigest: S(raw.bd),
         rawTagDigest: S(raw.rtd), rawNormDigest: S(raw.rnd), sceneDigest: S(raw.sd), anchorDigest: S(raw.ad),
         anchorText: S(raw.at), sourceIndex: Number.isInteger(raw.si) ? raw.si : -1, totalBlocks: Number.isInteger(raw.tb) && raw.tb > 0 ? raw.tb : 0, size: S(raw.sz), isBonusEgg: Boolean(raw.eb),
       };
@@ -175,7 +176,7 @@
     const memKey = (ck, sw, d) => `${ck}|s${sw}|${d}`;
     function putMemCard(ck, sw, card) {
       if (!card) return;
-      for (const d of new Set([card.looseDigest, card.boundLinkDigest, card.normDigest, card.rawNormDigest, card.tagDigest, card.rawTagDigest].filter(Boolean))) {
+      for (const d of new Set([card.looseDigest, card.boundLinkDigest, card.skeletonDigest, card.normDigest, card.rawNormDigest, card.tagDigest, card.rawTagDigest].filter(Boolean))) {
         const k = memKey(ck || '', sw || 0, d);
         memCardMap.delete(k); memCardMap.set(k, card);
       }
@@ -183,7 +184,7 @@
     }
     function getMemCard(ck, sw, digests) {
       const d = typeof digests === 'string' ? { normDigest: digests } : (digests || {});
-      for (const k of [d.tagDigest, d.normDigest, d.looseDigest]) {
+      for (const k of [d.tagDigest, d.normDigest, d.looseDigest, d.skeletonDigest]) {
         const hit = k && memCardMap.get(memKey(ck || '', sw || 0, k));
         if (hit) return hit;
       }
@@ -215,7 +216,7 @@
       const db = await openSnsDb();
       if (!db) return;
       const enc = encodeCardForExtra(card), now = Date.now(), bytes = JSON.stringify(enc).length;
-      const keys = [...new Set([card.looseDigest || card.normDigest || card.tagDigest, card.boundLinkDigest].filter(Boolean))];
+      const keys = [...new Set([card.looseDigest || card.normDigest || card.tagDigest, card.boundLinkDigest, card.skeletonDigest].filter(Boolean))];
       await idbOp(db, STORE_CARDS, 'readwrite', tx => {
         const st = tx.objectStore(STORE_CARDS);
         for (const k of keys) st.put({ key: `${ck || '_'}::s${sw || 0}::${k}`, chatKey: ck || '_', uid: uid || '', swipeId: sw || 0, updatedAt: now, bytes, card: enc });
@@ -227,7 +228,7 @@
       const db = await openSnsDb();
       if (!db) return null;
       const d = typeof digests === 'string' ? { normDigest: digests } : (digests || {});
-      for (const x of new Set([d.looseDigest, d.normDigest, d.tagDigest].filter(Boolean))) {
+      for (const x of new Set([d.looseDigest, d.normDigest, d.tagDigest, d.skeletonDigest].filter(Boolean))) {
         const rec = await idbOp(db, STORE_CARDS, 'readonly', tx => tx.objectStore(STORE_CARDS).get(`${ck || '_'}::s${sw || 0}::${x}`));
         const dec = rec?.card && decodeCardFromExtra(rec.card);
         if (dec) { putMemCard(ck, sw, dec); return dec; }

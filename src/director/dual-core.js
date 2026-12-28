@@ -456,11 +456,20 @@
       };
     }
 
+    const buildSnsRepliesXmlExample = (sceneHint = '该画面') =>
+      '<sns_replies>\n' +
+      '@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁编，如 刚刚)|🔁 12 · ♡ 86\n' +
+      `@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|围观${sceneHint}的角色吐槽或互动单行评论|♡ 42\n` +
+      '@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或补充吐槽单行评论|♡ 19\n' +
+      '</sns_replies>';
+
     function buildUniversalAttachmentProtocol(v23Raw, bubbleFlag = '开', activeMode = '单格_轮换', gen = 31) {
       if (gen < 31 || bubbleFlag === '关') return UNIVERSAL_ATTACH_DEFAULT;
+      if (activeMode === '单格_手札' || activeMode === '多格_手札') return UNIVERSAL_ATTACH_DEFAULT;
       const p = normalizeV23Pref(v23Raw);
-      const backOn = p.polaroidBackScope !== 'off';
-      const snsOn = p.snsAttachmentScope !== 'tweet';
+      const hasPol = activeMode === '单格_拍立得' || activeMode === '多格_拍立得' || activeMode === '单格_轮换' || activeMode === '多格_轮换';
+      const backOn = p.polaroidBackScope !== 'off' && (p.polaroidBackScope !== 'polaroid' || hasPol);
+      const snsOn = activeMode !== '单格_推文' && p.snsAttachmentScope !== 'tweet';
       if (!backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
       const parts = [];
       if (backOn) {
@@ -491,7 +500,7 @@
         parts.push(
           `【💬 画外全载体评论楼 <sns_replies>】范围：${snsScopeDesc}（可与 <polaroid_back> 同图并存）。` +
           `【免拆槽铁律】非 ⑦动态推文卡 的纯插图/拍立得/明信片/电影黑边/ADV/杂志图严禁拆左上 Q 版小头像槽、严禁写 \`chibi inset\` 或 \`fake phone screenshot\`，0 额外生图 Token，100% 保住正比角色槽位！` +
-          `直接在 </prompts> 后输出标准 @poster + 2~4 条 @reply 评论楼即可。`
+          `在 </prompts> 后、</image> 前闭合输出 <sns_replies>（6 列发帖 + 8 列回复，空列填 - 禁漏列）：\n${buildSnsRepliesXmlExample()}`
         );
       }
       return parts.join('\n');
@@ -637,7 +646,7 @@
           ? (inImgText
             ? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；'
             : '当前设为【📖画内无字·留互动卡】：画内严禁写 `chinese text / Text:` 且全员 `<uc>` 压 `text`，') +
-            '并在该张彩蛋 `</prompts>` **之后**、`</image>` **之前**输出 `<sns_replies>`（严格按 6 列发帖 + 8 列回复，严禁省略评论！）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁瞎编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|围观该番外彩蛋画面的角色吐槽或起哄评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或补充吐槽|♡ 19\n</sns_replies>'
+            `并在该张彩蛋 \`</prompts>\` **之后**、\`</image>\` **之前**输出 \`<sns_replies>\`（严格按 6 列发帖 + 8 列回复，严禁省略评论！）：\n${buildSnsRepliesXmlExample('该番外彩蛋画面')}`
           : (!isBubOn
             ? '当前全局文字为【关】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。'
             : '当前推文设为【🔇全无字】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。');
@@ -739,26 +748,32 @@
         }
         return base;
       }
+      const univ = (gen >= 31 && v23Raw) ? buildUniversalAttachmentProtocol(v23Raw, bubbleFlag, activeMode, gen) : UNIVERSAL_ATTACH_DEFAULT;
+      const hasUniv = univ !== UNIVERSAL_ATTACH_DEFAULT, univSns = hasUniv && /<sns_replies>/.test(univ);
       const eggExempt = '（最末位彩蛋 <image> 除外，彩蛋严格按 #42 彩蛋互动专规输出对应前端块）';
-      let sProto = `<!-- 本轮正片无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt} -->`;
+      const plainClose = hasUniv ? `禁出 <folio_note>，按下方挂件规则闭合 </image>${eggExempt}` : `无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt}`;
+      let sProto = `<!-- 本轮正片${plainClose} -->`;
       if (Array.isArray(mix?.sCarriers)) {
         if (mix.sCarriers.includes('tweet') && tweetEff !== 'off') {
           const tweetTextClause = tweetEff === 'card_only'
             ? '并在画内 100% 禁写 `chinese text / Text:` 且全员 `<uc>` 压 `text`（仅留画外评论卡），'
             : '并在末尾零引号写唯一 Text: 6~16字推文配文，';
-          sProto = `[单格轮换·推文混排前端与拆槽隔离必检：1. 仅当本张 <image> 抽中【⑦动态推文社交帖卡片】时，主串禁写 solo（单人改写 1girl, solo focus, chibi inset）${tweetTextClause}char_1 钉在左上专画独立Q版圆头像(禁塞全身调用串，UC斩躯干)、char_2+ 画主照片正比角色(UC加 1.4::chibi, chibi inset::)，且必须在 </prompts> 后、</image> 前闭合输出 <sns_replies>（每条 @ 独占单行禁换行、禁加序号）：\n<sns_replies>\n@poster|发帖角色名|@账号ID|-或v|情境时点(无明确日历禁编，如 刚刚)|🔁 12 · ♡ 86\n@reply|评论角色名1|@评论ID_1|-或v|1分钟前|@发帖人ID|角色围观吐槽或嘴硬互动单行评论|♡ 42\n@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或起哄单行评论|♡ 19\n</sns_replies>\n2. 同轮其余【无框原画】及①~⑥非推文载体图严禁拆左上Q版头像槽（char_1 直接放正比主角色，单人原画照常写 solo），并在 </prompts> 后直接闭合 </image> 严禁输出 <sns_replies>${eggExempt}]`;
+          const tailRule = univSns ? `仅不拆左上Q版头像槽（画外挂件按下方规则输出${eggExempt}）` : (hasUniv ? `严禁输出 <sns_replies>（背签按下方规则输出${eggExempt}）` : `并在 </prompts> 后直接闭合 </image> 严禁输出 <sns_replies>${eggExempt}`);
+          sProto = `[单格轮换·推文混排前端与拆槽隔离必检：1. 仅当本张 <image> 抽中【⑦动态推文社交帖卡片】时，主串禁写 solo（单人改写 1girl, solo focus, chibi inset）${tweetTextClause}char_1 钉在左上专画独立Q版圆头像(禁塞全身调用串，UC斩躯干)、char_2+ 画主照片正比角色(UC加 1.4::chibi, chibi inset::)，且必须在 </prompts> 后、</image> 前闭合输出 <sns_replies>（每条 @ 独占单行禁换行、禁加序号）：\n${buildSnsRepliesXmlExample()}\n2. 同轮其余【无框原画】及①~⑥非推文载体图严禁拆左上Q版头像槽（char_1 直接放正比主角色，单人原画照常写 solo），${tailRule}]`;
         } else if (mix.sCarriers.includes('folio') && folioEff !== 'off') {
           const cardOnlyTag = folioEff === 'card_only' ? ' · 📖画内无字仅留翻页卡' : '';
+          const nfClose = hasUniv ? `严禁输出 <folio_note>${eggExempt}！` : `直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！`;
           sProto = isV17
-            ? `【轮换前端附加协议（单协议隔离 · 当前版式：${tpl.layout}${cardOnlyTag}）】：仅当本张图选用【⑧秘藏手札/信笺贴画页】时，在 </prompts> 后、</image> 前追加以下 <folio_note>：\n${tpl.xmlBlock}\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！`
-            : `【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余正片无框原画或非手札载体图直接闭合 </image>，严禁输出 <folio_note>${eggExempt}！`;
+            ? `【轮换前端附加协议（单协议隔离 · 当前版式：${tpl.layout}${cardOnlyTag}）】：仅当本张图选用【⑧秘藏手札/信笺贴画页】时，在 </prompts> 后、</image> 前追加以下 <folio_note>：\n${tpl.xmlBlock}\n本轮其余正片无框原画或非手札载体图${nfClose}`
+            : `【轮换前端附加协议（单协议隔离）】：仅当本轮文字开启且本张图选用【⑧秘藏手札贴画页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>：\n<folio_note>\n@cover|note或wax或talisman或classified|编号(如 NO.01)|情境时点(原文未写具体日期则严禁瞎编日历，只写如 阵雨初歇的午后 或填 -)|6~16字手札标题|执笔人署名\n@upper|上半页小标题|50~90字上半页表面纪事(可用 **重点词** 高亮)\n@lower|下半页小标题|50~90字下半页事后真心话复盘(可用 ~~涂黑真心话~~ 做刮开涂黑字)\n@seal|简短PS附注|2~6字印章词\n</folio_note>\n本轮其余正片无框原画或非手札载体图${nfClose}`;
         }
       }
+      const mfClose = hasUniv ? `其余正片漫画或非手札页严禁输出 <folio_note>${eggExempt}！` : `其余正片漫画或非手札页直接闭合 </image>${eggExempt}！`;
       const mProto = (mFolioEff !== 'off' && Array.isArray(mix?.mCarriers) && mix.mCarriers.includes('m_folio'))
         ? (isV17
-          ? `【多格轮换前端附加协议（当前版式：${tpl.layout}${mFolioEff === 'card_only' ? ' · 📖画内无字仅留翻页卡' : ''}）】：仅当本页选用【④整页多格秘藏手札/笔记拼贴页】时，在 </prompts> 后、</image> 前追加 <folio_note>（${tpl.mShortHint}）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！`
-          : `【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；其余正片漫画或非手札页直接闭合 </image>${eggExempt}！`)
-        : `<!-- 本轮正片无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt} -->`;
+          ? `【多格轮换前端附加协议（当前版式：${tpl.layout}${mFolioEff === 'card_only' ? ' · 📖画内无字仅留翻页卡' : ''}）】：仅当本页选用【④整页多格秘藏手札/笔记拼贴页】时，在 </prompts> 后、</image> 前追加 <folio_note>（${tpl.mShortHint}）；${mfClose}`
+          : `【多格轮换前端附加协议】：仅当本页选用【④整页多格秘藏手札拼贴页】时，在 </prompts> 后、</image> 前追加 4 行 <folio_note>（@cover|题材|编号|防瞎编情境时点|标题|署名 / @upper|...|50~90字上半页纪事 / @lower|...|50~90字下半页复盘含~~涂黑心声~~ / @seal|PS|印章）；${mfClose}`)
+        : `<!-- 本轮正片${plainClose} -->`;
       const mFolioTextRule = mFolioEff === 'on'
         ? (isV17
           ? '当前全局文字为【开】：主串第 4 行写 `chinese text, text. `（省去 `manga page` 与 `speech bubble`），每张贴画照片留白底边仅签 **4~8 字精炼短注**（焦点槽尾接纯英文零引号句 `. Neat dark-brown handwritten journal caption clearly written on the unobstructed bottom margin of this mounted print. Text: 4~8字短注`），把完整叙事留给第 3 页手札/信笺笔记'
@@ -784,9 +799,8 @@
         out['单格手札前端附加协议'] = tpl.xmlBlock;
       }
       if (gen >= 31 && v23Raw) {
-        const univ = buildUniversalAttachmentProtocol(v23Raw, bubbleFlag, activeMode, gen);
         out[UNIVERSAL_ATTACH_FIELD] = univ;
-        if (univ !== UNIVERSAL_ATTACH_DEFAULT) {
+        if (hasUniv) {
           if (!out['单格轮换前端附加协议'].includes(univ)) out['单格轮换前端附加协议'] += '\n' + univ;
           if (!out['多格轮换前端附加协议'].includes(univ)) out['多格轮换前端附加协议'] += '\n' + univ;
         }
