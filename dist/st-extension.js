@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.14.6';
+const SCRIPT_VERSION = '6.14.7';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -41054,7 +41054,7 @@ closeBoundAlbumModal,
 };
 })();
 const Chatu8PolaroidBackRuntime = (() => {
-const PB_CSS = ".st-chatu8-image-container.fg-polaroid-back-bound{position: relative !important;overflow: visible !important}.fg-pb-stage{position: relative;width: 100%;user-select: none;overflow: visible;z-index: 0;border-radius: 12px;--core: #bca174ff;--rim: #fff9e6ff}.st-chatu8-image-container.fg-sns-bound .fg-pb-stage{border-radius: 16px 16px 0 0}.fg-pb-ground-shadow{position: absolute;inset: 4px;border-radius: inherit;background: radial-gradient(ellipse closest-side,#06060a99 18%,#06060a52 63%,#06060a00);opacity: 0;pointer-events: none;z-index: 0}.fg-flip-inner{position: relative;width: 100%;z-index: 2;overflow: hidden;border-radius: inherit;transform: none;transform-origin: center}.fg-face-front{position: relative;width: 100%}.fg-face-front > img{display: block;width: 100%;height: auto;-webkit-user-drag: none}.fg-front-ornament{position: absolute;inset: 0;pointer-events: none;--orn-stroke: #f3e0b5ff;--orn-shadow: #120d0852;--orn-line-op: .36;--orn-corner-op: .74}.fg-pb-stage[data-skin=instax] .fg-front-ornament{--orn-stroke: #9c8257ff;--orn-shadow: #ffffff66;--orn-line-op: .24;--orn-corner-op: .46}.fg-front-ornament[hidden]{display: none}.fg-front-ornament::before{content: '';position: absolute;inset: 10px;border-radius: 7px;border: 1px solid var(--orn-stroke);opacity: var(--orn-line-op);box-shadow: inset 0 0 0 1px var(--orn-shadow)} .fg-orn-corner{position: absolute;width: 18px;height: 18px;opacity: var(--orn-corner-op);color: var(--orn-stroke);border: solid currentColor;border-width: 1px 0 0 1px;border-radius: 3px 0 0;transition: opacity .16s,transform .2s}.fg-orn-corner::before{content: '✦';position: absolute;inset: 4px;border: inherit;font: 10px/1px serif;text-indent: -4px}.fg-orn-corner.tl{top: 9px;left: 9px}.fg-orn-corner.tr{top: 9px;right: 9px;scale: -1 1}.fg-orn-corner.bl{bottom: 9px;left: 9px;scale: 1 -1}.fg-orn-corner.br{bottom: 9px;right: 9px;scale: -1 -1}.fg-orn-corner.tucked{opacity: 0;transform: translate(-5px,-5px) scale(.4)}.fg-face-back{position: absolute;inset: 0;display: flex;flex-direction: column;visibility: hidden;box-sizing: border-box;overflow: hidden;font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.6}.fg-face-back.skin-instax{padding: 4.5% 4.5% 0;background: linear-gradient(148deg,#fbf9f2ff 0%,#eae3d5ff 72%,#dfd6c4ff 100%);color: #3a3228ff;--pb-ink: #efeaddff;--pb-sub: #b5afa2ff;--pb-line: #fff3d62e;--pb-accent: #f3c978ff}.fg-face-back.skin-warm{padding: 4.5% 4.5% 0;background: repeating-linear-gradient(0deg,transparent,transparent 27px,#8b73551c 28px),linear-gradient(155deg,#fcf9f2ff 0%,#f1e9d8ff 100%);color: #2f261dff;--pb-ink: #2c231aff;--pb-sub: #6c5b48ff;--pb-line: #78624838;--pb-accent: #a64b2aff}.fg-pb-paper{flex: 1;min-height: 0;display: flex;flex-direction: column;border-radius: 6px;overflow: hidden;position: relative}.fg-face-back.skin-instax .fg-pb-paper{background: linear-gradient(180deg,#27292eff 0%,#1c1e22ff 100%);border: 1px solid #0e0f1299;box-shadow: inset 0 2px 10px #00000080;color: var(--pb-ink)}.fg-face-back.skin-warm .fg-pb-paper{background: #fffcf6cc;border: 1px dashed #7862484d;color: var(--pb-ink)}.fg-pb-scroll{flex: 1;min-height: 0;overflow-y: auto;padding: 16px 15px 14px;display: flex;flex-direction: column;gap: 10px}.fg-pb-serial{display: flex;justify-content: space-between;align-items: center;gap: 8px;font-family: ui-monospace,SFMono-Regular,Consolas,monospace;font-size: 10px;letter-spacing: .12em;text-transform: uppercase;color: var(--pb-sub);border-bottom: 1px dashed var(--pb-line);padding: 0 0 6px 18px}.fg-pb-badge{display: inline-flex;align-items: center;gap: 5px;align-self: flex-start;font-size: 11.5px;font-weight: 700;padding: 3px 9px;border-radius: 5px;border: 1px solid #d9534f66;background: #d9534f1f;color: #f48c84ff;transform: rotate(-1deg)}.fg-face-back.skin-warm .fg-pb-badge{color: #9e2a2bff;background: #9e2a2b14;border-color: #9e2a2b4d}.fg-pb-author{font-size: 11.5px;color: var(--pb-sub);font-weight: 600}.fg-pb-body{display: flex;flex-direction: column;gap: 10px;font-family: \"KaiTi\",\"STKaiti\",\"Kaiti SC\",\"Songti SC\",Georgia,serif;font-size: 14.5px;line-height: 1.78}.fg-pb-line{margin: 0;word-break: break-word}.fg-back-hl{background: #f5c24938;color: inherit;padding: 0 3px;border-radius: 3px;border-bottom: 1.5px solid #e0a82e8c} .fg-face-back[data-mode=\"duet\"] .fg-pb-line-1{color: #8cc8ffff;border-left: 2.5px solid #5aa8ff99;padding-left: 9px;transform: rotate(-.7deg)}.fg-face-back[data-mode=\"duet\"] .fg-pb-line-2{color: #ff9eb5ff;border-right: 2.5px solid #f4729099;padding-right: 9px;text-align: right;transform: rotate(.8deg)}.fg-face-back.skin-warm[data-mode=\"duet\"] .fg-pb-line-1{color: #1d4e89ff;border-left-color: #1d4e8988}.fg-face-back.skin-warm[data-mode=\"duet\"] .fg-pb-line-2{color: #a41623ff;border-right-color: #a4162388} .fg-pb-clapper{height: 12px;margin: -16px -15px 4px;background: repeating-linear-gradient(-55deg,#15161aff 0 11px,#f2ede2ff 11px 22px);border-bottom: 2px solid #d9382eff}.fg-face-back[data-mode=\"ng\"] .fg-pb-badge{background: #d9382e26;border-color: #ef535080;color: #ff7a70ff;letter-spacing: .06em}.fg-face-back.skin-warm[data-mode=\"ng\"] .fg-pb-badge{color: #b71c1cff} .fg-face-back[data-mode=\"tcg\"] .fg-pb-paper{border: 2px solid #d4a64aff;box-shadow: inset 0 0 0 2px #f6e09e40,0 0 0 1px #7c5c1f66}.fg-face-back[data-mode=\"tcg\"][data-tier=\"UR\"] .fg-pb-paper{border-color: #c084fcff;box-shadow: inset 0 0 0 2px #7dd3fc4d,0 0 0 1px #f472b666}.fg-pb-tcg-head{display: flex;justify-content: space-between;align-items: center;gap: 8px}.fg-pb-tcg-rank{appearance: none;cursor: pointer;font-family: ui-monospace,Consolas,monospace;font-size: 11px;font-weight: 700;letter-spacing: .1em;padding: 3px 9px;border-radius: 99px;border: 1px solid #f5d06199;background: linear-gradient(120deg,#b6842cff,#f3d77cff,#b6842cff);color: #211604ff}.fg-face-back[data-tier=\"UR\"] .fg-pb-tcg-rank{border-color: #e9d5ffff;background: linear-gradient(120deg,#a855f7ff,#38bdf8ff,#f472b6ff);color: #ffffffff}.fg-face-back[data-mode=\"tcg\"] .fg-pb-body{font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;font-size: 13.5px}.fg-face-back[data-mode=\"tcg\"] .fg-pb-line{padding: 7px 10px;border-radius: 6px;background: #ffffff0f;border: 1px solid var(--pb-line)}.fg-face-back.skin-warm[data-mode=\"tcg\"] .fg-pb-line{background: #b6842c12} .fg-face-back[data-mode=\"market\"] .fg-pb-badge{background: #f59e0b24;border-style: dashed;border-color: #f59e0b99;color: #fbbf24ff;transform: none}.fg-face-back.skin-warm[data-mode=\"market\"] .fg-pb-badge{color: #b45309ff}.fg-face-back[data-mode=\"market\"] .fg-pb-line-2{font-size: 13px;padding: 6px 9px;border-radius: 6px;border: 1px dashed var(--pb-line);background: #00000014}.fg-face-back.skin-warm[data-mode=\"market\"] .fg-pb-line-2{background: #a8793212} .redacted-ink{position: relative;display: inline;appearance: none;border: 0;margin: 0 2px;padding: 1px 5px;border-radius: 4px;background: transparent;font: inherit;color: inherit;cursor: pointer;text-align: inherit}.redacted-ink .ink-mask{position: absolute;inset: -1px -2px;border-radius: 4px;background: repeating-linear-gradient(-9deg,#14151aff 0 4px,#24262eff 4px 8px);opacity: 1;transition: opacity .28s ease}.fg-face-back.skin-instax .redacted-ink .ink-mask{background: repeating-linear-gradient(-9deg,#d7d0c3ff 0 4px,#bfb6a5ff 4px 8px)}.redacted-ink.is-revealed .ink-mask{opacity: .13;pointer-events: none}.redacted-ink .ink-secret{position: relative;z-index: 1;font-weight: 700;color: #fca5a5ff;opacity: 0;transition: opacity .24s ease}.fg-face-back.skin-warm .redacted-ink .ink-secret{color: #9e2a2bff}.redacted-ink.is-revealed .ink-secret{opacity: 1}.fg-scratch-strip{position: relative;display: block;width: 100%;appearance: none;border: 1px solid #cbd5e166;border-radius: 8px;padding: 10px 12px;background: #ffffff12;color: inherit;font: inherit;text-align: left;cursor: pointer;overflow: hidden}.fg-scratch-foil{position: absolute;inset: 0;display: flex;align-items: center;justify-content: center;font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif;font-size: 12px;font-weight: 700;letter-spacing: .04em;color: #334155ff;background: repeating-linear-gradient(125deg,#d8dee6ff 0 7px,#eef2f6ff 7px 14px,#c0c9d4ff 14px 21px);opacity: 1;transition: opacity .34s ease}.fg-scratch-strip.is-revealed .fg-scratch-foil{opacity: 0;pointer-events: none}.fg-scratch-secret{position: relative;z-index: 1;font-weight: 700;color: #fde68aff;opacity: 0;transition: opacity .28s ease}.fg-face-back.skin-warm .fg-scratch-secret{color: #b45309ff}.fg-scratch-strip.is-revealed .fg-scratch-secret{opacity: 1}.fg-pb-foot-note{margin-top: auto;padding-top: 8px;border-top: 1px dashed var(--pb-line);font-family: \"KaiTi\",\"STKaiti\",\"Kaiti SC\",serif;font-size: 13px;font-weight: 700;text-align: right;color: var(--pb-accent)}.fg-pb-footer{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 22px 10px}.fg-pb-return-btn{white-space: nowrap;appearance: none;border: 1px solid #0000002e;background: #ffffffcc;color: #1f2937ff;font-size: 11.5px;font-weight: 700;padding: 4px 10px;border-radius: 99px;cursor: pointer}.fg-pb-hint{font-size: 11px;color: #5c5346ff;overflow: hidden;text-overflow: ellipsis;white-space: nowrap} .fg-peel{position: absolute;left: 0;top: 0;width: 100px;height: 100px;z-index: 5;transform-origin: 0 0;transform: scale(0);pointer-events: none;background: radial-gradient(ellipse at 60% 62%,#23150594 10%,#291c0f33 40%,transparent 62%)}.fg-peel.tr,.fg-peel.br{left: 100%}.fg-peel.bl,.fg-peel.br{top: 100%}.fg-pb-stage:not(.moving):not(.is-held) .fg-peel{transition: transform .17s ease-out}.fg-pb-stage:not(.moving):not(.is-held) .fg-flip-inner{transition: clip-path .17s ease-out}.fg-peel::after{content: '✦';position: absolute;inset: 0;clip-path: path('M0 100L100 0C87 14 79 52 86 80Q88 88 80 86C48 79 15 86 0 100Z');background: linear-gradient(135deg,#776b59ff 40%,#e9dec9ff 48%,#ffffffff 56%,#d2c7b6ff 73%,#fffaeeff 90%);color: #8f775485;font: 24px/124px serif;text-align: center;text-indent: 24px}.fg-pb-stage[data-skin=instax]{--core: #24252bff;--rim: #999aa2ff}.fg-card-edge{position: absolute;z-index: 1;pointer-events: none;left: 0;top: calc(50% - 1.5px);width: 100%;height: 3px;background: linear-gradient(var(--rim),var(--core) 42% 74%,var(--rim))}.fg-card-edge.vertical{left: calc(50% - 1.5px);top: 0;width: 3px;height: 100%;background: linear-gradient(90deg,var(--rim),var(--core) 42% 74%,var(--rim))}.fg-card-sheen{position: absolute;inset: 0;z-index: 4;pointer-events: none;opacity: 0;background: linear-gradient(125deg,transparent 27%,#67e8f923 35%,#38bdf88c 41%,#a5f3fc99 44%,#faf5ffbf 47%,#c084fcb0 50%,#f472b684 56%,#fbcfe83d 60%,transparent 66%),linear-gradient(125deg,transparent 53%,#fdf4ff66 54%,transparent 56%,#67e8f940 62%,transparent 70%),linear-gradient(320deg,#150e2270,#050c1a14);background-size: 230% 230%} .fg-corner-hit{position: absolute;z-index: 7;width: min(56px,23%);height: min(56px,25%);margin: 0;border: 0;border-radius: 0;padding: 0;background: transparent;box-shadow: none;touch-action: none;cursor: grab}.fg-corner-hit[data-corner=\"tl\"]{top: 0;left: 0;clip-path: polygon(0 0,100% 0,0 100%)}.fg-corner-hit[data-corner=\"tr\"]{top: 0;right: 0;clip-path: polygon(0 0,100% 0,100% 100%)}.fg-corner-hit[data-corner=\"bl\"]{bottom: 0;left: 0;clip-path: polygon(0 0,100% 100%,0 100%)}.fg-corner-hit[data-corner=\"br\"]{bottom: 0;right: 0;clip-path: polygon(100% 0,100% 100%,0 100%)}.fg-corner-hit:active{cursor: grabbing}.fg-corner-hit:focus-visible{background: #38bdf84d}.fg-pb-stage[data-fg-pb-face=back] .fg-corner-hit{width: min(42px,14%);height: min(42px,22%)}.fg-peel-tip{position: absolute;bottom: 16%;right: 10px;z-index: 6;font-size: 11px;font-weight: 600;background: #17191edb;color: #fff5e4ff;border: 1px solid #fff3d52e;border-radius: 8px 8px 2px 8px;padding: 4px 9px;pointer-events: none;opacity: 0;transition: opacity .22s}.fg-pb-stage:hover .fg-peel-tip:not([hidden]){opacity: 1}.fg-pb-stage.moving .fg-flip-inner,.fg-pb-stage.is-held .fg-face-front{pointer-events: none}.fg-pb-stage.is-held{cursor: pointer}@media (prefers-reduced-motion:reduce){.fg-pb-stage .fg-peel,.fg-pb-stage .fg-flip-inner,.fg-orn-corner{transition: none !important}}";
+const PB_CSS = ".st-chatu8-image-container.fg-polaroid-back-bound{position: relative !important;overflow: visible !important}.fg-pb-stage{position: relative;width: 100%;user-select: none;overflow: visible;contain: layout style;z-index: 0;border-radius: 12px;--core: #bca174ff;--rim: #fff9e6ff}.st-chatu8-image-container.fg-sns-bound .fg-pb-stage{border-radius: 16px 16px 0 0}.fg-pb-ground-shadow{position: absolute;inset: 4px;border-radius: inherit;background: radial-gradient(ellipse closest-side,#06060a99 18%,#06060a52 63%,#06060a00);opacity: 0;pointer-events: none;z-index: 0}.fg-flip-inner{position: relative;width: 100%;z-index: 2;overflow: hidden;border-radius: inherit;transform: none;transform-origin: center}.fg-face-front{position: relative;width: 100%}.fg-face-front > img{display: block;width: 100%;height: auto;-webkit-user-drag: none}.fg-front-ornament{position: absolute;inset: 0;pointer-events: none;--orn-stroke: #f3e0b5ff;--orn-shadow: #120d0852;--orn-line-op: .36;--orn-corner-op: .74}.fg-pb-stage[data-skin=instax] .fg-front-ornament{--orn-stroke: #9c8257ff;--orn-shadow: #ffffff66;--orn-line-op: .24;--orn-corner-op: .46}.fg-front-ornament[hidden]{display: none}.fg-front-ornament::before{content: '';position: absolute;inset: 10px;border-radius: 7px;border: 1px solid var(--orn-stroke);opacity: var(--orn-line-op);box-shadow: inset 0 0 0 1px var(--orn-shadow)} .fg-orn-corner{position: absolute;width: 18px;height: 18px;opacity: var(--orn-corner-op);color: var(--orn-stroke);border: solid currentColor;border-width: 1px 0 0 1px;border-radius: 3px 0 0;transition: opacity .16s,transform .2s}.fg-orn-corner::before{content: '✦';position: absolute;inset: 4px;border: inherit;font: 10px/1px serif;text-indent: -4px}.fg-orn-corner.tl{top: 9px;left: 9px}.fg-orn-corner.tr{top: 9px;right: 9px;scale: -1 1}.fg-orn-corner.bl{bottom: 9px;left: 9px;scale: 1 -1}.fg-orn-corner.br{bottom: 9px;right: 9px;scale: -1 -1}.fg-orn-corner.tucked{opacity: 0;transform: translate(-5px,-5px) scale(.4)}.fg-face-back{position: absolute;inset: 0;display: flex;flex-direction: column;visibility: hidden;box-sizing: border-box;overflow: hidden;font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",sans-serif;text-align: left;line-height: 1.6}.fg-face-back.skin-instax{padding: 4.5% 4.5% 0;background: linear-gradient(148deg,#fbf9f2ff 0%,#eae3d5ff 72%,#dfd6c4ff 100%);color: #3a3228ff;--pb-ink: #efeaddff;--pb-sub: #b5afa2ff;--pb-line: #fff3d62e;--pb-accent: #f3c978ff}.fg-face-back.skin-warm{padding: 4.5% 4.5% 0;background: repeating-linear-gradient(0deg,transparent,transparent 27px,#8b73551c 28px),linear-gradient(155deg,#fcf9f2ff 0%,#f1e9d8ff 100%);color: #2f261dff;--pb-ink: #2c231aff;--pb-sub: #6c5b48ff;--pb-line: #78624838;--pb-accent: #a64b2aff}.fg-pb-paper{flex: 1;min-height: 0;display: flex;flex-direction: column;border-radius: 6px;overflow: hidden;position: relative}.fg-face-back.skin-instax .fg-pb-paper{background: linear-gradient(180deg,#27292eff 0%,#1c1e22ff 100%);border: 1px solid #0e0f1299;box-shadow: inset 0 2px 10px #00000080;color: var(--pb-ink)}.fg-face-back.skin-warm .fg-pb-paper{background: #fffcf6cc;border: 1px dashed #7862484d;color: var(--pb-ink)}.fg-pb-scroll{flex: 1;min-height: 0;overflow-y: auto;padding: 16px 15px 14px;display: flex;flex-direction: column;gap: 10px}.fg-pb-serial{display: flex;justify-content: space-between;align-items: center;gap: 8px;font-family: ui-monospace,SFMono-Regular,Consolas,monospace;font-size: 10px;letter-spacing: .12em;text-transform: uppercase;color: var(--pb-sub);border-bottom: 1px dashed var(--pb-line);padding: 0 0 6px 18px}.fg-pb-badge{display: inline-flex;align-items: center;gap: 5px;align-self: flex-start;font-size: 11.5px;font-weight: 700;padding: 3px 9px;border-radius: 5px;border: 1px solid #d9534f66;background: #d9534f1f;color: #f48c84ff;transform: rotate(-1deg)}.fg-face-back.skin-warm .fg-pb-badge{color: #9e2a2bff;background: #9e2a2b14;border-color: #9e2a2b4d}.fg-pb-author{font-size: 11.5px;color: var(--pb-sub);font-weight: 600}.fg-pb-body{display: flex;flex-direction: column;gap: 10px;font-family: \"KaiTi\",\"STKaiti\",\"Kaiti SC\",\"Songti SC\",Georgia,serif;font-size: 14.5px;line-height: 1.78}.fg-pb-line{margin: 0;word-break: break-word}.fg-back-hl{background: #f5c24938;color: inherit;padding: 0 3px;border-radius: 3px;border-bottom: 1.5px solid #e0a82e8c} .fg-face-back[data-mode=\"duet\"] .fg-pb-line-1{color: #8cc8ffff;border-left: 2.5px solid #5aa8ff99;padding-left: 9px;transform: rotate(-.7deg)}.fg-face-back[data-mode=\"duet\"] .fg-pb-line-2{color: #ff9eb5ff;border-right: 2.5px solid #f4729099;padding-right: 9px;text-align: right;transform: rotate(.8deg)}.fg-face-back.skin-warm[data-mode=\"duet\"] .fg-pb-line-1{color: #1d4e89ff;border-left-color: #1d4e8988}.fg-face-back.skin-warm[data-mode=\"duet\"] .fg-pb-line-2{color: #a41623ff;border-right-color: #a4162388} .fg-pb-clapper{height: 12px;margin: -16px -15px 4px;background: repeating-linear-gradient(-55deg,#15161aff 0 11px,#f2ede2ff 11px 22px);border-bottom: 2px solid #d9382eff}.fg-face-back[data-mode=\"ng\"] .fg-pb-badge{background: #d9382e26;border-color: #ef535080;color: #ff7a70ff;letter-spacing: .06em}.fg-face-back.skin-warm[data-mode=\"ng\"] .fg-pb-badge{color: #b71c1cff} .fg-face-back[data-mode=\"tcg\"] .fg-pb-paper{border: 2px solid #d4a64aff;box-shadow: inset 0 0 0 2px #f6e09e40,0 0 0 1px #7c5c1f66}.fg-face-back[data-mode=\"tcg\"][data-tier=\"UR\"] .fg-pb-paper{border-color: #c084fcff;box-shadow: inset 0 0 0 2px #7dd3fc4d,0 0 0 1px #f472b666}.fg-pb-tcg-head{display: flex;justify-content: space-between;align-items: center;gap: 8px}.fg-pb-tcg-rank{appearance: none;cursor: pointer;font-family: ui-monospace,Consolas,monospace;font-size: 11px;font-weight: 700;letter-spacing: .1em;padding: 3px 9px;border-radius: 99px;border: 1px solid #f5d06199;background: linear-gradient(120deg,#b6842cff,#f3d77cff,#b6842cff);color: #211604ff}.fg-face-back[data-tier=\"UR\"] .fg-pb-tcg-rank{border-color: #e9d5ffff;background: linear-gradient(120deg,#a855f7ff,#38bdf8ff,#f472b6ff);color: #ffffffff}.fg-face-back[data-mode=\"tcg\"] .fg-pb-body{font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;font-size: 13.5px}.fg-face-back[data-mode=\"tcg\"] .fg-pb-line{padding: 7px 10px;border-radius: 6px;background: #ffffff0f;border: 1px solid var(--pb-line)}.fg-face-back.skin-warm[data-mode=\"tcg\"] .fg-pb-line{background: #b6842c12} .fg-face-back[data-mode=\"market\"] .fg-pb-badge{background: #f59e0b24;border-style: dashed;border-color: #f59e0b99;color: #fbbf24ff;transform: none}.fg-face-back.skin-warm[data-mode=\"market\"] .fg-pb-badge{color: #b45309ff}.fg-face-back[data-mode=\"market\"] .fg-pb-line-2{font-size: 13px;padding: 6px 9px;border-radius: 6px;border: 1px dashed var(--pb-line);background: #00000014}.fg-face-back.skin-warm[data-mode=\"market\"] .fg-pb-line-2{background: #a8793212} .redacted-ink{position: relative;display: inline;appearance: none;border: 0;margin: 0 2px;padding: 1px 5px;border-radius: 4px;background: transparent;font: inherit;color: inherit;cursor: pointer;text-align: inherit}.redacted-ink .ink-mask{position: absolute;inset: -1px -2px;border-radius: 4px;background: repeating-linear-gradient(-9deg,#14151aff 0 4px,#24262eff 4px 8px);opacity: 1;transition: opacity .28s ease}.fg-face-back.skin-instax .redacted-ink .ink-mask{background: repeating-linear-gradient(-9deg,#d7d0c3ff 0 4px,#bfb6a5ff 4px 8px)}.redacted-ink.is-revealed .ink-mask{opacity: .13;pointer-events: none}.redacted-ink .ink-secret{position: relative;z-index: 1;font-weight: 700;color: #fca5a5ff;opacity: 0;transition: opacity .24s ease}.fg-face-back.skin-warm .redacted-ink .ink-secret{color: #9e2a2bff}.redacted-ink.is-revealed .ink-secret{opacity: 1}.fg-scratch-strip{position: relative;display: block;width: 100%;appearance: none;border: 1px solid #cbd5e166;border-radius: 8px;padding: 10px 12px;background: #ffffff12;color: inherit;font: inherit;text-align: left;cursor: pointer;overflow: hidden}.fg-scratch-foil{position: absolute;inset: 0;display: flex;align-items: center;justify-content: center;font-family: -apple-system,BlinkMacSystemFont,\"PingFang SC\",sans-serif;font-size: 12px;font-weight: 700;letter-spacing: .04em;color: #334155ff;background: repeating-linear-gradient(125deg,#d8dee6ff 0 7px,#eef2f6ff 7px 14px,#c0c9d4ff 14px 21px);opacity: 1;transition: opacity .34s ease}.fg-scratch-strip.is-revealed .fg-scratch-foil{opacity: 0;pointer-events: none}.fg-scratch-secret{position: relative;z-index: 1;font-weight: 700;color: #fde68aff;opacity: 0;transition: opacity .28s ease}.fg-face-back.skin-warm .fg-scratch-secret{color: #b45309ff}.fg-scratch-strip.is-revealed .fg-scratch-secret{opacity: 1}.fg-pb-foot-note{margin-top: auto;padding-top: 8px;border-top: 1px dashed var(--pb-line);font-family: \"KaiTi\",\"STKaiti\",\"Kaiti SC\",serif;font-size: 13px;font-weight: 700;text-align: right;color: var(--pb-accent)}.fg-pb-footer{display: flex;align-items: center;justify-content: space-between;gap: 8px;padding: 8px 22px 10px}.fg-pb-return-btn{white-space: nowrap;appearance: none;border: 1px solid #0000002e;background: #ffffffcc;color: #1f2937ff;font-size: 11.5px;font-weight: 700;padding: 4px 10px;border-radius: 99px;cursor: pointer}.fg-pb-hint{font-size: 11px;color: #5c5346ff;overflow: hidden;text-overflow: ellipsis;white-space: nowrap} .fg-peel{position: absolute;left: 0;top: 0;width: 100px;height: 100px;z-index: 5;transform-origin: 0 0;transform: scale(0);pointer-events: none;background: radial-gradient(ellipse at 60% 62%,#23150594 10%,#291c0f33 40%,transparent 62%)}.fg-peel.tr,.fg-peel.br{left: 100%}.fg-peel.bl,.fg-peel.br{top: 100%}.fg-pb-stage:not(.moving):not(.is-held) .fg-peel{transition: transform .17s ease-out}.fg-pb-stage.peel-anim:not(.moving):not(.is-held) .fg-flip-inner{transition: clip-path .17s ease-out}.fg-peel::after{content: '✦';position: absolute;inset: 0;clip-path: path('M0 100L100 0C87 14 79 52 86 80Q88 88 80 86C48 79 15 86 0 100Z');background: linear-gradient(135deg,#776b59ff 40%,#e9dec9ff 48%,#ffffffff 56%,#d2c7b6ff 73%,#fffaeeff 90%);color: #8f775485;font: 24px/124px serif;text-align: center;text-indent: 24px}.fg-pb-stage[data-skin=instax]{--core: #24252bff;--rim: #999aa2ff}.fg-card-edge{position: absolute;z-index: 1;pointer-events: none;left: 0;top: calc(50% - 1.5px);width: 100%;height: 3px;background: linear-gradient(var(--rim),var(--core) 42% 74%,var(--rim))}.fg-card-edge.vertical{left: calc(50% - 1.5px);top: 0;width: 3px;height: 100%;background: linear-gradient(90deg,var(--rim),var(--core) 42% 74%,var(--rim))}.fg-card-sheen{position: absolute;inset: 0;z-index: 4;pointer-events: none;opacity: 0;background: linear-gradient(125deg,transparent 27%,#67e8f923 35%,#38bdf88c 41%,#a5f3fc99 44%,#faf5ffbf 47%,#c084fcb0 50%,#f472b684 56%,#fbcfe83d 60%,transparent 66%),linear-gradient(125deg,transparent 53%,#fdf4ff66 54%,transparent 56%,#67e8f940 62%,transparent 70%),linear-gradient(320deg,#150e2270,#050c1a14);background-size: 230% 230%} .fg-corner-hit{position: absolute;z-index: 7;width: min(56px,23%);height: min(56px,25%);margin: 0;border: 0;border-radius: 0;padding: 0;background: transparent;box-shadow: none;touch-action: none;cursor: grab}.fg-corner-hit[data-corner=\"tl\"]{top: 0;left: 0;clip-path: polygon(0 0,100% 0,0 100%)}.fg-corner-hit[data-corner=\"tr\"]{top: 0;right: 0;clip-path: polygon(0 0,100% 0,100% 100%)}.fg-corner-hit[data-corner=\"bl\"]{bottom: 0;left: 0;clip-path: polygon(0 0,100% 100%,0 100%)}.fg-corner-hit[data-corner=\"br\"]{bottom: 0;right: 0;clip-path: polygon(100% 0,100% 100%,0 100%)}.fg-corner-hit:active{cursor: grabbing}.fg-corner-hit:focus-visible{background: #38bdf84d}.fg-pb-stage[data-fg-pb-face=back] .fg-corner-hit{width: min(42px,14%);height: min(42px,22%)}.fg-peel-tip{position: absolute;bottom: 16%;right: 10px;z-index: 6;font-size: 11px;font-weight: 600;background: #17191edb;color: #fff5e4ff;border: 1px solid #fff3d52e;border-radius: 8px 8px 2px 8px;padding: 4px 9px;pointer-events: none;opacity: 0;transition: opacity .22s}.fg-pb-stage:hover .fg-peel-tip:not([hidden]){opacity: 1}.fg-pb-stage.moving .fg-flip-inner,.fg-pb-stage.is-held .fg-face-front{pointer-events: none}.fg-pb-stage.is-held{cursor: pointer}@media (prefers-reduced-motion:reduce){.fg-pb-stage .fg-peel,.fg-pb-stage .fg-flip-inner,.fg-orn-corner{transition: none !important}}";
 const STYLE_ID = 'fg_polaroid_back_style_v1';
 const boundStages = new WeakMap();
 const MODE_META = Object.freeze({
@@ -41083,11 +41083,8 @@ holdOverride = on === (prefs().polaroidBackHold === true) ? undefined :on;
 if (!on) heldStageApi?.flatten();
 }
 function ensureStyle(doc) {
-const existing = doc.getElementById?.(STYLE_ID);
-if (existing) {
-if (existing.textContent !== PB_CSS) existing.textContent = PB_CSS;
-return;
-}
+const el = doc.getElementById?.(STYLE_ID);
+if (el) {if (el.textContent !== PB_CSS) el.textContent = PB_CSS;return;}
 const st = doc.createElement('style');
 st.id = STYLE_ID;
 st.textContent = PB_CSS;
@@ -41144,36 +41141,30 @@ const el = doc.createElement(tag);
 el.classList.add(...cls.split(' '));
 return el;
 }
-const stage = make('fg-pb-stage');
-const inner = make('fg-flip-inner'),front = make('fg-face-front');
-const skin = pb.skin === 'instax' ? 'instax' :'warm';
-const back = make('fg-face-back skin-' + skin);
-const ornament = make('fg-front-ornament');
-const shadow = make('fg-pb-ground-shadow'),sheen = make('fg-card-sheen');
-const edgeX = make('fg-card-edge'),edgeY = make('fg-card-edge vertical');
-const tip = make('fg-peel-tip','span');
+const stage = make('fg-pb-stage'),inner = make('fg-flip-inner'),front = make('fg-face-front');
+const skin = pb.skin === 'instax' ? 'instax' :'warm',back = make('fg-face-back skin-' + skin);
+const orn = make('fg-front-ornament'),shd = make('fg-pb-ground-shadow'),sheen = make('fg-card-sheen');
+const edgeX = make('fg-card-edge'),edgeY = make('fg-card-edge vertical'),tip = make('fg-peel-tip','span');
 const folds = [],lines = [];
 stage.setAttribute('data-fg-pb-mode',pb.mode || 'story');
 stage.dataset.fgPbHeld = '0';
 stage.dataset.skin = skin;
-ornament.hidden = prefs().polaroidFrontOrnament === false;
-ornament.setAttribute('aria-hidden','true');
+orn.hidden = prefs().polaroidFrontOrnament === false;
+orn.setAttribute('aria-hidden','true');
 back.setAttribute('data-mode',stage.dataset.fgPbMode);
 if (pb.mode === 'tcg') back.setAttribute('data-tier',pb.tier === 'SSR' ? 'SSR' :'UR');
 back.innerHTML = buildBackHtml(pb);
 tip.textContent = '点按或拖动任意角翻面';
 const next = img.parentNode === container && img.nextSibling;
-front.append(img,ornament);
+front.append(img,orn);
 inner.append(front,back,sheen);
-stage.append(shadow,edgeX,edgeY,inner,tip);
+stage.append(shd,edgeX,edgeY,inner,tip);
 corners.forEach((c,i) => {
-const line = make('fg-orn-corner ' + c,'i');
-const fold = make('fg-peel ' + c);
-const btn = make('fg-corner-hit ' + c,'button');
+const line = make('fg-orn-corner ' + c,'i'),fold = make('fg-peel ' + c),btn = make('fg-corner-hit ' + c,'button');
 fold.setAttribute('aria-hidden','true');
 lines.push(line);
 folds.push(fold);
-ornament.appendChild(line);
+orn.appendChild(line);
 inner.appendChild(fold);
 btn.type = 'button';
 btn.setAttribute('data-corner',c);
@@ -41186,9 +41177,9 @@ if (next && container.insertBefore) container.insertBefore(stage,next);
 else container.appendChild(stage);
 container.classList.add('fg-polaroid-back-bound');
 container.setAttribute('data-fg-card-id',id);
-let origin = false,corner = 3,u = 0,drag,frame,hot,reduced,grip = 28;
+let origin = false,corner = 3,u = 0,drag,frame,hot,reduced,grip = 28,pTmr;
 let W,H,x,y;
-const api = {id,img,stage,flatten,destroy() {drag?.release();stop();unlock();}};
+const api = {id,img,stage,flatten,destroy() {clearTimeout(pTmr);drag?.release();stop();unlock();}};
 boundStages.set(container,api);
 const raf = fn => topWin.requestAnimationFrame?.(fn) ?? setTimeout(() => fn(Date.now()),16);
 function stop() {
@@ -41209,9 +41200,10 @@ try {reduced = topWin.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
 }
 function clipCorner(i,size) {
 if (!(size > 0.5)) return 'none';
-const s = `${size.toFixed(1)}px`;
-const t = k => (i === k ? s :'0px');
-return `polygon(${t(0)} 0, calc(100% - ${t(1)}) 0, 100% ${t(1)}, 100% calc(100% - ${t(3)}), calc(100% - ${t(3)}) 100%, ${t(2)} 100%, 0 calc(100% - ${t(2)}), 0 ${t(0)})`;
+const s = `${size.toFixed(1)}px`,m = `calc(100% - ${s})`;
+const a = i ? '0' :s,b = i === 1 ? m :'100%',c = i === 1 ? s :'0';
+const d = i === 3 ? m :'100%',e = i === 2 ? s :'0',f = i === 2 ? m :'100%';
+return `polygon(${a} 0,${b} 0,100% ${c},100% ${d},${d} 100%,${e} 100%,0 ${f},0 ${a})`;
 }
 function curl(i,size) {
 if (hot !== i) {
@@ -41245,9 +41237,8 @@ curl(past ? 3 - corner :corner,(base + (88 - base) * clamp(d / .15)) * clamp((.3
 edgeX.hidden = edgeY.hidden = !moving;
 inner.style.opacity = d >= .4999 ? '0' :'';
 if (!moving) {
-inner.style.transform = shadow.style.transform = edgeX.style.transform = edgeY.style.transform = 'none';
-sheen.style.transform = 'none';
-sheen.style.opacity = shadow.style.opacity = '0';
+inner.style.transform = shd.style.transform = edgeX.style.transform = edgeY.style.transform = sheen.style.transform = 'none';
+sheen.style.opacity = shd.style.opacity = '0';
 return;
 }
 const lift = Math.sin(Math.PI * u),angle = side * d * 180;
@@ -41257,8 +41248,8 @@ const trim = 20 * (1 - lift ** 4);
 edgeX.style.transform = pose + ` translateY(${-side * y * H / 2}px) rotateX(90deg) scaleX(${1 - trim / W})`;
 edgeY.style.transform = pose + ` translateX(${-side * x * W / 2}px) rotateY(90deg) scaleY(${1 - trim / H})`;
 edgeX.style.opacity = edgeY.style.opacity = String(lift * lift);
-shadow.style.opacity = String(.82 * lift);
-shadow.style.transform = `translate(${12 * lift}px,${24 * lift}px) scale(${1 - .1 * lift})`;
+shd.style.opacity = String(.82 * lift);
+shd.style.transform = `translate(${12 * lift}px,${24 * lift}px) scale(${1 - .1 * lift})`;
 sheen.style.opacity = String(.86 * lift);
 sheen.style.backgroundPosition = `${u * 100}% ${u * 100}%`;
 sheen.style.transform = `scale(${-x},${-y})`;
@@ -41340,6 +41331,9 @@ u = p;
 function bind(btn,i) {
 const hover = active => {
 if (drag || frame != null || heldStageApi === api) return;
+stage.classList.add('peel-anim');
+clearTimeout(pTmr);
+pTmr = setTimeout(() => stage.classList.remove('peel-anim'),220);
 grip = active ? 40 :28;
 curl(active ? i :origin ? 0 :3,grip);
 };
@@ -41409,17 +41403,13 @@ if ((!e.detail || !topWin.PointerEvent) && begin(i)) animate(i === corner ? 1 :0
 }
 const settle = () => {if (heldStageApi === api) flatten();};
 let fromCorner;
-stage.addEventListener('pointerdown',e => {
-fromCorner = !!e.target?.closest?.('.fg-corner-hit');
-},true);
+stage.addEventListener('pointerdown',e => {fromCorner = !!e.target?.closest?.('.fg-corner-hit');},true);
 stage.addEventListener('scroll',settle,true);
 stage.addEventListener('wheel',settle,{passive:true});
 stage.addEventListener('click',e => {
-if (fromCorner && e.detail) {
+const fc = fromCorner;
 fromCorner = false;
-return e.stopPropagation?.();
-}
-fromCorner = false;
+if (fc && e.detail) return e.stopPropagation?.();
 if (heldStageApi === api) {e.stopPropagation?.();flatten();}
 });
 function onBackClick(e) {
@@ -41467,14 +41457,9 @@ d.getElementById?.(STYLE_ID)?.remove?.();
 }
 }
 function syncOrnamentVisibility(show) {
-try {
-const docs = [topDoc];
-if (typeof document !== 'undefined' && document !== topDoc) docs.push(document);
-for (const d of docs) {
-if (!d?.querySelectorAll) continue;
-for (const el of d.querySelectorAll('.fg-front-ornament')) el.hidden = !show;
+for (const d of new Set([topDoc,typeof document !== 'undefined' ? document :null].filter(Boolean))) {
+try {for (const el of (d.querySelectorAll?.('.fg-front-ornament') || [])) el.hidden = !show;} catch {}
 }
-} catch {}
 }
 return {
 MODE_META,
@@ -41901,6 +41886,26 @@ try {spanReplaceObserver.disconnect();} catch {}
 watchedSpans.clear();
 }
 const BTN_SEL = 'button.image-tag-button, .image-tag-button, .st-chatu8-image-button';
+const btnDigestCache = new WeakMap();
+const plainSkipCache = new WeakMap();
+const settledFloorCache = new WeakMap();
+function getButtonDigests(btn) {
+const link = btn?.dataset?.link || '';
+if (!link) return null;
+const hit = btnDigestCache.get(btn);
+if (hit && hit.link === link) return hit.digests;
+const digests = Chatu8SnsProtocol.digestChatu8ButtonLink(link);
+btnDigestCache.set(btn,{link,digests});
+return digests;
+}
+const cardsSigOf = cards => Array.isArray(cards) && cards.length ? cards.length + ':' + cards.map(c => c.id).join(',') :'0';
+const hasPendingBatchForFloor = (chatKey,mesId) => {
+for (const b of pendingBatches.values()) {
+if (b.epoch !== snsEpoch || (b.chatKey && chatKey && b.chatKey !== chatKey)) continue;
+if (b.targetFloorId == null || mesId < 0 || b.targetFloorId === mesId) return true;
+}
+return false;
+};
 const isEl = n => Boolean(n && (n.nodeType === 1 || (n.nodeType == null && typeof n.tagName === 'string')));
 const isImgTagButton = el => isEl(el) && (typeof el.matches === 'function' ? el.matches(BTN_SEL) :Boolean(el.classList?.contains?.('image-tag-button') || el.classList?.contains?.('st-chatu8-image-button')));
 const parseMesId = m => {const r = m?.getAttribute?.('mesid');return r != null && r !== '' && Number.isInteger(Number(r)) ? Number(r) :-1;};
@@ -42061,7 +42066,7 @@ if (!Array.isArray(allBtns) || allBtns.length <= 1) return false;
 for (let i = 0;i < allBtns.length;i++) {
 const b = allBtns[i];
 if (!b || b === selfBtn) continue;
-const d2 = allDigests ? allDigests[i] :(b.dataset?.link ? Chatu8SnsProtocol.digestChatu8ButtonLink(b.dataset.link) :null);
+const d2 = allDigests ? allDigests[i] :getButtonDigests(b);
 if (d2 && (exactDigestHit(item,d2) || skeletonDigestHit(item,d2) || (d2.sceneDigest && item.sceneDigest === d2.sceneDigest))) return true;
 }
 return false;
@@ -42182,7 +42187,7 @@ const msg = rootEl && ctx?.chat?.[mesId];
 if (!msg) return 0;
 const btns = Array.from(rootEl.querySelectorAll?.(BTN_SEL) || []),totalBtns = btns.length;
 if (!totalBtns) return 0;
-const allBtnDigests = btns.map(b => b?.dataset?.link ? Chatu8SnsProtocol.digestChatu8ButtonLink(b.dataset.link) :null);
+const allBtnDigests = btns.map(getButtonDigests);
 const entries = btns.map((btn,btnIndex) => ({btn,btnIndex,digests:allBtnDigests[btnIndex],domEggHint:detectBtnBonusEggDomHint(btn),settled:false}));
 let boundNow = 0;
 const tryBind = (e,allowFuzzy) => {
@@ -42212,7 +42217,7 @@ for (const fr of (mesEl.querySelectorAll?.('iframe') || [])) {try {if (fr.conten
 if (boundNow > 0) pruneStaleBatches();
 return boundNow;
 }
-function resolveAndMountImg(img) {
+function resolveAndMountImg(img,floorHint = null) {
 if (!active || !isEnabled() || !img || !img.isConnected) return false;
 const container = img.closest?.('.st-chatu8-image-container');
 if (!container) return false;
@@ -42220,13 +42225,23 @@ if (container.classList.contains('fg-folio-bound') && typeof Chatu8FolioRuntime 
 if (container.classList.contains('fg-polaroid-back-bound') && !container.classList.contains('fg-sns-bound') && typeof Chatu8PolaroidBackRuntime !== 'undefined' && Chatu8PolaroidBackRuntime.isContainerBoundWith?.(container,img)) return true;
 const existingSns = boundContainers.get(container),curSrc = img.currentSrc || img.src || '';
 if (existingSns && existingSns.imgEl === img && existingSns.boundSrc === curSrc && existingSns.threadEl?.isConnected && existingSns.threadEl.parentNode === container) return true;
-const ctx = stAdapter.getContext(),chatKey = Chatu8SnsStore.getCurrentChatKey(ctx);
+const ctx = floorHint?.ctx || stAdapter.getContext(),chatKey = floorHint?.chatKey || Chatu8SnsStore.getCurrentChatKey(ctx);
 const {btn,mesEl,scopeEl,mesId,rawLink,domEggHint} = extractButtonAndMes(img,container);
 const msg = (ctx?.chat && mesId >= 0) ? ctx.chat[mesId] :null;
-const allBtns = queryFloorAll(mesEl,BTN_SEL,scopeEl),allContainers = queryFloorAll(mesEl,'.st-chatu8-image-container',scopeEl);
+const persisted = (floorHint && floorHint.mesId === mesId) ? floorHint.persisted :(msg ? Chatu8SnsStore.readMessageCards(msg) :[]);
+const cardSig = (floorHint && floorHint.mesId === mesId) ? floorHint.cardSig :cardsSigOf(persisted);
+const pendingFloor = hasPendingBatchForFloor(chatKey,mesId);
+const swipeId = Chatu8SnsStore.getSwipeId(msg);
+if (!pendingFloor && rawLink) {
+const skip = plainSkipCache.get(container);
+if (skip && skip.img === img && skip.src === curSrc && skip.rawLink === rawLink && skip.epoch === snsEpoch && skip.swipeId === swipeId && skip.cardSig === cardSig) return false;
+}
+const sameFloorHint = Boolean(floorHint && ((mesEl && floorHint.mesEl === mesEl) || (!mesEl && scopeEl && floorHint.scopeEl === scopeEl)));
+const allBtns = sameFloorHint ? floorHint.allBtns :queryFloorAll(mesEl,BTN_SEL,scopeEl);
+const allContainers = sameFloorHint ? floorHint.allContainers :queryFloorAll(mesEl,'.st-chatu8-image-container',scopeEl);
 const btnIndex = btn ? allBtns.indexOf(btn) :((!allBtns.length || allContainers.length === allBtns.length) ? allContainers.indexOf(container) :-1);
 const totalBtns = allBtns.length || allContainers.length;
-const allBtnDigests = allBtns.length > 1 ? allBtns.map(b => b?.dataset?.link ? Chatu8SnsProtocol.digestChatu8ButtonLink(b.dataset.link) :null) :null;
+const allBtnDigests = sameFloorHint ? floorHint.allBtnDigests :(allBtns.length > 1 ? allBtns.map(getButtonDigests) :null);
 const fallbackCtx = {btn,btnIndex,totalBtns,mesEl,scopeEl,container,mesId,domEggHint,allBtns,allBtnDigests,allowFuzzy:true};
 if (!rawLink) {
 const byOrder = matchPendingBlock(null,chatKey,snsEpoch,fallbackCtx);
@@ -42248,22 +42263,27 @@ return mountCardOnContainer(img,container,card,ctx,mesId);
 }
 return false;
 }
-const digests = (btn && allBtnDigests && btnIndex >= 0 && allBtnDigests[btnIndex]) || Chatu8SnsProtocol.digestChatu8ButtonLink(rawLink);
+const digests = (btn && allBtnDigests && btnIndex >= 0 && allBtnDigests[btnIndex]) || getButtonDigests(btn) || Chatu8SnsProtocol.digestChatu8ButtonLink(rawLink);
 if (!digests.normDigest && !digests.looseDigest && !digests.skeletonDigest) return false;
-if (mesEl && mesId >= 0 && pendingBatches.size > 0) prebindButtonsInElement(mesEl,mesId,ctx,chatKey);
-const swipeId = Chatu8SnsStore.getSwipeId(msg);
+if (mesEl && mesId >= 0 && pendingFloor) prebindButtonsInElement(mesEl,mesId,ctx,chatKey);
+const livePersisted = (msg && pendingFloor) ? Chatu8SnsStore.readMessageCards(msg) :persisted;
 if (msg) {
-const foundHit = matchCardInList(Chatu8SnsStore.readMessageCards(msg),digests,fallbackCtx);
+const foundHit = matchCardInList(livePersisted,digests,fallbackCtx);
 if (foundHit?.card) {
+plainSkipCache.delete(container);
 if (foundHit.isExact) reclaimCardFromOtherContainers(foundHit.card.id,container,mesEl);
 else if (isCardMountedOnOtherContainer(foundHit.card.id,container,mesEl,scopeEl)) return false;
 return mountCardOnContainer(img,container,foundHit.card,ctx,mesId);
 }
 }
-const matched = matchPendingBlock(digests,chatKey,snsEpoch,fallbackCtx);
+const matched = pendingFloor ? matchPendingBlock(digests,chatKey,snsEpoch,fallbackCtx) :{block:null,ambiguous:false,matchedPlain:false};
 if (matched.ambiguous) {stats.ignoredAmbiguous++;return false;}
-if (matched.matchedPlain) return false;
+if (matched.matchedPlain) {
+if (!pendingFloor) plainSkipCache.set(container,{img,src:curSrc,rawLink,epoch:snsEpoch,swipeId,cardSig});
+return false;
+}
 if (matched.block && hasCardPayload(matched.block)) {
+plainSkipCache.delete(container);
 const card = createCardFromBlock(matched.block,digests,matched.batch?.blocks?.length || 0);
 matched.block.bound = true;
 if (msg && mesId >= 0) Chatu8SnsStore.writeMessageCard(ctx,mesId,card,{chatKey,persist:true});
@@ -42272,10 +42292,18 @@ reclaimCardFromOtherContainers(card.id,container,mesEl);
 return mountCardOnContainer(img,container,card,ctx,mesId);
 }
 const memHit = Chatu8SnsStore.getMemCard(chatKey,swipeId,digests);
-if (memHit && !isCardMountedOnOtherContainer(memHit.id,container,mesEl,scopeEl)) return mountCardOnContainer(img,container,memHit,ctx,mesId);
+if (memHit && !isCardMountedOnOtherContainer(memHit.id,container,mesEl,scopeEl)) {
+plainSkipCache.delete(container);
+return mountCardOnContainer(img,container,memHit,ctx,mesId);
+}
+const liveSig = pendingFloor ? cardsSigOf(livePersisted) :cardSig;
+if (!pendingFloor) plainSkipCache.set(container,{img,src:curSrc,rawLink,epoch:snsEpoch,swipeId,cardSig:liveSig});
+const mountedCnt = allContainers.reduce((n,c) => n + (c.getAttribute?.('data-fg-card-id') ? 1 :0),0);
+if (livePersisted.length > 0 && mountedCnt >= livePersisted.length) return false;
 const captureEpoch = snsEpoch;
 Chatu8SnsStore.getIdbCard(chatKey,swipeId,digests).then(idbCard => {
 if (!idbCard || !active || !isEnabled() || captureEpoch !== snsEpoch || !img.isConnected || isCardMountedOnOtherContainer(idbCard.id,container,mesEl,scopeEl)) return;
+plainSkipCache.delete(container);
 mountCardOnContainer(img,container,idbCard,stAdapter.getContext(),mesId);
 }).catch(() => {});
 return false;
@@ -42296,16 +42324,24 @@ if (rafHandle) return;
 const raf = topWin?.requestAnimationFrame || ((fn) => setTimeout(fn,16));
 rafHandle = raf(flushPendingImgQueue);
 }
-function scanFloorElement(mesEl) {
+function scanFloorElement(mesEl,ctx = null,chatKey = '',mesId = -1,persisted = null) {
 if (!mesEl || !active || !isEnabled()) return;
 stats.domScans++;
-for (const img of (mesEl.querySelectorAll?.(IMG_SEL) || [])) resolveAndMountImg(img);
+const effCtx = ctx || stAdapter.getContext();
+const effKey = chatKey || Chatu8SnsStore.getCurrentChatKey(effCtx);
+const effId = mesId >= 0 ? mesId :parseMesId(mesEl);
+const effCards = persisted || (effCtx?.chat?.[effId] ? Chatu8SnsStore.readMessageCards(effCtx.chat[effId]) :[]);
+const allBtns = queryFloorAll(mesEl,BTN_SEL);
+const allContainers = queryFloorAll(mesEl,'.st-chatu8-image-container');
+const allBtnDigests = allBtns.length > 1 ? allBtns.map(getButtonDigests) :null;
+const hint = {ctx:effCtx,chatKey:effKey,mesEl,mesId:effId,persisted:effCards,cardSig:cardsSigOf(effCards),allBtns,allContainers,allBtnDigests};
+for (const img of (mesEl.querySelectorAll?.(IMG_SEL) || [])) resolveAndMountImg(img,hint);
 for (const fr of (mesEl.querySelectorAll?.('iframe') || [])) {
 try {
 const idoc = fr.contentDocument;
 if (!idoc) continue;
 ensureDocListeners(idoc);
-for (const fImg of (idoc.querySelectorAll?.(IMG_SEL) || [])) resolveAndMountImg(fImg);
+for (const fImg of (idoc.querySelectorAll?.(IMG_SEL) || [])) resolveAndMountImg(fImg,hint);
 } catch {}
 }
 }
@@ -42314,22 +42350,60 @@ if (!active || !isEnabled()) return {pendingFloors:0};
 const ctx = stAdapter.getContext(),chat = ctx?.chat;
 if (!Array.isArray(chat) || !topDoc?.querySelector) return {pendingFloors:0};
 const chatKey = Chatu8SnsStore.getCurrentChatKey(ctx),targetMesIds = new Set();
-for (let i = 0;i < chat.length;i++) if (Chatu8SnsStore.readMessageCards(chat[i]).length > 0) targetMesIds.add(i);
+const persistedByFloor = new Map();
+for (let i = 0;i < chat.length;i++) {
+const cards = Chatu8SnsStore.readMessageCards(chat[i]);
+if (cards.length > 0) {targetMesIds.add(i);persistedByFloor.set(i,cards);}
+}
+const chatRoot = topDoc.getElementById?.('chat') || topDoc;
+const mesById = new Map();
+const rawMes = chatRoot.children?.length ? Array.from(chatRoot.children).filter(el => el?.classList?.contains?.('mes')) :[];
+for (const el of (rawMes.length ? rawMes :Array.from(chatRoot.querySelectorAll?.('.mes') || []))) {
+const id = parseMesId(el);
+if (id >= 0) mesById.set(id,el);
+}
 if (pendingBatches.size > 0) {
-for (const el of ((topDoc.getElementById?.('chat') || topDoc).querySelectorAll?.('.mes') || [])) {
-const id = Number(el?.getAttribute?.('mesid'));
-if (Number.isInteger(id) && id >= 0) {prebindButtonsInElement(el,id,ctx,chatKey);targetMesIds.add(id);}
+let hasWildcardBatch = false;
+const batchFloorIds = new Set();
+for (const b of pendingBatches.values()) {
+if (b.epoch !== snsEpoch || (b.chatKey && chatKey && b.chatKey !== chatKey)) continue;
+if (b.targetFloorId != null && b.targetFloorId >= 0) batchFloorIds.add(b.targetFloorId);
+else hasWildcardBatch = true;
+}
+if (hasWildcardBatch) {
+for (const id of Array.from(mesById.keys()).slice(-4)) batchFloorIds.add(id);
+}
+for (const id of batchFloorIds) {
+const el = mesById.get(id) || topDoc.querySelector(`.mes[mesid="${id}"]`);
+if (el) {prebindButtonsInElement(el,id,ctx,chatKey);targetMesIds.add(id);}
 }
 }
 if (!targetMesIds.size) return {pendingFloors:0};
 let unmountedExpected = 0;
+const countBound = cs => {
+let n = 0;
+for (const c of cs) if (c.classList?.contains?.('fg-folio-bound') || c.classList?.contains?.('fg-sns-bound') || c.classList?.contains?.('fg-polaroid-back-bound')) n++;
+return n;
+};
 for (const mesId of targetMesIds) {
-const mesEl = topDoc.querySelector(`.mes[mesid="${mesId}"]`);
+const mesEl = mesById.get(mesId) || topDoc.querySelector(`.mes[mesid="${mesId}"]`);
 if (!mesEl) continue;
-if (pendingBatches.size > 0) prebindButtonsInElement(mesEl,mesId,ctx,chatKey);
-scanFloorElement(mesEl);
-const expected = Chatu8SnsStore.readMessageCards(chat[mesId]).length;
-const mounted = queryFloorAll(mesEl,'.st-chatu8-image-container.fg-folio-bound, .st-chatu8-image-container.fg-sns-bound, .st-chatu8-image-container.fg-polaroid-back-bound').length;
+const pendingFloor = hasPendingBatchForFloor(chatKey,mesId);
+if (pendingFloor) prebindButtonsInElement(mesEl,mesId,ctx,chatKey);
+const cards = pendingFloor ? Chatu8SnsStore.readMessageCards(chat[mesId]) :(persistedByFloor.get(mesId) || Chatu8SnsStore.readMessageCards(chat[mesId]));
+const expected = cards.length,cardSig = cardsSigOf(cards);
+const preContainers = queryFloorAll(mesEl,'.st-chatu8-image-container');
+const preMounted = countBound(preContainers);
+if (!pendingFloor && expected > 0 && preMounted >= expected) {
+const settled = settledFloorCache.get(mesEl);
+if (settled && settled.epoch === snsEpoch && settled.cardSig === cardSig && settled.containerCnt === preContainers.length && settled.mounted === preMounted) continue;
+}
+scanFloorElement(mesEl,ctx,chatKey,mesId,cards);
+const postContainers = queryFloorAll(mesEl,'.st-chatu8-image-container');
+const mounted = countBound(postContainers);
+if (!pendingFloor && expected > 0 && mounted >= expected) {
+settledFloorCache.set(mesEl,{epoch:snsEpoch,cardSig,containerCnt:postContainers.length,mounted});
+} else settledFloorCache.delete(mesEl);
 if (expected > mounted) unmountedExpected += (expected - mounted);
 }
 return {pendingFloors:unmountedExpected};

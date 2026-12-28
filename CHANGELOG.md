@@ -1,3 +1,12 @@
+# v6.14.7 长聊天主线程卡顿与多图滚动掉帧专项性能优化
+
+- **【P0 · 性能】根治长聊天 `sweepKnownSnsFloors` / `resolveAndMountImg` 重复正则哈希与 IndexedDB 读盘风暴**（`src/integrations/chatu8-sns.js`）：
+  - 新增按钮指纹 `WeakMap` 缓存（`getButtonDigests`），按钮 `dataset.link` 未变时二次访问 O(1) 零正则重算；
+  - `sweepKnownSnsFloors` 改为一趟建立 `#chat > .mes` 楼层索引表，待绑定批次按 `targetFloorId` 定向扫描不再拖全聊天老楼陪跑；已挂齐且未出新图的楼层（`settledFloorCache`）前置 O(1) 短路跳过整层扫描（新图出炉立即失效，100% 保留真主自动追回）；
+  - `scanFloorElement` 同楼一次提取按钮/容器/指纹供全楼图片共享，新增纯原画否定缓存（`plainSkipCache`），已核实无卡的纯原画不再重复查盘；40 楼 × 7 图压测单次扫描冗余正则哈希 `1,960 → 0`、冗余 IDB 事务 `280 → 0`。
+- **【P1 · 渲染】3D 背签静止态减负，消除长聊天多图滑屏掉帧**（`src/integrations/chatu8-polaroid-back.js` / `.css`）：
+  - 精简 `clipCorner` 去掉 4 个冗余 `calc(100% - 0px)`；移除 `.fg-flip-inner` 静止态常驻 `transition: clip-path`（仅在悬停切角 220ms 内通过 `.peel-anim` 临时启用过渡，销毁时清理定时器）；为 `.fg-pb-stage` 增加 `contain: layout style` 隔离全页重排。
+
 # v6.14.6 定位与推文丢失全链路根治 · 5 道工程防线与智绘姬实机物理仿真
 
 - **【P0 · FIX 01】免疫 `Text:` / 宏展开 / 词表替换的骨架指纹 `skeletonDigest`**（`src/integrations/chatu8-sns-protocol.js` / `src/storage/sns-store.js`）：

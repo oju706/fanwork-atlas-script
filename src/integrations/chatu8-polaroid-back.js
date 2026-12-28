@@ -36,11 +36,8 @@
     }
 
     function ensureStyle(doc) {
-      const existing = doc.getElementById?.(STYLE_ID);
-      if (existing) {
-        if (existing.textContent !== PB_CSS) existing.textContent = PB_CSS;
-        return;
-      }
+      const el = doc.getElementById?.(STYLE_ID);
+      if (el) { if (el.textContent !== PB_CSS) el.textContent = PB_CSS; return; }
       const st = doc.createElement('style');
       st.id = STYLE_ID;
       st.textContent = PB_CSS;
@@ -101,36 +98,30 @@
         el.classList.add(...cls.split(' '));
         return el;
       }
-      const stage = make('fg-pb-stage');
-      const inner = make('fg-flip-inner'), front = make('fg-face-front');
-      const skin = pb.skin === 'instax' ? 'instax' : 'warm';
-      const back = make('fg-face-back skin-' + skin);
-      const ornament = make('fg-front-ornament');
-      const shadow = make('fg-pb-ground-shadow'), sheen = make('fg-card-sheen');
-      const edgeX = make('fg-card-edge'), edgeY = make('fg-card-edge vertical');
-      const tip = make('fg-peel-tip', 'span');
+      const stage = make('fg-pb-stage'), inner = make('fg-flip-inner'), front = make('fg-face-front');
+      const skin = pb.skin === 'instax' ? 'instax' : 'warm', back = make('fg-face-back skin-' + skin);
+      const orn = make('fg-front-ornament'), shd = make('fg-pb-ground-shadow'), sheen = make('fg-card-sheen');
+      const edgeX = make('fg-card-edge'), edgeY = make('fg-card-edge vertical'), tip = make('fg-peel-tip', 'span');
       const folds = [], lines = [];
       stage.setAttribute('data-fg-pb-mode', pb.mode || 'story');
       stage.dataset.fgPbHeld = '0';
       stage.dataset.skin = skin;
-      ornament.hidden = prefs().polaroidFrontOrnament === false;
-      ornament.setAttribute('aria-hidden', 'true');
+      orn.hidden = prefs().polaroidFrontOrnament === false;
+      orn.setAttribute('aria-hidden', 'true');
       back.setAttribute('data-mode', stage.dataset.fgPbMode);
       if (pb.mode === 'tcg') back.setAttribute('data-tier', pb.tier === 'SSR' ? 'SSR' : 'UR');
       back.innerHTML = buildBackHtml(pb);
       tip.textContent = '点按或拖动任意角翻面';
       const next = img.parentNode === container && img.nextSibling;
-      front.append(img, ornament);
+      front.append(img, orn);
       inner.append(front, back, sheen);
-      stage.append(shadow, edgeX, edgeY, inner, tip);
+      stage.append(shd, edgeX, edgeY, inner, tip);
       corners.forEach((c, i) => {
-        const line = make('fg-orn-corner ' + c, 'i');
-        const fold = make('fg-peel ' + c);
-        const btn = make('fg-corner-hit ' + c, 'button');
+        const line = make('fg-orn-corner ' + c, 'i'), fold = make('fg-peel ' + c), btn = make('fg-corner-hit ' + c, 'button');
         fold.setAttribute('aria-hidden', 'true');
         lines.push(line);
         folds.push(fold);
-        ornament.appendChild(line);
+        orn.appendChild(line);
         inner.appendChild(fold);
         btn.type = 'button';
         btn.setAttribute('data-corner', c);
@@ -144,10 +135,9 @@
       container.classList.add('fg-polaroid-back-bound');
       container.setAttribute('data-fg-card-id', id);
 
-      // u 永远从本次起始面算起，折过中线只切换可见面，坐标系不变。
-      let origin = false, corner = 3, u = 0, drag, frame, hot, reduced, grip = 28;
+      let origin = false, corner = 3, u = 0, drag, frame, hot, reduced, grip = 28, pTmr;
       let W, H, x, y;
-      const api = { id, img, stage, flatten, destroy() { drag?.release(); stop(); unlock(); } };
+      const api = { id, img, stage, flatten, destroy() { clearTimeout(pTmr); drag?.release(); stop(); unlock(); } };
       boundStages.set(container, api);
       const raf = fn => topWin.requestAnimationFrame?.(fn) ?? setTimeout(() => fn(Date.now()), 16);
       function stop() {
@@ -169,9 +159,10 @@
 
       function clipCorner(i, size) {
         if (!(size > 0.5)) return 'none';
-        const s = `${size.toFixed(1)}px`;
-        const t = k => (i === k ? s : '0px');
-        return `polygon(${t(0)} 0, calc(100% - ${t(1)}) 0, 100% ${t(1)}, 100% calc(100% - ${t(3)}), calc(100% - ${t(3)}) 100%, ${t(2)} 100%, 0 calc(100% - ${t(2)}), 0 ${t(0)})`;
+        const s = `${size.toFixed(1)}px`, m = `calc(100% - ${s})`;
+        const a = i ? '0' : s, b = i === 1 ? m : '100%', c = i === 1 ? s : '0';
+        const d = i === 3 ? m : '100%', e = i === 2 ? s : '0', f = i === 2 ? m : '100%';
+        return `polygon(${a} 0,${b} 0,100% ${c},100% ${d},${d} 100%,${e} 100%,0 ${f},0 ${a})`;
       }
 
       function curl(i, size) {
@@ -208,22 +199,19 @@
         edgeX.hidden = edgeY.hidden = !moving;
         inner.style.opacity = d >= .4999 ? '0' : '';
         if (!moving) {
-          inner.style.transform = shadow.style.transform = edgeX.style.transform = edgeY.style.transform = 'none';
-          sheen.style.transform = 'none';
-          sheen.style.opacity = shadow.style.opacity = '0';
+          inner.style.transform = shd.style.transform = edgeX.style.transform = edgeY.style.transform = sheen.style.transform = 'none';
+          sheen.style.opacity = shd.style.opacity = '0';
           return;
         }
         const lift = Math.sin(Math.PI * u), angle = side * d * 180;
-        // 朝内单位符号 (x,y) 对应右手轴 (-yW,xH,0)，四角都从近侧抬起。
         const pose = `translate(${x * 12 * lift}px,${y * 12 * lift}px) perspective(1480px) rotate3d(${-y * W},${x * H},0,${angle.toFixed(2)}deg)`;
         inner.style.transform = pose + ` translateZ(${1.5 * lift}px)`;
-        // 两条独立的窄侧面与卡面共用投影，立刃时仍有真实厚度。
         const trim = 20 * (1 - lift ** 4);
         edgeX.style.transform = pose + ` translateY(${-side * y * H / 2}px) rotateX(90deg) scaleX(${1 - trim / W})`;
         edgeY.style.transform = pose + ` translateX(${-side * x * W / 2}px) rotateY(90deg) scaleY(${1 - trim / H})`;
         edgeX.style.opacity = edgeY.style.opacity = String(lift * lift);
-        shadow.style.opacity = String(.82 * lift);
-        shadow.style.transform = `translate(${12 * lift}px,${24 * lift}px) scale(${1 - .1 * lift})`;
+        shd.style.opacity = String(.82 * lift);
+        shd.style.transform = `translate(${12 * lift}px,${24 * lift}px) scale(${1 - .1 * lift})`;
         sheen.style.opacity = String(.86 * lift);
         sheen.style.backgroundPosition = `${u * 100}% ${u * 100}%`;
         sheen.style.transform = `scale(${-x},${-y})`;
@@ -313,6 +301,9 @@
       function bind(btn, i) {
         const hover = active => {
           if (drag || frame != null || heldStageApi === api) return;
+          stage.classList.add('peel-anim');
+          clearTimeout(pTmr);
+          pTmr = setTimeout(() => stage.classList.remove('peel-anim'), 220);
           grip = active ? 40 : 28;
           curl(active ? i : origin ? 0 : 3, grip);
         };
@@ -385,17 +376,13 @@
       const settle = () => { if (heldStageApi === api) flatten(); };
       // 捕获缺失时，按下角标、松在卡内会让浏览器向舞台补发 click。
       let fromCorner;
-      stage.addEventListener('pointerdown', e => {
-        fromCorner = !!e.target?.closest?.('.fg-corner-hit');
-      }, true);
+      stage.addEventListener('pointerdown', e => { fromCorner = !!e.target?.closest?.('.fg-corner-hit'); }, true);
       stage.addEventListener('scroll', settle, true);
       stage.addEventListener('wheel', settle, { passive: true });
       stage.addEventListener('click', e => {
-        if (fromCorner && e.detail) {
-          fromCorner = false;
-          return e.stopPropagation?.();
-        }
+        const fc = fromCorner;
         fromCorner = false;
+        if (fc && e.detail) return e.stopPropagation?.();
         if (heldStageApi === api) { e.stopPropagation?.(); flatten(); }
       });
       function onBackClick(e) {
@@ -446,14 +433,9 @@
     }
 
     function syncOrnamentVisibility(show) {
-      try {
-        const docs = [topDoc];
-        if (typeof document !== 'undefined' && document !== topDoc) docs.push(document);
-        for (const d of docs) {
-          if (!d?.querySelectorAll) continue;
-          for (const el of d.querySelectorAll('.fg-front-ornament')) el.hidden = !show;
-        }
-      } catch {}
+      for (const d of new Set([topDoc, typeof document !== 'undefined' ? document : null].filter(Boolean))) {
+        try { for (const el of (d.querySelectorAll?.('.fg-front-ornament') || [])) el.hidden = !show; } catch {}
+      }
     }
 
     return {

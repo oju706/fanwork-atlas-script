@@ -8,6 +8,7 @@
   width: 100%;
   user-select: none;
   overflow: visible;
+  contain: layout style;
   z-index: 0;
   border-radius: 12px;
   --core: #bca174ff;
@@ -437,7 +438,7 @@
 .fg-peel.tr, .fg-peel.br { left: 100%; }
 .fg-peel.bl, .fg-peel.br { top: 100%; }
 .fg-pb-stage:not(.moving):not(.is-held) .fg-peel { transition: transform .17s ease-out; }
-.fg-pb-stage:not(.moving):not(.is-held) .fg-flip-inner { transition: clip-path .17s ease-out; }
+.fg-pb-stage.peel-anim:not(.moving):not(.is-held) .fg-flip-inner { transition: clip-path .17s ease-out; }
 .fg-peel::after {
   content: '✦';
   position: absolute;
