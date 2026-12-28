@@ -415,7 +415,7 @@
       const autoVelvet = typeof cfg === 'undefined' ? true : (cfg.folioAutoVelvet !== false);
       const blocks = [];
       // 兼容模型偶尔把 <polaroid_back>、<sns_replies> 或 <folio_note> 紧跟写在 </image> 之后（允许 <polaroid_back> + <sns_replies> 同图双挂）
-      const imgRe = /<image\b[^>]*>([\s\S]*?)<\/image>((?:\s*(?:<\/images>\s*)?<(?:polaroid_back|sns_replies|folio_note)\b[^>]*>[\s\S]*?(?:<\/(?:polaroid_back|sns_replies|folio_note)>|(?=<(?:image|polaroid_back|sns_replies|folio_note)\b)|$)){0,2})/gi;
+      const imgRe = /<image\b[^>]*>((?:(?!<image\b)[\s\S])*?)(?:<\/image>|(?=<image\b))((?:\s*(?:<\/images>\s*)?<(?:polaroid_back|sns_replies|folio_note)\b[^>]*>(?:(?!<image\b)[\s\S])*?(?:<\/(?:polaroid_back|sns_replies|folio_note)>|(?=<(?:image|polaroid_back|sns_replies|folio_note)\b)|$)){0,2})/gi;
       let m;
       let sourceIndex = 0;
       while ((m = imgRe.exec(targetText)) !== null) {

@@ -1,3 +1,20 @@
+# v6.14.5 根治跨段落乱序生图串背面 / 串推文评论全链路补丁
+
+- **【P0 · BUG 06】修复 `extractButtonAndMes` 越段偷抓前文未生图按钮（串背面头号真凶）**（`src/integrations/chatu8-sns.js`）：
+  - 改用感知 `TextNode` 的 `previousSibling` 紧邻回溯：遇非空正文文字或已见按钮后的 `<br>` 立即截断，绝不再跨段落偷抓前文尚未点生图的按钮；兼容双层 `.st-chatu8-collapse-wrapper` 与 `<p>` 尾按钮结构。
+- **【P0 · BUG 07】全路径实施「同楼一卡一容器」互斥 + 真主出图自动追回错挂背签与评论**（`src/integrations/chatu8-sns.js` / `chatu8-polaroid-back.js`）：
+  - 新增 `unmountPolaroidBackFromContainer`、`unmountCardFromContainer` 与 `reclaimCardFromOtherContainers`，真主精确命中时自动卸载同楼其他容器上错挂的卡背与评论（物归原主），并为 `sceneDigest` / `getMemCard` / `getIdbCard` 补齐同楼互斥与序位兼容校验。
+- **【P1 · BUG 08】禁止部分出图态下用容器序号冒充全楼 `btnIndex`**（`src/integrations/chatu8-sns.js`）：
+  - 当全楼存在多颗按钮且仅部分出图（`allContainers.length !== allBtns.length`）且 `!btn` 时，`btnIndex` 强制置 `-1`，杜绝跳着点生图按下标错绑第 1 张图卡背。
+- **【P1 · BUG 09】修复 `findSingleUnmountedBonusEgg` 误把通用图片折叠框当彩蛋区**（`src/integrations/chatu8-sns.js`）：
+  - 移除 `inCollapse` 误判，改用 `compareDocumentPosition` 硬核验：只要容器后方 DOM 仍存在任何生图按钮，即判定非最末位彩蛋并拒挂。
+- **【P1 · BUG 10】`sns-store` 补齐 `totalBlocks`（`tb`）持久化编解码**（`src/storage/sns-store.js`）：
+  - 修复读回后 `totalBlocks` 恒为 `undefined` 导致的总张数门禁失效。
+- **【P2 · BUG 11】防模型漏写 `</image>` 跨块吞并 `<polaroid_back>` + 关闭开关完整卸载背签**（`src/integrations/chatu8-sns-protocol.js` / `chatu8-sns.js` / `chatu8-polaroid-back.js`）：
+  - `imgRe` 增加 `(?!<image\b)` 边界防跨块吞并；`unmountAllCards` 同步调用 `unmountAllPolaroidBacks` 完整还原原图。
+- **【性能瘦身】清理 `resolveSyncSkinPlan` 冗余全量计算**（`src/director/wardrobe-casting.js`）：
+  - 移除 `v6.14.4` 后不再消费的 `fullPositive` / `keepOcSummary` 重复计算，进一步降低 `resolveFloorContinuityPlan` 开销。
+
 # v6.14.4 残余漏洞修复补丁（同人标签去重 · 背签真切角与离屏动画修复 · 分片皮套兜底）
 
 - **【P0 · BUG 01】消除 DNA `同人标签` 与 UI 发送预览的三重复（发色 / 瞳色 / 发型 / 保留原创）**（`src/director/wardrobe-dna-bridge.js`）：

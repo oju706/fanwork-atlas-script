@@ -56,6 +56,7 @@
       if (c.rawTagDigest && c.rawTagDigest !== c.tagDigest) base.rtd = c.rawTagDigest;
       if (c.rawNormDigest && c.rawNormDigest !== c.normDigest) base.rnd = c.rawNormDigest;
       if (Number.isInteger(c.sourceIndex) && c.sourceIndex >= 0) base.si = c.sourceIndex;
+      if (Number.isInteger(c.totalBlocks) && c.totalBlocks > 0) base.tb = c.totalBlocks;
       if (c.anchorText) base.at = String(c.anchorText).slice(-80);
       if (c.isBonusEgg) base.eb = 1;
       if (c.folio) {
@@ -76,7 +77,7 @@
       const base = {
         tagDigest: S(raw.td), normDigest: S(raw.nd), looseDigest: S(raw.ld), boundLinkDigest: S(raw.bd),
         rawTagDigest: S(raw.rtd), rawNormDigest: S(raw.rnd), sceneDigest: S(raw.sd), anchorDigest: S(raw.ad),
-        anchorText: S(raw.at), sourceIndex: Number.isInteger(raw.si) ? raw.si : -1, size: S(raw.sz), isBonusEgg: Boolean(raw.eb),
+        anchorText: S(raw.at), sourceIndex: Number.isInteger(raw.si) ? raw.si : -1, totalBlocks: Number.isInteger(raw.tb) && raw.tb > 0 ? raw.tb : 0, size: S(raw.sz), isBonusEgg: Boolean(raw.eb),
       };
       if (raw.k === 'f' && Array.isArray(raw.fo)) {
         const fo = raw.fo, lp = Array.isArray(fo[12]) ? fo[12].map(String) : [], author = S(fo[4]);

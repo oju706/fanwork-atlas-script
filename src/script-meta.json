@@ -1,7 +1,7 @@
 {
-  "version": "6.14.4",
+  "version": "6.14.5",
   "id": "st-fanwork-greenlight-chatu8-v1",
-  "info": "同人图鉴 v6.14.4（5 项残余漏洞修复补丁）。修复 DNA 同人标签与 UI 发送预览重复塞入瞳色/发色/发型与保留原创的问题；修复 3D 背签离屏自动拍平污染 reduced 导致后续翻面退化为 0ms 瞬移、四角卷角在深色背景下米白三角穿帮（升级 8 顶点动态真切角）及 fromCorner 合成点击未复位；补齐分片词库下 @cast 换脸与冷启动 skinMetaSnap 回填及世界书兜底防真空；测试移除硬编码本地路径支持跨环境全绿。",
+  "info": "同人图鉴 v6.14.5（根治跨段落乱序生图串背面/串推文评论全链路补丁）。修复 extractButtonAndMes 忽略文本节点越段偷抓前文未生图按钮；全路径补齐同楼一卡一容器互斥与真主出图自动追回卸载错挂背签/评论；修复部分出图态 btnIndex 冒充、通用折叠框误判彩蛋区、sns-store 漏存 totalBlocks、模型漏写 </image> 跨块吞并及关闭开关漏卸载背签，并精简同步皮套冗余计算。",
   "button": {
     "enabled": true,
     "buttons": [

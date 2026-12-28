@@ -419,6 +419,32 @@
       return true;
     }
 
+    function unmountPolaroidBackFromContainer(container) {
+      if (!container) return false;
+      const old = boundStages.get(container);
+      old?.destroy();
+      boundStages.delete(container);
+      const st = old?.stage || container.querySelector?.('.fg-pb-stage');
+      const im = old?.img || st?.querySelector?.('.fg-face-front > img') || st?.querySelector?.('img');
+      if (st?.parentNode === container) {
+        if (im && im.parentNode !== container) { im.style.visibility = ''; container.insertBefore?.(im, st); }
+        st.remove();
+      }
+      const cl = container.classList;
+      cl?.remove?.('fg-polaroid-back-bound');
+      if (!cl?.contains?.('fg-sns-bound') && !cl?.contains?.('fg-folio-bound')) container.removeAttribute?.('data-fg-card-id');
+      return true;
+    }
+
+    function unmountAllPolaroidBacks(docs) {
+      for (const d of new Set([topDoc, ...(docs || [])].filter(Boolean))) {
+        try {
+          for (const c of (d.querySelectorAll?.('.fg-polaroid-back-bound') || [])) unmountPolaroidBackFromContainer(c);
+          d.getElementById?.(STYLE_ID)?.remove?.();
+        } catch {}
+      }
+    }
+
     function syncOrnamentVisibility(show) {
       try {
         const docs = [topDoc];
@@ -433,6 +459,8 @@
     return {
       MODE_META,
       mountPolaroidBackOnContainer,
+      unmountPolaroidBackFromContainer,
+      unmountAllPolaroidBacks,
       isContainerBoundWith,
       syncOrnamentVisibility,
       syncHoldEnabled,

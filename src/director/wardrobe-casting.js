@@ -1561,8 +1561,8 @@
           .map(k => [hints[k], hints[k + 'Tag']])]);
     }
 
-    function resolveSyncSkinPlan(role, isCanon, dnaRec = null, roleName = '', dnaApiRole = null) {
-      const empty = { fullPositive: '', fanworkPositive: '', negative: '', keepOcSummary: '' };
+    function resolveSyncSkinPlan(role, isCanon, dnaRec = null, roleName = '') {
+      const empty = { fanworkPositive: '', negative: '' };
       const cid = isCanon ? role.boundCanonCid : role.castingPrimaryCid;
       if (!cid) return empty;
       const hints = auditionHints(roleName, role, dnaRec);
@@ -1570,23 +1570,14 @@
       const idx = idToIdx.get(cid), rec = idx !== undefined ? records[idx] : null;
       const cachedSk = CastingMatch.getCachedSkin?.(cid);
       const tags = snap?.ctag ? { ctag: snap.ctag, wtag: snap.wtag } : (cachedSk?.ctag ? { ctag: cachedSk.ctag, wtag: cachedSk.wtag } : (idx !== undefined ? identityTags(idx, rec?.[3] || '') : { ctag: '', wtag: '' }));
-      if (!tags.ctag) {
-        const fb = isCanon ? String(cid) : '';
-        return { fullPositive: fb, fanworkPositive: fb, negative: '', keepOcSummary: '' };
-      }
+      if (!tags.ctag) return { fanworkPositive: isCanon ? String(cid) : '', negative: '' };
       const skinObj = snap?.tags?.length ? snap : (cachedSk?.tags?.length ? cachedSk : { cid, ctag: tags.ctag, wtag: tags.wtag, tags: rec?.[3] || '', trait: idx !== undefined ? traitAt(idx) : 0 });
       const targetRole = isCanon ? { ...role, identityMode: 'fanwork' } : role;
-      const fullPlan = buildFacePlan(targetRole, hints, skinObj);
+      const dnaPlan = buildFacePlan(targetRole, hints, skinObj, { forDnaFanwork: true });
       const ck = skinCacheKey(role, isCanon, cid, hints);
-      const fanworkPositive = skinPlanCache.has(ck)
-        ? skinPlanCache.get(ck)
-        : (buildFacePlan(targetRole, hints, skinObj, { forDnaFanwork: true }).positive || '');
-      const keepOcSummary = !isCanon ? buildKeepOcSummary(role, dnaApiRole, dnaRec, hints) : '';
       return {
-        fullPositive: fullPlan.positive || fanworkPositive,
-        fanworkPositive,
-        negative: fullPlan.negative || '',
-        keepOcSummary,
+        fanworkPositive: skinPlanCache.has(ck) ? skinPlanCache.get(ck) : (dnaPlan.positive || ''),
+        negative: dnaPlan.negative || '',
       };
     }
 
@@ -1667,16 +1658,14 @@
           ? ((role.skinMetaSnap?.cid === role.castingPrimaryCid ? role.skinMetaSnap : null) || CastingMatch.getCachedSkin?.(role.castingPrimaryCid) || (skinIdx !== undefined && records[skinIdx]?.[3] ? { tags: records[skinIdx][3], trait: traitAt(skinIdx) } : null))
           : null;
         const { actorEyes, actorHairColor } = hasLockedSkin ? CastingMatch.extractActorEyeAndHairTags(skinSnap, skinIdx !== undefined ? traitAt(skinIdx) : 0) : { actorEyes: '', actorHairColor: '' };
-        const skinPlan = hasLockedSkin ? resolveSyncSkinPlan(role, false, dnaRec, name, dnaRole) : null;
+        const skinPlan = hasLockedSkin ? resolveSyncSkinPlan(role, false, dnaRec, name) : null;
         rolesPlan[name] = {
           ...decision, name, baseName: base, isNonHumanMonster: isMonster, explicitOriginal: !isCanon && !hasLockedSkin &&
             (isMonster || original(role) || role.castStatus === 'native_bo' || role.castReason === 'manual_native' || store.storyMode === 'original'),
           isCanon, canonFanworkPrompt: isCanon && (role.boundCanonCid || role.canonTag) ? (role.canonTag || resolveSyncSkinPositive(role, true, dnaRec, name)) : '',
           hasLockedSkin,
           skinFanworkPrompt: skinPlan ? skinPlan.fanworkPositive : '',
-          skinFullPositive: skinPlan ? skinPlan.fullPositive : '',
           skinNegative: skinPlan ? skinPlan.negative : '',
-          keepOcSummary: skinPlan ? skinPlan.keepOcSummary : '',
           castingBoundForm: role.castingBoundForm, castingBoundHeadHash: role.castingBoundHeadHash,
           keepOcEyes: Boolean(role.keepOcEyes), keepOcHairStyle: role.keepOcHairStyle !== false, keepOcHairColor: Boolean(role.keepOcHairColor),
           fallbackEyes, fallbackHairColor, fallbackHairStyle, actorEyes, actorHairColor,

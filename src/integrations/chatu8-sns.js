@@ -307,6 +307,33 @@
       return box;
     }
 
+    function unmountCardFromContainer(container) {
+      if (!container) return;
+      if (container.classList?.contains?.('fg-polaroid-back-bound') && typeof Chatu8PolaroidBackRuntime !== 'undefined') {
+        Chatu8PolaroidBackRuntime.unmountPolaroidBackFromContainer?.(container);
+      }
+      if (container.classList?.contains?.('fg-sns-bound')) {
+        boundContainers.get(container)?.disconnectSrc?.();
+        boundContainers.delete(container);
+        for (const t of Array.from(container.children || []).filter(el => el.classList?.contains?.('fg-sns-thread'))) t.remove();
+        container.classList.remove('fg-sns-bound', 'st-chatu8-sns-card', 'theme-light', 'theme-dark');
+        container.removeAttribute('data-orient');
+      }
+      if (container.classList?.contains?.('fg-folio-bound')) {
+        for (const h of Array.from(container.children || []).filter(el => el.classList?.contains?.('fg-folio-host'))) h.remove();
+        container.classList.remove('fg-folio-bound');
+        container.removeAttribute('data-orient');
+      }
+      container.removeAttribute?.('data-fg-card-id');
+    }
+
+    function reclaimCardFromOtherContainers(cardId, selfC, mesEl) {
+      if (!cardId || !mesEl) return;
+      for (const el of (mesEl.querySelectorAll?.('.st-chatu8-image-container') || [])) {
+        if (el !== selfC && el.getAttribute?.('data-fg-card-id') === cardId) unmountCardFromContainer(el);
+      }
+    }
+
     function mountCardOnContainer(img, container, card, ctx, mesId) {
       if (!img || !container || !card) return false;
       const mountFolio = card.folio && typeof Chatu8FolioRuntime !== 'undefined';
@@ -433,53 +460,90 @@
       return false;
     }
 
+    function prevSiblingNode(n) {
+      if (!n) return null;
+      if ('previousSibling' in n) return n.previousSibling;
+      const list = n.parentNode?.childNodes || n.parentNode?.children;
+      if (!list) return null;
+      const i = Array.prototype.indexOf.call(list, n);
+      return i > 0 ? list[i - 1] : null;
+    }
+
     function extractButtonAndMes(img, container, ctx = null, chatKey = '') {
       const span = container.closest?.('.st-chatu8-image-span') || img.closest?.('.st-chatu8-image-span') || null;
-      const mesEl = (span || container).closest?.('.mes') || null;
+      const collapseWrap = (span || container).closest?.('.st-chatu8-collapse-wrapper') || null;
+      const anchor = (collapseWrap && (!span || !span.contains(collapseWrap))) ? collapseWrap : (span || container);
+      const mesEl = anchor.closest?.('.mes') || null;
       const rawMesId = mesEl?.getAttribute?.('mesid');
       const mesId = rawMesId != null && rawMesId !== '' && Number.isInteger(Number(rawMesId)) ? Number(rawMesId) : -1;
       const doc = container.ownerDocument || topDoc, reqId = span?.dataset?.requestId || '';
+      const trackTarget = span || anchor;
       let btn = null;
+
+      // 1. data-request-id 精确配对最高优先
       if (reqId) {
         const esc = typeof topWin?.CSS?.escape === 'function' ? topWin.CSS.escape(reqId) : reqId.replace(/"/g, '\\"');
         const hit = (mesEl || doc)?.querySelector?.(`button.image-tag-button[data-request-id="${esc}"]`) || null;
         if (hit && isImgTagButton(hit)) btn = hit;
       }
-      if (!btn && span) {
-        const anchor = span.parentNode?.classList?.contains?.('st-chatu8-collapse-wrapper') ? span.parentNode : span;
-        const sibs = anchor.parentNode?.children ? Array.from(anchor.parentNode.children) : [];
-        const idx = sibs.indexOf(anchor), clusterBtns = [], passRe = /^(?:BR|SPAN|EM|STRONG|I|B|SMALL)$/;
-        let spansBefore = 0, sawBtn = false, cur = idx > 0 ? sibs[idx - 1] : anchor.previousElementSibling;
-        for (let i = idx - 1, steps = 0; cur && steps < 16; steps++, cur = idx > 0 ? sibs[--i] : cur.previousElementSibling) {
-          if (isImgTagButton(cur)) { sawBtn = true; clusterBtns.unshift(cur); continue; }
-          if (cur?.classList?.contains?.('st-chatu8-image-span') || cur?.classList?.contains?.('st-chatu8-collapse-wrapper')) {
-            if (sawBtn) break;
-            spansBefore++;
+
+      // 2. 感知 TextNode 的紧邻回溯：遇非空正文文本或已见按钮后的 <br> 立即停止，严禁跨段偷前文未生图按钮
+      if (!btn && anchor) {
+        const clusterBtns = [], inlinePassRe = /^(?:SPAN|EM|STRONG|I|B|SMALL)$/i;
+        const isSlotNode = n => Boolean(n?.nodeType === 1 && (n.classList?.contains?.('st-chatu8-image-span') || n.classList?.contains?.('st-chatu8-collapse-wrapper')));
+        let spansBefore = 0, sawBtn = false, brBeforeBtn = 0;
+        for (let cur = prevSiblingNode(anchor), steps = 0; cur && steps < 24; steps++, cur = prevSiblingNode(cur)) {
+          if (cur.nodeType === 8) continue;
+          if (cur.nodeType === 3) {
+            if (cur.textContent && cur.textContent.trim()) break;
             continue;
           }
-          if (!passRe.test(String(cur?.tagName || '').toUpperCase())) break;
+          if (cur.nodeType !== 1) break;
+          if (isImgTagButton(cur)) { sawBtn = true; clusterBtns.unshift(cur); continue; }
+          if (isSlotNode(cur)) { if (sawBtn) break; spansBefore++; continue; }
+          const tag = String(cur.tagName || '').toUpperCase();
+          if (tag === 'BR') { if (sawBtn || ++brBeforeBtn > 2) break; continue; }
+          if (!sawBtn && clusterBtns.length === 0 && (tag === 'P' || tag === 'DIV')) {
+            const kids = cur.childNodes || cur.children;
+            let sub = ('lastChild' in cur) ? cur.lastChild : (kids?.length ? kids[kids.length - 1] : null);
+            for (; sub; sub = prevSiblingNode(sub)) {
+              if (sub.nodeType === 8 || (sub.nodeType === 3 && !sub.textContent?.trim())) continue;
+              if (sub.nodeType === 1 && isImgTagButton(sub)) { clusterBtns.unshift(sub); continue; }
+              break;
+            }
+            break;
+          }
+          if (!sawBtn && inlinePassRe.test(tag) && !cur.textContent?.trim()) continue;
+          break;
         }
         const picked = spansBefore < clusterBtns.length ? clusterBtns[spansBefore] : null;
-        if (picked && (!reqId || !picked.dataset?.requestId || picked.dataset.requestId === reqId) && !isButtonClaimedByOther(picked, span, mesEl)) btn = picked;
+        if (picked && (!reqId || !picked.dataset?.requestId || picked.dataset.requestId === reqId) && !isButtonClaimedByOther(picked, trackTarget, mesEl)) {
+          btn = picked;
+        }
       }
-      if (!btn && span && mesEl) {
+
+      // 3. 全楼按钮数与已出图槽位数严格 1:1 相等时的按序保底
+      if (!btn && trackTarget && mesEl) {
         const allBtns = Array.from(mesEl.querySelectorAll?.('button.image-tag-button') || []);
         const allSpans = Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-span') || []);
-        const spanIdx = allSpans.indexOf(span);
-        const canClaim = b => Boolean(b && !isButtonClaimedByOther(b, span, mesEl) && (!reqId || !b.dataset?.requestId || b.dataset.requestId === reqId));
-        if (allBtns.length === allSpans.length && spanIdx >= 0 && canClaim(allBtns[spanIdx])) btn = allBtns[spanIdx];
-        else if (allBtns.length === 1 && allSpans.length === 1 && canClaim(allBtns[0])) btn = allBtns[0];
+        const spanIdx = span ? allSpans.indexOf(span) : -1;
+        const canClaim = b => Boolean(b && !isButtonClaimedByOther(b, trackTarget, mesEl) && (!reqId || !b.dataset?.requestId || b.dataset.requestId === reqId));
+        if (allBtns.length > 0 && allBtns.length === allSpans.length && spanIdx >= 0 && canClaim(allBtns[spanIdx])) btn = allBtns[spanIdx];
       }
-      if (btn && span) claimedBtnBySpan.set(span, btn);
-      return { span, btn, mesEl, mesId, rawLink: btn?.dataset?.link || '' };
+      if (btn && trackTarget) claimedBtnBySpan.set(trackTarget, btn);
+      return { span: trackTarget, btn, mesEl, mesId, rawLink: btn?.dataset?.link || '' };
     }
 
     function findSingleUnmountedBonusEgg(container, mesEl, msg, chatKey, mesId = -1) {
-      if (!mesEl) return null;
-      const inCollapse = Boolean(container.closest?.('.st-chatu8-collapse-wrapper'));
+      if (!mesEl || !container) return null;
       const allContainers = Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-container') || []);
       const isLastContainer = allContainers.length > 0 && allContainers[allContainers.length - 1] === container;
-      if (!inCollapse && !isLastContainer) return null;
+      if (!isLastContainer) return null;
+      const allBtns = Array.from(mesEl.querySelectorAll?.('button.image-tag-button, .image-tag-button') || []);
+      if (allBtns.length > 0 && typeof container.compareDocumentPosition === 'function') {
+        const lastBtn = allBtns[allBtns.length - 1];
+        if (container.compareDocumentPosition(lastBtn) & 4) return null;
+      }
 
       // 收集本楼已挂载卡片 ID，避免重复挂载同一张彩蛋卡
       const mountedIds = new Set();
@@ -530,7 +594,7 @@
 
     function isCardMountedOnOtherContainer(cardId, selfC, mesEl) {
       if (!cardId || !mesEl) return false;
-      for (const el of (mesEl.querySelectorAll?.('.st-chatu8-image-container[data-fg-card-id]') || [])) {
+      for (const el of (mesEl.querySelectorAll?.('.st-chatu8-image-container') || [])) {
         if (el !== selfC && el.isConnected !== false && el.getAttribute?.('data-fg-card-id') === cardId) return true;
       }
       return false;
@@ -539,19 +603,23 @@
     function matchCardInList(cards, d, fb = null) {
       if (!Array.isArray(cards) || !cards.length) return null;
       const exact = cards.find(c => exactDigestHit(c, d));
-      if (exact) return exact;
+      if (exact) return { card: exact, isExact: true };
       const selfC = fb?.container || null, mesEl = fb?.mesEl || null;
+      const { btnIndex = -1, totalBtns = 0, btn = null } = fb || {};
+      const indexCompat = c => !(c.sourceIndex >= 0 && btnIndex >= 0 && (!c.totalBlocks || !totalBtns || c.totalBlocks === totalBtns) && c.sourceIndex !== btnIndex);
       const freeCards = cards.filter(c => !isCardMountedOnOtherContainer(c.id, selfC, mesEl));
-      if (d.sceneDigest) { const h = freeCards.filter(c => c.sceneDigest === d.sceneDigest); if (h.length === 1) return h[0]; }
+      if (d?.sceneDigest) {
+        const h = freeCards.filter(c => c.sceneDigest === d.sceneDigest && indexCompat(c));
+        if (h.length === 1) return { card: h[0], isExact: false };
+      }
       if (fb) {
-        const { btnIndex = -1, totalBtns = 0, btn = null } = fb;
         if (btnIndex >= 0 && totalBtns > 0) {
           const h = freeCards.filter(c => c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns) && hasCardPayload(c));
-          if (h.length === 1) return h[0];
+          if (h.length === 1) return { card: h[0], isExact: false };
         }
         if (btn || mesEl) {
-          const h = freeCards.filter(c => c.anchorText && hasCardPayload(c) && !(c.sourceIndex >= 0 && btnIndex >= 0 && c.sourceIndex !== btnIndex) && btnMatchesAnchorText(btn, mesEl, c.anchorText, totalBtns));
-          if (h.length === 1) return h[0];
+          const h = freeCards.filter(c => c.anchorText && hasCardPayload(c) && indexCompat(c) && btnMatchesAnchorText(btn, mesEl, c.anchorText, totalBtns));
+          if (h.length === 1) return { card: h[0], isExact: false };
         }
       }
       return null;
@@ -560,6 +628,8 @@
     function matchPendingBlock(d, chatKey, epoch, fb = null) {
       const hasD = Boolean(d && (d.normDigest || d.looseDigest || d.tagDigest));
       const mesId = Number.isInteger(fb?.mesId) && fb.mesId >= 0 ? fb.mesId : -1;
+      const btnIdx = Number.isInteger(fb?.btnIndex) ? fb.btnIndex : -1;
+      const totBtns = Number.isInteger(fb?.totalBtns) ? fb.totalBtns : 0;
       const ex = [], sc = [], batches = [];
       for (const batch of pendingBatches.values()) {
         if (batch.epoch !== epoch || (batch.chatKey && chatKey && batch.chatKey !== chatKey)) continue;
@@ -569,7 +639,7 @@
         for (const b of batch.blocks) {
           if (b.bound) continue;
           if (exactDigestHit(b, d)) ex.push({ batch, block: b });
-          else if (d.sceneDigest && b.sceneDigest === d.sceneDigest) sc.push({ batch, block: b });
+          else if (d.sceneDigest && b.sceneDigest === d.sceneDigest && !(btnIdx >= 0 && totBtns > 0 && batch.blocks.length === totBtns && b.sourceIndex !== btnIdx)) sc.push({ batch, block: b });
         }
       }
       const cands = ex.length ? ex : sc;
@@ -673,8 +743,10 @@
       const { btn, mesEl, mesId, rawLink } = extractButtonAndMes(img, container, ctx, chatKey);
       const msg = (ctx?.chat && mesId >= 0) ? ctx.chat[mesId] : null;
       const allBtns = mesEl ? Array.from(mesEl.querySelectorAll?.('button.image-tag-button, .image-tag-button') || []) : [];
-      const btnIndex = btn ? allBtns.indexOf(btn) : (mesEl ? Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-container') || []).indexOf(container) : -1);
-      const totalBtns = allBtns.length || (mesEl ? (mesEl.querySelectorAll?.('.st-chatu8-image-container') || []).length : 0);
+      const allContainers = mesEl ? Array.from(mesEl.querySelectorAll?.('.st-chatu8-image-container') || []) : [];
+      const canUseContainerOrder = allBtns.length === 0 || allContainers.length === allBtns.length;
+      const btnIndex = btn ? allBtns.indexOf(btn) : (canUseContainerOrder ? allContainers.indexOf(container) : -1);
+      const totalBtns = allBtns.length || allContainers.length;
       const fallbackCtx = { btn, btnIndex, totalBtns, mesEl, container, mesId };
       if (!rawLink) {
         const byOrder = matchPendingBlock(null, chatKey, snsEpoch, fallbackCtx);
@@ -704,12 +776,14 @@
       if (!digests.normDigest && !digests.looseDigest) return false;
       const swipeId = Chatu8SnsStore.getSwipeId(msg);
 
-      // 优先级 S：当前消息 + 当前 swipe 已持久化的 extra.fg_sns_replies（含三级同楼序位/锚点保底）
+      // 优先级 S：当前消息 + 当前 swipe 已持久化的 extra.fg_sns_replies（真主精确命中时自动追回同楼错挂容器）
       if (msg) {
         const persisted = Chatu8SnsStore.readMessageCards(msg);
-        const found = matchCardInList(persisted, digests, fallbackCtx);
-        if (found) {
-          return mountCardOnContainer(img, container, found, ctx, mesId);
+        const foundHit = matchCardInList(persisted, digests, fallbackCtx);
+        if (foundHit?.card) {
+          if (foundHit.isExact) reclaimCardFromOtherContainers(foundHit.card.id, container, mesEl);
+          else if (isCardMountedOnOtherContainer(foundHit.card.id, container, mesEl)) return false;
+          return mountCardOnContainer(img, container, foundHit.card, ctx, mesId);
         }
       }
 
@@ -726,17 +800,19 @@
           Chatu8SnsStore.writeMessageCard(ctx, mesId, card, { chatKey, persist: true });
         }
         pruneStaleBatches();
+        reclaimCardFromOtherContainers(card.id, container, mesEl);
         return mountCardOnContainer(img, container, card, ctx, mesId);
       }
 
-      // 优先级 B：本机内存/IDB 兜底（防止其他插件清掉 extra 时丢失）
+      // 优先级 B：本机内存/IDB 兜底（同楼单卡互斥保护）
       const memHit = Chatu8SnsStore.getMemCard(chatKey, swipeId, digests);
-      if (memHit) {
+      if (memHit && !isCardMountedOnOtherContainer(memHit.id, container, mesEl)) {
         return mountCardOnContainer(img, container, memHit, ctx, mesId);
       }
       const captureEpoch = snsEpoch;
       Chatu8SnsStore.getIdbCard(chatKey, swipeId, digests).then((idbCard) => {
         if (!idbCard || !active || !isEnabled() || captureEpoch !== snsEpoch || !img.isConnected) return;
+        if (isCardMountedOnOtherContainer(idbCard.id, container, mesEl)) return;
         mountCardOnContainer(img, container, idbCard, stAdapter.getContext(), mesId);
       }).catch(() => {});
       return false;
@@ -1059,6 +1135,7 @@
     function unmountAllCards() {
       const docs = [...attachedDocs, ...styledDocs];
       if (typeof Chatu8FolioRuntime !== 'undefined') Chatu8FolioRuntime.unmountAllFolios(docs);
+      if (typeof Chatu8PolaroidBackRuntime !== 'undefined') Chatu8PolaroidBackRuntime.unmountAllPolaroidBacks?.(docs);
       for (const doc of docs) {
         try {
           for (const t of (doc.querySelectorAll?.('.fg-sns-thread') || [])) t.remove();
