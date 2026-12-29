@@ -1,7 +1,7 @@
 {
-  "version": "6.15.5",
+  "version": "6.15.6",
   "id": "st-fanwork-greenlight-chatu8-v1",
-  "info": "同人图鉴 v6.15.5（双核 32）。修复推文双面卡头部与背面底栏双收藏按钮双向同步及刷新懒水合，对齐新版预设 secret_spicy 纯第三人称去 POV 防虚空鬼手与杂志封面禁搬 no humans 标题槽防污染。",
+  "info": "同人图鉴 v6.15.6（兼容双核 32/33）。适配 pri双核全体验33（gen=33）方案保存/导入与角色卡绑定自动切换，按 gen>=33 同步 secret_spicy 双槽无脸男 <back_char_2>/本子战袍/苦主在场钩子规则，并放宽说明包 p32/p33 基线校验。",
   "button": {
     "enabled": true,
     "buttons": [

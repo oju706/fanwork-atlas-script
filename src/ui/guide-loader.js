@@ -4,9 +4,9 @@
     const base = DirectorHelp.HELP_CATALOG.map(h => ({...h,mech:h.mech.slice()}));
     const clean = s => typeof s === 'string' ? s.trim().replace(/\\n/g,'\n') : '';
     const lines = s => clean(s).split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-    const validVer = v => typeof v === 'string' && /^(?:\d+\.\d+\.\d+-)?p32(?:[-.][\w]+)?$/.test(v);
+    const validVer = v => typeof v === 'string' && /^(?:\d+\.\d+\.\d+-)?p3[23](?:[-.][\w]+)?$/.test(v);
     const valid = p => p?.schema === 'fanwork-atlas-help-pack-v1' && validVer(p.version) &&
-      p.presetBaseline === 'pri双核全体验32' && p.directorHelp && typeof p.directorHelp === 'object' &&
+      /^pri双核全体验3[23]$/.test(p.presetBaseline || '') && p.directorHelp && typeof p.directorHelp === 'object' &&
       Array.isArray(p.guideModules) && p.guideModules.some(m => clean(m?.title) && Array.isArray(m.items));
     let current, loading, refreshing;
     function applyToCatalog(pack, catalog = DirectorHelp.HELP_CATALOG) {

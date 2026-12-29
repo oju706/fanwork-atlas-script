@@ -592,10 +592,10 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
   const db=idb(), {atlas}=setup(t,{idb:db}), L=atlas.GuidePackLoader;
   let requests=0;
   mock(t,'fetch',async url=>{requests++;assert.match(String(url),/docs\/help-pack.json/);return {ok:true,json:async()=>pack()};});
-  assert.equal((await L.load()).version,'6.15.5-p32');
+  assert.equal((await L.load()).version,'6.15.6-p32');
   await tick();
   const row=db.tables.get('meta_cache').get('guide');
-  assert.equal(row.scriptVer,'6.15.5');
+  assert.equal(row.scriptVer,'6.15.6');
   assert.equal(row.packVer,row.pack.version);
   assert.equal(db.events('get','meta_cache'),0);
   await L.load();
@@ -603,7 +603,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
 });
 for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
   const db=idb(),{atlas}=setup(t,{idb:db});
-  const p=pack(), row={scriptVer:'6.15.5',packVer:p.version,checkedAt:Date.now(),pack:p};
+  const p=pack(), row={scriptVer:'6.15.6',packVer:p.version,checkedAt:Date.now(),pack:p};
   if(stale) row[stale]='old';
   db.tables.set('meta_cache',new Map([['guide',row]]));
   let remoteTried=0;
@@ -710,7 +710,7 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
     throw new Error('blocked');
   });
   const got = await atlas.GuidePackLoader.refreshSilently();
-  assert.equal(got?.version, '6.15.5-p32');
+  assert.equal(got?.version, '6.15.6-p32');
   assert.ok(tried.some(u => u.includes('cdn.jsdelivr.net')) && tried.some(u => u.includes('fastly.jsdelivr.net')));
   // 5) doubleHint 统一彩蛋模式遇旧非具体 eggMode 回退取 eggUnifiedCarrier
   const hint = atlas.DirectorDualCore.doubleHint(
@@ -1075,4 +1075,67 @@ test('v6155 · 推文双面卡双收藏按钮双向同步与刷新懒水合 + �
   const eProto = D.buildEggFrontendVars('杂志封面', '开', 1, '轻小表情', spicyPref, 0, {}, 32, spicyPref)[eggKey];
   assert.match(eProto, /单人solo禁写pov与pov hands防虚空鬼手/);
   assert.match(eProto, /正面为杂志封面时背面禁搬 no humans 标题槽/);
+});
+
+test('v6156 · 双核 33 方案保存与自动切换放行 + gen>=33 NTR 双槽规则分流 + 双槽预检 + 说明包 p33 兼容', async t => {
+  // 1) gen=33 识别、DirectorProfiles 保存/校验（33 通过、34 拒绝）与角色卡绑定自动套用（options.auto）放行
+  const h = await mounted(t, 32, { directorV23: { ...doublePref, doubleBackFlavor: 'secret_spicy', eggDoubleBack: true, eggDoubleFlavor: 'secret_spicy' } });
+  const p33 = preset();
+  p33[0].content = p33[0].content.replace(/pri双核全体验32/g, 'pri双核全体验33');
+  h.preset.entries = p33;
+  const view33 = h.B.capture();
+  assert.equal(view33.gen, 33);
+  assert.equal(view33.repairs, 0);
+  const P = h.atlas.DirectorProfiles;
+  const saved33 = P.saveCurrent('双核33专属方案', view33);
+  assert.equal(saved33.sourceGen, 33);
+  assert.throws(() => P.validate({ schemaVersion: 1, name: '超界34', adapter: 'dual-core', sourceGen: 34, payload: { mode: '单格_轮换', count: 7 } }));
+  const daily = P.list().find(p => p.id === 'builtin_daily');
+  const autoRes = h.B.applyProfile(daily, { auto: true, view: view33 });
+  assert.equal(autoRes.ok, true);
+  assert.equal(autoRes.view.gen, 33);
+
+  // 2) gen>=33 正片与彩蛋 spicyRule 自动分流至双槽无脸男/本子战袍/三大苦主钩子，gen=32 保持既有单人规则
+  const D = h.D;
+  const sp = D.normalizeV23Pref({ backCardMode: 'double', doubleBackFlavor: 'secret_spicy', eggDoubleBack: true, eggDoubleFlavor: 'secret_spicy' });
+  const u33 = D.buildUniversalAttachmentProtocol(sp, '开', '单格_轮换', 33, 4, D.defaultMixPref(33));
+  assert.match(u33, /无脸牛头人双槽修罗场/);
+  assert.match(u33, /<back_char_2>/);
+  assert.match(u33, /faceless male/);
+  assert.match(u33, /接苦主电话强装镇定/);
+  const e33 = D.buildEggFrontendVars('纯画作', '开', 1, '轻小表情', sp, 0, {}, 33, sp)[eggKey];
+  assert.match(e33, /无脸牛头人双槽修罗场/);
+  assert.match(e33, /<back_char_2>/);
+  const u32 = D.buildUniversalAttachmentProtocol(sp, '开', '单格_轮换', 32, 4, D.defaultMixPref(32));
+  assert.doesNotMatch(u32, /无脸牛头人双槽修罗场/);
+  assert.match(u32, /单人solo禁写pov与pov hands防虚空鬼手/);
+
+  // 3) 2-slot <back_char_1> (nsfw 素体宏) + 注释 + <back_char_2> (纯英文无脸男 Tag) 解析与预检，并拦住未注册假宏
+  const db = idb(), { atlas, ctx, D: DI } = setup(t, { idb: db });
+  ctx.extensionSettings['st-chatu8'] = {
+    worldBookConfig: {},
+    characterPresets: { serena: { nameCN: '塞蕾娜', nameEN: 'Serena', outfits: [] } },
+    characterEnablePresetId: 'e1',
+    characterEnablePresets: { e1: { characters: ['serena'] } },
+  };
+  const roleMacro = '$' + '{"name":"塞蕾娜","angle":"front","upperBody":"nsfw","lowerBody":"nsfw"}' + '$';
+  const twoSlotXml = '<image><size>832x1216</size><prompts><scene_composition>1girl, solo, garden</scene_composition></prompts>' +
+    '<double_back><back_scene>1girl, 1boy, nsfw, rating:explicit, dimly lit bedroom, framed couple photo on nightstand</back_scene>' +
+    '<back_char_1><back_prompt>' + roleMacro + ', black glossy bunny suit, wedding ring</back_prompt><back_centers>{0.450,0.540}</back_centers><back_uc>sfw, watermark</back_uc></back_char_1>' +
+    '<!-- 双槽无脸男实体锚定 -->' +
+    '<back_char_2><back_prompt>boy, faceless male, shadowed face, muscular build, embracing from behind</back_prompt><back_centers>{0.620,0.480}</back_centers><back_uc>detailed face, chibi</back_uc></back_char_2>' +
+    '</double_back></image>';
+  const parsed = DI.parseXml(twoSlotXml, '832x1216');
+  assert.ok(parsed);
+  const checked = DI.preflight(parsed.backRequestPrompt, ctx);
+  assert.match(checked, /Character 1 Prompt:/);
+  assert.match(checked, /Character 2 Prompt: boy, faceless male/);
+  assert.match(checked, /Character 2 UC: detailed face, chibi;/);
+  const badMacro = '$' + '{"name":"无脸男","angle":"back","upperBody":"nsfw","lowerBody":"nsfw"}' + '$';
+  assert.throws(() => DI.preflight(parsed.backRequestPrompt.replace('boy, faceless male', badMacro + ', boy'), ctx), /找不到角色预设/);
+
+  // 4) GuidePackLoader 同时兼容 p32 与 p33 说明包基线，并拒绝 p34
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.6-p32', presetBaseline: 'pri双核全体验32' }), true);
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.6-p33', presetBaseline: 'pri双核全体验33' }), true);
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.6-p34', presetBaseline: 'pri双核全体验34' }), false);
 });

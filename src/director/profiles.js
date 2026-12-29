@@ -56,7 +56,7 @@
       const tools = C.toolKeys.filter(k => Object.hasOwn(payload,k));
       if (tools.some(k => typeof payload[k] !== 'boolean') || (payload.toolCallGuide === false && payload.forcedTool)) fail();
       if (adapter === 'dual-core') {
-        if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 32 || !payload.mode) fail();
+        if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 33 || !payload.mode) fail();
         for (const [old,k] of Object.entries({climaxCount:'climax', polaroidTier:'polaroidStyle', mixPref:'mix'})) {
           if (!Object.hasOwn(payload,old)) continue;
           if (Object.hasOwn(payload,k)) fail();

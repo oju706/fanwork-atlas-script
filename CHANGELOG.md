@@ -1,3 +1,12 @@
+# v6.15.6 全面适配 pri双核全体验33（NTR 双槽无脸男本子 IF 与方案/绑定放行）
+
+- **【P0 · 双核 33 兼容修复】解除 `gen = 32` 上限拦截**（`src/director/profiles.js`、`src/director/bridge.js`）：
+  - 将导演台方案校验 `sourceGen` 上限与角色卡绑定方案自动切换守卫 `view.gen` 上限同步升级至 `33`，修复在 `pri双核全体验33` 下保存/导入自定义导演方案失败及切角色卡无法自动应用绑定方案的问题。
+- **【P1 · 协议按代同步】`gen >= 33` 自动切换新版 `secret_spicy` 变量规则**（`src/director/dual-core.js`）：
+  - 保留 `gen <= 32` 既有纯单人第三人称 `spicyRule` 向下兼容；检测到 `pri双核全体验33`（`gen >= 33`）时，正片与彩蛋 `doubleRule` 自动同步为双槽 `<back_char_2>` 无脸牛头人实体躯干锚定（直写纯英文 Tag 禁编未注册宏）、四大本子特色羞耻战袍池＋端庄身份信物及三大苦主在场修罗场钩子，与 `#16/#42` 100% 同频。
+- **【P2 · 说明包向前兼容】外挂说明包加载器兼容 `p32 / p33` 基线**（`src/ui/guide-loader.js`、`docs/help-pack.json`）：
+  - 放宽 `GuidePackLoader` 版本与 `presetBaseline` 校验以同时接纳 `p32` / `p33`（`pri双核全体验32` / `pri双核全体验33`），`help-pack.json` 保持 `6.15.6-p32` 向下兼容老版本在线更新。
+
 # v6.15.5 推文双面双收藏双向同步、去 POV 防鬼手与杂志标题槽防污染
 
 - **【P0 · 运行期 Bug 修复】推文双面卡双收藏按钮双向同步 + 零冷读懒水合**（`src/integrations/chatu8-double-image.js`、`src/integrations/chatu8-sns.js`）：

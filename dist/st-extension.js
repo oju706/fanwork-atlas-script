@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.15.5';
+const SCRIPT_VERSION = '6.15.6';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -6273,9 +6273,13 @@ const eDesc = !e ? '' :!p.eggDoubleBack
 const heavy = (x + y >= 12 || y >= 5) ? ' ⚠️ 共写提示词偏长，部分模型易触发截断，建议背面控制在 2~4 张。' :'';
 return `${sDesc}${eDesc} ＝ 首轮画正面 ${x} 张、预写背面 ${eMax}${y} 张（共 ${eMax}${x + y} 份提示词${s.engine === '多格' ? '，漫画另可扩 0–3 页' :''}）。翻面免费，点击「生成背面画面」才消耗生图额度。${heavy}`;
 }
-const spicyRule = '（secret_spicy 背面保底 nsfw, rating:questionable 直至 explicit，演不存在的本子IF/人妻与正主背德另一面：切私密暗室光影并解封外衣visible锁，仅留婚戒/头冠/半褪正装背德残片＋纯第三人称私房对镜自赏/孤身攥单咬指破防沉沦/死角捂唇偷情余韵，单人solo禁写pov与pov hands防虚空鬼手且<back_uc>压pov hands, disembodied limb，禁晴天微滑肩带）';
-const doubleRule = f => '按 #16 在 </prompts> 后写 <double_back>，正反独立定级，同画幅，先于评论楼。手法 ' +
-(f === 'mix3' ? 'angle/contrast/secret_spicy 轮换，不用塔罗' + spicyRule :f + (f === 'secret_spicy' ? spicyRule :''));
+const spicyRule32 = '（secret_spicy 背面保底 nsfw, rating:questionable 直至 explicit，演不存在的本子IF/人妻与正主背德另一面：切私密暗室光影并解封外衣visible锁，仅留婚戒/头冠/半褪正装背德残片＋纯第三人称私房对镜自赏/孤身攥单咬指破防沉沦/死角捂唇偷情余韵，单人solo禁写pov与pov hands防虚空鬼手且<back_uc>压pov hands, disembodied limb，禁晴天微滑肩带）';
+const spicyRule33 = '（secret_spicy 背面保底 nsfw, rating:questionable 直至 explicit，演不存在的本子IF/无脸牛头人双槽修罗场：切私密暗室光影，模式A素体宏切 upperBody:"nsfw", lowerBody:"nsfw" 并卸外衣/设"hidden"，换本子羞耻战袍[高叉兔女郎/项圈吊带黑丝/真空围裙/魔改礼服/敞开苦主白衬衫]＋留婚戒/头冠背德信物；双人NTR/支配切 1girl, 1boy 追加 <back_char_2> 直写纯英文 boy, faceless male, shadowed face, muscular build 实体躯干根除鬼手[严禁编造未注册角色宏]，轮换三大苦主在场钩子[接苦主电话强装镇定/床头苦主合照相框/半掩门外苦主剪影]；纯单人solo严禁写pov与pov hands防虚空鬼手且<back_uc>压pov hands, disembodied limb，禁晴天微滑肩带）';
+const doubleRule = (f,gen = 32) => {
+const sr = gen >= 33 ? spicyRule33 :spicyRule32;
+return '按 #16 在 </prompts> 后写 <double_back>，正反独立定级，同画幅，先于评论楼。手法 ' +
+(f === 'mix3' ? 'angle/contrast/secret_spicy 轮换，不用塔罗' + sr :f + (f === 'secret_spicy' ? sr :''));
+};
 function buildUniversalAttachmentProtocol(v23Raw,bubbleFlag = '开',activeMode = '单格_轮换',gen = 31,count = 7,mix = defaultMixPref(gen)) {
 if (gen < 31) return UNIVERSAL_ATTACH_DEFAULT;
 if (activeMode === '单格_手札' || activeMode === '多格_手札') return UNIVERSAL_ATTACH_DEFAULT;
@@ -6286,7 +6290,7 @@ const backOn = bubbleFlag !== '关' && p.backCardMode === 'text' && p.polaroidBa
 const snsOn = bubbleFlag !== '关' && activeMode !== '单格_推文' && p.snsAttachmentScope !== 'tweet';
 if (!num && !backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
 const parts = [];
-if (num) parts.push(`【正片双面】除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像且先于评论楼，正面为杂志时背面禁搬 no humans 标题槽）。` + doubleRule(p.doubleBackFlavor));
+if (num) parts.push(`【正片双面】除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像且先于评论楼，正面为杂志时背面禁搬 no humans 标题槽）。` + doubleRule(p.doubleBackFlavor,gen));
 if (backOn) {
 const scopeDesc = p.polaroidBackScope === 'polaroid'
 ? '仅拍立得相卡挂载（遇 <folio_note> 手札图自动让路不叠挂）'
@@ -6489,7 +6493,7 @@ const slotCarriers = v23Raw
 :Array(M).fill(EGG_CARRIER_MAP.has(concreteEggMode) ? concreteEggMode :'纯画作');
 const db = gen >= 32 && pref?.eggDoubleBack === true && slotCarriers.some(cleanEgg);
 const describe = k => describeSingleEggCarrierSpec(k,isBubOn,polStyle,cTextMap,
-db && cleanEgg(k) ? '仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor) + '（正面为番外推文时背面画无框正比不拆Q版且先于 <sns_replies>；正面为杂志封面时背面禁搬 no humans 标题槽；改用秘藏手札或分格小漫则禁用）。' :'');
+db && cleanEgg(k) ? '仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor,gen) + '（正面为番外推文时背面画无框正比不拆Q版且先于 <sns_replies>；正面为杂志封面时背面禁搬 no humans 标题槽；改用秘藏手札或分格小漫则禁用）。' :'');
 const allSame = slotCarriers.every(c => c === slotCarriers[0]);
 const ec = sanitizeEggCustom(pref?.eggCustomPrompt || v23Raw?.eggCustomPrompt);
 const customTail = ec ? `\n【玩家自定义彩蛋命题（最高优先）】本轮末尾彩蛋须围绕「${ec}」构思演绎（若同时有绿灯素材可自然融合，冲突时以自定义命题为准）！` :'';
@@ -8499,7 +8503,7 @@ const view = flushed?.view || options.view || capture();
 if (flushed && !flushed.ok) return flushed;
 const check = DirectorProfiles.compatibility(profile,view);
 if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-(options.auto && (check.skipped.length || view.repairs || view.gen > 32 || profile.id === 'builtin_spicy'))) {
+(options.auto && (check.skipped.length || view.repairs || view.gen > 33 || profile.id === 'builtin_spicy'))) {
 return {...check,ok:false,view,message:check.message || '需要手动确认'};
 }
 const result = commit(view,{kind:'batch',payload:check.payload,label:profile.name,auto:options.auto,
@@ -8786,7 +8790,7 @@ let payload = clone(input.payload);
 const tools = C.toolKeys.filter(k => Object.hasOwn(payload,k));
 if (tools.some(k => typeof payload[k] !== 'boolean') || (payload.toolCallGuide === false && payload.forcedTool)) fail();
 if (adapter === 'dual-core') {
-if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 32 || !payload.mode) fail();
+if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 33 || !payload.mode) fail();
 for (const [old,k] of Object.entries({climaxCount:'climax',polaroidTier:'polaroidStyle',mixPref:'mix'})) {
 if (!Object.hasOwn(payload,old)) continue;
 if (Object.hasOwn(payload,k)) fail();
@@ -9277,9 +9281,9 @@ const store = 'meta_cache';
 const base = DirectorHelp.HELP_CATALOG.map(h => ({...h,mech:h.mech.slice()}));
 const clean = s => typeof s === 'string' ? s.trim().replace(/\\n/g,'\n') :'';
 const lines = s => clean(s).split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-const validVer = v => typeof v === 'string' && /^(?:\d+\.\d+\.\d+-)?p32(?:[-.][\w]+)?$/.test(v);
+const validVer = v => typeof v === 'string' && /^(?:\d+\.\d+\.\d+-)?p3[23](?:[-.][\w]+)?$/.test(v);
 const valid = p => p?.schema === 'fanwork-atlas-help-pack-v1' && validVer(p.version) &&
-p.presetBaseline === 'pri双核全体验32' && p.directorHelp && typeof p.directorHelp === 'object' &&
+/^pri双核全体验3[23]$/.test(p.presetBaseline || '') && p.directorHelp && typeof p.directorHelp === 'object' &&
 Array.isArray(p.guideModules) && p.guideModules.some(m => clean(m?.title) && Array.isArray(m.items));
 let current,loading,refreshing;
 function applyToCatalog(pack,catalog = DirectorHelp.HELP_CATALOG) {
