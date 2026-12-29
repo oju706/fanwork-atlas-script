@@ -538,10 +538,10 @@ test('v6150 · 导演台修复过期协议，实时预算与显式设为 4 张�
   assert.equal(view.count,7);
   assert.match(state().slots.get(univ).value,/double_back/);
   assert.ok(h.byId('fg_card_visual_attach'));
-  assert.match(h.label('dbHint'),/正面 8 张（正片 7 张＋彩蛋 1 张）.*背面 最多 3 张.*11 份提示词.*消耗生图额度/);
+  assert.match(h.label('dbHint'),/正片 7 张（挑 2 张配背面）｜彩蛋 1 张（彩蛋背面 1 张）.*首轮画正面 8 张、预写背面 3 张（共 11 份提示词）.*消耗生图额度/);
   h.click('v23-doubleBackMaxCount','1');
   assert.equal(state().state.count,7);
-  assert.match(h.label('dbHint'),/背面 最多 2 张/);
+  assert.match(h.label('dbHint'),/预写背面 2 张/);
   assert.ok(!h.find('count','4').hidden);
   h.click('count','4');
   assert.equal(state().state.count,4);
@@ -591,10 +591,10 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
   const db=idb(), {atlas}=setup(t,{idb:db}), L=atlas.GuidePackLoader;
   let requests=0;
   mock(t,'fetch',async url=>{requests++;assert.match(String(url),/docs\/help-pack.json/);return {ok:true,json:async()=>pack()};});
-  assert.equal((await L.load()).version,'6.15.1-p32');
+  assert.equal((await L.load()).version,'6.15.3-p32');
   await tick();
   const row=db.tables.get('meta_cache').get('guide');
-  assert.equal(row.scriptVer,'6.15.2');
+  assert.equal(row.scriptVer,'6.15.3');
   assert.equal(row.packVer,row.pack.version);
   assert.equal(db.events('get','meta_cache'),0);
   await L.load();
@@ -602,7 +602,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
 });
 for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
   const db=idb(),{atlas}=setup(t,{idb:db});
-  const p=pack(), row={scriptVer:'6.15.2',packVer:p.version,checkedAt:Date.now(),pack:p};
+  const p=pack(), row={scriptVer:'6.15.3',packVer:p.version,checkedAt:Date.now(),pack:p};
   if(stale) row[stale]='old';
   db.tables.set('meta_cache',new Map([['guide',row]]));
   let remoteTried=0;
@@ -677,14 +677,14 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
   assert.equal(uploads[0].headers['Content-Type'], 'application/json');
   assert.equal(uploads[0].headers['X-CSRF-Token'], 'csrf-only');
   assert.match(read('../src/integrations/chatu8-double-image.js'), /typeof topWin\?\.fetch === 'function'/);
-  assert.match(read('../src/integrations/chatu8-double-image.css'), /top:8px;right:min\(58px,24%\)/);
-  // 3) 先收藏正面（未画背面），正/背按钮文案同步，随后生成背面自动补写相册 backImgUrl
+  assert.match(read('../src/integrations/chatu8-double-image.css'), /\.fg-db-dock-back/);
+  assert.doesNotMatch(read('../src/integrations/chatu8-double-image.css'), /\.fg-db-tag/);
+  // 3) 先收藏（未画背面），底栏收藏按钮文案同步，随后生成背面自动补写相册 backImgUrl
   const c = mount(5);
-  const badge = c.c.querySelector('.fg-db-tag');
-  const star = [...c.c.querySelectorAll('button')].find(b => b.textContent === '☆ 收藏');
-  badge.click();
+  assert.equal(c.c.querySelector('.fg-db-tag'), null);
+  const star = c.c.querySelector('.fg-db-star-btn');
+  star.click();
   await tick(); await tick(); await tick();
-  assert.equal(badge.textContent, '🔄 双面 · ⭐ 已藏');
   assert.equal(star.textContent, '⭐ 已藏');
   let savedRow = (await atlas.Chatu8BoundVault.listCards()).find(r => r.cardId === 'd_5');
   assert.equal(savedRow.backImgUrl, '');
@@ -696,9 +696,8 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
   savedRow = (await atlas.Chatu8BoundVault.listCards()).find(r => r.cardId === 'd_5');
   assert.ok(savedRow.backImgUrl.startsWith(disk + '?v='));
   // 二次点击取消收藏
-  badge.click();
+  star.click();
   await tick(); await tick(); await tick();
-  assert.equal(badge.textContent, '🔄 双面 · ☆ 收藏');
   assert.equal(star.textContent, '☆ 收藏');
   assert.equal((await atlas.Chatu8BoundVault.listCards()).find(r => r.cardId === 'd_5'), undefined);
   // 4) 外置说明包云端走 jsDelivr 镜像回退
@@ -710,7 +709,7 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
     throw new Error('blocked');
   });
   const got = await atlas.GuidePackLoader.refreshSilently();
-  assert.equal(got?.version, '6.15.1-p32');
+  assert.equal(got?.version, '6.15.3-p32');
   assert.ok(tried.some(u => u.includes('cdn.jsdelivr.net')) && tried.some(u => u.includes('fastly.jsdelivr.net')));
   // 5) doubleHint 统一彩蛋模式遇旧非具体 eggMode 回退取 eggUnifiedCarrier
   const hint = atlas.DirectorDualCore.doubleHint(
@@ -862,14 +861,109 @@ test('v6152 · 五类防丢背面、里暗骚定级锚点、彩蛋三选一互�
   assert.equal(await V.hasDouble(c2.key), false);
   // 重新挂载旧分支并移入整卡 api.stage：自动水合为已藏
   const c1Re = mount(9, cardOf(atlas, 9, back('ver one')));
-  const badge1 = c1Re.c.querySelector('.fg-db-tag');
-  assert.equal(badge1.textContent, '🔄 双面 · ☆ 收藏');
+  const star1 = c1Re.c.querySelector('.fg-db-star-btn');
+  assert.equal(star1.textContent, '☆ 收藏');
   c1Re.api.stage.dispatchEvent({ type: 'pointerenter' });
   await tick(); await tick(); await tick();
-  assert.equal(badge1.textContent, '🔄 双面 · ⭐ 已藏');
+  assert.equal(star1.textContent, '⭐ 已藏');
   // 取消旧分支收藏不影响其他分支
   await V.collectDouble(c2.card, c2.img, env.makeEl('button'));
-  await V.toggleCollectDouble(c1Re.card, c1Re.img, badge1, true);
+  await V.toggleCollectDouble(c1Re.card, c1Re.img, star1, true);
   assert.equal(await V.hasDouble(c1.key), false);
   assert.equal(await V.hasDouble(c2.key), true);
+});
+
+test('v6153 · 正反面零遮挡图下底栏、1~N 防爆步进与截断预警、里暗骚本子IF、彩蛋5档与DIY全链路', async t => {
+  // 1) 零遮挡底栏：正面无悬浮角标，图下仅独立翻面小按钮；背面出图后图内按钮彻底清空，挪至图下单行底栏且隔离触发器
+  const db = idb(), { atlas, mount, sent, reply, PB } = setup(t, { idb: db });
+  const prevMM = globalThis.window.matchMedia;
+  globalThis.window.matchMedia = () => ({ matches: true });
+  t.after(() => { globalThis.window.matchMedia = prevMM; });
+  fileReader(t);
+  mock(t, 'fetch', async () => ({ ok: true, json: async () => ({ path: disk }) }));
+  const card = mount(1);
+  const dock = card.c.querySelector('.fg-db-dock');
+  const flipFront = card.c.querySelector('.fg-db-flip-btn');
+  const dockBack = card.c.querySelector('.fg-db-dock-back');
+  const emptyBox = card.c.querySelector('.fg-db-empty');
+  assert.ok(dock && flipFront && dockBack && emptyBox);
+  assert.equal(card.c.querySelector('.fg-db-tag'), null);
+  assert.equal(flipFront.hidden, false);
+  assert.equal(dockBack.hidden, true);
+  assert.equal(emptyBox.hidden, false);
+  assert.equal(card.gen.parentNode, emptyBox);
+  // 点图下「↺ 翻看背面」翻到背面
+  flipFront.click();
+  await tick();
+  assert.equal(card.api.stage.dataset.fgPbFace, 'back');
+  assert.equal(flipFront.hidden, true);
+  assert.equal(dockBack.hidden, false);
+  // 生成背面图后，图内 emptyBox 隐藏（0 遮挡），重画按钮挪入图下 dockBack 且不误触智绘姬触发器
+  card.gen.click();
+  await reply(sent[0]);
+  assert.equal(emptyBox.hidden, true);
+  assert.equal(card.gen.parentNode, dockBack);
+  assert.equal(card.gen.textContent, '重画背面');
+  assert.equal(atlas.isChatu8TriggerButton(card.gen), false);
+  assert.equal(atlas.isChatu8TriggerButton(flipFront), false);
+  // 卸载时同步清理底栏
+  PB.unmountPolaroidBackFromContainer(card.c);
+  assert.equal(card.c.querySelector('.fg-db-dock'), null);
+
+  // 2) 安全默认 2 张 + 全部配背面存具体数防 8 张正片爆表 + 高张数截断预警 + 一键彩蛋配背面 + 5 档彩蛋双面 + 命题输入
+  const h = await mounted(t, 32, { directorV23: { backCardMode: 'double', doubleBackFlavor: 'secret_spicy' } });
+  h.preset.entries = preset();
+  h.tab('director');
+  assert.equal(h.D.defaultV23Pref().doubleBackMaxCount, 2);
+  assert.match(h.D.inspect(h.preset.entries).slots.get(univ).value, /不存在的本子IF/);
+  assert.match(h.D.inspect(h.preset.entries).slots.get(univ).value, /解封外衣visible锁/);
+  assert.doesNotMatch(h.byId('fg_card_visual_attach').innerHTML, /干净图/);
+  const readV23 = () => JSON.parse(globalThis.window.localStorage.getItem('st_fanwork_greenlight_cfg_v1') || '{}').directorV23 || {};
+  // 设 4 张正片并点「全部配背面」-> 存具体数 4（不是魔法 30），随后拉高到 10 张正片时保持 4 张不暴涨成 10
+  h.click('count', '4');
+  h.click('v23-doubleBackMaxCount', 'all');
+  assert.equal(readV23().doubleBackMaxCount, 4);
+  h.click('count', '10');
+  assert.equal(readV23().doubleBackMaxCount, 4);
+  assert.match(h.label('dbHint'), /正片 10 张（挑 4 张配背面）/);
+  assert.match(h.label('dbHint'), /⚠️ 共写提示词偏长/);
+  // 主卡一键勾选「🎁 彩蛋也配背面」+ 第三工作区补齐 5 档（支持 secret_spicy）+ 本轮彩蛋命题注入
+  h.click('v23-eggDoubleBack', '');
+  assert.equal(readV23().eggDoubleBack, true);
+  h.click('v23-egg-db', 'secret_spicy');
+  assert.match(h.D.inspect(h.preset.entries).slots.get(eggKey).value, /secret_spicy.*不存在的本子IF/);
+  const eggInp = h.byId('fg_dir_egg_custom');
+  eggInp.value = '温泉夜话平行番外';
+  h.click('v23-egg-custom-apply', '');
+  assert.match(h.D.inspect(h.preset.entries).slots.get(eggKey).value, /【玩家自定义彩蛋命题（最高优先）】.*温泉夜话平行番外/);
+  h.click('v23-egg-custom-clear', '');
+  assert.doesNotMatch(h.D.inspect(h.preset.entries).slots.get(eggKey).value, /玩家自定义彩蛋命题/);
+
+  // 3) 彩蛋页「前往调整 ›」直达第三工作区 + 首屏 DIY 自定义彩蛋（纯中文直传 + 双落盘持久化 + 自定义% ▾）
+  h.tab('eggs');
+  await tick(); await tick();
+  const eggPane = h.byId('fg_pane_eggs');
+  assert.match(eggPane.innerHTML, /✏️ 自定义彩蛋 &amp; 引导语|✏️ 自定义彩蛋 & 引导语/);
+  assert.match(eggPane.innerHTML, /自定义% ▾/);
+  assert.doesNotMatch(eggPane.innerHTML, /微调 ▾/);
+  // 展开首屏 DIY 自建 -> 填入纯中文+英文与推荐载体 -> 存入自定义包并选用 -> 看发送原文验证原样直传且双落盘
+  eggPane.querySelector('#fg_egg_diy_toggle').click();
+  await tick(); await tick();
+  eggPane.querySelector('#fg_egg_diy_title').value = '温泉夜话';
+  eggPane.querySelector('#fg_egg_diy_carrier').value = '拍立得';
+  eggPane.querySelector('#fg_egg_diy_tags').value = '纯中文剧情：角色在雾气缭绕的露天温泉里低声聊起往事, steam, hot spring';
+  eggPane.querySelector('#fg_egg_diy_save_use').click();
+  await tick(); await tick(); await tick();
+  eggPane.querySelector('#fg_egg_payload_toggle').click();
+  await tick(); await tick();
+  assert.match(eggPane.innerHTML, /fg-egg-payload-box/);
+  assert.match(eggPane.innerHTML, /【推荐专属载体：📸 拍立得】/);
+  assert.match(eggPane.innerHTML, /纯中文剧情：角色在雾气缭绕的露天温泉里低声聊起往事, steam, hot spring/);
+  const savedEggCfg = JSON.parse(globalThis.window.localStorage.getItem('st_fanwork_egg_cfg_v3') || '{}');
+  assert.equal(savedEggCfg.diyCustomRows?.length, 1);
+  // 点击彩蛋页顶部「前往调整 ›」精准直达第三工作区（🎁 末尾彩蛋）
+  const goDirBtn = eggPane.querySelectorAll('button').find(b => b.dataset.dirAction === 'director');
+  assert.ok(goDirBtn);
+  h.click(goDirBtn);
+  assert.equal(h.byId('fg_ws_egg').hidden, false);
 });

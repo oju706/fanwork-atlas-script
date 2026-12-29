@@ -161,7 +161,7 @@
       try {
         const proto = DirectorDualCore.buildSingleProtocolVars(view.mix, view.bubble, view.mode, view.folioLayout || '双格手札', view.gen, v23.carrierTextMap, v23, view.count);
         const eggKey = '彩蛋形式与前端互动专规';
-        if (view.gen >= 32 && (v23.eggDoubleBack || target.slots.get(eggKey)?.value.includes('<double_back>'))) {
+        if (view.gen >= 32 && (v23.eggDoubleBack || v23.eggCustomPrompt || /<double_back>|【玩家自定义彩蛋命题/.test(target.slots.get(eggKey)?.value || ''))) {
           const pref = view.egg === '开' ? v23 : null;
           proto[eggKey] = D.buildEggFrontendVars(view.eggMode,view.bubble,view.eggCount,view.polaroidStyle,
             v23.eggAssignMode === 'unified' ? null : v23,cfg.directorEggRotIdx,v23.carrierTextMap,view.gen,pref)[eggKey];
@@ -322,7 +322,7 @@
           const autoRot = nextV23.eggAssignMode === 'rotate' || nextV23.eggAssignMode === 'pool_shuffle';
           const fw = !!action.forceWardrobe || nextV23.peekQuotaMode !== curV23.peekQuotaMode || nextV23.peekExactCount !== curV23.peekExactCount ||
             nextV23.lingerieFlavor !== curV23.lingerieFlavor || nextV23.lingerieCustomText !== curV23.lingerieCustomText;
-          const fe = !!action.forceEgg || nextV23.eggDoubleBack !== curV23.eggDoubleBack || nextV23.eggDoubleFlavor !== curV23.eggDoubleFlavor || nextV23.eggAssignMode !== curV23.eggAssignMode || nextV23.eggUnifiedCarrier !== curV23.eggUnifiedCarrier ||
+          const fe = !!action.forceEgg || nextV23.eggDoubleBack !== curV23.eggDoubleBack || nextV23.eggDoubleFlavor !== curV23.eggDoubleFlavor || nextV23.eggCustomPrompt !== curV23.eggCustomPrompt || nextV23.eggAssignMode !== curV23.eggAssignMode || nextV23.eggUnifiedCarrier !== curV23.eggUnifiedCarrier ||
             JSON.stringify(nextV23.eggPoolCarriers) !== JSON.stringify(curV23.eggPoolCarriers) ||
             JSON.stringify(nextV23.eggPerSlotCarriers) !== JSON.stringify(curV23.eggPerSlotCarriers) || !!action.advanceRot;
           const fct = !!action.forceCarrierText || JSON.stringify(nextV23.carrierTextMap || {}) !== JSON.stringify(curV23.carrierTextMap || {});

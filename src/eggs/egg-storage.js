@@ -77,6 +77,7 @@
     blockedEntryMeta: {},
     styleAutoBlockedPacks: {},
     entryCarrierMap: {},
+    diyCustomRows: [],
   };
 
   const EGG_R18G_PATH_RE = /(?:r18g|重口)/i;
@@ -248,6 +249,7 @@
           if (!merged.pathWeights || typeof merged.pathWeights !== 'object') merged.pathWeights = {};
           if (!merged.blockedEntryMeta || typeof merged.blockedEntryMeta !== 'object') merged.blockedEntryMeta = {};
           if (!Array.isArray(merged.blockedEntryIds)) merged.blockedEntryIds = [];
+          if (!Array.isArray(merged.diyCustomRows)) merged.diyCustomRows = [];
           merged.r18gWeight = eggNormalizeWeight(merged.r18gWeight, 0);
           if (!merged.cloudManifestUrl || merged.cloudManifestUrl.includes('oju706/fanwork-atlas-eggs/')) merged.cloudManifestUrl = 'https://raw.githubusercontent.com/oju706/egg-sharded-v2-/main/suozhang/egg_manifest.json';
           if (!merged.cloudIndexUrl) merged.cloudIndexUrl = 'https://raw.githubusercontent.com/oju706/egg-sharded-v2-/main/index.json';
@@ -751,22 +753,132 @@
     return eggDbPromise;
   }
 
+  const EGG_DIY_PACK_ID = 'diy_custom_eggs';
+  function eggDiyManifest(rows) {
+    const clean = Array.isArray(rows) ? rows.filter(eggIsValidEntryRow) : [];
+    const mf = {
+      packId: EGG_DIY_PACK_ID,
+      name: '✏️ 我的自定义彩蛋包',
+      version: 'diy-local',
+      paths: ['自定义彩蛋'],
+      shards: [{ index: 0, count: clean.length }],
+      credits: { authors: ['我自己 (DIY)'], sourceTitle: '本地自建自定义彩蛋', sourceUrl: '' },
+    };
+    return eggBuildManifestIndex(mf, [clean]);
+  }
+  function eggGetDiyRows() {
+    return Array.isArray(eggCfg.diyCustomRows) ? eggCfg.diyCustomRows.filter(eggIsValidEntryRow) : [];
+  }
+  function eggBuildAdhocCustomEntry({ id, title, tags, carrier = '' } = {}) {
+    const t = String(title || '').trim().slice(0, 40) || '自定义彩蛋';
+    const raw = String(tags || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 500);
+    if (!raw) return null;
+    return {
+      id: String(id || ('diy_adhoc_' + Date.now())),
+      packId: EGG_DIY_PACK_ID,
+      packName: '✏️ 我的自定义彩蛋包',
+      title: t,
+      pathName: '自定义彩蛋',
+      slotIdx: 0, slot: 'scene', slotLabel: '情景/动作',
+      modeIdx: 0, mode: 'any', modeLabel: '通用',
+      isNew: true, isDiyCustom: true,
+      tags: raw, negative: '', aspect: '', charSlots: [], thumbUrl: '',
+      customCarrier: String(carrier || '').trim(),
+      authors: '我自己 (DIY)', sourceUrl: '',
+    };
+  }
+  async function eggSaveDiyRows(rows) {
+    const clean = (Array.isArray(rows) ? rows : []).filter(eggIsValidEntryRow);
+    eggCfg.diyCustomRows = clean;
+    saveEggCfg();
+    if (!clean.length) {
+      try {
+        const db = await openEggDB();
+        await new Promise((res) => {
+          const tx = db.transaction(['manifests', 'shards'], 'readwrite');
+          tx.objectStore('manifests').delete(EGG_DIY_PACK_ID);
+          tx.objectStore('shards').delete(`${EGG_DIY_PACK_ID}::0`);
+          tx.oncomplete = tx.onerror = () => res();
+        });
+      } catch {}
+      if (eggManifestsCache) eggManifestsCache.delete(EGG_DIY_PACK_ID);
+      eggShardLRU.delete(`${EGG_DIY_PACK_ID}::0`);
+      eggClearAllBags();
+      return null;
+    }
+    const mf = eggDiyManifest(clean);
+    try {
+      const db = await openEggDB();
+      await new Promise((res) => {
+        const tx = db.transaction(['manifests', 'shards'], 'readwrite');
+        tx.objectStore('manifests').put(mf);
+        tx.objectStore('shards').put({ key: `${EGG_DIY_PACK_ID}::0`, packId: EGG_DIY_PACK_ID, index: 0, entries: clean });
+        tx.oncomplete = tx.onerror = () => res();
+      });
+    } catch {}
+    if (!eggManifestsCache) eggManifestsCache = new Map();
+    eggManifestsCache.set(EGG_DIY_PACK_ID, mf);
+    eggShardLRU.set(`${EGG_DIY_PACK_ID}::0`, clean);
+    eggCfg.packEnabled[EGG_DIY_PACK_ID] = true;
+    saveEggCfg();
+    eggClearAllBags();
+    return mf;
+  }
+  async function eggUpsertDiyEntry({ id, title, tags, carrier = '' } = {}) {
+    const raw = String(tags || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 500);
+    if (!raw) throw new Error('请输入自定义彩蛋内容或英文 Tag');
+    const t = String(title || '').trim().slice(0, 40) || raw.slice(0, 16);
+    const eid = String(id || ('diy_egg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)));
+    const row = [eid, t, 0, 0, 0, 1, raw, [], '', '', '', null, ''];
+    const list = eggGetDiyRows().slice();
+    const idx = list.findIndex((r) => String(r[0]) === eid);
+    if (idx >= 0) list[idx] = row;
+    else list.unshift(row);
+    if (!eggCfg.entryCarrierMap || typeof eggCfg.entryCarrierMap !== 'object') eggCfg.entryCarrierMap = {};
+    if (carrier) eggCfg.entryCarrierMap[eid] = String(carrier);
+    else delete eggCfg.entryCarrierMap[eid];
+    const mf = await eggSaveDiyRows(list);
+    return { ...eggRowToObj(mf, row), isDiyCustom: true, customCarrier: String(carrier || '') };
+  }
+  async function eggDeleteDiyEntry(id) {
+    const eid = String(id || '');
+    const list = eggGetDiyRows().filter((r) => String(r[0]) !== eid);
+    if (eggCfg.entryCarrierMap) delete eggCfg.entryCarrierMap[eid];
+    await eggSaveDiyRows(list);
+    if (eggActiveCurrent && String(eggActiveCurrent.id) === eid) eggActiveCurrent = null;
+    if (eggActiveBundle.length) eggActiveBundle = eggActiveBundle.filter((x) => String(x?.id) !== eid);
+  }
+
   async function eggIdbGetAllManifests() {
-    if (eggManifestsCache) return eggManifestsCache;
-    const db = await openEggDB();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('manifests', 'readonly');
-      const req = tx.objectStore('manifests').getAll();
-      req.onsuccess = () => {
-        eggManifestsCache = new Map();
-        for (const m of (req.result || [])) {
-          eggManifestsCache.set(m.packId, m);
-          eggApplyDefaultStyleBlocks(m);
-        }
-        resolve(eggManifestsCache);
-      };
-      req.onerror = () => reject(req.error);
-    });
+    const syncDiy = (map) => {
+      const diy = eggGetDiyRows();
+      if (diy.length && !map.has(EGG_DIY_PACK_ID)) map.set(EGG_DIY_PACK_ID, eggDiyManifest(diy));
+      return map;
+    };
+    if (eggManifestsCache) return syncDiy(eggManifestsCache);
+    try {
+      const db = await openEggDB();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('manifests', 'readonly');
+        const req = tx.objectStore('manifests').getAll();
+        req.onsuccess = () => {
+          eggManifestsCache = new Map();
+          for (const m of (req.result || [])) {
+            eggManifestsCache.set(m.packId, m);
+            eggApplyDefaultStyleBlocks(m);
+          }
+          resolve(syncDiy(eggManifestsCache));
+        };
+        req.onerror = () => reject(req.error);
+      });
+    } catch (err) {
+      const diy = eggGetDiyRows();
+      if (diy.length) {
+        eggManifestsCache = new Map([[EGG_DIY_PACK_ID, eggDiyManifest(diy)]]);
+        return eggManifestsCache;
+      }
+      throw err;
+    }
   }
 
 
@@ -911,6 +1023,7 @@
     for (const k of Array.from(eggShardLRU.keys())) if (k.startsWith(`${packId}::`)) eggShardLRU.delete(k);
     delete eggCfg.packEnabled[packId];
     delete eggCfg.packBlockedPaths[packId];
+    if (packId === EGG_DIY_PACK_ID) eggCfg.diyCustomRows = [];
     if (eggActiveCurrent && eggActiveCurrent.packId === packId) eggActiveCurrent = null;
     if (eggActiveBundle.length) eggActiveBundle = eggActiveBundle.filter((x) => x && x.packId !== packId);
     if (eggViewPackId === packId) { eggViewPackId = ''; eggViewL1 = '__ALL__'; eggViewL2 = '__ALL__'; eggViewPath = '__ALL__'; eggViewPage = 1; }
@@ -965,6 +1078,10 @@
       eggShardLRU.delete(k);
       eggShardLRU.set(k, val);
       return val;
+    }
+    if (packId === EGG_DIY_PACK_ID && shardIdx === 0) {
+      const diy = eggGetDiyRows();
+      if (diy.length) { eggShardLRU.set(k, diy); return diy; }
     }
     const db = await openEggDB();
     const entries = await new Promise((resolve, reject) => {

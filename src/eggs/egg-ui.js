@@ -1,5 +1,8 @@
   // ==================== 独立彩蛋引擎：树形目录与双列防社死图片墙 UI (eggs/egg-ui.js) ====================
   // ---------- 官网同款树形目录 + 2列防社死图片墙 UI (Step 2) ----------
+  let eggDiyOpen = false, eggGuideInlineOpen = false, eggDiyEditId = '';
+  function openEggDiyPanel() { eggDiyOpen = true; }
+
   function cleanupEggTabDom() {
     OverlayStack.remove('egg-detail-modal');
     OverlayStack.remove('egg-weight-modal');
@@ -283,7 +286,7 @@
           <div class="fg-egg-prob-box">
             <div class="fg-egg-prob-hd">
               <span><b>${title}</b> <span style="color:var(--fg-pin-tx);font-weight:700;" id="fg_egg_pct_${key}">${val}%</span></span>
-              <button type="button" class="fg-egg-subtle-btn ${isOpen ? 'is-picked' : ''}" data-finetune-ch="${key}" style="padding:2px 6px !important;font-size:10px !important;">${isOpen ? '收起' : '微调 ▾'}</button>
+              <button type="button" class="fg-egg-subtle-btn ${isOpen ? 'is-picked' : ''}" data-finetune-ch="${key}" style="padding:2px 6px !important;font-size:10px !important;">${isOpen ? '收起' : '自定义% ▾'}</button>
             </div>
             <div class="fg-egg-seg4">
               ${presets.map(([pv, pl]) => `<button type="button" class="fg-egg-seg-btn ${val === pv ? 'active' : ''}" data-prob-ch="${key}" data-prob-val="${pv}">${pl}</button>`).join('')}
@@ -307,6 +310,9 @@
       const presetEggOff = Boolean(dView?.connected && ((dView.adapter === 'dual-core' && dView.egg === '关') || (dView.adapter !== 'dual-core' && dView.eggState === '关')));
       const eggBadgeClass = !eggCfg.enabled ? 'fg-egg-badge-off' : (presetEggOff ? 'fg-egg-badge-warn' : 'fg-egg-badge-live');
       const eggBadgeText = !eggCfg.enabled ? '○ 未开启' : (presetEggOff ? '⚠️ 绿灯已备妥 · 预设彩蛋未开' : '● 已接入绿灯');
+      const diyRows = typeof eggGetDiyRows === 'function' ? eggGetDiyRows() : [];
+      const diyEditRow = eggDiyEditId ? diyRows.find((r) => String(r[0]) === String(eggDiyEditId)) : null;
+      const diyCats = typeof DirectorDualCore !== 'undefined' ? DirectorDualCore.EGG_CARRIER_CATALOG : [];
 
       pane.innerHTML = `
         <input type="file" id="fg_egg_file_input" multiple style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;"/>
@@ -315,6 +321,7 @@
           <div class="fg-egg-head">
             <strong style="font-size:14px;">生图随机彩蛋（智绘姬绿灯融合）</strong>
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+              <button type="button" class="fg-egg-subtle-btn ${eggDiyOpen ? 'is-picked' : ''}" id="fg_egg_diy_top">✏️ 自定义${diyRows.length ? `(${diyRows.length})` : ''}</button>
               <label for="fg_egg_file_input" class="fg-egg-subtle-btn" id="fg_egg_import_top" style="margin:0 !important;">导入</label>
               ${packList.length ? `<button type="button" class="fg-egg-subtle-btn is-danger" id="fg_egg_clear_top">清空(${packList.length})</button>` : ''}
               <span class="${eggBadgeClass}" style="${eggCfg.enabled && presetEggOff ? 'background:#fef3c7;color:#92400e;border:1px solid #f59e0b;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;' : ''}">${eggBadgeText}</span>
@@ -354,6 +361,59 @@
               <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--fg-muted);"><input type="checkbox" id="fg_egg_follow_preset" ${followOn ? 'checked' : ''}/> 跟随预设彩蛋数量变量</label>
             </div>`;
           })()}
+
+          <div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+              <span style="font-size:12px;font-weight:700;color:var(--fg-text);">✏️ 自定义彩蛋 & 引导语${diyRows.length ? ` <span style="color:var(--fg-pin-tx);">(${diyRows.length}条已存)</span>` : ''}</span>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button type="button" class="fg-egg-subtle-btn ${eggDiyOpen ? 'is-picked' : ''}" id="fg_egg_diy_toggle">${eggDiyOpen ? '收起自建 ▴' : '＋手写/自建 ▾'}</button>
+                <button type="button" class="fg-egg-subtle-btn ${eggGuideInlineOpen ? 'is-picked' : ''}" id="fg_egg_guide_inline_toggle">${eggGuideInlineOpen ? '收起引导语 ▴' : '改引导语 ▾'}</button>
+              </div>
+            </div>
+            ${eggDiyOpen ? `
+              <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <input type="text" id="fg_egg_diy_title" class="fg-egg-input" maxlength="40" style="flex:1 1 140px !important;" value="${escapeHtml(diyEditRow ? diyEditRow[1] : '')}" placeholder="标题（如：温泉夜话、双人放学雨伞）"/>
+                  <select id="fg_egg_diy_carrier" class="fg-egg-input" style="flex:1 1 130px !important;">
+                    <option value="">推荐载体：跟随全局</option>
+                    ${diyCats.map(c => `<option value="${escapeHtml(c.key)}"${(diyEditRow && eggCfg.entryCarrierMap?.[String(diyEditRow[0])] === c.key) ? ' selected' : ''}>${c.icon} ${escapeHtml(c.label)}</option>`).join('')}
+                  </select>
+                </div>
+                <textarea id="fg_egg_diy_tags" class="fg-egg-input" rows="3" maxlength="500" style="resize:vertical;line-height:1.45;" placeholder="支持纯中文剧情/服装要求、中英混写或英文 NAI Tag（原样直传绿灯，不会被过滤）">${escapeHtml(diyEditRow ? diyEditRow[6] : '')}</textarea>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
+                  ${diyEditRow ? `<button type="button" class="fg-egg-subtle-btn" id="fg_egg_diy_cancel_edit">取消编辑</button>` : ''}
+                  <button type="button" class="fg-egg-subtle-btn" id="fg_egg_diy_lock_once">📌 仅锁定下轮</button>
+                  <button type="button" class="fg-egg-subtle-btn is-picked" id="fg_egg_diy_save_use">💾 ${diyEditRow ? '保存修改并选用' : '存入自定义包并选用'}</button>
+                </div>
+                ${diyRows.length ? `
+                  <div style="display:flex;flex-direction:column;gap:4px;padding-top:6px;border-top:1px dashed var(--fg-border);">
+                    ${diyRows.map((r) => {
+                      const rid = String(r[0]), cKey = eggCfg.entryCarrierMap?.[rid] || '';
+                      const cMeta = cKey ? diyCats.find(x => x.key === cKey) : null;
+                      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 7px;border-radius:8px;background:var(--fg-card);border:1px solid var(--fg-border);font-size:11.5px;">
+                        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>${escapeHtml(r[1])}</b>${cMeta ? ` <span style="color:var(--fg-pin-tx);">[${cMeta.icon}${escapeHtml(cMeta.label)}]</span>` : ''} <span style="color:var(--fg-muted);">${escapeHtml(String(r[6] || '').slice(0, 28))}</span></span>
+                        <span style="display:inline-flex;gap:4px;flex-shrink:0;">
+                          <button type="button" class="fg-egg-subtle-btn fg-egg-diy-use" data-diy-id="${escapeHtml(rid)}">选用</button>
+                          <button type="button" class="fg-egg-subtle-btn fg-egg-diy-edit" data-diy-id="${escapeHtml(rid)}">编辑</button>
+                          <button type="button" class="fg-egg-subtle-btn is-danger fg-egg-diy-del" data-diy-id="${escapeHtml(rid)}">删</button>
+                        </span>
+                      </div>`;
+                    }).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            ` : ''}
+            ${eggGuideInlineOpen ? `
+              <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;padding-top:6px;border-top:1px dashed var(--fg-border);">
+                <div style="font-size:11.5px;color:var(--fg-muted);">写入【同人图鉴_动态绿灯】的「使用说明」引导语（与权重弹窗双向同步）：</div>
+                <textarea id="fg_egg_guide_inline_input" class="fg-egg-input" rows="3" style="resize:vertical;line-height:1.45;">${escapeHtml(eggCfg.guidePrompt || DEFAULT_EGG_GUIDE)}</textarea>
+                <div style="display:flex;gap:5px;justify-content:flex-end;">
+                  <button type="button" class="fg-egg-subtle-btn" id="fg_egg_guide_inline_reset">恢复默认</button>
+                  <button type="button" class="fg-egg-subtle-btn is-picked" id="fg_egg_guide_inline_save">💾 保存并刷新绿灯</button>
+                </div>
+              </div>
+            ` : ''}
+          </div>
 
           <div class="fg-egg-prob-grid">
             ${renderProbChannel('content', '主题内容', cChance)}
@@ -1175,6 +1235,77 @@
         if (eggCfg.enabled) { try { await runSync(true, '更新彩蛋引导语'); } catch {} }
         try { if (topWin.toastr) topWin.toastr.success('已保存彩蛋引导语'); } catch {}
         renderEggTab();
+      });
+      // 首屏 DIY 自定义彩蛋 & 内联引导语事件
+      const toggleDiy = () => { eggDiyOpen = !eggDiyOpen; if (!eggDiyOpen) eggDiyEditId = ''; renderEggTab(); };
+      pane.querySelector('#fg_egg_diy_top')?.addEventListener('click', toggleDiy);
+      pane.querySelector('#fg_egg_diy_toggle')?.addEventListener('click', toggleDiy);
+      pane.querySelector('#fg_egg_diy_cancel_edit')?.addEventListener('click', () => { eggDiyEditId = ''; renderEggTab(); });
+      pane.querySelector('#fg_egg_guide_inline_toggle')?.addEventListener('click', () => { eggGuideInlineOpen = !eggGuideInlineOpen; renderEggTab(); });
+      pane.querySelector('#fg_egg_guide_inline_reset')?.addEventListener('click', async () => {
+        eggCfg.guidePrompt = DEFAULT_EGG_GUIDE; saveEggCfg();
+        if (eggCfg.enabled) { try { await runSync(true, '恢复默认引导语'); } catch {} }
+        renderEggTab();
+      });
+      pane.querySelector('#fg_egg_guide_inline_save')?.addEventListener('click', async () => {
+        const val = (pane.querySelector('#fg_egg_guide_inline_input')?.value || '').trim();
+        eggCfg.guidePrompt = val || DEFAULT_EGG_GUIDE; saveEggCfg();
+        if (eggCfg.enabled) { try { await runSync(true, '更新彩蛋引导语'); } catch {} }
+        try { if (topWin.toastr) topWin.toastr.success('已保存彩蛋引导语并刷新绿灯'); } catch {}
+        renderEggTab();
+      });
+      const activateDiyEntry = async (entry, reason) => {
+        if (!entry) return;
+        eggLocked = true;
+        eggLockedConfigHint = false;
+        await eggPadBundleToCount([entry], eggResolveDesiredCount(), reason);
+        if (eggCfg.enabled) { try { await runSync(true, reason); } catch {} }
+      };
+      pane.querySelector('#fg_egg_diy_lock_once')?.addEventListener('click', async () => {
+        const title = pane.querySelector('#fg_egg_diy_title')?.value || '';
+        const tags = pane.querySelector('#fg_egg_diy_tags')?.value || '';
+        const carrier = pane.querySelector('#fg_egg_diy_carrier')?.value || '';
+        const entry = eggBuildAdhocCustomEntry({ title, tags, carrier });
+        if (!entry) { try { if (topWin.toastr) topWin.toastr.warning('请先填写自定义彩蛋内容或英文 Tag'); } catch {} return; }
+        await activateDiyEntry(entry, '锁定手写自定义彩蛋');
+        try { if (topWin.toastr) topWin.toastr.success(`已锁定下轮彩蛋：${entry.title}`); } catch {}
+        renderEggTab();
+      });
+      pane.querySelector('#fg_egg_diy_save_use')?.addEventListener('click', async () => {
+        const title = pane.querySelector('#fg_egg_diy_title')?.value || '';
+        const tags = pane.querySelector('#fg_egg_diy_tags')?.value || '';
+        const carrier = pane.querySelector('#fg_egg_diy_carrier')?.value || '';
+        try {
+          const entry = await eggUpsertDiyEntry({ id: eggDiyEditId || undefined, title, tags, carrier });
+          eggDiyEditId = '';
+          await activateDiyEntry(entry, '存入并选用自定义彩蛋');
+          try { if (topWin.toastr) topWin.toastr.success(`已存入自定义包并锁定：${entry.title}`); } catch {}
+          renderEggTab();
+        } catch (err) {
+          try { if (topWin.toastr) topWin.toastr.warning(err?.message || String(err)); } catch {}
+        }
+      });
+      pane.querySelectorAll('.fg-egg-diy-use').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const rid = btn.dataset.diyId || '';
+          const row = diyRows.find((r) => String(r[0]) === rid);
+          if (!row) return;
+          const entry = { ...eggRowToObj(eggDiyManifest(diyRows), row), isDiyCustom: true, customCarrier: eggCfg.entryCarrierMap?.[rid] || '' };
+          await activateDiyEntry(entry, '选用自定义彩蛋');
+          renderEggTab();
+        });
+      });
+      pane.querySelectorAll('.fg-egg-diy-edit').forEach((btn) => {
+        btn.addEventListener('click', () => { eggDiyEditId = btn.dataset.diyId || ''; eggDiyOpen = true; renderEggTab(); });
+      });
+      pane.querySelectorAll('.fg-egg-diy-del').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const rid = btn.dataset.diyId || '';
+          if (eggDiyEditId === rid) eggDiyEditId = '';
+          await eggDeleteDiyEntry(rid);
+          if (eggCfg.enabled) { try { await runSync(true, '删除自定义彩蛋'); } catch {} }
+          renderEggTab();
+        });
       });
 
       // 导入、云端拉取、体检净化、删包、清库

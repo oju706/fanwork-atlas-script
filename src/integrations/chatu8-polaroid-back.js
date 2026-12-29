@@ -141,6 +141,7 @@
       let W, H, x, y;
       const api = { id, img, stage, flatten, rev:d?.backRevision,
         reveal:() => api.double?.reveal(),
+        flipToBack() { if (!u) { corner = 3; measure(); } animate(origin ? 0 : 1); },
         returnFront() { if (!u) { corner = 0; measure(); } animate(origin ? 1 : 0); },
         destroy() { if (boundStages.get(container) === api) unmountPolaroidBackFromContainer(container); },
         dispose() { api.double?.destroy(); clearTimeout(pTmr); drag?.release(); stop(); unlock(); } };
@@ -196,6 +197,7 @@
           front.style.visibility = onBack ? 'hidden' : 'visible';
           back.style.visibility = onBack ? 'visible' : 'hidden';
           back.setAttribute('aria-hidden', String(!onBack));
+          api.double?.onFaceChange?.(onBack);
         }
         stage.classList.toggle('moving', moving && heldStageApi !== api);
         tip.hidden = moving || onBack;

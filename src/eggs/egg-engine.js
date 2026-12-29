@@ -392,13 +392,14 @@
       '【本轮彩蛋灵感（仅用于最后一张彩蛋图，不回流正文）】',
       `使用说明：${eggCfg.guidePrompt || DEFAULT_EGG_GUIDE}`,
     ];
-    const cKey = egg && egg.id != null ? eggCfg.entryCarrierMap?.[String(egg.id)] : '';
+    const cKey = (egg && egg.customCarrier) || (egg && egg.id != null ? eggCfg.entryCarrierMap?.[String(egg.id)] : '');
     const cMeta = cKey && typeof DirectorDualCore !== 'undefined' ? DirectorDualCore.EGG_CARRIER_CATALOG.find(c => c.key === cKey) : null;
     const isComicEgg = !cMeta && /\b(?:2koma|3koma|4koma|6koma|2cut|3cut|4cut|comic|manga[\s_-]page|multi-panel)\b|四格|双格漫|多格漫|连续漫画|分格漫画/i.test(`${egg?.title || ''} ${egg?.tags || ''} ${egg?.path || ''}`);
     if (cMeta) lines.push(`【推荐专属载体：${cMeta.icon} ${cMeta.label}】`);
     else if (isComicEgg) lines.push('【推荐专属载体：🗯️ 分格小漫（彩蛋主体为多格漫画，单格相框自动让路且 UC 禁排斥 comic）】');
     if (!egg.skipContent && egg.tags) {
-      const mainPrompt = eggFormatPromptForSend(egg.tags, egg.slot);
+      const isDiy = Boolean(egg.isDiyCustom || egg.packId === 'diy_custom_eggs');
+      const mainPrompt = isDiy ? String(egg.tags).replace(/[\r\n]+/g, ' ').trim().slice(0, 500) : eggFormatPromptForSend(egg.tags, egg.slot);
       if (mainPrompt) lines.push(`【主题内容】${egg.title}：${mainPrompt}`);
     }
     if (egg.aspect && aspectMap[egg.aspect]) lines.push(`画幅建议：${aspectMap[egg.aspect]}`);
@@ -529,7 +530,7 @@
   }
 
   function isChatu8TriggerButton(el) {
-    if (!el || el.nodeType !== 1 || el.closest?.('[data-back-kind="double"]') || el.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
+    if (!el || el.nodeType !== 1 || el.closest?.('[data-back-kind="double"],.fg-db-dock') || el.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
     const modalEl = topDoc.getElementById(MODAL_ID);
     const btn = el.closest?.('button,[role="button"],.mes_button,.menu_button,a');
     if (!btn || modalEl?.contains(btn) || btn.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;

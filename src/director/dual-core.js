@@ -147,10 +147,9 @@
     const CONCRETE_EGG_MODES = [...EGG_CARRIER_CATALOG.map(c => c.key), '逐张独立载体'];
     const EGG_ROTATION_POOL = ['整页笔记', '番外推文', '双格手札'];
 
-    function sanitizeLingerieCustom(raw) {
-      const s = String(raw || '').replace(/[\r\n{@}]/g, '').trim();
-      return [...s].slice(0, 40).join('');
-    }
+    const cleanCustom = (raw, n = 40) => [...String(raw || '').replace(/[\r\n{@}<>]/g, '').trim()].slice(0, n).join('');
+    const sanitizeLingerieCustom = raw => cleanCustom(raw, 40);
+    const sanitizeEggCustom = raw => cleanCustom(raw, 60);
     function sanitizeCarrierTextMap(raw) {
       const out = {};
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
@@ -227,7 +226,7 @@
         eggPerSlotCarriers: ['拍立得', '番外推文', '整页笔记', '分格小漫', '杂志封面'],
         carrierTextMap: {},
         backCardMode:'text', doubleBackMaxCount:2, doubleBackFlavor:'mix3',
-        eggDoubleBack:false, eggDoubleFlavor:'tarot',
+        eggDoubleBack:false, eggDoubleFlavor:'tarot', eggCustomPrompt:'',
         polaroidBackScope: 'polaroid',
         polaroidBackFlavor: 'random',
         snsAttachmentScope: 'tweet',
@@ -255,9 +254,10 @@
         eggPerSlotCarriers: validSlots,
         carrierTextMap: sanitizeCarrierTextMap(raw.carrierTextMap),
         backCardMode:['off','text','double'].includes(raw.backCardMode) ? raw.backCardMode : raw.polaroidBackScope === 'off' ? 'off' : 'text',
-        doubleBackMaxCount:[1,2,3,30].includes(+raw.doubleBackMaxCount) ? +raw.doubleBackMaxCount : 2,
+        doubleBackMaxCount:Number.isInteger(+raw.doubleBackMaxCount) && +raw.doubleBackMaxCount >= 1 && +raw.doubleBackMaxCount <= 30 ? +raw.doubleBackMaxCount : 2,
         doubleBackFlavor:Object.hasOwn(doubleFlavors,raw.doubleBackFlavor) ? raw.doubleBackFlavor : 'mix3',
-        eggDoubleBack:raw.eggDoubleBack === true, eggDoubleFlavor:raw.eggDoubleFlavor === 'mix3' ? 'mix3' : 'tarot',
+        eggDoubleBack:raw.eggDoubleBack === true, eggDoubleFlavor:Object.hasOwn(doubleFlavors,raw.eggDoubleFlavor) ? raw.eggDoubleFlavor : 'tarot',
+        eggCustomPrompt:sanitizeEggCustom(raw.eggCustomPrompt),
         polaroidBackScope: POLAROID_BACK_SCOPES.some(x => x.key === raw.polaroidBackScope) ? raw.polaroidBackScope : def.polaroidBackScope,
         polaroidBackFlavor: POLAROID_BACK_FLAVORS.some(x => x.key === raw.polaroidBackFlavor) ? raw.polaroidBackFlavor : def.polaroidBackFlavor,
         snsAttachmentScope: SNS_ATTACHMENT_SCOPES.some(x => x.key === raw.snsAttachmentScope) ? raw.snsAttachmentScope : def.snsAttachmentScope,
@@ -490,21 +490,23 @@
     function doubleHint(s, p, rot) {
       const b = computeCleanSingleSlotBounds(s.count, s.mode, s.mix, s.gen);
       const n = p.backCardMode === 'double' ? Math.min(p.doubleBackMaxCount, b.maxClean) : 0;
-      const sMin = p.backCardMode === 'double' ? Math.min(p.doubleBackMaxCount, b.minClean) : 0;
-      const e = s.egg === '开' ? s.eggCount || 1 : 0;
+      const single = Math.max(0, s.count - b.maxClean), e = s.egg === '开' ? s.eggCount || 1 : 0;
       const k = !e || !p.eggDoubleBack ? 0 : p.eggAssignMode === 'unified'
         ? (cleanEgg(EGG_CARRIER_MAP.has(s.eggMode) ? s.eggMode : p.eggUnifiedCarrier) ? e : 0)
         : resolveEggSlotCarriers(e, p, rot).filter(cleanEgg).length;
-      const x = s.count + e, y = n + k;
-      const sMax = n > 0 && (p.doubleBackMaxCount < 30 || sMin < n) ? '最多 ' : '', eMax = k > 0 && ['rotate', 'pool_shuffle'].includes(p.eggAssignMode) ? '最多 ' : '';
-      const tMax = (sMax || eMax) ? '最多 ' : '';
-      const frontDesc = e ? `正面 ${x} 张（正片 ${s.count} 张＋彩蛋 ${e} 张）` : `正片正面 ${s.count} 张`;
-      const backDesc = e ? `背面 ${tMax}${y} 张（正片背面 ${sMax}${n} 张，彩蛋背面 ${eMax}${k} 张）` : `背面 ${sMax}${n} 张`;
-      return `首轮画${frontDesc}，另预写${backDesc} ＝ AI 共写 ${tMax}${x + y} 份提示词` +
-        (s.engine === '多格' ? '（漫画另可扩 0–3 页）' : '') +
-        '。翻面免费，点击「生成背面画面」才消耗生图额度。';
+      const x = s.count + e, y = n + k, eMax = k > 0 && ['rotate', 'pool_shuffle'].includes(p.eggAssignMode) ? '最多 ' : '';
+      const sDesc = p.backCardMode !== 'double' ? `正片 ${s.count} 张单面`
+        : !b.maxClean ? `正片 ${s.count} ${s.engine === '多格' ? '页漫画' : '张特殊版式'}单面`
+        : n === s.count ? `正片 ${s.count} 张全配背面（${s.count} 正 ↔ ${n} 背）`
+        : (n === b.maxClean && single > 0) ? `正片 ${s.count} 张（${n} 张配背面，${single} 张推文/手札等版式单面）`
+        : `正片 ${s.count} 张（挑 ${n} 张配背面）`;
+      const eDesc = !e ? '' : !p.eggDoubleBack
+        ? `｜彩蛋 ${e} 张单面${p.backCardMode === 'double' ? '（点「🎁 彩蛋也配背面」可同步配齐）' : ''}`
+        : !k ? `｜彩蛋 ${e} 张当前载体单面` : `｜彩蛋 ${e} 张（彩蛋背面 ${eMax}${k} 张）`;
+      const heavy = (x + y >= 12 || y >= 5) ? ' ⚠️ 共写提示词偏长，部分模型易触发截断，建议背面控制在 2~4 张。' : '';
+      return `${sDesc}${eDesc} ＝ 首轮画正面 ${x} 张、预写背面 ${eMax}${y} 张（共 ${eMax}${x + y} 份提示词${s.engine === '多格' ? '，漫画另可扩 0–3 页' : ''}）。翻面免费，点击「生成背面画面」才消耗生图额度。${heavy}`;
     }
-    const spicyRule = '（secret_spicy 背面保底 nsfw, rating:questionable，真空/失守上 explicit，禁退回 sfw 微滑肩带；必画迷离春情眼神＋死角主动勾蹭/正装下真空情趣反差/门后腿软喘息）';
+    const spicyRule = '（secret_spicy 背面保底 nsfw, rating:questionable 直至 explicit，演不存在的本子IF/人妻与正主背德另一面：切私密暗室光影并解封外衣visible锁，仅留婚戒/头冠/半褪正装背德残片＋私房对镜雌态/pov权力倒置破防臣服/死角偷情余韵，禁晴天微滑肩带）';
     const doubleRule = f => '按 #16 在 </prompts> 后写 <double_back>，正反独立定级，同画幅，先于评论楼。手法 ' +
       (f === 'mix3' ? 'angle/contrast/secret_spicy 轮换，不用塔罗' + spicyRule : f + (f === 'secret_spicy' ? spicyRule : ''));
     function buildUniversalAttachmentProtocol(v23Raw, bubbleFlag = '开', activeMode = '单格_轮换', gen = 31, count = 7, mix = defaultMixPref(gen)) {
@@ -517,7 +519,7 @@
       const snsOn = bubbleFlag !== '关' && activeMode !== '单格_推文' && p.snsAttachmentScope !== 'tweet';
       if (!num && !backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
       const parts = [];
-      if (num) parts.push(`【正片双面】仅无框原画、拍立得、明信片、电影黑边，最多 ${num} 张，按实际干净槽位封顶，复杂版式和漫画禁用。` + doubleRule(p.doubleBackFlavor));
+      if (num) parts.push(`【正片双面】仅无框原画、拍立得、明信片、电影黑边，最多 ${num} 张（轮换优先选可双面载体凑满 ${num} 张），复杂版式和漫画禁用。` + doubleRule(p.doubleBackFlavor));
       if (backOn) {
         const scopeDesc = p.polaroidBackScope === 'polaroid'
           ? '仅拍立得相卡挂载（遇 <folio_note> 手札图自动让路不叠挂）'
@@ -731,6 +733,8 @@
       const describe = k => describeSingleEggCarrierSpec(k,isBubOn,polStyle,cTextMap,
         db && cleanEgg(k) ? '仅当最终仍是独立干净单格彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor) + '，改用复杂载体或漫画则禁用。' : '');
       const allSame = slotCarriers.every(c => c === slotCarriers[0]);
+      const ec = sanitizeEggCustom(pref?.eggCustomPrompt || v23Raw?.eggCustomPrompt);
+      const customTail = ec ? `\n【玩家自定义彩蛋命题（最高优先）】本轮末尾彩蛋须围绕「${ec}」构思演绎（若同时有绿灯素材可自然融合，冲突时以自定义命题为准）！` : '';
       const comicYield = '【彩蛋主体让路铁律】若某条彩蛋素材本身是 2koma/4koma/comic 多格漫画，拍立得/明信片/电影黑边/ADV/杂志封面/番外推文等单格相框须主动让路切为 🗯️分格小漫（UC 禁排斥 comic）绝不挤爆小框；双格手札/整页笔记画内保留原多格漫画、画外翻页卡照常输出。';
 
       if (allSame) {
@@ -740,7 +744,7 @@
           '彩蛋互动形态': mode,
           '彩蛋形式与前端互动专规':
             `【当前彩蛋锁定：${meta.icon} ${meta.label}（仅作用于最末位彩蛋 <image> 块，严禁反向改动前面正片槽位！若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】` +
-            describe(mode) + (mode === '分格小漫' ? '' : '\n' + comicYield),
+            describe(mode) + (mode === '分格小漫' ? '' : '\n' + comicYield) + customTail,
         };
       }
 
@@ -759,6 +763,7 @@
       iso.push(folioSlots.length ? `仅 ${folioSlots.join('、')} 输出 <folio_note>` : '本轮无手札/笔记彩蛋，全部彩蛋禁出 <folio_note>');
       lines.push(`【前端块严格隔离】${iso.join('；')}；其余彩蛋按各自指令闭合，严禁串出前端块。`);
       lines.push(comicYield);
+      if (customTail) lines.push(customTail.slice(1));
       return {
         '彩蛋互动形态': '逐张独立载体',
         '彩蛋形式与前端互动专规': lines.join('\n'),
@@ -1526,7 +1531,7 @@
       CARRIER_TEXT_LABELS, CARRIER_TEXT_KEYS, CARD_TEXT_CARRIERS,
       MODE_TO_CARRIER_KEY, EGG_CARRIER_TO_TEXT_KEY, sanitizeCarrierTextMap, resolveCarrierTextState,
       parseCarrierTextRuleText, buildCarrierTextRuleText, buildUniversalAttachmentProtocol,
-      sanitizeLingerieCustom, defaultV23Pref, normalizeV23Pref, resolvePeekQuotaCount,
+      sanitizeLingerieCustom, sanitizeEggCustom, defaultV23Pref, normalizeV23Pref, resolvePeekQuotaCount,
       pickShuffledCarriers, resolveEggSlotCarriers, describeSingleEggCarrierSpec,
       WARDROBE_FIELDS, WARDROBE_MODE_TIERS, WARDROBE_GENDER_TIERS, buildWardrobeGlobalVars, LINGERIE_RULE_ANCHOR,
       SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS,

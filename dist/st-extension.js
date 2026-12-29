@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.15.2';
+const SCRIPT_VERSION = '6.15.3';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -5924,10 +5924,9 @@ const EGG_ASSIGN_MODES = [
 ];
 const CONCRETE_EGG_MODES = [...EGG_CARRIER_CATALOG.map(c => c.key),'逐张独立载体'];
 const EGG_ROTATION_POOL = ['整页笔记','番外推文','双格手札'];
-function sanitizeLingerieCustom(raw) {
-const s = String(raw || '').replace(/[\r\n{@}]/g,'').trim();
-return [...s].slice(0,40).join('');
-}
+const cleanCustom = (raw,n = 40) => [...String(raw || '').replace(/[\r\n{@}<>]/g,'').trim()].slice(0,n).join('');
+const sanitizeLingerieCustom = raw => cleanCustom(raw,40);
+const sanitizeEggCustom = raw => cleanCustom(raw,60);
 function sanitizeCarrierTextMap(raw) {
 const out = {};
 if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
@@ -6004,7 +6003,7 @@ eggPoolCarriers:['拍立得','番外推文','双格手札','整页笔记','分�
 eggPerSlotCarriers:['拍立得','番外推文','整页笔记','分格小漫','杂志封面'],
 carrierTextMap:{},
 backCardMode:'text',doubleBackMaxCount:2,doubleBackFlavor:'mix3',
-eggDoubleBack:false,eggDoubleFlavor:'tarot',
+eggDoubleBack:false,eggDoubleFlavor:'tarot',eggCustomPrompt:'',
 polaroidBackScope:'polaroid',
 polaroidBackFlavor:'random',
 snsAttachmentScope:'tweet',
@@ -6032,9 +6031,10 @@ eggPoolCarriers:validPool.length ? validPool :def.eggPoolCarriers.slice(),
 eggPerSlotCarriers:validSlots,
 carrierTextMap:sanitizeCarrierTextMap(raw.carrierTextMap),
 backCardMode:['off','text','double'].includes(raw.backCardMode) ? raw.backCardMode :raw.polaroidBackScope === 'off' ? 'off' :'text',
-doubleBackMaxCount:[1,2,3,30].includes(+raw.doubleBackMaxCount) ? +raw.doubleBackMaxCount :2,
+doubleBackMaxCount:Number.isInteger(+raw.doubleBackMaxCount) && +raw.doubleBackMaxCount >= 1 && +raw.doubleBackMaxCount <= 30 ? +raw.doubleBackMaxCount :2,
 doubleBackFlavor:Object.hasOwn(doubleFlavors,raw.doubleBackFlavor) ? raw.doubleBackFlavor :'mix3',
-eggDoubleBack:raw.eggDoubleBack === true,eggDoubleFlavor:raw.eggDoubleFlavor === 'mix3' ? 'mix3' :'tarot',
+eggDoubleBack:raw.eggDoubleBack === true,eggDoubleFlavor:Object.hasOwn(doubleFlavors,raw.eggDoubleFlavor) ? raw.eggDoubleFlavor :'tarot',
+eggCustomPrompt:sanitizeEggCustom(raw.eggCustomPrompt),
 polaroidBackScope:POLAROID_BACK_SCOPES.some(x => x.key === raw.polaroidBackScope) ? raw.polaroidBackScope :def.polaroidBackScope,
 polaroidBackFlavor:POLAROID_BACK_FLAVORS.some(x => x.key === raw.polaroidBackFlavor) ? raw.polaroidBackFlavor :def.polaroidBackFlavor,
 snsAttachmentScope:SNS_ATTACHMENT_SCOPES.some(x => x.key === raw.snsAttachmentScope) ? raw.snsAttachmentScope :def.snsAttachmentScope,
@@ -6257,21 +6257,23 @@ Math.min(p.doubleBackMaxCount,computeCleanSingleSlotBounds(n,mode,mix,gen).maxCl
 function doubleHint(s,p,rot) {
 const b = computeCleanSingleSlotBounds(s.count,s.mode,s.mix,s.gen);
 const n = p.backCardMode === 'double' ? Math.min(p.doubleBackMaxCount,b.maxClean) :0;
-const sMin = p.backCardMode === 'double' ? Math.min(p.doubleBackMaxCount,b.minClean) :0;
-const e = s.egg === '开' ? s.eggCount || 1 :0;
+const single = Math.max(0,s.count - b.maxClean),e = s.egg === '开' ? s.eggCount || 1 :0;
 const k = !e || !p.eggDoubleBack ? 0 :p.eggAssignMode === 'unified'
 ? (cleanEgg(EGG_CARRIER_MAP.has(s.eggMode) ? s.eggMode :p.eggUnifiedCarrier) ? e :0)
 :resolveEggSlotCarriers(e,p,rot).filter(cleanEgg).length;
-const x = s.count + e,y = n + k;
-const sMax = n > 0 && (p.doubleBackMaxCount < 30 || sMin < n) ? '最多 ' :'',eMax = k > 0 && ['rotate','pool_shuffle'].includes(p.eggAssignMode) ? '最多 ' :'';
-const tMax = (sMax || eMax) ? '最多 ' :'';
-const frontDesc = e ? `正面 ${x} 张（正片 ${s.count} 张＋彩蛋 ${e} 张）` :`正片正面 ${s.count} 张`;
-const backDesc = e ? `背面 ${tMax}${y} 张（正片背面 ${sMax}${n} 张，彩蛋背面 ${eMax}${k} 张）` :`背面 ${sMax}${n} 张`;
-return `首轮画${frontDesc}，另预写${backDesc} ＝ AI 共写 ${tMax}${x + y} 份提示词` +
-(s.engine === '多格' ? '（漫画另可扩 0–3 页）' :'') +
-'。翻面免费，点击「生成背面画面」才消耗生图额度。';
+const x = s.count + e,y = n + k,eMax = k > 0 && ['rotate','pool_shuffle'].includes(p.eggAssignMode) ? '最多 ' :'';
+const sDesc = p.backCardMode !== 'double' ? `正片 ${s.count} 张单面`
+:!b.maxClean ? `正片 ${s.count} ${s.engine === '多格' ? '页漫画' :'张特殊版式'}单面`
+:n === s.count ? `正片 ${s.count} 张全配背面（${s.count} 正 ↔ ${n} 背）`
+:(n === b.maxClean && single > 0) ? `正片 ${s.count} 张（${n} 张配背面，${single} 张推文/手札等版式单面）`
+:`正片 ${s.count} 张（挑 ${n} 张配背面）`;
+const eDesc = !e ? '' :!p.eggDoubleBack
+? `｜彩蛋 ${e} 张单面${p.backCardMode === 'double' ? '（点「🎁 彩蛋也配背面」可同步配齐）' :''}`
+:!k ? `｜彩蛋 ${e} 张当前载体单面` :`｜彩蛋 ${e} 张（彩蛋背面 ${eMax}${k} 张）`;
+const heavy = (x + y >= 12 || y >= 5) ? ' ⚠️ 共写提示词偏长，部分模型易触发截断，建议背面控制在 2~4 张。' :'';
+return `${sDesc}${eDesc} ＝ 首轮画正面 ${x} 张、预写背面 ${eMax}${y} 张（共 ${eMax}${x + y} 份提示词${s.engine === '多格' ? '，漫画另可扩 0–3 页' :''}）。翻面免费，点击「生成背面画面」才消耗生图额度。${heavy}`;
 }
-const spicyRule = '（secret_spicy 背面保底 nsfw, rating:questionable，真空/失守上 explicit，禁退回 sfw 微滑肩带；必画迷离春情眼神＋死角主动勾蹭/正装下真空情趣反差/门后腿软喘息）';
+const spicyRule = '（secret_spicy 背面保底 nsfw, rating:questionable 直至 explicit，演不存在的本子IF/人妻与正主背德另一面：切私密暗室光影并解封外衣visible锁，仅留婚戒/头冠/半褪正装背德残片＋私房对镜雌态/pov权力倒置破防臣服/死角偷情余韵，禁晴天微滑肩带）';
 const doubleRule = f => '按 #16 在 </prompts> 后写 <double_back>，正反独立定级，同画幅，先于评论楼。手法 ' +
 (f === 'mix3' ? 'angle/contrast/secret_spicy 轮换，不用塔罗' + spicyRule :f + (f === 'secret_spicy' ? spicyRule :''));
 function buildUniversalAttachmentProtocol(v23Raw,bubbleFlag = '开',activeMode = '单格_轮换',gen = 31,count = 7,mix = defaultMixPref(gen)) {
@@ -6284,7 +6286,7 @@ const backOn = bubbleFlag !== '关' && p.backCardMode === 'text' && p.polaroidBa
 const snsOn = bubbleFlag !== '关' && activeMode !== '单格_推文' && p.snsAttachmentScope !== 'tweet';
 if (!num && !backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
 const parts = [];
-if (num) parts.push(`【正片双面】仅无框原画、拍立得、明信片、电影黑边，最多 ${num} 张，按实际干净槽位封顶，复杂版式和漫画禁用。` + doubleRule(p.doubleBackFlavor));
+if (num) parts.push(`【正片双面】仅无框原画、拍立得、明信片、电影黑边，最多 ${num} 张（轮换优先选可双面载体凑满 ${num} 张），复杂版式和漫画禁用。` + doubleRule(p.doubleBackFlavor));
 if (backOn) {
 const scopeDesc = p.polaroidBackScope === 'polaroid'
 ? '仅拍立得相卡挂载（遇 <folio_note> 手札图自动让路不叠挂）'
@@ -6488,6 +6490,8 @@ const db = gen >= 32 && pref?.eggDoubleBack === true && slotCarriers.some(cleanE
 const describe = k => describeSingleEggCarrierSpec(k,isBubOn,polStyle,cTextMap,
 db && cleanEgg(k) ? '仅当最终仍是独立干净单格彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor) + '，改用复杂载体或漫画则禁用。' :'');
 const allSame = slotCarriers.every(c => c === slotCarriers[0]);
+const ec = sanitizeEggCustom(pref?.eggCustomPrompt || v23Raw?.eggCustomPrompt);
+const customTail = ec ? `\n【玩家自定义彩蛋命题（最高优先）】本轮末尾彩蛋须围绕「${ec}」构思演绎（若同时有绿灯素材可自然融合，冲突时以自定义命题为准）！` :'';
 const comicYield = '【彩蛋主体让路铁律】若某条彩蛋素材本身是 2koma/4koma/comic 多格漫画，拍立得/明信片/电影黑边/ADV/杂志封面/番外推文等单格相框须主动让路切为 🗯️分格小漫（UC 禁排斥 comic）绝不挤爆小框；双格手札/整页笔记画内保留原多格漫画、画外翻页卡照常输出。';
 if (allSame) {
 const mode = slotCarriers[0];
@@ -6496,7 +6500,7 @@ return {
 '彩蛋互动形态':mode,
 '彩蛋形式与前端互动专规':
 `【当前彩蛋锁定：${meta.icon} ${meta.label}（仅作用于最末位彩蛋 <image> 块，严禁反向改动前面正片槽位！若某条灵感自带【推荐专属载体】则该张优先按推荐载体绘制）】` +
-describe(mode) + (mode === '分格小漫' ? '' :'\n' + comicYield),
+describe(mode) + (mode === '分格小漫' ? '' :'\n' + comicYield) + customTail,
 };
 }
 const snsSlots = [],folioSlots = [];
@@ -6514,6 +6518,7 @@ iso.push(snsSlots.length ? `仅 ${snsSlots.join('、')} 拆左上Q版头像槽�
 iso.push(folioSlots.length ? `仅 ${folioSlots.join('、')} 输出 <folio_note>` :'本轮无手札/笔记彩蛋，全部彩蛋禁出 <folio_note>');
 lines.push(`【前端块严格隔离】${iso.join('；')}；其余彩蛋按各自指令闭合，严禁串出前端块。`);
 lines.push(comicYield);
+if (customTail) lines.push(customTail.slice(1));
 return {
 '彩蛋互动形态':'逐张独立载体',
 '彩蛋形式与前端互动专规':lines.join('\n'),
@@ -7243,7 +7248,7 @@ CARRIER_TEXT_FIELD,CARRIER_TEXT_DEFAULT,UNIVERSAL_ATTACH_FIELD,UNIVERSAL_ATTACH_
 CARRIER_TEXT_LABELS,CARRIER_TEXT_KEYS,CARD_TEXT_CARRIERS,
 MODE_TO_CARRIER_KEY,EGG_CARRIER_TO_TEXT_KEY,sanitizeCarrierTextMap,resolveCarrierTextState,
 parseCarrierTextRuleText,buildCarrierTextRuleText,buildUniversalAttachmentProtocol,
-sanitizeLingerieCustom,defaultV23Pref,normalizeV23Pref,resolvePeekQuotaCount,
+sanitizeLingerieCustom,sanitizeEggCustom,defaultV23Pref,normalizeV23Pref,resolvePeekQuotaCount,
 pickShuffledCarriers,resolveEggSlotCarriers,describeSingleEggCarrierSpec,
 WARDROBE_FIELDS,WARDROBE_MODE_TIERS,WARDROBE_GENDER_TIERS,buildWardrobeGlobalVars,LINGERIE_RULE_ANCHOR,
 SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,
@@ -8405,7 +8410,7 @@ const {center,content} = target;
 try {
 const proto = DirectorDualCore.buildSingleProtocolVars(view.mix,view.bubble,view.mode,view.folioLayout || '双格手札',view.gen,v23.carrierTextMap,v23,view.count);
 const eggKey = '彩蛋形式与前端互动专规';
-if (view.gen >= 32 && (v23.eggDoubleBack || target.slots.get(eggKey)?.value.includes('<double_back>'))) {
+if (view.gen >= 32 && (v23.eggDoubleBack || v23.eggCustomPrompt || /<double_back>|【玩家自定义彩蛋命题/.test(target.slots.get(eggKey)?.value || ''))) {
 const pref = view.egg === '开' ? v23 :null;
 proto[eggKey] = D.buildEggFrontendVars(view.eggMode,view.bubble,view.eggCount,view.polaroidStyle,
 v23.eggAssignMode === 'unified' ? null :v23,cfg.directorEggRotIdx,v23.carrierTextMap,view.gen,pref)[eggKey];
@@ -8562,7 +8567,7 @@ const nextRot = action.advanceRot ? ((cfg.directorEggRotIdx || 0) + 1) % Math.ma
 const autoRot = nextV23.eggAssignMode === 'rotate' || nextV23.eggAssignMode === 'pool_shuffle';
 const fw = !!action.forceWardrobe || nextV23.peekQuotaMode !== curV23.peekQuotaMode || nextV23.peekExactCount !== curV23.peekExactCount ||
 nextV23.lingerieFlavor !== curV23.lingerieFlavor || nextV23.lingerieCustomText !== curV23.lingerieCustomText;
-const fe = !!action.forceEgg || nextV23.eggDoubleBack !== curV23.eggDoubleBack || nextV23.eggDoubleFlavor !== curV23.eggDoubleFlavor || nextV23.eggAssignMode !== curV23.eggAssignMode || nextV23.eggUnifiedCarrier !== curV23.eggUnifiedCarrier ||
+const fe = !!action.forceEgg || nextV23.eggDoubleBack !== curV23.eggDoubleBack || nextV23.eggDoubleFlavor !== curV23.eggDoubleFlavor || nextV23.eggCustomPrompt !== curV23.eggCustomPrompt || nextV23.eggAssignMode !== curV23.eggAssignMode || nextV23.eggUnifiedCarrier !== curV23.eggUnifiedCarrier ||
 JSON.stringify(nextV23.eggPoolCarriers) !== JSON.stringify(curV23.eggPoolCarriers) ||
 JSON.stringify(nextV23.eggPerSlotCarriers) !== JSON.stringify(curV23.eggPerSlotCarriers) || !!action.advanceRot;
 const fct = !!action.forceCarrierText || JSON.stringify(nextV23.carrierTextMap || {}) !== JSON.stringify(curV23.carrierTextMap || {});
@@ -9572,8 +9577,18 @@ pane.innerHTML = `<div class="fg-dir-flow">
               ${button('v23-backCardMode','off','关闭')}${button('v23-backCardMode','text','文字背签')}${button('v23-backCardMode','double','🖼️ 双面纯图')}
             </div>
             <div data-dir-show="dbOn">
-              <p class="fg-dir-note">仅纯插图、拍立得、明信片和电影黑边可双面。漫画正片和复杂版式自动让位。</p>
-              <div class="fg-dir-pol-tiers">${[1,2,3,30].map(n => button('v23-doubleBackMaxCount',n,n===30?'全部干净图':'最多 '+n+' 张')).join('')}</div>
+              <div class="fg-dir-row"><b>正片给几张配背面</b><span class="fg-dir-muted">（纯插图 / 拍立得 / 明信片 / 电影黑边支持）</span></div>
+              <div class="fg-dir-pol-tiers">${[1,2,3].map(n => button('v23-doubleBackMaxCount',n,n+' 张')).join('')}${button('v23-doubleBackMaxCount','all','全部配背面')}</div>
+              <div class="fg-dir-top">
+                ${button('v23-eggDoubleBack','','🎁 彩蛋也配背面','data-dir-show="dbEggBtn"')}
+                <div class="fg-dir-step">
+                  ${button('v23-db-step','-1','−','aria-label="减少背面张数"')}
+                  <input type="number" min="1" max="30" step="1" data-dir-db-input="1" aria-label="正片背面张数">
+                  <span class="fg-dir-muted" data-dir-text="dbMaxLabel"></span>
+                  ${button('v23-db-step','1','+','aria-label="增加背面张数"')}
+                </div>
+              </div>
+              <div class="fg-dir-row"><b>背面画什么风味</b></div>
               <div class="fg-dir-pol-tiers">${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-doubleBackFlavor',k,l)).join('')}</div>
             </div>
             <div class="fg-dir-preview" data-dir-show="dbHint">
@@ -9582,7 +9597,9 @@ pane.innerHTML = `<div class="fg-dir-flow">
             </div>
             ${button('count',4,'⚡ 设为 4 张省额','data-dir-show="dbSave"')}
             <div data-dir-show="pbOn">
+              <div class="fg-dir-row"><b>哪些图可翻文字背签</b></div>
               <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope',x.key,x.label)).join('')}</div>
+              <div class="fg-dir-row"><b>文字背签内容风味</b></div>
               <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_FLAVORS.map(x => button('v23-pb-flavor',x.key,x.label)).join('')}</div>
               <p class="fg-dir-note" data-dir-text="pbFlavorDesc"></p>
             </div>
@@ -9689,19 +9706,24 @@ pane.innerHTML = `<div class="fg-dir-flow">
             <div id="fg_dir_egg_carriers_body"></div>
           </div>
           <div class="fg-dir-divider" data-dir-cap="doubleBack">
-            <div class="fg-dir-row"><b>🃏 彩蛋独立双面盲盒</b><span class="fg-dir-muted">（复杂载体与分格小漫自动让位）</span></div>
+            <div class="fg-dir-row"><b>🃏 彩蛋独立双面盲盒</b><span class="fg-dir-muted">（推文/手札/ADV/杂志/小漫自动单面）</span></div>
             <div class="fg-dir-pol-tiers">
-              ${button('v23-egg-db','off','关闭')}${button('v23-egg-db','tarot','🃏 塔罗牌背')}${button('v23-egg-db','mix3','🎲 智能三混')}
+              ${button('v23-egg-db','off','关闭')}${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-egg-db',k,k==='tarot'?'🃏 塔罗牌背':l)).join('')}
             </div>
+          </div>
+          <div class="fg-dir-divider">
+            <div class="fg-dir-row"><b>✏️ 自定义本轮彩蛋命题</b><span class="fg-dir-muted">（应用后持续生效，点清空恢复随机）</span></div>
+            <div class="fg-wd-theme-custom"><input type="text" maxlength="60" id="fg_dir_egg_custom" data-dir-egg-input="1" placeholder="✏️ 输入番外命题（如 温泉夜话、现代放学后）" aria-label="自定义彩蛋命题">${button('v23-egg-custom-apply','','应用命题')}${button('v23-egg-custom-clear','','清空','data-dir-show="eggCustomOn"')}</div>
           </div>
           <p class="fg-dir-note" data-dir-text="eggHint"></p>
         </section>
 
         <section class="fg-dir-card" id="fg_card_egg_materials">
           <div class="fg-dir-top">
-            <div><h3>📦 图鉴彩蛋素材库</h3><p class="fg-dir-note" data-dir-text="atlasEgg"></p><p class="fg-dir-note" data-dir-text="state_materials"></p></div>
+            <div><h3>📦 图鉴彩蛋素材库 & 自建 DIY</h3><p class="fg-dir-note" data-dir-text="atlasEgg"></p><p class="fg-dir-note" data-dir-text="state_materials"></p></div>
             ${button('materials','','','data-dir-text="materialAction"')}
           </div>
+          ${button('eggs-diy','','<span>✏️ 手写 / 自建长期 DIY 自定义彩蛋 & 修改绿灯引导语</span><b>去自定义 ›</b>','class="fg-dir-link"')}
           ${button('eggs','','<span>打开彩蛋素材库（给单条素材绑定专属推荐载体）</span><b>前往管理 ›</b>','class="fg-dir-link"')}
         </section>
       </div>
@@ -9816,16 +9838,27 @@ const maxC = Math.ceil(nextCount / 2);
 const nextClimax = kind === 'climax' ? nextVal :(view.engine === '多格' && view.climax !== null ? Math.min(view.climax,maxC) :view.climax);
 const nextEggCount = kind === 'eggCount' ? nextVal :view.eggCount;
 const eff = {count:nextCount,climax:nextClimax,eggCount:nextEggCount};
+const v23 = D.normalizeV23Pref(cfg.directorV23);
+const dbB = view.gen >= 32 ? D.computeCleanSingleSlotBounds(nextCount,view.mode,view.mix,view.gen) :{minClean:0,maxClean:0};
+const dbCur = Math.min(v23.doubleBackMaxCount,dbB.maxClean);
 for (const input of inputs) {
 const k = input.dataset.dirInput;
 if (k === 'climax' && input.max !== String(maxC)) input.max = String(maxC);
 const s = String(eff[k] ?? '');
 if (input.value !== s) input.value = s;
 }
+const dbInp = pane.querySelector('[data-dir-db-input]');
+if (dbInp) {
+dbInp.max = String(Math.max(1,dbB.maxClean));
+dbInp.disabled = !view.writable || dbB.maxClean <= 0;
+const sv = dbB.maxClean > 0 ? String(dbCur) :'0';
+if (dbInp.value !== sv) dbInp.value = sv;
+}
 for (const el of labels) {
 const k = el.dataset.dirText;
 if (k === 'next') el.textContent = '下次生图：' + F.summary({...view,...eff});
-if (k === 'dbHint' && view.gen >= 32) el.textContent = D.doubleHint({...view,...eff},D.normalizeV23Pref(cfg.directorV23),cfg.directorEggRotIdx);
+if (k === 'dbHint' && view.gen >= 32) el.textContent = D.doubleHint({...view,...eff},v23,cfg.directorEggRotIdx);
+if (k === 'dbMaxLabel' && view.gen >= 32) el.textContent = dbB.maxClean > 0 ? `/ ${dbB.maxClean} 张` :'正片单面';
 if (k === 'count') el.textContent = String(nextCount);
 else if (k === 'limit') el.textContent = `0–${maxC} 页，计入基准页数。`;
 }
@@ -9838,7 +9871,13 @@ if (el.dataset.dirText === 'sPreview' || el.dataset.dirText === 'mPreview') el.t
 for (const b of buttons) {
 const {dirAction:act,dirValue:val,dirNumber:dn} = b.dataset;
 if (act === 'count') b.setAttribute('aria-pressed',String(nextCount === Number(val)));
-else if (act === 'step') {
+else if (act === 'v23-doubleBackMaxCount') {
+const isAll = val === 'all';
+b.disabled = !view.writable || dbB.maxClean <= 0 || (!isAll && Number(val) > dbB.maxClean);
+b.setAttribute('aria-pressed',String(dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean :dbCur === Number(val))));
+} else if (act === 'v23-db-step') {
+b.disabled = !view.writable || dbB.maxClean <= 0 || (Number(val) < 0 ? dbCur <= 1 :dbCur >= dbB.maxClean);
+} else if (act === 'step') {
 const isCount = dn === 'count',isEggC = dn === 'eggCount';
 const lo = (isCount || isEggC) ? 1 :0,hi = isCount ? 30 :(isEggC ? 5 :maxC);
 b.disabled = !view.writable || (Number(val) < 0 ? eff[dn] <= lo :eff[dn] >= hi);
@@ -10172,6 +10211,17 @@ renderEggCarriersBox(view,v23);
 for (const cb of pane.querySelectorAll('[data-dir-wd-cfg]')) cb.checked = cfg[cb.dataset.dirWdCfg] !== false;
 const customLingerieEl = pane.querySelector('#fg_dir_lingerie_custom');
 if (customLingerieEl && topDoc.activeElement !== customLingerieEl) customLingerieEl.value = v23.lingerieCustomText || '';
+const customEggEl = pane.querySelector('#fg_dir_egg_custom');
+if (customEggEl && topDoc.activeElement !== customEggEl) customEggEl.value = v23.eggCustomPrompt || '';
+const dbB = cap.doubleBack ? D.computeCleanSingleSlotBounds(count || 7,mode,mix,gen) :{minClean:0,maxClean:0};
+const dbCur = Math.min(v23.doubleBackMaxCount,dbB.maxClean);
+const dbInp = pane.querySelector('[data-dir-db-input]');
+if (dbInp) {
+dbInp.max = String(Math.max(1,dbB.maxClean));
+dbInp.disabled = !dual || !writable || dbB.maxClean <= 0;
+const sv = dbB.maxClean > 0 ? String(dbCur) :'0';
+if (topDoc.activeElement !== dbInp && dbInp.value !== sv) dbInp.value = sv;
+}
 const singleBox = byId('modes_single'),mangaBox = byId('modes_manga');
 if (singleBox && mangaBox) {
 singleBox.hidden = viewEngine !== '单格';
@@ -10200,6 +10250,8 @@ const curStandaloneState = curStandaloneKey ? (cTextMap[curStandaloneKey] || 'fo
 const show = {
 pbOn:!cap.doubleBack || v23.backCardMode === 'text',
 dbOn:cap.doubleBack && v23.backCardMode === 'double',
+dbEggBtn:cap.doubleBack && view.egg === '开',
+eggCustomOn:Boolean(v23.eggCustomPrompt),
 dbHint:cap.doubleBack && (v23.backCardMode === 'double' || v23.eggDoubleBack),
 expanded:!collapsed,dualExpanded:dual && !collapsed,genExpanded:generic && !collapsed,
 genConnected:generic,dualConnected:dual,notDual:!dual,temporary:view.temporary,
@@ -10234,6 +10286,7 @@ const qRoles = wdSummary.quickRoles || [];
 const boundCnt = qRoles.filter(r => r.actorName).length;
 const text = {
 dbHint:show.dbHint ? D.doubleHint(view,v23,cfg.directorEggRotIdx) :'',
+dbMaxLabel:dbB.maxClean > 0 ? `/ ${dbB.maxClean} 张` :'正片单面',
 ...directorStatusText(view),status,preset:view.presetName || '未选择预设',
 profile:view.profileName ? '· ' + view.profileName :'',
 notice:[P.notice,!P.saved && P.storageWarning].filter(Boolean).join(' '),
@@ -10343,6 +10396,12 @@ const key = d.dirMode || value;
 const state = states['mode_' + key];
 selected = !!state?.active;
 disabled = !state?.writable;
+} else if (kind === 'v23-doubleBackMaxCount') {
+const isAll = value === 'all';
+selected = dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean :dbCur === Number(value));
+disabled ||= dbB.maxClean <= 0 || (!isAll && Number(value) > dbB.maxClean);
+} else if (kind === 'v23-db-step') {
+disabled ||= dbB.maxClean <= 0 || (Number(value) < 0 ? dbCur <= 1 :dbCur >= dbB.maxClean);
 } else if (Object.hasOwn(pressed,kind)) {
 selected = typeof pressed[kind] === 'boolean' ? pressed[kind] :pressed[kind] === value;
 if (kind === 'materials' || kind === 'dir-story-mode' || (kind === 'wardrobeGender' && isGlobalTheme)) disabled = false;
@@ -10616,17 +10675,32 @@ const dbKeys = ['backCardMode','doubleBackMaxCount','doubleBackFlavor','eggDoubl
 function handleV23Action(kind,value) {
 const v23 = D.normalizeV23Pref(cfg.directorV23);
 const key = kind.slice(4);
+const dbB = view?.gen >= 32 ? D.computeCleanSingleSlotBounds(view.count || 7,view.mode,view.mix,view.gen) :{minClean:0,maxClean:0};
+const dbCap = Math.max(1,dbB.maxClean);
+const dbCur = Math.min(v23.doubleBackMaxCount,dbB.maxClean);
 if (kind === 'v23-egg-db') {
 if (view.gen < 32) return;
 const off = value === 'off' || (v23.eggDoubleBack && v23.eggDoubleFlavor === value);
 const patch = off ? {eggDoubleBack:false} :{eggDoubleBack:true,eggDoubleFlavor:value};
-return apply({kind:'v23',patch,forceEgg:true,label:off ? '关闭彩蛋双面' :'彩蛋双面·' + (value === 'tarot' ? '塔罗' :'三混')});
+return apply({kind:'v23',patch,forceEgg:true,label:off ? '关闭彩蛋双面' :'彩蛋双面·' + (D.doubleFlavors[value] || value)});
+}
+if (kind === 'v23-egg-custom-apply' || kind === 'v23-egg-custom-clear') {
+const txt = kind === 'v23-egg-custom-clear' ? '' :D.sanitizeEggCustom(pane.querySelector('#fg_dir_egg_custom')?.value || '');
+return apply({kind:'v23',patch:{eggCustomPrompt:txt},forceEgg:true,label:txt ? '自定义彩蛋命题' :'清空彩蛋命题'});
+}
+if (kind === 'v23-db-step') {
+if (view.gen < 32 || dbB.maxClean <= 0) return;
+const nextK = Math.max(1,Math.min(dbB.maxClean,dbCur + Number(value)));
+return apply({kind:'v23',patch:{doubleBackMaxCount:nextK},label:`双面背面 ${nextK}/${dbB.maxClean} 张`});
 }
 if (dbKeys.includes(key)) {
 if (view.gen < 32) return;
-const patch = {[key]:key === 'eggDoubleBack' ? !v23[key] :value};
+let nextVal = value;
+if (key === 'eggDoubleBack') nextVal = !v23[key];
+else if (key === 'doubleBackMaxCount') nextVal = value === 'all' ? dbCap :Math.max(1,Math.min(dbCap,Number(value) || 1));
+const patch = {[key]:nextVal};
 if (key === 'backCardMode' && value === 'text' && v23.polaroidBackScope === 'off') patch.polaroidBackScope = 'polaroid';
-return apply({kind:'v23',patch,label:'双面图'});
+return apply({kind:'v23',patch,forceEgg:key === 'eggDoubleBack',label:key === 'eggDoubleBack' ? (nextVal ? '开启彩蛋配背面' :'关闭彩蛋配背面') :'双面图'});
 }
 if (kind === 'v23-peek-preset') return apply({kind:'v23',patch:{peekQuotaMode:value},forceWardrobe:true,label:'走光张数配比'});
 if (kind === 'v23-peek-step') {
@@ -10799,6 +10873,8 @@ return profileAction(kind,value,b);
 if (kind === 'help') {showHelp(value,b);return;}
 if (kind === 'close-help') {closeHelp();return;}
 if (kind === 'refresh') {refresh();flash(view.reason || '已刷新当前预设',!view.writable);return;}
+if (kind === 'eggs-diy') {if (typeof openEggDiyPanel === 'function') openEggDiyPanel();modal.querySelector('.fg-tab[data-tab="eggs"]')?.click();return;}
+if (kind === 'director' && modal.querySelector('#fg_pane_eggs')?.contains(b) && view?.adapter === 'dual-core') {jump('egg');return;}
 if (kind === 'director' || kind === 'eggs') {modal.querySelector(`.fg-tab[data-tab="${kind}"]`)?.click();return;}
 if (kind === 'wardrobe-crew') {if (typeof WardrobeUI !== 'undefined') WardrobeUI.openCrewDrawer();return;}
 if (kind.startsWith('dir-wd-')) {runDirWardrobeAction(kind,value).catch(err => flash(String(err?.message || err),true));return;}
@@ -10828,9 +10904,17 @@ flash(`⚤ 已切换穿衣适用性别：${value}`);
 }).catch(err => flash(String(err?.message || err),true));
 } else apply({kind,scope,value:kind === 'count' ? Number(value) :value});
 });
+function commitDbCount(t) {
+const dbB = view?.gen >= 32 ? D.computeCleanSingleSlotBounds(view.count || 7,view.mode,view.mix,view.gen) :{minClean:0,maxClean:0};
+const n = Number(t.value);
+if (!t.value.trim() || !Number.isInteger(n) || dbB.maxClean <= 0) {sync(view);flash('请输入整数。',true);return;}
+const clamped = Math.max(1,Math.min(dbB.maxClean,n));
+apply({kind:'v23',patch:{doubleBackMaxCount:clamped},label:`双面背面 ${clamped}/${dbB.maxClean} 张`});
+}
 pane.addEventListener('change',e => {
 const t = e.target;
 if (t.dataset.dirInput) commitNumber(t);
+else if (t.dataset.dirDbInput) commitDbCount(t);
 else if (t.dataset.dirWdCfg) {
 WardrobeCasting.updateConfig({[t.dataset.dirWdCfg]:t.checked});
 sync(view);
@@ -10880,13 +10964,15 @@ if (e.target.dataset.dirQcFilter) scheduleQcFilter(e.target.value);
 });
 for (const event of ['keydown','keyup','keypress']) {
 pane.addEventListener(event,e => {
-if (!e.target.dataset.dirInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme && !e.target.dataset.dirLingerieInput) return;
+if (!e.target.dataset.dirInput && !e.target.dataset.dirDbInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme && !e.target.dataset.dirLingerieInput && !e.target.dataset.dirEggInput) return;
 e.stopPropagation();
 if (event === 'keydown' && e.key === 'Enter') {
 e.preventDefault();
 if (e.target.dataset.dirInput) commitNumber(e.target);
+else if (e.target.dataset.dirDbInput) commitDbCount(e.target);
 else if (e.target.dataset.dirCustomTheme) runDirWardrobeAction('dir-wd-custom','').catch(err => flash(String(err?.message || err),true));
 else if (e.target.dataset.dirLingerieInput) handleV23Action('v23-lingerie-apply','');
+else if (e.target.dataset.dirEggInput) handleV23Action('v23-egg-custom-apply','');
 else commitCustomCount(e.target.dataset.dirCustomInput);
 } else if (event === 'keydown' && e.key === 'Escape' && e.target.dataset.dirCustomInput) {
 e.preventDefault();customCountOpenId = '';sync(view);
@@ -16037,6 +16123,7 @@ blockedEntryIds:[],
 blockedEntryMeta:{},
 styleAutoBlockedPacks:{},
 entryCarrierMap:{},
+diyCustomRows:[],
 };
 const EGG_R18G_PATH_RE = /(?:r18g|重口)/i;
 const EGG_AUTO_EXCLUDE_STYLE_RE = /(?:编纂者常用画师组|编纂者OC|编纂者杂项|各种风格|画风搜集|质量词)/;
@@ -16200,6 +16287,7 @@ if (!merged.themeWeights || typeof merged.themeWeights !== 'object') merged.them
 if (!merged.pathWeights || typeof merged.pathWeights !== 'object') merged.pathWeights = {};
 if (!merged.blockedEntryMeta || typeof merged.blockedEntryMeta !== 'object') merged.blockedEntryMeta = {};
 if (!Array.isArray(merged.blockedEntryIds)) merged.blockedEntryIds = [];
+if (!Array.isArray(merged.diyCustomRows)) merged.diyCustomRows = [];
 merged.r18gWeight = eggNormalizeWeight(merged.r18gWeight,0);
 if (!merged.cloudManifestUrl || merged.cloudManifestUrl.includes('oju706/fanwork-atlas-eggs/')) merged.cloudManifestUrl = 'https://raw.githubusercontent.com/oju706/egg-sharded-v2-/main/suozhang/egg_manifest.json';
 if (!merged.cloudIndexUrl) merged.cloudIndexUrl = 'https://raw.githubusercontent.com/oju706/egg-sharded-v2-/main/index.json';
@@ -16681,10 +16769,111 @@ if (!settled) {settled = true;clearTimeout(timer);eggDbPromise = null;reject(e);
 });
 return eggDbPromise;
 }
-async function eggIdbGetAllManifests() {
-if (eggManifestsCache) return eggManifestsCache;
+const EGG_DIY_PACK_ID = 'diy_custom_eggs';
+function eggDiyManifest(rows) {
+const clean = Array.isArray(rows) ? rows.filter(eggIsValidEntryRow) :[];
+const mf = {
+packId:EGG_DIY_PACK_ID,
+name:'✏️ 我的自定义彩蛋包',
+version:'diy-local',
+paths:['自定义彩蛋'],
+shards:[{index:0,count:clean.length}],
+credits:{authors:['我自己 (DIY)'],sourceTitle:'本地自建自定义彩蛋',sourceUrl:''},
+};
+return eggBuildManifestIndex(mf,[clean]);
+}
+function eggGetDiyRows() {
+return Array.isArray(eggCfg.diyCustomRows) ? eggCfg.diyCustomRows.filter(eggIsValidEntryRow) :[];
+}
+function eggBuildAdhocCustomEntry({id,title,tags,carrier = ''} = {}) {
+const t = String(title || '').trim().slice(0,40) || '自定义彩蛋';
+const raw = String(tags || '').replace(/[\r\n]+/g,' ').trim().slice(0,500);
+if (!raw) return null;
+return {
+id:String(id || ('diy_adhoc_' + Date.now())),
+packId:EGG_DIY_PACK_ID,
+packName:'✏️ 我的自定义彩蛋包',
+title:t,
+pathName:'自定义彩蛋',
+slotIdx:0,slot:'scene',slotLabel:'情景/动作',
+modeIdx:0,mode:'any',modeLabel:'通用',
+isNew:true,isDiyCustom:true,
+tags:raw,negative:'',aspect:'',charSlots:[],thumbUrl:'',
+customCarrier:String(carrier || '').trim(),
+authors:'我自己 (DIY)',sourceUrl:'',
+};
+}
+async function eggSaveDiyRows(rows) {
+const clean = (Array.isArray(rows) ? rows :[]).filter(eggIsValidEntryRow);
+eggCfg.diyCustomRows = clean;
+saveEggCfg();
+if (!clean.length) {
+try {
 const db = await openEggDB();
-return new Promise((resolve,reject) => {
+await new Promise((res) => {
+const tx = db.transaction(['manifests','shards'],'readwrite');
+tx.objectStore('manifests').delete(EGG_DIY_PACK_ID);
+tx.objectStore('shards').delete(`${EGG_DIY_PACK_ID}::0`);
+tx.oncomplete = tx.onerror = () => res();
+});
+} catch {}
+if (eggManifestsCache) eggManifestsCache.delete(EGG_DIY_PACK_ID);
+eggShardLRU.delete(`${EGG_DIY_PACK_ID}::0`);
+eggClearAllBags();
+return null;
+}
+const mf = eggDiyManifest(clean);
+try {
+const db = await openEggDB();
+await new Promise((res) => {
+const tx = db.transaction(['manifests','shards'],'readwrite');
+tx.objectStore('manifests').put(mf);
+tx.objectStore('shards').put({key:`${EGG_DIY_PACK_ID}::0`,packId:EGG_DIY_PACK_ID,index:0,entries:clean});
+tx.oncomplete = tx.onerror = () => res();
+});
+} catch {}
+if (!eggManifestsCache) eggManifestsCache = new Map();
+eggManifestsCache.set(EGG_DIY_PACK_ID,mf);
+eggShardLRU.set(`${EGG_DIY_PACK_ID}::0`,clean);
+eggCfg.packEnabled[EGG_DIY_PACK_ID] = true;
+saveEggCfg();
+eggClearAllBags();
+return mf;
+}
+async function eggUpsertDiyEntry({id,title,tags,carrier = ''} = {}) {
+const raw = String(tags || '').replace(/[\r\n]+/g,' ').trim().slice(0,500);
+if (!raw) throw new Error('请输入自定义彩蛋内容或英文 Tag');
+const t = String(title || '').trim().slice(0,40) || raw.slice(0,16);
+const eid = String(id || ('diy_egg_' + Date.now() + '_' + Math.random().toString(36).slice(2,6)));
+const row = [eid,t,0,0,0,1,raw,[],'','','',null,''];
+const list = eggGetDiyRows().slice();
+const idx = list.findIndex((r) => String(r[0]) === eid);
+if (idx >= 0) list[idx] = row;
+else list.unshift(row);
+if (!eggCfg.entryCarrierMap || typeof eggCfg.entryCarrierMap !== 'object') eggCfg.entryCarrierMap = {};
+if (carrier) eggCfg.entryCarrierMap[eid] = String(carrier);
+else delete eggCfg.entryCarrierMap[eid];
+const mf = await eggSaveDiyRows(list);
+return {...eggRowToObj(mf,row),isDiyCustom:true,customCarrier:String(carrier || '')};
+}
+async function eggDeleteDiyEntry(id) {
+const eid = String(id || '');
+const list = eggGetDiyRows().filter((r) => String(r[0]) !== eid);
+if (eggCfg.entryCarrierMap) delete eggCfg.entryCarrierMap[eid];
+await eggSaveDiyRows(list);
+if (eggActiveCurrent && String(eggActiveCurrent.id) === eid) eggActiveCurrent = null;
+if (eggActiveBundle.length) eggActiveBundle = eggActiveBundle.filter((x) => String(x?.id) !== eid);
+}
+async function eggIdbGetAllManifests() {
+const syncDiy = (map) => {
+const diy = eggGetDiyRows();
+if (diy.length && !map.has(EGG_DIY_PACK_ID)) map.set(EGG_DIY_PACK_ID,eggDiyManifest(diy));
+return map;
+};
+if (eggManifestsCache) return syncDiy(eggManifestsCache);
+try {
+const db = await openEggDB();
+return await new Promise((resolve,reject) => {
 const tx = db.transaction('manifests','readonly');
 const req = tx.objectStore('manifests').getAll();
 req.onsuccess = () => {
@@ -16693,10 +16882,18 @@ for (const m of (req.result || [])) {
 eggManifestsCache.set(m.packId,m);
 eggApplyDefaultStyleBlocks(m);
 }
-resolve(eggManifestsCache);
+resolve(syncDiy(eggManifestsCache));
 };
 req.onerror = () => reject(req.error);
 });
+} catch (err) {
+const diy = eggGetDiyRows();
+if (diy.length) {
+eggManifestsCache = new Map([[EGG_DIY_PACK_ID,eggDiyManifest(diy)]]);
+return eggManifestsCache;
+}
+throw err;
+}
 }
 function eggResolveThumbUrl(manifest,thumb) {
 const t = String(thumb || '').trim();
@@ -16831,6 +17028,7 @@ if (eggManifestsCache) eggManifestsCache.delete(packId);
 for (const k of Array.from(eggShardLRU.keys())) if (k.startsWith(`${packId}::`)) eggShardLRU.delete(k);
 delete eggCfg.packEnabled[packId];
 delete eggCfg.packBlockedPaths[packId];
+if (packId === EGG_DIY_PACK_ID) eggCfg.diyCustomRows = [];
 if (eggActiveCurrent && eggActiveCurrent.packId === packId) eggActiveCurrent = null;
 if (eggActiveBundle.length) eggActiveBundle = eggActiveBundle.filter((x) => x && x.packId !== packId);
 if (eggViewPackId === packId) {eggViewPackId = '';eggViewL1 = '__ALL__';eggViewL2 = '__ALL__';eggViewPath = '__ALL__';eggViewPage = 1;}
@@ -16882,6 +17080,10 @@ const val = eggShardLRU.get(k);
 eggShardLRU.delete(k);
 eggShardLRU.set(k,val);
 return val;
+}
+if (packId === EGG_DIY_PACK_ID && shardIdx === 0) {
+const diy = eggGetDiyRows();
+if (diy.length) {eggShardLRU.set(k,diy);return diy;}
 }
 const db = await openEggDB();
 const entries = await new Promise((resolve,reject) => {
@@ -17759,13 +17961,14 @@ const lines = [
 '【本轮彩蛋灵感（仅用于最后一张彩蛋图，不回流正文）】',
 `使用说明：${eggCfg.guidePrompt || DEFAULT_EGG_GUIDE}`,
 ];
-const cKey = egg && egg.id != null ? eggCfg.entryCarrierMap?.[String(egg.id)] :'';
+const cKey = (egg && egg.customCarrier) || (egg && egg.id != null ? eggCfg.entryCarrierMap?.[String(egg.id)] :'');
 const cMeta = cKey && typeof DirectorDualCore !== 'undefined' ? DirectorDualCore.EGG_CARRIER_CATALOG.find(c => c.key === cKey) :null;
 const isComicEgg = !cMeta && /\b(?:2koma|3koma|4koma|6koma|2cut|3cut|4cut|comic|manga[\s_-]page|multi-panel)\b|四格|双格漫|多格漫|连续漫画|分格漫画/i.test(`${egg?.title || ''} ${egg?.tags || ''} ${egg?.path || ''}`);
 if (cMeta) lines.push(`【推荐专属载体：${cMeta.icon} ${cMeta.label}】`);
 else if (isComicEgg) lines.push('【推荐专属载体：🗯️ 分格小漫（彩蛋主体为多格漫画，单格相框自动让路且 UC 禁排斥 comic）】');
 if (!egg.skipContent && egg.tags) {
-const mainPrompt = eggFormatPromptForSend(egg.tags,egg.slot);
+const isDiy = Boolean(egg.isDiyCustom || egg.packId === 'diy_custom_eggs');
+const mainPrompt = isDiy ? String(egg.tags).replace(/[\r\n]+/g,' ').trim().slice(0,500) :eggFormatPromptForSend(egg.tags,egg.slot);
 if (mainPrompt) lines.push(`【主题内容】${egg.title}：${mainPrompt}`);
 }
 if (egg.aspect && aspectMap[egg.aspect]) lines.push(`画幅建议：${aspectMap[egg.aspect]}`);
@@ -17885,7 +18088,7 @@ if (!eggCfg.enabled || !eggCfg.autoRotateOnImage || eggLocked) return;
 scheduleEggRotateAfterImage(reason || '发起生成');
 }
 function isChatu8TriggerButton(el) {
-if (!el || el.nodeType !== 1 || el.closest?.('[data-back-kind="double"]') || el.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
+if (!el || el.nodeType !== 1 || el.closest?.('[data-back-kind="double"],.fg-db-dock') || el.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
 const modalEl = topDoc.getElementById(MODAL_ID);
 const btn = el.closest?.('button,[role="button"],.mes_button,.menu_button,a');
 if (!btn || modalEl?.contains(btn) || btn.closest?.('.fg-sns-thread,.st-chatu8-sns-card')) return false;
@@ -18735,6 +18938,8 @@ out.push(it);
 }
 return out;
 }
+let eggDiyOpen = false,eggGuideInlineOpen = false,eggDiyEditId = '';
+function openEggDiyPanel() {eggDiyOpen = true;}
 function cleanupEggTabDom() {
 OverlayStack.remove('egg-detail-modal');
 OverlayStack.remove('egg-weight-modal');
@@ -19006,7 +19211,7 @@ return `
           <div class="fg-egg-prob-box">
             <div class="fg-egg-prob-hd">
               <span><b>${title}</b> <span style="color:var(--fg-pin-tx);font-weight:700;" id="fg_egg_pct_${key}">${val}%</span></span>
-              <button type="button" class="fg-egg-subtle-btn ${isOpen ? 'is-picked' :''}" data-finetune-ch="${key}" style="padding:2px 6px !important;font-size:10px !important;">${isOpen ? '收起' :'微调 ▾'}</button>
+              <button type="button" class="fg-egg-subtle-btn ${isOpen ? 'is-picked' :''}" data-finetune-ch="${key}" style="padding:2px 6px !important;font-size:10px !important;">${isOpen ? '收起' :'自定义% ▾'}</button>
             </div>
             <div class="fg-egg-seg4">
               ${presets.map(([pv,pl]) => `<button type="button" class="fg-egg-seg-btn ${val === pv ? 'active' :''}" data-prob-ch="${key}" data-prob-val="${pv}">${pl}</button>`).join('')}
@@ -19028,6 +19233,9 @@ const dView = (typeof DirectorBridge !== 'undefined' && typeof DirectorBridge.ca
 const presetEggOff = Boolean(dView?.connected && ((dView.adapter === 'dual-core' && dView.egg === '关') || (dView.adapter !== 'dual-core' && dView.eggState === '关')));
 const eggBadgeClass = !eggCfg.enabled ? 'fg-egg-badge-off' :(presetEggOff ? 'fg-egg-badge-warn' :'fg-egg-badge-live');
 const eggBadgeText = !eggCfg.enabled ? '○ 未开启' :(presetEggOff ? '⚠️ 绿灯已备妥 · 预设彩蛋未开' :'● 已接入绿灯');
+const diyRows = typeof eggGetDiyRows === 'function' ? eggGetDiyRows() :[];
+const diyEditRow = eggDiyEditId ? diyRows.find((r) => String(r[0]) === String(eggDiyEditId)) :null;
+const diyCats = typeof DirectorDualCore !== 'undefined' ? DirectorDualCore.EGG_CARRIER_CATALOG :[];
 pane.innerHTML = `
         <input type="file" id="fg_egg_file_input" multiple style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;"/>
         ${directorEggLinkHtml()}
@@ -19035,6 +19243,7 @@ pane.innerHTML = `
           <div class="fg-egg-head">
             <strong style="font-size:14px;">生图随机彩蛋（智绘姬绿灯融合）</strong>
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+              <button type="button" class="fg-egg-subtle-btn ${eggDiyOpen ? 'is-picked' :''}" id="fg_egg_diy_top">✏️ 自定义${diyRows.length ? `(${diyRows.length})` :''}</button>
               <label for="fg_egg_file_input" class="fg-egg-subtle-btn" id="fg_egg_import_top" style="margin:0 !important;">导入</label>
               ${packList.length ? `<button type="button" class="fg-egg-subtle-btn is-danger" id="fg_egg_clear_top">清空(${packList.length})</button>` :''}
               <span class="${eggBadgeClass}" style="${eggCfg.enabled && presetEggOff ? 'background:#fef3c7;color:#92400e;border:1px solid #f59e0b;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;' :''}">${eggBadgeText}</span>
@@ -19074,6 +19283,59 @@ return `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-conte
               <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--fg-muted);"><input type="checkbox" id="fg_egg_follow_preset" ${followOn ? 'checked' :''}/> 跟随预设彩蛋数量变量</label>
             </div>`;
 })()}
+
+          <div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--fg-card-soft);border:1px solid var(--fg-border);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+              <span style="font-size:12px;font-weight:700;color:var(--fg-text);">✏️ 自定义彩蛋 & 引导语${diyRows.length ? ` <span style="color:var(--fg-pin-tx);">(${diyRows.length}条已存)</span>` :''}</span>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button type="button" class="fg-egg-subtle-btn ${eggDiyOpen ? 'is-picked' :''}" id="fg_egg_diy_toggle">${eggDiyOpen ? '收起自建 ▴' :'＋手写/自建 ▾'}</button>
+                <button type="button" class="fg-egg-subtle-btn ${eggGuideInlineOpen ? 'is-picked' :''}" id="fg_egg_guide_inline_toggle">${eggGuideInlineOpen ? '收起引导语 ▴' :'改引导语 ▾'}</button>
+              </div>
+            </div>
+            ${eggDiyOpen ? `
+              <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <input type="text" id="fg_egg_diy_title" class="fg-egg-input" maxlength="40" style="flex:1 1 140px !important;" value="${escapeHtml(diyEditRow ? diyEditRow[1] :'')}" placeholder="标题（如：温泉夜话、双人放学雨伞）"/>
+                  <select id="fg_egg_diy_carrier" class="fg-egg-input" style="flex:1 1 130px !important;">
+                    <option value="">推荐载体：跟随全局</option>
+                    ${diyCats.map(c => `<option value="${escapeHtml(c.key)}"${(diyEditRow && eggCfg.entryCarrierMap?.[String(diyEditRow[0])] === c.key) ? ' selected' :''}>${c.icon} ${escapeHtml(c.label)}</option>`).join('')}
+                  </select>
+                </div>
+                <textarea id="fg_egg_diy_tags" class="fg-egg-input" rows="3" maxlength="500" style="resize:vertical;line-height:1.45;" placeholder="支持纯中文剧情/服装要求、中英混写或英文 NAI Tag（原样直传绿灯，不会被过滤）">${escapeHtml(diyEditRow ? diyEditRow[6] :'')}</textarea>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
+                  ${diyEditRow ? `<button type="button" class="fg-egg-subtle-btn" id="fg_egg_diy_cancel_edit">取消编辑</button>` :''}
+                  <button type="button" class="fg-egg-subtle-btn" id="fg_egg_diy_lock_once">📌 仅锁定下轮</button>
+                  <button type="button" class="fg-egg-subtle-btn is-picked" id="fg_egg_diy_save_use">💾 ${diyEditRow ? '保存修改并选用' :'存入自定义包并选用'}</button>
+                </div>
+                ${diyRows.length ? `
+                  <div style="display:flex;flex-direction:column;gap:4px;padding-top:6px;border-top:1px dashed var(--fg-border);">
+                    ${diyRows.map((r) => {
+const rid = String(r[0]),cKey = eggCfg.entryCarrierMap?.[rid] || '';
+const cMeta = cKey ? diyCats.find(x => x.key === cKey) :null;
+return `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 7px;border-radius:8px;background:var(--fg-card);border:1px solid var(--fg-border);font-size:11.5px;">
+                        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>${escapeHtml(r[1])}</b>${cMeta ? ` <span style="color:var(--fg-pin-tx);">[${cMeta.icon}${escapeHtml(cMeta.label)}]</span>` :''} <span style="color:var(--fg-muted);">${escapeHtml(String(r[6] || '').slice(0,28))}</span></span>
+                        <span style="display:inline-flex;gap:4px;flex-shrink:0;">
+                          <button type="button" class="fg-egg-subtle-btn fg-egg-diy-use" data-diy-id="${escapeHtml(rid)}">选用</button>
+                          <button type="button" class="fg-egg-subtle-btn fg-egg-diy-edit" data-diy-id="${escapeHtml(rid)}">编辑</button>
+                          <button type="button" class="fg-egg-subtle-btn is-danger fg-egg-diy-del" data-diy-id="${escapeHtml(rid)}">删</button>
+                        </span>
+                      </div>`;
+}).join('')}
+                  </div>
+                ` :''}
+              </div>
+            ` :''}
+            ${eggGuideInlineOpen ? `
+              <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;padding-top:6px;border-top:1px dashed var(--fg-border);">
+                <div style="font-size:11.5px;color:var(--fg-muted);">写入【同人图鉴_动态绿灯】的「使用说明」引导语（与权重弹窗双向同步）：</div>
+                <textarea id="fg_egg_guide_inline_input" class="fg-egg-input" rows="3" style="resize:vertical;line-height:1.45;">${escapeHtml(eggCfg.guidePrompt || DEFAULT_EGG_GUIDE)}</textarea>
+                <div style="display:flex;gap:5px;justify-content:flex-end;">
+                  <button type="button" class="fg-egg-subtle-btn" id="fg_egg_guide_inline_reset">恢复默认</button>
+                  <button type="button" class="fg-egg-subtle-btn is-picked" id="fg_egg_guide_inline_save">💾 保存并刷新绿灯</button>
+                </div>
+              </div>
+            ` :''}
+          </div>
 
           <div class="fg-egg-prob-grid">
             ${renderProbChannel('content','主题内容',cChance)}
@@ -19879,6 +20141,76 @@ eggCfg.guidePrompt = val || DEFAULT_EGG_GUIDE;saveEggCfg();
 if (eggCfg.enabled) {try {await runSync(true,'更新彩蛋引导语');} catch {}}
 try {if (topWin.toastr) topWin.toastr.success('已保存彩蛋引导语');} catch {}
 renderEggTab();
+});
+const toggleDiy = () => {eggDiyOpen = !eggDiyOpen;if (!eggDiyOpen) eggDiyEditId = '';renderEggTab();};
+pane.querySelector('#fg_egg_diy_top')?.addEventListener('click',toggleDiy);
+pane.querySelector('#fg_egg_diy_toggle')?.addEventListener('click',toggleDiy);
+pane.querySelector('#fg_egg_diy_cancel_edit')?.addEventListener('click',() => {eggDiyEditId = '';renderEggTab();});
+pane.querySelector('#fg_egg_guide_inline_toggle')?.addEventListener('click',() => {eggGuideInlineOpen = !eggGuideInlineOpen;renderEggTab();});
+pane.querySelector('#fg_egg_guide_inline_reset')?.addEventListener('click',async () => {
+eggCfg.guidePrompt = DEFAULT_EGG_GUIDE;saveEggCfg();
+if (eggCfg.enabled) {try {await runSync(true,'恢复默认引导语');} catch {}}
+renderEggTab();
+});
+pane.querySelector('#fg_egg_guide_inline_save')?.addEventListener('click',async () => {
+const val = (pane.querySelector('#fg_egg_guide_inline_input')?.value || '').trim();
+eggCfg.guidePrompt = val || DEFAULT_EGG_GUIDE;saveEggCfg();
+if (eggCfg.enabled) {try {await runSync(true,'更新彩蛋引导语');} catch {}}
+try {if (topWin.toastr) topWin.toastr.success('已保存彩蛋引导语并刷新绿灯');} catch {}
+renderEggTab();
+});
+const activateDiyEntry = async (entry,reason) => {
+if (!entry) return;
+eggLocked = true;
+eggLockedConfigHint = false;
+await eggPadBundleToCount([entry],eggResolveDesiredCount(),reason);
+if (eggCfg.enabled) {try {await runSync(true,reason);} catch {}}
+};
+pane.querySelector('#fg_egg_diy_lock_once')?.addEventListener('click',async () => {
+const title = pane.querySelector('#fg_egg_diy_title')?.value || '';
+const tags = pane.querySelector('#fg_egg_diy_tags')?.value || '';
+const carrier = pane.querySelector('#fg_egg_diy_carrier')?.value || '';
+const entry = eggBuildAdhocCustomEntry({title,tags,carrier});
+if (!entry) {try {if (topWin.toastr) topWin.toastr.warning('请先填写自定义彩蛋内容或英文 Tag');} catch {} return;}
+await activateDiyEntry(entry,'锁定手写自定义彩蛋');
+try {if (topWin.toastr) topWin.toastr.success(`已锁定下轮彩蛋：${entry.title}`);} catch {}
+renderEggTab();
+});
+pane.querySelector('#fg_egg_diy_save_use')?.addEventListener('click',async () => {
+const title = pane.querySelector('#fg_egg_diy_title')?.value || '';
+const tags = pane.querySelector('#fg_egg_diy_tags')?.value || '';
+const carrier = pane.querySelector('#fg_egg_diy_carrier')?.value || '';
+try {
+const entry = await eggUpsertDiyEntry({id:eggDiyEditId || undefined,title,tags,carrier});
+eggDiyEditId = '';
+await activateDiyEntry(entry,'存入并选用自定义彩蛋');
+try {if (topWin.toastr) topWin.toastr.success(`已存入自定义包并锁定：${entry.title}`);} catch {}
+renderEggTab();
+} catch (err) {
+try {if (topWin.toastr) topWin.toastr.warning(err?.message || String(err));} catch {}
+}
+});
+pane.querySelectorAll('.fg-egg-diy-use').forEach((btn) => {
+btn.addEventListener('click',async () => {
+const rid = btn.dataset.diyId || '';
+const row = diyRows.find((r) => String(r[0]) === rid);
+if (!row) return;
+const entry = {...eggRowToObj(eggDiyManifest(diyRows),row),isDiyCustom:true,customCarrier:eggCfg.entryCarrierMap?.[rid] || ''};
+await activateDiyEntry(entry,'选用自定义彩蛋');
+renderEggTab();
+});
+});
+pane.querySelectorAll('.fg-egg-diy-edit').forEach((btn) => {
+btn.addEventListener('click',() => {eggDiyEditId = btn.dataset.diyId || '';eggDiyOpen = true;renderEggTab();});
+});
+pane.querySelectorAll('.fg-egg-diy-del').forEach((btn) => {
+btn.addEventListener('click',async () => {
+const rid = btn.dataset.diyId || '';
+if (eggDiyEditId === rid) eggDiyEditId = '';
+await eggDeleteDiyEntry(rid);
+if (eggCfg.enabled) {try {await runSync(true,'删除自定义彩蛋');} catch {}}
+renderEggTab();
+});
 });
 const fInput = pane.querySelector('#fg_egg_file_input');
 const stEl = pane.querySelector('#fg_egg_status');
@@ -31490,7 +31822,7 @@ if (s && typeof s.destroy === 'function') s.destroy();
 } catch {}
 }
 const Chatu8DoubleImageRuntime = (() => {
-const css=".fg-face-back[data-back-kind=double]{background:#151827;color:#fff;justify-content:center;align-items:center;isolation:isolate;-webkit-touch-callout:none;user-select:none}.fg-db-tag,.fg-db-info,.fg-db-bar button{background:#171a30e8;color:white;padding:5px 9px;border:1px solid #d9dcff88;border-radius:16px;font:600 12px/1.45 sans-serif}.fg-db-tag{position:absolute;top:8px;right:min(58px,24%);white-space:nowrap;cursor:pointer;opacity:0;transition:opacity .18s;z-index:3}.fg-pb-stage:hover .fg-db-tag,.fg-db-tag:focus-visible,.fg-db-tag.is-saved{opacity:.88}@media (hover:none){.fg-db-tag{opacity:.76}}.fg-db-info{max-width:82%;text-align:center;overflow-wrap:anywhere}.fg-db-bar{position:absolute;bottom:6%;left:10%;right:10%;display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap}.fg-db-bar button{cursor:pointer;flex:auto}.fg-db-bar button:disabled{opacity:.7}.fg-db-bar .fg-db-gen-btn{background:#4738a9ed}.fg-face-back img.fg-pb-back-art{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:contain;cursor:zoom-in;z-index:-1}.fg-face-back .fg-pb-back-art[hidden]{display:none!important}",hash=s=>Chatu8SnsProtocol.fnv1aHex(s);
+const css=".fg-face-back[data-back-kind=double]{background:#151827;color:#fff;justify-content:center;align-items:center;isolation:isolate;-webkit-touch-callout:none;user-select:none}.fg-db-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;max-width:86%;text-align:center}.fg-db-empty[hidden],.fg-db-dock [hidden]{display:none!important}.fg-db-info{background:#171a30e8;color:#fff;padding:6px 12px;border:1px solid #d9dcff88;border-radius:14px;font:600 12px/1.45 sans-serif;overflow-wrap:anywhere}.fg-db-empty .fg-db-gen-btn{background:#4738a9ed;color:#fff;padding:8px 18px;border:1px solid #d9dcff99;border-radius:999px;font:600 13px/1.4 sans-serif;cursor:pointer}.fg-db-dock{display:flex;flex-direction:column;align-items:center;gap:4px;margin:6px auto 2px;width:100%;max-width:100%}.fg-db-dock-back{display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:nowrap;max-width:100%;overflow-x:auto;scrollbar-width:none}.fg-db-dock-back::-webkit-scrollbar{display:none}.fg-db-dock button{background:#1d2138e6;color:#f3f4ff;padding:4px 10px;border:1px solid #8a92c466;border-radius:999px;font:600 12px/1.35 sans-serif;cursor:pointer;white-space:nowrap;flex:none}.fg-db-dock .fg-db-flip-btn{background:#1d2138cc;color:#e6e9ff;padding:3px 12px;font-size:11.5px}.fg-db-dock .fg-db-gen-btn{background:#4738a9ed;border-color:#b8b0ff88;color:#fff}.fg-db-dock .fg-db-star-btn.is-saved{background:#6b4c14e8;border-color:#f6c45399;color:#fff4cc}.fg-db-dock button:disabled,.fg-db-empty button:disabled{opacity:.68;cursor:default}.fg-db-dock-err{color:#ffb4c4;background:#2a1724e6;border:1px solid #ff88a266;border-radius:10px;padding:3px 9px;font:600 11.5px/1.35 sans-serif;max-width:94%;text-align:center}.fg-face-back img.fg-pb-back-art{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:contain;cursor:zoom-in;z-index:-1}.fg-face-back .fg-pb-back-art[hidden]{display:none!important}",hash=s=>Chatu8SnsProtocol.fnv1aHex(s);
 const validSize=s=>typeof s==='string'&&/^\d{3,4}x\d{3,4}$/.test(s)&&s.split('x').every(n=>n>=128&&n<=4096);
 const validPath=s=>typeof s==='string'&&s.length<512&&!s.includes('..')&&/^(?:\/?[\w%-]+\/)*images\/fanwork_double_back\/[\w.-]+\.(?:png|webp|jpe?g)(?:\?v=[\w-]+)?$/i.test(s);
 const fits=s=>typeof s==='string'&&s.length&&s.length<=16384&&new Blob([s]).size<=16384;
@@ -31701,27 +32033,49 @@ const msg=ctx?.chat?.[floor],chat=S.getCurrentChatKey(ctx),uid=S.boxOf(msg)?.uid
 const key=JSON.stringify([chat,uid,swipe,card.id,d.backRevision]);d.key=key;
 const el=(t,c,txt='')=>{const n=doc.createElement(t);if(c)n.classList.add(c);n.textContent=txt;if(t==='button')n.type=t;return n;};
 back.setAttribute('data-back-kind','double');
-const art=el('img','fg-pb-back-art'),bar=el('div','fg-db-bar'),info=el('div','fg-db-info');
-const ret=el('button','','↩ 翻回正面'),gen=el('button','fg-db-gen-btn'),star=el('button','','☆ 收藏'),badge=el('button','fg-db-tag','🔄 双面 · ☆ 收藏');
-let dead,revealed,url,objUrl,ver=0,job,sv=false,hy=false;
-const sync=x=>{
-if(x==null)return;sv=Boolean(x);badge.classList.toggle('is-saved',sv);star.classList.toggle('is-saved',sv);
-badge.textContent=sv?'🔄 双面 · ⭐ 已藏':'🔄 双面 · ☆ 收藏';star.textContent=sv?'⭐ 已藏':'☆ 收藏';
-};
+const art=el('img','fg-pb-back-art'),empty=el('div','fg-db-empty'),info=el('div','fg-db-info','双面盲盒 · 点击生成才消耗额度');
+const dock=el('div','fg-db-dock'),dockBack=el('div','fg-db-dock-back'),dockErr=el('div','fg-db-dock-err');
+const flipFront=el('button','fg-db-flip-btn','↺ 翻看背面'),ret=el('button','fg-db-ret-btn','↩ 正面');
+const gen=el('button','fg-db-gen-btn','生成背面画面'),star=el('button','fg-db-star-btn','☆ 收藏'),album=el('button','fg-db-album-btn','相册');
+let dead,revealed,url,objUrl,ver=0,job,sv=false,hy=false,onBack=false;
+const sync=x=>{if(x==null)return;sv=Boolean(x);star.classList.toggle('is-saved',sv);star.textContent=sv?'⭐ 已藏':'☆ 收藏';};
 const hyd=async()=>{if(hy||dead)return sv;hy=true;try{if(await V.hasDouble?.(key)&&!dead)sync(true);}catch{}return sv;};
 const stop=e=>e.stopPropagation();
 const tog=async(b,e)=>{if(e)stop(e);await hyd();const r=await(V.toggleCollectDouble||V.collectDouble)(card,api.img,b,sv);if(r!==null)sync(Boolean(r));};
-api.img.parentNode.appendChild(badge);
-(api.stage||badge).addEventListener('pointerenter',()=>{hyd();},{once:true});
-badge.addEventListener('click',e=>tog(badge,e));
-const album=el('button','','相册');album.addEventListener('click',()=>Chatu8FolioRuntime.openBoundAlbumModal());
-art.hidden=true;art.alt='背面插画';bar.append(ret,star,album,gen);back.append(art,info,bar);
+const placeGen=()=>{
+const hasArt=Boolean(url);
+empty.hidden=hasArt;
+if(hasArt){if(gen.parentNode!==dockBack)dockBack.insertBefore?dockBack.insertBefore(gen,star):dockBack.appendChild(gen);}
+else if(gen.parentNode!==empty)empty.appendChild(gen);
+};
+const onFaceChange=b=>{
+onBack=Boolean(b);dock.dataset.face=onBack?'back':'front';
+flipFront.hidden=onBack;dockBack.hidden=!onBack;if(!onBack)dockErr.hidden=true;
+};
+art.hidden=true;art.alt='背面插画';dockErr.hidden=true;
+empty.append(info,gen);back.append(art,empty);
+dockBack.append(ret,star,album);dock.append(flipFront,dockBack,dockErr);
+const host=api.stage?.parentNode;
+if(host){if(host.insertBefore&&api.stage.nextSibling)host.insertBefore(dock,api.stage.nextSibling);else host.appendChild(dock);}
+onFaceChange(false);
+dock.addEventListener('click',stop);
+(api.stage||dock).addEventListener('pointerenter',()=>{hyd();},{once:true});
+star.addEventListener('pointerenter',()=>{hyd();},{once:true});
+flipFront.addEventListener('click',e=>{stop(e);api.flipToBack?.();});
+ret.addEventListener('click',e=>{stop(e);api.returnFront?.();});
+album.addEventListener('click',e=>{stop(e);Chatu8FolioRuntime.openBoundAlbumModal();});
 const live=()=>{
 const now=stAdapter.getContext(),m=now?.chat?.[floor];
 return !dead&&back.isConnected&&!isDestroyed&&epoch===chatSessionEpoch&&S.getCurrentChatKey(now)===chat&&m===msg&&
 S.getSwipeId(m)===swipe&&S.boxOf(m)?.uid===uid&&S.boxOf(m)?.cards?.some(c=>c.id===card.id&&c.db?.[1]===d.backRequestPrompt&&c.db[2]===d.size);
 };
-const status=(busy,err)=>{gen.disabled=!!busy;gen.textContent=busy||(url?'重画背面':'生成背面画面');info.textContent=err||busy||(url?'':'双面盲盒 · 点击生成才消耗额度');info.hidden=!info.textContent;};
+const status=(busy,err)=>{
+gen.disabled=!!busy;gen.textContent=busy||(url?'重画背面':'生成背面画面');
+const msgTxt=err||busy||(url?'':'双面盲盒 · 点击生成才消耗额度');
+info.textContent=msgTxt;info.hidden=!msgTxt;
+dockErr.textContent=url&&err?err:'';dockErr.hidden=!dockErr.textContent;
+placeGen();
+};
 const clear=()=>{if(objUrl)URL.revokeObjectURL(objUrl);url=objUrl='';art.hidden=true;};
 async function lookup(){const id=++ver;status('读取中…');const b=await getBackImage(key);if(id===ver&&live())display(b);}
 function display(src){
@@ -31736,16 +32090,15 @@ status();
 function reveal(){if(revealed||dead)return;revealed=true;return d.imgPath?display(d.imgPath):lookup();}
 for(const ev of['pointerdown','touchstart','mousedown','click'])back.addEventListener(ev,stop);
 for(const ev of['dblclick','contextmenu','dragstart'])back.addEventListener(ev,e=>{stop(e);e.preventDefault();});
-ret.addEventListener('click',api.returnFront);
 art.addEventListener('click',()=>{if(url)moyutaiOpenLightbox(art.src,'背面插画');});
-star.addEventListener('pointerenter',()=>{hyd();},{once:true});
-star.addEventListener('click',()=>tog(star));
-gen.addEventListener('click',()=>{
+star.addEventListener('click',e=>tog(star,e));
+gen.addEventListener('click',e=>{
+stop(e);
 if(gen.disabled||queue.some(j=>j.key===key))return;
 if(!live())return status('','楼层已变化，请重新打开');
 ver++;job={key,card,d,floor,live,status,display,abort:new AbortController()};queue.push(job);status('排队中…');pump();
 });
-return{reveal,key,live,destroy(){dead=true;art.onerror=null;if(job)finish(job);clear();}};
+return{reveal,onFaceChange,key,live,destroy(){dead=true;art.onerror=null;if(job)finish(job);clear();dock.remove?.();}};
 }
 function accept(req,payload,blocks,query,unmount){
 const floor=req?.targetFloorId;if(!Number.isInteger(floor)||floor<0)return true;
@@ -41693,6 +42046,7 @@ let origin = false,corner = 3,u = 0,drag,frame,hot,reduced,grip = 28,pTmr;
 let W,H,x,y;
 const api = {id,img,stage,flatten,rev:d?.backRevision,
 reveal:() => api.double?.reveal(),
+flipToBack() {if (!u) {corner = 3;measure();} animate(origin ? 0 :1);},
 returnFront() {if (!u) {corner = 0;measure();} animate(origin ? 1 :0);},
 destroy() {if (boundStages.get(container) === api) unmountPolaroidBackFromContainer(container);},
 dispose() {api.double?.destroy();clearTimeout(pTmr);drag?.release();stop();unlock();}};
@@ -41745,6 +42099,7 @@ stage.dataset.fgPbFace = face;
 front.style.visibility = onBack ? 'hidden' :'visible';
 back.style.visibility = onBack ? 'visible' :'hidden';
 back.setAttribute('aria-hidden',String(!onBack));
+api.double?.onFaceChange?.(onBack);
 }
 stage.classList.toggle('moving',moving && heldStageApi !== api);
 tip.hidden = moving || onBack;

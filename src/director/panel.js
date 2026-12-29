@@ -208,8 +208,18 @@
               ${button('v23-backCardMode','off','关闭')}${button('v23-backCardMode','text','文字背签')}${button('v23-backCardMode','double','🖼️ 双面纯图')}
             </div>
             <div data-dir-show="dbOn">
-              <p class="fg-dir-note">仅纯插图、拍立得、明信片和电影黑边可双面。漫画正片和复杂版式自动让位。</p>
-              <div class="fg-dir-pol-tiers">${[1,2,3,30].map(n => button('v23-doubleBackMaxCount',n,n===30?'全部干净图':'最多 '+n+' 张')).join('')}</div>
+              <div class="fg-dir-row"><b>正片给几张配背面</b><span class="fg-dir-muted">（纯插图 / 拍立得 / 明信片 / 电影黑边支持）</span></div>
+              <div class="fg-dir-pol-tiers">${[1,2,3].map(n => button('v23-doubleBackMaxCount',n,n+' 张')).join('')}${button('v23-doubleBackMaxCount','all','全部配背面')}</div>
+              <div class="fg-dir-top">
+                ${button('v23-eggDoubleBack','','🎁 彩蛋也配背面','data-dir-show="dbEggBtn"')}
+                <div class="fg-dir-step">
+                  ${button('v23-db-step','-1','−','aria-label="减少背面张数"')}
+                  <input type="number" min="1" max="30" step="1" data-dir-db-input="1" aria-label="正片背面张数">
+                  <span class="fg-dir-muted" data-dir-text="dbMaxLabel"></span>
+                  ${button('v23-db-step','1','+','aria-label="增加背面张数"')}
+                </div>
+              </div>
+              <div class="fg-dir-row"><b>背面画什么风味</b></div>
               <div class="fg-dir-pol-tiers">${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-doubleBackFlavor',k,l)).join('')}</div>
             </div>
             <div class="fg-dir-preview" data-dir-show="dbHint">
@@ -218,7 +228,9 @@
             </div>
             ${button('count',4,'⚡ 设为 4 张省额','data-dir-show="dbSave"')}
             <div data-dir-show="pbOn">
+              <div class="fg-dir-row"><b>哪些图可翻文字背签</b></div>
               <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_SCOPES.map(x => button('v23-pb-scope', x.key, x.label)).join('')}</div>
+              <div class="fg-dir-row"><b>文字背签内容风味</b></div>
               <div class="fg-dir-pol-tiers">${D.POLAROID_BACK_FLAVORS.map(x => button('v23-pb-flavor', x.key, x.label)).join('')}</div>
               <p class="fg-dir-note" data-dir-text="pbFlavorDesc"></p>
             </div>
@@ -325,19 +337,24 @@
             <div id="fg_dir_egg_carriers_body"></div>
           </div>
           <div class="fg-dir-divider" data-dir-cap="doubleBack">
-            <div class="fg-dir-row"><b>🃏 彩蛋独立双面盲盒</b><span class="fg-dir-muted">（复杂载体与分格小漫自动让位）</span></div>
+            <div class="fg-dir-row"><b>🃏 彩蛋独立双面盲盒</b><span class="fg-dir-muted">（推文/手札/ADV/杂志/小漫自动单面）</span></div>
             <div class="fg-dir-pol-tiers">
-              ${button('v23-egg-db','off','关闭')}${button('v23-egg-db','tarot','🃏 塔罗牌背')}${button('v23-egg-db','mix3','🎲 智能三混')}
+              ${button('v23-egg-db','off','关闭')}${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-egg-db',k,k==='tarot'?'🃏 塔罗牌背':l)).join('')}
             </div>
+          </div>
+          <div class="fg-dir-divider">
+            <div class="fg-dir-row"><b>✏️ 自定义本轮彩蛋命题</b><span class="fg-dir-muted">（应用后持续生效，点清空恢复随机）</span></div>
+            <div class="fg-wd-theme-custom"><input type="text" maxlength="60" id="fg_dir_egg_custom" data-dir-egg-input="1" placeholder="✏️ 输入番外命题（如 温泉夜话、现代放学后）" aria-label="自定义彩蛋命题">${button('v23-egg-custom-apply','','应用命题')}${button('v23-egg-custom-clear','','清空','data-dir-show="eggCustomOn"')}</div>
           </div>
           <p class="fg-dir-note" data-dir-text="eggHint"></p>
         </section>
 
         <section class="fg-dir-card" id="fg_card_egg_materials">
           <div class="fg-dir-top">
-            <div><h3>📦 图鉴彩蛋素材库</h3><p class="fg-dir-note" data-dir-text="atlasEgg"></p><p class="fg-dir-note" data-dir-text="state_materials"></p></div>
+            <div><h3>📦 图鉴彩蛋素材库 & 自建 DIY</h3><p class="fg-dir-note" data-dir-text="atlasEgg"></p><p class="fg-dir-note" data-dir-text="state_materials"></p></div>
             ${button('materials', '', '', 'data-dir-text="materialAction"')}
           </div>
+          ${button('eggs-diy', '', '<span>✏️ 手写 / 自建长期 DIY 自定义彩蛋 & 修改绿灯引导语</span><b>去自定义 ›</b>', 'class="fg-dir-link"')}
           ${button('eggs', '', '<span>打开彩蛋素材库（给单条素材绑定专属推荐载体）</span><b>前往管理 ›</b>', 'class="fg-dir-link"')}
         </section>
       </div>
@@ -455,16 +472,27 @@
       const nextClimax = kind === 'climax' ? nextVal : (view.engine === '多格' && view.climax !== null ? Math.min(view.climax, maxC) : view.climax);
       const nextEggCount = kind === 'eggCount' ? nextVal : view.eggCount;
       const eff = { count: nextCount, climax: nextClimax, eggCount: nextEggCount };
+      const v23 = D.normalizeV23Pref(cfg.directorV23);
+      const dbB = view.gen >= 32 ? D.computeCleanSingleSlotBounds(nextCount, view.mode, view.mix, view.gen) : { minClean: 0, maxClean: 0 };
+      const dbCur = Math.min(v23.doubleBackMaxCount, dbB.maxClean);
       for (const input of inputs) {
         const k = input.dataset.dirInput;
         if (k === 'climax' && input.max !== String(maxC)) input.max = String(maxC);
         const s = String(eff[k] ?? '');
         if (input.value !== s) input.value = s;
       }
+      const dbInp = pane.querySelector('[data-dir-db-input]');
+      if (dbInp) {
+        dbInp.max = String(Math.max(1, dbB.maxClean));
+        dbInp.disabled = !view.writable || dbB.maxClean <= 0;
+        const sv = dbB.maxClean > 0 ? String(dbCur) : '0';
+        if (dbInp.value !== sv) dbInp.value = sv;
+      }
       for (const el of labels) {
         const k = el.dataset.dirText;
         if (k === 'next') el.textContent = '下次生图：' + F.summary({ ...view, ...eff });
-        if (k === 'dbHint' && view.gen >= 32) el.textContent = D.doubleHint({...view,...eff},D.normalizeV23Pref(cfg.directorV23),cfg.directorEggRotIdx);
+        if (k === 'dbHint' && view.gen >= 32) el.textContent = D.doubleHint({...view,...eff},v23,cfg.directorEggRotIdx);
+        if (k === 'dbMaxLabel' && view.gen >= 32) el.textContent = dbB.maxClean > 0 ? `/ ${dbB.maxClean} 张` : '正片单面';
         if (k === 'count') el.textContent = String(nextCount);
         else if (k === 'limit') el.textContent = `0–${maxC} 页，计入基准页数。`;
       }
@@ -477,7 +505,13 @@
       for (const b of buttons) {
         const { dirAction: act, dirValue: val, dirNumber: dn } = b.dataset;
         if (act === 'count') b.setAttribute('aria-pressed', String(nextCount === Number(val)));
-        else if (act === 'step') {
+        else if (act === 'v23-doubleBackMaxCount') {
+          const isAll = val === 'all';
+          b.disabled = !view.writable || dbB.maxClean <= 0 || (!isAll && Number(val) > dbB.maxClean);
+          b.setAttribute('aria-pressed', String(dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean : dbCur === Number(val))));
+        } else if (act === 'v23-db-step') {
+          b.disabled = !view.writable || dbB.maxClean <= 0 || (Number(val) < 0 ? dbCur <= 1 : dbCur >= dbB.maxClean);
+        } else if (act === 'step') {
           const isCount = dn === 'count', isEggC = dn === 'eggCount';
           const lo = (isCount || isEggC) ? 1 : 0, hi = isCount ? 30 : (isEggC ? 5 : maxC);
           b.disabled = !view.writable || (Number(val) < 0 ? eff[dn] <= lo : eff[dn] >= hi);
@@ -821,6 +855,17 @@
       for (const cb of pane.querySelectorAll('[data-dir-wd-cfg]')) cb.checked = cfg[cb.dataset.dirWdCfg] !== false;
       const customLingerieEl = pane.querySelector('#fg_dir_lingerie_custom');
       if (customLingerieEl && topDoc.activeElement !== customLingerieEl) customLingerieEl.value = v23.lingerieCustomText || '';
+      const customEggEl = pane.querySelector('#fg_dir_egg_custom');
+      if (customEggEl && topDoc.activeElement !== customEggEl) customEggEl.value = v23.eggCustomPrompt || '';
+      const dbB = cap.doubleBack ? D.computeCleanSingleSlotBounds(count || 7, mode, mix, gen) : { minClean: 0, maxClean: 0 };
+      const dbCur = Math.min(v23.doubleBackMaxCount, dbB.maxClean);
+      const dbInp = pane.querySelector('[data-dir-db-input]');
+      if (dbInp) {
+        dbInp.max = String(Math.max(1, dbB.maxClean));
+        dbInp.disabled = !dual || !writable || dbB.maxClean <= 0;
+        const sv = dbB.maxClean > 0 ? String(dbCur) : '0';
+        if (topDoc.activeElement !== dbInp && dbInp.value !== sv) dbInp.value = sv;
+      }
 
       // 切换单格/多格网格：仅展示当前引擎的模式，彻底告别 14 按钮糊满屏
       const singleBox = byId('modes_single'), mangaBox = byId('modes_manga');
@@ -853,6 +898,8 @@
       const show = {
         pbOn:!cap.doubleBack || v23.backCardMode === 'text',
         dbOn:cap.doubleBack && v23.backCardMode === 'double',
+        dbEggBtn:cap.doubleBack && view.egg === '开',
+        eggCustomOn:Boolean(v23.eggCustomPrompt),
         dbHint:cap.doubleBack && (v23.backCardMode === 'double' || v23.eggDoubleBack),
         expanded: !collapsed, dualExpanded: dual && !collapsed, genExpanded: generic && !collapsed,
         genConnected: generic, dualConnected: dual, notDual: !dual, temporary: view.temporary,
@@ -888,6 +935,7 @@
       const boundCnt = qRoles.filter(r => r.actorName).length;
       const text = {
         dbHint:show.dbHint ? D.doubleHint(view,v23,cfg.directorEggRotIdx) : '',
+        dbMaxLabel:dbB.maxClean > 0 ? `/ ${dbB.maxClean} 张` : '正片单面',
         ...directorStatusText(view), status, preset: view.presetName || '未选择预设',
         profile: view.profileName ? '· ' + view.profileName : '',
         notice: [P.notice, !P.saved && P.storageWarning].filter(Boolean).join(' '),
@@ -997,6 +1045,12 @@
           const state = states['mode_' + key];
           selected = !!state?.active;
           disabled = !state?.writable;
+        } else if (kind === 'v23-doubleBackMaxCount') {
+          const isAll = value === 'all';
+          selected = dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean : dbCur === Number(value));
+          disabled ||= dbB.maxClean <= 0 || (!isAll && Number(value) > dbB.maxClean);
+        } else if (kind === 'v23-db-step') {
+          disabled ||= dbB.maxClean <= 0 || (Number(value) < 0 ? dbCur <= 1 : dbCur >= dbB.maxClean);
         } else if (Object.hasOwn(pressed, kind)) {
           selected = typeof pressed[kind] === 'boolean' ? pressed[kind] : pressed[kind] === value;
           if (kind === 'materials' || kind === 'dir-story-mode' || (kind === 'wardrobeGender' && isGlobalTheme)) disabled = false;
@@ -1275,17 +1329,32 @@
     function handleV23Action(kind, value) {
       const v23 = D.normalizeV23Pref(cfg.directorV23);
       const key = kind.slice(4);
+      const dbB = view?.gen >= 32 ? D.computeCleanSingleSlotBounds(view.count || 7, view.mode, view.mix, view.gen) : { minClean: 0, maxClean: 0 };
+      const dbCap = Math.max(1, dbB.maxClean);
+      const dbCur = Math.min(v23.doubleBackMaxCount, dbB.maxClean);
       if (kind === 'v23-egg-db') {
         if (view.gen < 32) return;
         const off = value === 'off' || (v23.eggDoubleBack && v23.eggDoubleFlavor === value);
         const patch = off ? { eggDoubleBack: false } : { eggDoubleBack: true, eggDoubleFlavor: value };
-        return apply({ kind: 'v23', patch, forceEgg: true, label: off ? '关闭彩蛋双面' : '彩蛋双面·' + (value === 'tarot' ? '塔罗' : '三混') });
+        return apply({ kind: 'v23', patch, forceEgg: true, label: off ? '关闭彩蛋双面' : '彩蛋双面·' + (D.doubleFlavors[value] || value) });
+      }
+      if (kind === 'v23-egg-custom-apply' || kind === 'v23-egg-custom-clear') {
+        const txt = kind === 'v23-egg-custom-clear' ? '' : D.sanitizeEggCustom(pane.querySelector('#fg_dir_egg_custom')?.value || '');
+        return apply({ kind: 'v23', patch: { eggCustomPrompt: txt }, forceEgg: true, label: txt ? '自定义彩蛋命题' : '清空彩蛋命题' });
+      }
+      if (kind === 'v23-db-step') {
+        if (view.gen < 32 || dbB.maxClean <= 0) return;
+        const nextK = Math.max(1, Math.min(dbB.maxClean, dbCur + Number(value)));
+        return apply({ kind: 'v23', patch: { doubleBackMaxCount: nextK }, label: `双面背面 ${nextK}/${dbB.maxClean} 张` });
       }
       if (dbKeys.includes(key)) {
         if (view.gen < 32) return;
-        const patch = { [key]:key === 'eggDoubleBack' ? !v23[key] : value };
+        let nextVal = value;
+        if (key === 'eggDoubleBack') nextVal = !v23[key];
+        else if (key === 'doubleBackMaxCount') nextVal = value === 'all' ? dbCap : Math.max(1, Math.min(dbCap, Number(value) || 1));
+        const patch = { [key]: nextVal };
         if (key === 'backCardMode' && value === 'text' && v23.polaroidBackScope === 'off') patch.polaroidBackScope = 'polaroid';
-        return apply({kind:'v23',patch,label:'双面图'});
+        return apply({ kind: 'v23', patch, forceEgg: key === 'eggDoubleBack', label: key === 'eggDoubleBack' ? (nextVal ? '开启彩蛋配背面' : '关闭彩蛋配背面') : '双面图' });
       }
       if (kind === 'v23-peek-preset') return apply({ kind: 'v23', patch: { peekQuotaMode: value }, forceWardrobe: true, label: '走光张数配比' });
       if (kind === 'v23-peek-step') {
@@ -1460,6 +1529,8 @@
       if (kind === 'help') { showHelp(value, b); return; }
       if (kind === 'close-help') { closeHelp(); return; }
       if (kind === 'refresh') { refresh(); flash(view.reason || '已刷新当前预设', !view.writable); return; }
+      if (kind === 'eggs-diy') { if (typeof openEggDiyPanel === 'function') openEggDiyPanel(); modal.querySelector('.fg-tab[data-tab="eggs"]')?.click(); return; }
+      if (kind === 'director' && modal.querySelector('#fg_pane_eggs')?.contains(b) && view?.adapter === 'dual-core') { jump('egg'); return; }
       if (kind === 'director' || kind === 'eggs') { modal.querySelector(`.fg-tab[data-tab="${kind}"]`)?.click(); return; }
       if (kind === 'wardrobe-crew') { if (typeof WardrobeUI !== 'undefined') WardrobeUI.openCrewDrawer(); return; }
       if (kind.startsWith('dir-wd-')) { runDirWardrobeAction(kind, value).catch(err => flash(String(err?.message || err), true)); return; }
@@ -1490,9 +1561,17 @@
       } else apply({ kind, scope, value: kind === 'count' ? Number(value) : value });
     });
 
+    function commitDbCount(t) {
+      const dbB = view?.gen >= 32 ? D.computeCleanSingleSlotBounds(view.count || 7, view.mode, view.mix, view.gen) : { minClean: 0, maxClean: 0 };
+      const n = Number(t.value);
+      if (!t.value.trim() || !Number.isInteger(n) || dbB.maxClean <= 0) { sync(view); flash('请输入整数。', true); return; }
+      const clamped = Math.max(1, Math.min(dbB.maxClean, n));
+      apply({ kind: 'v23', patch: { doubleBackMaxCount: clamped }, label: `双面背面 ${clamped}/${dbB.maxClean} 张` });
+    }
     pane.addEventListener('change', e => {
       const t = e.target;
       if (t.dataset.dirInput) commitNumber(t);
+      else if (t.dataset.dirDbInput) commitDbCount(t);
       else if (t.dataset.dirWdCfg) {
         WardrobeCasting.updateConfig({ [t.dataset.dirWdCfg]: t.checked });
         sync(view);
@@ -1542,13 +1621,15 @@
     });
     for (const event of ['keydown', 'keyup', 'keypress']) {
       pane.addEventListener(event, e => {
-        if (!e.target.dataset.dirInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme && !e.target.dataset.dirLingerieInput) return;
+        if (!e.target.dataset.dirInput && !e.target.dataset.dirDbInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme && !e.target.dataset.dirLingerieInput && !e.target.dataset.dirEggInput) return;
         e.stopPropagation();
         if (event === 'keydown' && e.key === 'Enter') {
           e.preventDefault();
           if (e.target.dataset.dirInput) commitNumber(e.target);
+          else if (e.target.dataset.dirDbInput) commitDbCount(e.target);
           else if (e.target.dataset.dirCustomTheme) runDirWardrobeAction('dir-wd-custom', '').catch(err => flash(String(err?.message || err), true));
           else if (e.target.dataset.dirLingerieInput) handleV23Action('v23-lingerie-apply', '');
+          else if (e.target.dataset.dirEggInput) handleV23Action('v23-egg-custom-apply', '');
           else commitCustomCount(e.target.dataset.dirCustomInput);
         } else if (event === 'keydown' && e.key === 'Escape' && e.target.dataset.dirCustomInput) {
           e.preventDefault(); customCountOpenId = ''; sync(view);

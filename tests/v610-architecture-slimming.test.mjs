@@ -287,7 +287,7 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   const dbChunk = slimJsSafe(source('integrations/chatu8-double-image.js').replace('__INJECTED_DOUBLE_IMAGE_CSS__', () => JSON.stringify(dbCss)), { compact: true });
   assert.ok(dbCss && dbChunk.includes(JSON.stringify(dbCss)) && distContent.includes(dbChunk), '双面图仅扣除实际装配代码及内联样式');
   const doubleImageBytes = Buffer.byteLength(dbChunk);
-  assert.ok(doubleImageBytes <= 18 * 1024, '双面图预算 18 KiB，实际 ' + doubleImageBytes);
+  assert.ok(doubleImageBytes <= 21 * 1024, '双面图（含正反面0遮挡图下底栏与单行样式）预算 21 KiB，实际 ' + doubleImageBytes);
 
   const updatesChunk = slimJsSafe(source('ui/updates.js'), { compact: true });
   assert.ok(updatesChunk.length && distContent.includes(updatesChunk), '只能扣除实际内联的更新提醒模块代码');
@@ -297,12 +297,12 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   const savedBytes = V600_BASELINE_BYTES - (distBytes - dnaBytes - directorBytes - wardrobeBytes - snsBytes - folioBytes - polaroidBackBytes - doubleImageBytes - updatesBytes);
   context.diagnostic(Object.entries({ savedBytes,wardrobeBytes,dnaBytes,directorBytes,snsBytes,folioBytes,polaroidBackBytes,doubleImageBytes,updatesBytes,distBytes }).map(([name,bytes]) => `${name}=${(bytes/1024).toFixed(2)} KiB (${bytes} B)`).join(' · '));
   assert.ok(wardrobeBytes <= 412 * 1024, '独立选角与多衣架引擎+DNA桥+快照+双Tab抽屉UI（含非杂兵怪物建档双豁免、6134 迁移与 6143 DNA去重/旧档自愈）预算 412 KiB，实际 ' + wardrobeBytes);
-  assert.ok(directorBytes <= 364 * 1024, '导演台（含双核 19–32、拍立得五档、全载体双挂件协议、四工作区、10 载体彩蛋、ToolCall 7+1 和样式）预算 364 KiB，实际 ' + directorBytes);
+  assert.ok(directorBytes <= 376 * 1024, '导演台（含双核 19–32、拍立得五档、全载体双挂件协议、四工作区、10 载体彩蛋、1~N 自由步进、5档彩蛋双面、命题输入、ToolCall 7+1 和样式）预算 376 KiB，实际 ' + directorBytes);
   assert.ok(snsBytes <= 106 * 1024, 'SNS+手札+卡背协议与存储模块（含同图双挂、两阶段预绑、骨架指纹、全列数推文容错、Iframe反查与已完结楼层O(1)缓存跳过）预算 106 KiB，实际 ' + snsBytes);
   assert.ok(folioBytes <= 72 * 1024, '三页手札 7 皮肤自动吸色融合/整页信笺/历史切图同步 + 极简图文绑定相册预算 72 KB，实际 ' + folioBytes);
   assert.ok(polaroidBackBytes <= 28 * 1024, '全载体曲面斜翻盲盒卡背引擎（6款盲盒+正面轻角饰）预算 28 KB，实际 ' + polaroidBackBytes);
   assert.ok(updatesBytes <= 16 * 1024, '更新检查与主动提醒模块预算 16 KB，实际 ' + updatesBytes);
-  assert.ok(savedBytes >= 172 * 1024, `原图鉴应较 v6.0.0 至少瘦身 172 KB，实际 ${(savedBytes / 1024).toFixed(1)} KB`);
+  assert.ok(savedBytes >= 164 * 1024, `原图鉴应较 v6.0.0 至少瘦身 164 KB，实际 ${(savedBytes / 1024).toFixed(1)} KB`);
 
   assert.match(distContent, /const\s+RE_SKIN_PAREN_GLOBAL\s*=/);
   assert.match(distContent, /Object\.prototype\.hasOwnProperty\.call\(wtMap,\s*baseName\)/);

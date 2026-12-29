@@ -1,3 +1,17 @@
+# v6.15.3 双面正背面零遮挡底栏、1~N 自由步进防截断与彩蛋 DIY 全链路恢复
+
+- **【P0 · 视觉体验】双面纯图正反面 0 遮挡图下外置底栏**（`src/integrations/chatu8-double-image.js`、`.css`、`src/integrations/chatu8-polaroid-back.js`、`src/eggs/egg-engine.js`）：
+  - 移除正面右上角常驻悬浮角标 `.fg-db-tag`，改为图片正下方独立极细单行底栏 `.fg-db-dock`：正面仅显示极简「↺ 翻看背面」小按钮，背面未生成时居中显示「生成背面画面」，背面出图后图内按钮彻底清零，操作条（`↩ 正面 · 重画背面 · ☆ 收藏 · 相册`）收至图片下方单行底栏；同步将 `.fg-db-dock` 纳入 `isChatu8TriggerButton` 隔离表，杜绝误触发彩蛋轮换。
+- **【P0 · 直觉计数】废除「干净图」黑话，1~N 自由步进防 8+ 正片爆表**（`src/director/dual-core.js`、`src/director/panel.js`）：
+  - 安全默认维持 `2 张`，解除 `[1,2,3,30]` 写死限制，改为 `1 张 / 2 张 / 3 张 / 全部配背面` + `− [ 可输入数字 ] / N 张 +` 自由步进器（超上限按钮自动灰显且乐观步进 0 延迟联动）；点「全部配背面」按当前上限存具体张数防日后拉高正片时静默爆表，总提示词偏长（`>=12` 份或背面 `>=5` 张）自动给出截断预警；
+  - 同卡新增一键 `🎁 彩蛋也配背面` 开关，重写 `doubleHint` 为正片/彩蛋分账式清晰账单；轮换协议明确优先挑选可双面载体凑满配额。
+- **【P1 · 里暗骚破锁】升级 `secret_spicy`「不存在的本子 IF / 背德另一面」规则**（`src/director/dual-core.js`、`docs/help-pack.json`）：
+  - 与新版 `pri双核全体验32.json` 对齐：解封晴天原场地锁与 DNA 外衣 `visible` 锁，保底 `nsfw, rating:questionable` 直至 `explicit`。
+- **【P1 · 零砍 UI】恢复完整分组小标题与彩蛋 DIY 全链路自定义**（`src/director/panel.js`、`src/director/bridge.js`、`src/eggs/egg-storage.js`、`src/eggs/egg-engine.js`、`src/eggs/egg-ui.js`）：
+  - 恢复 `画外互动` 卡片分区小标题；修复彩蛋页「前往调整 ›」直跳 `🎁 末尾彩蛋` 工作区；
+  - `预设 → 🎁 末尾彩蛋` 补全全部 5 档彩蛋独立双面风味，新增「✏️ 自定义本轮彩蛋命题」（持久化生效，清空恢复随机）与「去自定义 ›」直达入口；
+  - `🎁 彩蛋` 首屏恢复并升级「✏️ 自定义彩蛋 & 引导语」卡片（支持纯中文/中英混写原样直传绿灯、绑定专属载体、「📌 仅锁定下轮」与「💾 存入自定义包并选用」IDB+配置双落盘持久化、内联「改引导语 ▾」），三通道 `微调 ▾` 明确更名为 `自定义% ▾`。
+
 # v6.15.2 根治双面背面丢失、里暗骚定级锚点与彩蛋双面三选一
 
 - **【P0】根治五类「丢失背面」根因**（`src/integrations/chatu8-sns.js`、`src/storage/sns-store.js`、`src/integrations/chatu8.js`、`src/integrations/chatu8-double-image.js`）：
