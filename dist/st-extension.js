@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.15.4';
+const SCRIPT_VERSION = '6.15.5';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -6273,7 +6273,7 @@ const eDesc = !e ? '' :!p.eggDoubleBack
 const heavy = (x + y >= 12 || y >= 5) ? ' ⚠️ 共写提示词偏长，部分模型易触发截断，建议背面控制在 2~4 张。' :'';
 return `${sDesc}${eDesc} ＝ 首轮画正面 ${x} 张、预写背面 ${eMax}${y} 张（共 ${eMax}${x + y} 份提示词${s.engine === '多格' ? '，漫画另可扩 0–3 页' :''}）。翻面免费，点击「生成背面画面」才消耗生图额度。${heavy}`;
 }
-const spicyRule = '（secret_spicy 背面保底 nsfw, rating:questionable 直至 explicit，演不存在的本子IF/人妻与正主背德另一面：切私密暗室光影并解封外衣visible锁，仅留婚戒/头冠/半褪正装背德残片＋私房对镜雌态/pov权力倒置破防臣服/死角偷情余韵，禁晴天微滑肩带）';
+const spicyRule = '（secret_spicy 背面保底 nsfw, rating:questionable 直至 explicit，演不存在的本子IF/人妻与正主背德另一面：切私密暗室光影并解封外衣visible锁，仅留婚戒/头冠/半褪正装背德残片＋纯第三人称私房对镜自赏/孤身攥单咬指破防沉沦/死角捂唇偷情余韵，单人solo禁写pov与pov hands防虚空鬼手且<back_uc>压pov hands, disembodied limb，禁晴天微滑肩带）';
 const doubleRule = f => '按 #16 在 </prompts> 后写 <double_back>，正反独立定级，同画幅，先于评论楼。手法 ' +
 (f === 'mix3' ? 'angle/contrast/secret_spicy 轮换，不用塔罗' + spicyRule :f + (f === 'secret_spicy' ? spicyRule :''));
 function buildUniversalAttachmentProtocol(v23Raw,bubbleFlag = '开',activeMode = '单格_轮换',gen = 31,count = 7,mix = defaultMixPref(gen)) {
@@ -6286,7 +6286,7 @@ const backOn = bubbleFlag !== '关' && p.backCardMode === 'text' && p.polaroidBa
 const snsOn = bubbleFlag !== '关' && activeMode !== '单格_推文' && p.snsAttachmentScope !== 'tweet';
 if (!num && !backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
 const parts = [];
-if (num) parts.push(`【正片双面】除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像，且先于评论楼）。` + doubleRule(p.doubleBackFlavor));
+if (num) parts.push(`【正片双面】除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像且先于评论楼，正面为杂志时背面禁搬 no humans 标题槽）。` + doubleRule(p.doubleBackFlavor));
 if (backOn) {
 const scopeDesc = p.polaroidBackScope === 'polaroid'
 ? '仅拍立得相卡挂载（遇 <folio_note> 手札图自动让路不叠挂）'
@@ -6489,7 +6489,7 @@ const slotCarriers = v23Raw
 :Array(M).fill(EGG_CARRIER_MAP.has(concreteEggMode) ? concreteEggMode :'纯画作');
 const db = gen >= 32 && pref?.eggDoubleBack === true && slotCarriers.some(cleanEgg);
 const describe = k => describeSingleEggCarrierSpec(k,isBubOn,polStyle,cTextMap,
-db && cleanEgg(k) ? '仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor) + '，改用秘藏手札或分格小漫则禁用。' :'');
+db && cleanEgg(k) ? '仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor) + '（正面为番外推文时背面画无框正比不拆Q版且先于 <sns_replies>；正面为杂志封面时背面禁搬 no humans 标题槽；改用秘藏手札或分格小漫则禁用）。' :'');
 const allSame = slotCarriers.every(c => c === slotCarriers[0]);
 const ec = sanitizeEggCustom(pref?.eggCustomPrompt || v23Raw?.eggCustomPrompt);
 const customTail = ec ? `\n【玩家自定义彩蛋命题（最高优先）】本轮末尾彩蛋须围绕「${ec}」构思演绎（若同时有绿灯素材可自然融合，冲突时以自定义命题为准）！` :'';
@@ -32048,11 +32048,11 @@ const art=el('img','fg-pb-back-art'),empty=el('div','fg-db-empty'),info=el('div'
 const dock=el('div','fg-db-dock'),dockBack=el('div','fg-db-dock-back'),dockErr=el('div','fg-db-dock-err');
 const flipFront=el('button','fg-db-flip-btn','↺ 翻看背面'),ret=el('button','fg-db-ret-btn','↩ 正面');
 const gen=el('button','fg-db-gen-btn','生成背面画面'),star=el('button','fg-db-star-btn','☆ 收藏'),album=el('button','fg-db-album-btn','相册');
-let dead,revealed,url,objUrl,ver=0,job,sv=false,hy=false,onBack=false;
-const sync=x=>{if(x==null)return;sv=Boolean(x);star.classList.toggle('is-saved',sv);star.textContent=sv?'⭐ 已藏':'☆ 收藏';};
-const hyd=async()=>{if(hy||dead)return sv;hy=true;try{if(await V.hasDouble?.(key)&&!dead)sync(true);}catch{}return sv;};
+let dead,revealed,url,objUrl,ver=0,job,sv=false,hy,onBack=false,extBtn,busySave=false;
+const sync=x=>{if(x==null)return;sv=Boolean(x);for(const b of extBtn?[star,extBtn]:[star]){b.classList.toggle('is-saved',sv);b.textContent=sv?'⭐ 已藏':'☆ 收藏';}};
+const hyd=()=>hy||=(async()=>{try{if(!dead&&await V.hasDouble?.(key)&&!dead)sync(true);}catch{}return sv;})();
 const stop=e=>e.stopPropagation();
-const tog=async(b,e)=>{if(e)stop(e);await hyd();const r=await(V.toggleCollectDouble||V.collectDouble)(card,api.img,b,sv);if(r!==null)sync(Boolean(r));};
+const tog=async(b,e)=>{if(e)stop(e);if(busySave)return;busySave=true;try{await hyd();const r=await(V.toggleCollectDouble||V.collectDouble)(card,api.img,b,sv);if(r!==null)sync(Boolean(r));}finally{busySave=false;}};
 const placeGen=()=>{
 const hasArt=Boolean(url);
 empty.hidden=hasArt;
@@ -32109,7 +32109,7 @@ if(gen.disabled||queue.some(j=>j.key===key))return;
 if(!live())return status('','楼层已变化，请重新打开');
 ver++;job={key,card,d,floor,live,status,display,abort:new AbortController()};queue.push(job);status('排队中…');pump();
 });
-return{reveal,onFaceChange,key,live,destroy(){dead=true;art.onerror=null;if(job)finish(job);clear();dock.remove?.();}};
+return{reveal,onFaceChange,key,live,bindSave(b){extBtn=b||null;sync(sv);return{hyd,tog:e=>tog(b,e)};},destroy(){dead=true;extBtn=null;art.onerror=null;if(job)finish(job);clear();dock.remove?.();}};
 }
 function accept(req,payload,blocks,query,unmount){
 const floor=req?.targetFloorId;if(!Number.isInteger(floor)||floor<0)return true;
@@ -42449,7 +42449,7 @@ for (const c of cls.split(/\s+/)) if (c) n.classList?.add(c);
 if (txt !== undefined && txt !== null) n.textContent = String(txt);
 return n;
 }
-function buildThreadElement(doc,card,{imgSrc = '',getImgSrc = null,getImgEl = null,inAlbum = false} = {}) {
+function buildThreadElement(doc,card,{imgSrc = '',getImgSrc = null,getImgEl = null,inAlbum = false,double = null} = {}) {
 const host = elText(doc,'div','fg-sns-thread');
 host.dataset.cardId = card.id;
 const stopEv = (e) => {e.stopPropagation();};
@@ -42470,9 +42470,10 @@ const sns = card.sns;
 const pref = Store.getPrefSync(card.id);
 const likedSet = new Set(pref.liked || []);
 const resolveImgSrc = () => String((typeof getImgSrc === 'function' ? getImgSrc() :'') || imgSrc || '').trim();
+let rebindDouble = null;
 const mountTools = (right,titleFallback) => {
 if (inAlbum || typeof Chatu8BoundVault === 'undefined') return;
-let savedId = '',saving = false;
+let savedId = '',saving = false,dbLink = null;
 const saveBtn = elText(doc,'button','sns-toolbtn','☆ 收藏');
 saveBtn.type = 'button';
 saveBtn.title = '收藏图文到绑定相册';
@@ -42481,11 +42482,14 @@ savedId = id || '';
 saveBtn.classList.toggle('is-saved',Boolean(savedId));
 saveBtn.textContent = savedId ? '⭐ 已藏' :'☆ 收藏';
 };
+rebindDouble = d => {dbLink = d?.bindSave?.(saveBtn) || null;};
+rebindDouble(double);
 saveBtn.addEventListener('click',async (e) => {
 e.stopPropagation();if (saving) return;saving = true;
 try {
+if (dbLink) {await dbLink.tog(e);return;}
 if (savedId) {await Chatu8BoundVault.removeCard(savedId);setSavedUi('');showToast('已从图文相册移除');}
-else if (card.doubleBack) {const s = await Chatu8BoundVault.collectDouble(card,getImgEl(),saveBtn);if (s) setSavedUi(s.id);}
+else if (card.doubleBack) {const r = await (Chatu8BoundVault.toggleCollectDouble || Chatu8BoundVault.collectDouble)(card,getImgEl(),saveBtn,Boolean(savedId));if (r !== null) setSavedUi(r ? (r.id || '1') :'');}
 else {
 const liveUrl = resolveImgSrc();
 if (!liveUrl) {showToast('图片尚未加载完成，请稍候再点收藏',true);return;}
@@ -42503,7 +42507,8 @@ else showToast('收藏失败：未获取到有效图片地址',true);
 finally {saving = false;}
 });
 const initUrl = resolveImgSrc();
-if (!card.doubleBack && (initUrl || card.id)) {
+if (card.doubleBack) host.addEventListener('pointerenter',() => {dbLink?.hyd?.();},{once:true});
+else if (initUrl || card.id) {
 Chatu8BoundVault.findByUrl(initUrl,'sns',card.id || '').then(hit => {if (hit && host.isConnected) setSavedUi(hit.id);}).catch(() => {});
 }
 right.appendChild(saveBtn);
@@ -42568,6 +42573,7 @@ if (loaded.expanded) unfold();
 if (card.doubleBack) host.addEventListener('pointerenter',hydrate,{once:true});
 else hydrate();
 }
+host._rebindDouble = d => rebindDouble?.(d);
 return host;
 }
 function applyVisualCalibration(img,container,card,ctx,mesId) {
@@ -42642,8 +42648,12 @@ if (!card.sns) stats.mounts++;
 if (!card.sns) return mountedBack;
 const doc = container.ownerDocument || topDoc;ensureHostStyle(doc);
 const imgSrc = img.currentSrc || img.src || '',existing = boundContainers.get(container);
+const curDouble = mountedBack ? Chatu8PolaroidBackRuntime.getStage(container)?.double :null;
 if (existing && existing.cardId === card.id && existing.threadEl?.isConnected && existing.threadEl.parentNode === container) {
-if (mountedBack && existing.threadEl.nextSibling) container.appendChild(existing.threadEl);
+if (mountedBack) {
+if (existing.threadEl.nextSibling) container.appendChild(existing.threadEl);
+existing.threadEl._rebindDouble?.(curDouble);
+}
 if (existing.boundSrc !== imgSrc || existing.imgEl !== img) {existing.boundSrc = imgSrc;existing.imgEl = img;applyVisualCalibration(img,container,card,ctx,mesId);}
 return true;
 }
@@ -42656,6 +42666,7 @@ container.setAttribute('data-orient',initOrient);
 container.closest?.('.st-chatu8-collapse-wrapper')?.classList?.add('fg-sns-collapse');
 const threadEl = buildThreadElement(doc,card,{
 imgSrc,
+double:curDouble,
 getImgEl:() => container.querySelector?.('.fg-face-front > img, :scope > img') || img,
 getImgSrc() {
 const live = container.querySelector?.('.fg-face-front > img, :scope > img') || img;

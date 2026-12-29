@@ -1,3 +1,12 @@
+# v6.15.5 推文双面双收藏双向同步、去 POV 防鬼手与杂志标题槽防污染
+
+- **【P0 · 运行期 Bug 修复】推文双面卡双收藏按钮双向同步 + 零冷读懒水合**（`src/integrations/chatu8-double-image.js`、`src/integrations/chatu8-sns.js`）：
+  - `⑦动态推文` 与 `<double_back>` 同卡共存时，将推文头 `.sns-toolbtn` 与背面底栏 `.fg-db-star-btn` 统一接入同一份双面收藏状态机（`bindSave`），点击任一按钮收藏或取消均实时同步双侧状态，彻底消除二次点击重复入库与状态打架；
+  - 修复刷新页面后推文头 `☆ 收藏` 永不水合恢复的问题：冷挂载继续严守 0 次 IDB 读取红线，悬停推文区或图卡时单次去重懒水合双按钮，移动端无悬停直点也会先等待水合完成再切换，同步修复 `pointerenter` 紧接 `click` 的并发水合竞态。
+- **【P1 · 协议与新版预设对齐】`secret_spicy` 去 POV 防鬼手 + 杂志封面防标题槽污染**（`src/director/dual-core.js`、配套新版 `pri双核全体验32.json`）：
+  - 正片与彩蛋 `spicyRule` 全面同步新版预设，移除单人 `solo` 背面易诱发 V5 虚空断手的 `pov / pov hands` 写法，改为纯第三人称镜头与角色自手动作并在 `<back_uc>` 压制 `pov hands, disembodied limb`；
+  - 补齐 `⑤风味杂志 / 杂志封面` 背面禁搬末尾 `no humans` 标题定位槽条款，配套采用已修正 `#17 单格_推文_开` 挂件顺序的新版 `pri双核全体验32.json`。
+
 # v6.15.4 全单格载体双面解封与导演台防双高亮优化
 
 - **【P0 · 载体口径统一】除 `📔 秘藏手札` 与多格漫画外，全部单格载体支持双面纯图**（`src/director/dual-core.js`、`src/director/panel.js`、`docs/help-pack.json`、配套新版 `pri双核全体验32.json`）：

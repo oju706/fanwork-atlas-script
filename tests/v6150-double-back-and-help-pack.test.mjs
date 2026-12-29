@@ -592,10 +592,10 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
   const db=idb(), {atlas}=setup(t,{idb:db}), L=atlas.GuidePackLoader;
   let requests=0;
   mock(t,'fetch',async url=>{requests++;assert.match(String(url),/docs\/help-pack.json/);return {ok:true,json:async()=>pack()};});
-  assert.equal((await L.load()).version,'6.15.4-p32');
+  assert.equal((await L.load()).version,'6.15.5-p32');
   await tick();
   const row=db.tables.get('meta_cache').get('guide');
-  assert.equal(row.scriptVer,'6.15.4');
+  assert.equal(row.scriptVer,'6.15.5');
   assert.equal(row.packVer,row.pack.version);
   assert.equal(db.events('get','meta_cache'),0);
   await L.load();
@@ -603,7 +603,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
 });
 for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
   const db=idb(),{atlas}=setup(t,{idb:db});
-  const p=pack(), row={scriptVer:'6.15.4',packVer:p.version,checkedAt:Date.now(),pack:p};
+  const p=pack(), row={scriptVer:'6.15.5',packVer:p.version,checkedAt:Date.now(),pack:p};
   if(stale) row[stale]='old';
   db.tables.set('meta_cache',new Map([['guide',row]]));
   let remoteTried=0;
@@ -710,7 +710,7 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
     throw new Error('blocked');
   });
   const got = await atlas.GuidePackLoader.refreshSilently();
-  assert.equal(got?.version, '6.15.4-p32');
+  assert.equal(got?.version, '6.15.5-p32');
   assert.ok(tried.some(u => u.includes('cdn.jsdelivr.net')) && tried.some(u => u.includes('fastly.jsdelivr.net')));
   // 5) doubleHint 统一彩蛋模式遇旧非具体 eggMode 回退取 eggUnifiedCarrier
   const hint = atlas.DirectorDualCore.doubleHint(
@@ -979,4 +979,100 @@ test('v6153 · 正反面零遮挡图下底栏、1~N 防爆步进与截断预警�
   assert.equal(b3.getAttribute('aria-pressed'), 'false');
   assert.equal(bAll.getAttribute('aria-pressed'), 'true');
   assert.equal(bAll.textContent, '全部配背面 (3张)');
+});
+
+test('v6155 · 推文双面卡双收藏按钮双向同步与刷新懒水合 + 去POV防鬼手与杂志禁搬no humans对齐', async t => {
+  const db = idb(), { R, P, S, env, PB, ctx, atlas } = setup(t, { idb: db });
+  const { patchDoc } = createRealChatu8DomHarness(env);
+  const dom = patchDoc(env.doc, env.doc.documentElement);
+  const mes = dom.makeEl('div'), mesText = dom.makeEl('div');
+  mes.classList.add('mes'); mes.setAttribute('mesid', '1');
+  mesText.classList.add('mes_text'); mes.appendChild(mesText); env.doc.body.appendChild(mes);
+  const anchor = '推文双面联动测试锚点';
+  const xml = image(0, back('solo back coat', 'moonlit room') + sns, anchor);
+  ctx.chat[1].mes = anchor;
+  const blocks = P.extractChatu8ImageBlocks(xml);
+  const slots = simulateStChatu8FloorInsertion({
+    dom, mesText, paragraphs: [ctx.chat[1].mes],
+    xmlItems: [{ regex: anchor, rawLink: 'image###' + blocks[0].canonicalTag + '###' }],
+  });
+  R.start();
+  await ctx.eventSource.emit('ch-llm-image-gen-request', { id: 'sns_db_sync', floorId: 1 });
+  await ctx.eventSource.emit('ch-llm-image-gen-response', { id: 'sns_db_sync', success: true, data: { reply: xml } });
+  R.sweepKnownSnsFloors();
+  const rendered = slots[0].renderImage();
+  rendered.img.src = art;
+  R.sweepKnownSnsFloors();
+  const getBtns = () => ({
+    dockStar: rendered.container.querySelector('.fg-db-star-btn'),
+    snsSave: rendered.container.querySelector('.fg-sns-thread').querySelector('.sns-toolbtn'),
+    thread: rendered.container.querySelector('.fg-sns-thread'),
+  });
+  let { dockStar, snsSave, thread } = getBtns();
+  assert.ok(dockStar && snsSave && thread);
+  // 1) 冷挂载严格 0 次 IDB 读取（不查 DoubleBack_DB，也不查 BoundVault）
+  assert.equal(db.events('open', 'ST_Fanwork_DoubleBack_DB'), 0);
+  assert.equal(db.events('get', 'bound_cards'), 0);
+  assert.equal(dockStar.textContent, '☆ 收藏');
+  assert.equal(snsSave.textContent, '☆ 收藏');
+
+  // 2) 点背面底栏收藏 -> 推文头与背面底栏同时变 ⭐ 已藏
+  dockStar.click();
+  await tick(); await tick(); await tick(); await tick();
+  assert.equal(dockStar.textContent, '⭐ 已藏');
+  assert.equal(snsSave.textContent, '⭐ 已藏');
+  assert.equal(dockStar.classList.contains('is-saved'), true);
+  assert.equal(snsSave.classList.contains('is-saved'), true);
+  assert.equal((await atlas.Chatu8BoundVault.listCards()).length, 1);
+
+  // 3) 点推文头收藏按钮 -> 取消收藏而非重复入库，双按钮同步回退为 ☆ 收藏
+  snsSave.click();
+  await tick(); await tick(); await tick(); await tick();
+  assert.equal(dockStar.textContent, '☆ 收藏');
+  assert.equal(snsSave.textContent, '☆ 收藏');
+  assert.equal(dockStar.classList.contains('is-saved'), false);
+  assert.equal(snsSave.classList.contains('is-saved'), false);
+  assert.equal((await atlas.Chatu8BoundVault.listCards()).length, 0);
+
+  // 4) 点推文头重新收藏 -> 双按钮同步变 ⭐ 已藏，再模拟刷新页面卸载重挂
+  snsSave.click();
+  await tick(); await tick(); await tick(); await tick();
+  assert.equal(dockStar.textContent, '⭐ 已藏');
+  assert.equal(snsSave.textContent, '⭐ 已藏');
+  const readsBeforeRemount = db.events('get', 'bound_cards');
+  R.stop({ restoreDom: true });
+  R.start();
+  assert.ok(R.resolveAndMountImg(rendered.img));
+  ({ dockStar, snsSave, thread } = getBtns());
+  // 刷新重挂冷态仍 0 新增 IDB 读
+  assert.equal(db.events('get', 'bound_cards'), readsBeforeRemount);
+  // 悬停推文区懒水合 -> 双按钮同时恢复 ⭐ 已藏
+  thread.dispatchEvent({ type: 'pointerenter' });
+  await tick(); await tick(); await tick(); await tick();
+  assert.equal(snsSave.textContent, '⭐ 已藏');
+  assert.equal(dockStar.textContent, '⭐ 已藏');
+  assert.equal(snsSave.classList.contains('is-saved'), true);
+
+  // 5) 再次模拟刷新且不悬停直接点击推文头（移动端场景）-> 先等待水合再正确移除而非重复收藏
+  R.stop({ restoreDom: true });
+  R.start();
+  assert.ok(R.resolveAndMountImg(rendered.img));
+  ({ dockStar, snsSave } = getBtns());
+  snsSave.click();
+  await tick(); await tick(); await tick(); await tick();
+  assert.equal(snsSave.textContent, '☆ 收藏');
+  assert.equal(dockStar.textContent, '☆ 收藏');
+  assert.equal((await atlas.Chatu8BoundVault.listCards()).length, 0);
+
+  // 6) 协议去 POV 防鬼手 + 杂志封面禁搬 no humans 标题槽同步校验
+  const D = atlas.DirectorDualCore;
+  const spicyPref = D.normalizeV23Pref({ backCardMode: 'double', doubleBackFlavor: 'secret_spicy', eggDoubleBack: true, eggDoubleFlavor: 'secret_spicy' });
+  const uProto = D.buildUniversalAttachmentProtocol(spicyPref, '开', '单格_轮换', 32, 4, D.defaultMixPref(32));
+  assert.match(uProto, /单人solo禁写pov与pov hands防虚空鬼手/);
+  assert.match(uProto, /disembodied limb/);
+  assert.match(uProto, /正面为杂志时背面禁搬 no humans 标题槽/);
+  assert.doesNotMatch(uProto, /pov权力倒置/);
+  const eProto = D.buildEggFrontendVars('杂志封面', '开', 1, '轻小表情', spicyPref, 0, {}, 32, spicyPref)[eggKey];
+  assert.match(eProto, /单人solo禁写pov与pov hands防虚空鬼手/);
+  assert.match(eProto, /正面为杂志封面时背面禁搬 no humans 标题槽/);
 });

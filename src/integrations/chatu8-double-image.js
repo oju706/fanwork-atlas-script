@@ -219,11 +219,11 @@
       const dock=el('div','fg-db-dock'),dockBack=el('div','fg-db-dock-back'),dockErr=el('div','fg-db-dock-err');
       const flipFront=el('button','fg-db-flip-btn','↺ 翻看背面'),ret=el('button','fg-db-ret-btn','↩ 正面');
       const gen=el('button','fg-db-gen-btn','生成背面画面'),star=el('button','fg-db-star-btn','☆ 收藏'),album=el('button','fg-db-album-btn','相册');
-      let dead,revealed,url,objUrl,ver=0,job,sv=false,hy=false,onBack=false;
-      const sync=x=>{if(x==null)return;sv=Boolean(x);star.classList.toggle('is-saved',sv);star.textContent=sv?'⭐ 已藏':'☆ 收藏';};
-      const hyd=async()=>{if(hy||dead)return sv;hy=true;try{if(await V.hasDouble?.(key)&&!dead)sync(true);}catch{}return sv;};
+      let dead,revealed,url,objUrl,ver=0,job,sv=false,hy,onBack=false,extBtn,busySave=false;
+      const sync=x=>{if(x==null)return;sv=Boolean(x);for(const b of extBtn?[star,extBtn]:[star]){b.classList.toggle('is-saved',sv);b.textContent=sv?'⭐ 已藏':'☆ 收藏';}};
+      const hyd=()=>hy||=(async()=>{try{if(!dead&&await V.hasDouble?.(key)&&!dead)sync(true);}catch{}return sv;})();
       const stop=e=>e.stopPropagation();
-      const tog=async(b,e)=>{if(e)stop(e);await hyd();const r=await(V.toggleCollectDouble||V.collectDouble)(card,api.img,b,sv);if(r!==null)sync(Boolean(r));};
+      const tog=async(b,e)=>{if(e)stop(e);if(busySave)return;busySave=true;try{await hyd();const r=await(V.toggleCollectDouble||V.collectDouble)(card,api.img,b,sv);if(r!==null)sync(Boolean(r));}finally{busySave=false;}};
       const placeGen=()=>{
         const hasArt=Boolean(url);
         empty.hidden=hasArt;
@@ -280,7 +280,7 @@
         if(!live())return status('','楼层已变化，请重新打开');
         ver++;job={key,card,d,floor,live,status,display,abort:new AbortController()};queue.push(job);status('排队中…');pump();
       });
-      return{reveal,onFaceChange,key,live,destroy(){dead=true;art.onerror=null;if(job)finish(job);clear();dock.remove?.();}};
+      return{reveal,onFaceChange,key,live,bindSave(b){extBtn=b||null;sync(sv);return{hyd,tog:e=>tog(b,e)};},destroy(){dead=true;extBtn=null;art.onerror=null;if(job)finish(job);clear();dock.remove?.();}};
     }
     function accept(req,payload,blocks,query,unmount){
       const floor=req?.targetFloorId;if(!Number.isInteger(floor)||floor<0)return true;

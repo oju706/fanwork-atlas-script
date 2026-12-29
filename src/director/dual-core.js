@@ -506,7 +506,7 @@
       const heavy = (x + y >= 12 || y >= 5) ? ' ⚠️ 共写提示词偏长，部分模型易触发截断，建议背面控制在 2~4 张。' : '';
       return `${sDesc}${eDesc} ＝ 首轮画正面 ${x} 张、预写背面 ${eMax}${y} 张（共 ${eMax}${x + y} 份提示词${s.engine === '多格' ? '，漫画另可扩 0–3 页' : ''}）。翻面免费，点击「生成背面画面」才消耗生图额度。${heavy}`;
     }
-    const spicyRule = '（secret_spicy 背面保底 nsfw, rating:questionable 直至 explicit，演不存在的本子IF/人妻与正主背德另一面：切私密暗室光影并解封外衣visible锁，仅留婚戒/头冠/半褪正装背德残片＋私房对镜雌态/pov权力倒置破防臣服/死角偷情余韵，禁晴天微滑肩带）';
+    const spicyRule = '（secret_spicy 背面保底 nsfw, rating:questionable 直至 explicit，演不存在的本子IF/人妻与正主背德另一面：切私密暗室光影并解封外衣visible锁，仅留婚戒/头冠/半褪正装背德残片＋纯第三人称私房对镜自赏/孤身攥单咬指破防沉沦/死角捂唇偷情余韵，单人solo禁写pov与pov hands防虚空鬼手且<back_uc>压pov hands, disembodied limb，禁晴天微滑肩带）';
     const doubleRule = f => '按 #16 在 </prompts> 后写 <double_back>，正反独立定级，同画幅，先于评论楼。手法 ' +
       (f === 'mix3' ? 'angle/contrast/secret_spicy 轮换，不用塔罗' + spicyRule : f + (f === 'secret_spicy' ? spicyRule : ''));
     function buildUniversalAttachmentProtocol(v23Raw, bubbleFlag = '开', activeMode = '单格_轮换', gen = 31, count = 7, mix = defaultMixPref(gen)) {
@@ -519,7 +519,7 @@
       const snsOn = bubbleFlag !== '关' && activeMode !== '单格_推文' && p.snsAttachmentScope !== 'tweet';
       if (!num && !backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
       const parts = [];
-      if (num) parts.push(`【正片双面】除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像，且先于评论楼）。` + doubleRule(p.doubleBackFlavor));
+      if (num) parts.push(`【正片双面】除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像且先于评论楼，正面为杂志时背面禁搬 no humans 标题槽）。` + doubleRule(p.doubleBackFlavor));
       if (backOn) {
         const scopeDesc = p.polaroidBackScope === 'polaroid'
           ? '仅拍立得相卡挂载（遇 <folio_note> 手札图自动让路不叠挂）'
@@ -732,7 +732,7 @@
         : Array(M).fill(EGG_CARRIER_MAP.has(concreteEggMode) ? concreteEggMode : '纯画作');
       const db = gen >= 32 && pref?.eggDoubleBack === true && slotCarriers.some(cleanEgg);
       const describe = k => describeSingleEggCarrierSpec(k,isBubOn,polStyle,cTextMap,
-        db && cleanEgg(k) ? '仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor) + '，改用秘藏手札或分格小漫则禁用。' : '');
+        db && cleanEgg(k) ? '仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor) + '（正面为番外推文时背面画无框正比不拆Q版且先于 <sns_replies>；正面为杂志封面时背面禁搬 no humans 标题槽；改用秘藏手札或分格小漫则禁用）。' : '');
       const allSame = slotCarriers.every(c => c === slotCarriers[0]);
       const ec = sanitizeEggCustom(pref?.eggCustomPrompt || v23Raw?.eggCustomPrompt);
       const customTail = ec ? `\n【玩家自定义彩蛋命题（最高优先）】本轮末尾彩蛋须围绕「${ec}」构思演绎（若同时有绿灯素材可自然融合，冲突时以自定义命题为准）！` : '';

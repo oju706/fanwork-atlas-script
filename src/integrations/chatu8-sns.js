@@ -93,7 +93,7 @@
       return n;
     }
 
-    function buildThreadElement(doc, card, { imgSrc = '', getImgSrc = null, getImgEl = null, inAlbum = false } = {}) {
+    function buildThreadElement(doc, card, { imgSrc = '', getImgSrc = null, getImgEl = null, inAlbum = false, double = null } = {}) {
       const host = elText(doc, 'div', 'fg-sns-thread');
       host.dataset.cardId = card.id;
 
@@ -119,9 +119,10 @@
       const likedSet = new Set(pref.liked || []);
 
       const resolveImgSrc = () => String((typeof getImgSrc === 'function' ? getImgSrc() : '') || imgSrc || '').trim();
+      let rebindDouble = null;
       const mountTools = (right, titleFallback) => {
         if (inAlbum || typeof Chatu8BoundVault === 'undefined') return;
-        let savedId = '', saving = false;
+        let savedId = '', saving = false, dbLink = null;
         const saveBtn = elText(doc, 'button', 'sns-toolbtn', '☆ 收藏');
         saveBtn.type = 'button';
         saveBtn.title = '收藏图文到绑定相册';
@@ -130,11 +131,14 @@
           saveBtn.classList.toggle('is-saved', Boolean(savedId));
           saveBtn.textContent = savedId ? '⭐ 已藏' : '☆ 收藏';
         };
+        rebindDouble = d => { dbLink = d?.bindSave?.(saveBtn) || null; };
+        rebindDouble(double);
         saveBtn.addEventListener('click', async (e) => {
           e.stopPropagation(); if (saving) return; saving = true;
           try {
+            if (dbLink) { await dbLink.tog(e); return; }
             if (savedId) { await Chatu8BoundVault.removeCard(savedId); setSavedUi(''); showToast('已从图文相册移除'); }
-            else if (card.doubleBack) { const s = await Chatu8BoundVault.collectDouble(card, getImgEl(), saveBtn); if (s) setSavedUi(s.id); }
+            else if (card.doubleBack) { const r = await (Chatu8BoundVault.toggleCollectDouble || Chatu8BoundVault.collectDouble)(card, getImgEl(), saveBtn, Boolean(savedId)); if (r !== null) setSavedUi(r ? (r.id || '1') : ''); }
             else {
               const liveUrl = resolveImgSrc();
               if (!liveUrl) { showToast('图片尚未加载完成，请稍候再点收藏', true); return; }
@@ -152,7 +156,8 @@
           finally { saving = false; }
         });
         const initUrl = resolveImgSrc();
-        if (!card.doubleBack && (initUrl || card.id)) {
+        if (card.doubleBack) host.addEventListener('pointerenter', () => { dbLink?.hyd?.(); }, { once: true });
+        else if (initUrl || card.id) {
           Chatu8BoundVault.findByUrl(initUrl, 'sns', card.id || '').then(hit => { if (hit && host.isConnected) setSavedUi(hit.id); }).catch(() => {});
         }
         right.appendChild(saveBtn);
@@ -223,6 +228,7 @@
         else hydrate();
       }
 
+      host._rebindDouble = d => rebindDouble?.(d);
       return host;
     }
 
@@ -302,8 +308,12 @@
       if (!card.sns) return mountedBack;
       const doc = container.ownerDocument || topDoc; ensureHostStyle(doc);
       const imgSrc = img.currentSrc || img.src || '', existing = boundContainers.get(container);
+      const curDouble = mountedBack ? Chatu8PolaroidBackRuntime.getStage(container)?.double : null;
       if (existing && existing.cardId === card.id && existing.threadEl?.isConnected && existing.threadEl.parentNode === container) {
-        if (mountedBack && existing.threadEl.nextSibling) container.appendChild(existing.threadEl);
+        if (mountedBack) {
+          if (existing.threadEl.nextSibling) container.appendChild(existing.threadEl);
+          existing.threadEl._rebindDouble?.(curDouble);
+        }
         if (existing.boundSrc !== imgSrc || existing.imgEl !== img) { existing.boundSrc = imgSrc; existing.imgEl = img; applyVisualCalibration(img, container, card, ctx, mesId); }
         return true;
       }
@@ -317,6 +327,7 @@
 
       const threadEl = buildThreadElement(doc, card, {
         imgSrc,
+        double: curDouble,
         getImgEl: () => container.querySelector?.('.fg-face-front > img, :scope > img') || img,
         getImgSrc() {
           const live = container.querySelector?.('.fg-face-front > img, :scope > img') || img;
