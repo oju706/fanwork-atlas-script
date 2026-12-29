@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.15.6';
+const SCRIPT_VERSION = '6.15.7';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -5821,6 +5821,10 @@ const PROTOCOL_FIELDS = ['单格轮换前端附加协议','多格轮换前端附
 const FOLIO_LAYOUT_FIELDS = ['手札内页版式','单格手札内页规则说明','单格手札思维链提示','单格手札前端附加协议'];
 const EGG_MODE_FIELDS = ['彩蛋互动形态','彩蛋形式与前端互动专规'];
 const WARDROBE_FIELDS = ['服装演出模式','服装演出适用性别','服装演出全局专规'];
+const SPICY_FIELDS = ['背面本子题材','背面本子人数','背面本子服装'];
+const SPICY_GENRES = {百变混搭:'🎲 全混搭',百合芳华:'🌸 百合',美少女群芳:'👯‍♀️ N美少女',纯欲私房:'💋 纯欲',纯爱反差:'💕 纯爱',NTR背德:'😈 NTR',恶堕调教:'⛓️ 恶堕'};
+const SPICY_CASTS = {随题材自由:'🔀 智能',单人独角:'👤 1人',双人对手:'👥 2人',多人簇拥:'👯‍♀️ 3~N人'};
+const SPICY_ATTIRES = {随题材换装:'🎲 轮换',漆皮兔女郎:'🐰 兔女郎',项圈吊带袜:'⛓️ 项圈吊带',魔改羞耻服:'🎀 真空魔改',半褪正装残片:'👔 半褪正装',赤诚铭印:'🔥 仅留婚戒丝袜'};
 const LINGERIE_RULE_ANCHOR = '严禁在常规平视图退回穿 base 原装';
 const WARDROBE_MODE_TIERS = [
 {key:'原装',label:'👗 按剧情正常穿'},
@@ -5927,6 +5931,7 @@ const EGG_ROTATION_POOL = ['整页笔记','番外推文','双格手札'];
 const cleanCustom = (raw,n = 40) => [...String(raw || '').replace(/[\r\n{@}<>]/g,'').trim()].slice(0,n).join('');
 const sanitizeLingerieCustom = raw => cleanCustom(raw,40);
 const sanitizeEggCustom = raw => cleanCustom(raw,60);
+const sanitizeSpicyCustom = raw => cleanCustom(raw,40);
 function sanitizeCarrierTextMap(raw) {
 const out = {};
 if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
@@ -6119,7 +6124,7 @@ wardrobe:gen >= 19,
 wardrobePeek:gen >= 22,
 v23:gen >= 23,
 perCarrierText:gen >= 27,
-universalAttachments:gen >= 31,doubleBack:gen >= 32,
+universalAttachments:gen >= 31,doubleBack:gen >= 32,spicyVars:gen >= 34,
 };
 }
 function buildWardrobeGlobalVars(modeKey = '原装',genderKey = '仅女角',totalCountNum = 7,v23Raw = null) {
@@ -6275,12 +6280,18 @@ return `${sDesc}${eDesc} ＝ 首轮画正面 ${x} 张、预写背面 ${eMax}${y}
 }
 const spicyRule32 = '（secret_spicy 背面保底 nsfw, rating:questionable 直至 explicit，演不存在的本子IF/人妻与正主背德另一面：切私密暗室光影并解封外衣visible锁，仅留婚戒/头冠/半褪正装背德残片＋纯第三人称私房对镜自赏/孤身攥单咬指破防沉沦/死角捂唇偷情余韵，单人solo禁写pov与pov hands防虚空鬼手且<back_uc>压pov hands, disembodied limb，禁晴天微滑肩带）';
 const spicyRule33 = '（secret_spicy 背面保底 nsfw, rating:questionable 直至 explicit，演不存在的本子IF/无脸牛头人双槽修罗场：切私密暗室光影，模式A素体宏切 upperBody:"nsfw", lowerBody:"nsfw" 并卸外衣/设"hidden"，换本子羞耻战袍[高叉兔女郎/项圈吊带黑丝/真空围裙/魔改礼服/敞开苦主白衬衫]＋留婚戒/头冠背德信物；双人NTR/支配切 1girl, 1boy 追加 <back_char_2> 直写纯英文 boy, faceless male, shadowed face, muscular build 实体躯干根除鬼手[严禁编造未注册角色宏]，轮换三大苦主在场钩子[接苦主电话强装镇定/床头苦主合照相框/半掩门外苦主剪影]；纯单人solo严禁写pov与pov hands防虚空鬼手且<back_uc>压pov hands, disembodied limb，禁晴天微滑肩带）';
-const doubleRule = (f,gen = 32) => {
-const sr = gen >= 33 ? spicyRule33 :spicyRule32;
+function buildSpicyRule(sp) {
+const g = sp?.spicyGenre || '百变混搭',c = sp?.spicyCast || '随题材自由',a = sp?.spicyAttire || '随题材换装';
+const gd = {百合芳华:'纯女yuri禁男,UC锁1.5::1boy,male::',美少女群芳:'2~4girls多女簇拥禁男',纯欲私房:'零男闺房私赏',纯爱反差:'官配私密夜禁黄毛',NTR背德:'无脸牛头人faceless male+苦主钩子',恶堕调教:'权力倒置项圈臣服',百变混搭:'随性别混搭百合/群芳/纯爱/NTR/恶堕'}[g] || '自定义:' + g;
+const cd = {单人独角:'强制1girl,solo禁pov hands',双人对手:'强制2槽互动',多人簇拥:'强制拆3~4槽同框'}[c] || '智能1~4槽';
+return `（secret_spicy 背面保底 nsfw, rating:questionable 直至 explicit，演不存在的本子IF：切暗室光影并解封外衣visible锁(素体宏切"nsfw")，按 #16 执行【题材=${g}(${gd})｜人数=${c}(${cd})｜战袍=${a}＋留婚戒/头冠信物】，表外角色写纯Tag禁假宏）`;
+}
+const doubleRule = (f,gen = 32,sp = null) => {
+const sr = gen >= 34 ? buildSpicyRule(sp) :gen >= 33 ? spicyRule33 :spicyRule32;
 return '按 #16 在 </prompts> 后写 <double_back>，正反独立定级，同画幅，先于评论楼。手法 ' +
 (f === 'mix3' ? 'angle/contrast/secret_spicy 轮换，不用塔罗' + sr :f + (f === 'secret_spicy' ? sr :''));
 };
-function buildUniversalAttachmentProtocol(v23Raw,bubbleFlag = '开',activeMode = '单格_轮换',gen = 31,count = 7,mix = defaultMixPref(gen)) {
+function buildUniversalAttachmentProtocol(v23Raw,bubbleFlag = '开',activeMode = '单格_轮换',gen = 31,count = 7,mix = defaultMixPref(gen),sp = null) {
 if (gen < 31) return UNIVERSAL_ATTACH_DEFAULT;
 if (activeMode === '单格_手札' || activeMode === '多格_手札') return UNIVERSAL_ATTACH_DEFAULT;
 const p = normalizeV23Pref(v23Raw);
@@ -6290,7 +6301,7 @@ const backOn = bubbleFlag !== '关' && p.backCardMode === 'text' && p.polaroidBa
 const snsOn = bubbleFlag !== '关' && activeMode !== '单格_推文' && p.snsAttachmentScope !== 'tweet';
 if (!num && !backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
 const parts = [];
-if (num) parts.push(`【正片双面】除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像且先于评论楼，正面为杂志时背面禁搬 no humans 标题槽）。` + doubleRule(p.doubleBackFlavor,gen));
+if (num) parts.push(`【正片双面】除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像且先于评论楼，正面为杂志时背面禁搬 no humans 标题槽）。` + doubleRule(p.doubleBackFlavor,gen,sp));
 if (backOn) {
 const scopeDesc = p.polaroidBackScope === 'polaroid'
 ? '仅拍立得相卡挂载（遇 <folio_note> 手札图自动让路不叠挂）'
@@ -6484,7 +6495,7 @@ return `【✒️平行番外 150~350 字整页连贯信笺笔记】${pureArtBas
 }
 return `【🖼️纯插画】单幅无框完整插画（\`This is a single borderless full-page panel\` 或常规单图写法；若抽到的绿灯内容本身明确要求 \`2koma/4koma/comic\` 多格则从其构图，\`<uc>\` 不排斥 \`comic\`），${inImgText ? '除非画面含角色对白或场景固有文字否则不在画内写彩蛋标题 `Text:`' :'当前已设为无字，画内严禁写任何 `Text:`'}；${close}`;
 }
-function buildEggFrontendVars(concreteEggMode,bubbleFlag = '开',eggCountNum = 1,polStyle = '轻小表情',v23Raw = null,rotIdx = 0,carrierTextMap = null,gen = 32,pref = v23Raw) {
+function buildEggFrontendVars(concreteEggMode,bubbleFlag = '开',eggCountNum = 1,polStyle = '轻小表情',v23Raw = null,rotIdx = 0,carrierTextMap = null,gen = 32,pref = v23Raw,sp = null) {
 const isBubOn = bubbleFlag !== '关';
 const cTextMap = carrierTextMap ? sanitizeCarrierTextMap(carrierTextMap) :(v23Raw?.carrierTextMap ? sanitizeCarrierTextMap(v23Raw.carrierTextMap) :null);
 const M = clampInt(eggCountNum,1,5,1);
@@ -6493,7 +6504,7 @@ const slotCarriers = v23Raw
 :Array(M).fill(EGG_CARRIER_MAP.has(concreteEggMode) ? concreteEggMode :'纯画作');
 const db = gen >= 32 && pref?.eggDoubleBack === true && slotCarriers.some(cleanEgg);
 const describe = k => describeSingleEggCarrierSpec(k,isBubOn,polStyle,cTextMap,
-db && cleanEgg(k) ? '仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor,gen) + '（正面为番外推文时背面画无框正比不拆Q版且先于 <sns_replies>；正面为杂志封面时背面禁搬 no humans 标题槽；改用秘藏手札或分格小漫则禁用）。' :'');
+db && cleanEgg(k) ? '仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor,gen,sp) + '（正面为番外推文时背面画无框正比不拆Q版且先于 <sns_replies>；正面为杂志封面时背面禁搬 no humans 标题槽；改用秘藏手札或分格小漫则禁用）。' :'');
 const allSame = slotCarriers.every(c => c === slotCarriers[0]);
 const ec = sanitizeEggCustom(pref?.eggCustomPrompt || v23Raw?.eggCustomPrompt);
 const customTail = ec ? `\n【玩家自定义彩蛋命题（最高优先）】本轮末尾彩蛋须围绕「${ec}」构思演绎（若同时有绿灯素材可自然融合，冲突时以自定义命题为准）！` :'';
@@ -6529,7 +6540,7 @@ return {
 '彩蛋形式与前端互动专规':lines.join('\n'),
 };
 }
-function buildSingleProtocolVars(mix,bubbleFlag = '开',activeMode = '单格_轮换',folioLayoutKey = '双格手札',gen = 15,carrierTextMap = null,v23Raw = null,count = 7) {
+function buildSingleProtocolVars(mix,bubbleFlag = '开',activeMode = '单格_轮换',folioLayoutKey = '双格手札',gen = 15,carrierTextMap = null,v23Raw = null,count = 7,sp = null) {
 const cMap = gen >= 27 ? sanitizeCarrierTextMap(carrierTextMap) :null;
 const tweetEff = resolveCarrierTextState('tweet',bubbleFlag,cMap);
 const folioEff = resolveCarrierTextState('folio',bubbleFlag,cMap);
@@ -6550,11 +6561,11 @@ base['单格手札思维链提示'] = '当前为推文专场';
 base['单格手札前端附加协议'] = '<!-- 当前为推文专场 -->';
 }
 if (gen >= 31 && v23Raw) {
-base[UNIVERSAL_ATTACH_FIELD] = buildUniversalAttachmentProtocol(v23Raw,bubbleFlag,activeMode,gen,count,mix);
+base[UNIVERSAL_ATTACH_FIELD] = buildUniversalAttachmentProtocol(v23Raw,bubbleFlag,activeMode,gen,count,mix,sp);
 }
 return base;
 }
-const univ = (gen >= 31 && v23Raw) ? buildUniversalAttachmentProtocol(v23Raw,bubbleFlag,activeMode,gen,count,mix) :UNIVERSAL_ATTACH_DEFAULT;
+const univ = (gen >= 31 && v23Raw) ? buildUniversalAttachmentProtocol(v23Raw,bubbleFlag,activeMode,gen,count,mix,sp) :UNIVERSAL_ATTACH_DEFAULT;
 const hasUniv = univ !== UNIVERSAL_ATTACH_DEFAULT,univSns = hasUniv && /<sns_replies>/.test(univ);
 const eggExempt = '（最末位彩蛋 <image> 除外，彩蛋严格按 #42 彩蛋互动专规输出对应前端块）';
 const plainClose = hasUniv ? `禁出 <folio_note>，按下方挂件规则闭合 </image>${eggExempt}` :`无需输出任何 </prompts> 后的前端附加标签，直接闭合 </image>${eggExempt}`;
@@ -6792,7 +6803,7 @@ const MIX_FIELDS = [...mixKeys('s'),...mixKeys('m')];
 const ALL_FIELDS = [
 ...REQUIRED_DUAL_VARS,CARRIER_TEXT_FIELD,UNIVERSAL_ATTACH_FIELD,'高潮页数量','彩蛋数量',
 ...EGG_MODE_FIELDS,...MIX_FIELDS,...POLAROID_FIELDS,
-...FOLIO_LAYOUT_FIELDS,...PROTOCOL_FIELDS,...WARDROBE_FIELDS,
+...FOLIO_LAYOUT_FIELDS,...PROTOCOL_FIELDS,...WARDROBE_FIELDS,...SPICY_FIELDS,
 ];
 const invalid = '双核配置或互斥组不完整，已暂停写入。请在智绘姬检查后刷新。';
 function readFields(content) {
@@ -7002,6 +7013,10 @@ if (cap.eggInteract) {
 eggMode = value('彩蛋互动形态');
 if (!CONCRETE_EGG_MODES.includes(eggMode)) return {error:invalid};
 }
+const spicyCnt = SPICY_FIELDS.filter(k => slots.has(k)).length;
+if ((cap.spicyVars && spicyCnt !== 3) || (!cap.spicyVars && spicyCnt)) return {error:invalid};
+const [spicyGenre,spicyCast,spicyAttire] = cap.spicyVars ? SPICY_FIELDS.map(k => sanitizeSpicyCustom(value(k))) :[];
+if (cap.spicyVars && (!spicyGenre || !spicyCast || !spicyAttire)) return {error:invalid};
 const carrierTextMap = (cap.perCarrierText && slots.has(CARRIER_TEXT_FIELD))
 ? parseCarrierTextRuleText(value(CARRIER_TEXT_FIELD))
 :{};
@@ -7010,6 +7025,7 @@ gen,engine,mode,bubble,egg,count,climax,eggCount,activeEntries,totalEntries:entr
 polaroidStyle,polaroidCustom,folioLayout,eggMode,
 ...(cap.perCarrierText ? {carrierTextMap} :{}),
 ...(cap.wardrobe ? {wardrobeMode,wardrobeGender} :{}),
+...(cap.spicyVars ? {spicyGenre,spicyCast,spicyAttire} :{}),
 ...(cap.mix ? readMix(slots,count,pref,gen) :{mix:null,custom:[]}),
 };
 state.repairs = syncContainerGatesFromEntry0(gates,state).length;
@@ -7076,7 +7092,8 @@ if (!isValidTweetMix(mix,gen)) throw new Error('至少需保留 1 种画面类�
 const fields = {engine:'引擎',mode:'创作模式',count:'生图数量',climax:'高潮页数量',
 bubble:'气泡开关',egg:'彩蛋开关',eggCount:'彩蛋数量',eggMode:EGG_MODE_FIELDS[0],
 polaroidStyle:POLAROID_FIELDS[0],folioLayout:FOLIO_LAYOUT_FIELDS[0],
-wardrobeMode:WARDROBE_FIELDS[0],wardrobeGender:WARDROBE_FIELDS[1]};
+wardrobeMode:WARDROBE_FIELDS[0],wardrobeGender:WARDROBE_FIELDS[1],
+spicyGenre:SPICY_FIELDS[0],spicyCast:SPICY_FIELDS[1],spicyAttire:SPICY_FIELDS[2]};
 const options = {engine:Object.values(engines),bubble:['开','关'],egg:['开','关'],
 polaroidStyle:POLAROID_TIER_KEYS,folioLayout:FOLIO_LAYOUT_KEYS,eggMode:CONCRETE_EGG_MODES,
 wardrobeMode:WARDROBE_MODE_TIERS.map(t => t.key),wardrobeGender:WARDROBE_GENDER_TIERS.map(t => t.key)};
@@ -7123,6 +7140,11 @@ if (!supportsMode(v,gen) || (p.engine !== undefined && p.engine !== MODE_MAP.get
 if (typeof v !== 'boolean') bad();
 } else if (['count','climax','eggCount'].includes(k)) {
 if (!Number.isInteger(v) || v < (k === 'climax' ? 0 :1) || v > (k === 'count' ? 30 :k === 'climax' ? 15 :5)) bad();
+} else if (['spicyGenre','spicyCast','spicyAttire'].includes(k)) {
+const sv = gen >= 34 && typeof v === 'string' ? sanitizeSpicyCustom(v) :'';
+if (!sv || sv !== v.trim()) bad();
+out[k] = sv;
+continue;
 } else if (!Object.hasOwn(options,k) || !options[k].includes(v) || (k === 'wardrobeMode' && v === '内衣走光' && gen < 22)) bad();
 out[k] = v;
 }
@@ -7207,13 +7229,14 @@ turningEggOn ||
 const effBaseEggMode = (turningEggOn && v23?.eggAssignMode === 'unified' && v23.eggUnifiedCarrier)
 ? v23.eggUnifiedCarrier
 :n.eggMode;
+const spicyChg = changed('spicyGenre') || changed('spicyCast') || changed('spicyAttire');
 const polAffectsEgg = changed('polaroidStyle') && (effBaseEggMode === '拍立得' || v23?.eggUnifiedCarrier === '拍立得' || hasV23Egg);
-if (st.eggMode && ((n.gen >= 32 && changed('egg')) || turningEggOn || changed('bubble') || changed('eggMode') || forceEgg || carrierTextChanged || polAffectsEgg || ((hasV23Egg || n.gen >= 32) && changed('eggCount')))) {
-assign(buildEggFrontendVars(effBaseEggMode,n.bubble,n.eggCount || 1,n.polaroidStyle || '轻小表情',hasV23Egg ? v23 :null,rotIdx,effCarrierTextMap,n.gen,n.egg === '开' ? v23 :null));
+if (st.eggMode && ((n.gen >= 32 && changed('egg')) || turningEggOn || changed('bubble') || changed('eggMode') || forceEgg || spicyChg || carrierTextChanged || polAffectsEgg || ((hasV23Egg || n.gen >= 32) && changed('eggCount')))) {
+assign(buildEggFrontendVars(effBaseEggMode,n.bubble,n.eggCount || 1,n.polaroidStyle || '轻小表情',hasV23Egg ? v23 :null,rotIdx,effCarrierTextMap,n.gen,n.egg === '开' ? v23 :null,n));
 if (patch['彩蛋互动形态']) n.eggMode = patch['彩蛋互动形态'];
 }
-if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout') || carrierTextChanged || forceUniversal || (n.gen >= 32 && changed('count'))))
-assign(buildSingleProtocolVars(n.mix,n.bubble,n.mode,n.folioLayout || '双格手札',n.gen,effCarrierTextMap,v23,n.count));
+if (st.gen >= 15 && (mixChanged || changed('mode') || changed('bubble') || changed('folioLayout') || carrierTextChanged || forceUniversal || spicyChg || (n.gen >= 32 && changed('count'))))
+assign(buildSingleProtocolVars(n.mix,n.bubble,n.mode,n.folioLayout || '双格手札',n.gen,effCarrierTextMap,v23,n.count,n));
 const updated = replaceValues(content,slots,patch);
 const changes = syncContainerGatesFromEntry0(gates,n);
 changes.push(...tools.changes);
@@ -7255,7 +7278,7 @@ MODE_TO_CARRIER_KEY,EGG_CARRIER_TO_TEXT_KEY,sanitizeCarrierTextMap,resolveCarrie
 parseCarrierTextRuleText,buildCarrierTextRuleText,buildUniversalAttachmentProtocol,
 sanitizeLingerieCustom,sanitizeEggCustom,defaultV23Pref,normalizeV23Pref,resolvePeekQuotaCount,
 pickShuffledCarriers,resolveEggSlotCarriers,describeSingleEggCarrierSpec,
-WARDROBE_FIELDS,WARDROBE_MODE_TIERS,WARDROBE_GENDER_TIERS,buildWardrobeGlobalVars,LINGERIE_RULE_ANCHOR,
+WARDROBE_FIELDS,SPICY_FIELDS,SPICY_GENRES,SPICY_CASTS,SPICY_ATTIRES,sanitizeSpicyCustom,buildSpicyRule,WARDROBE_MODE_TIERS,WARDROBE_GENDER_TIERS,buildWardrobeGlobalVars,LINGERIE_RULE_ANCHOR,
 SINGLE_MIX_CATALOG,MANGA_MIX_CATALOG,RATIO_TIERS,
 capabilities,getSingleCatalog,getMangaCatalog,buildPolaroidFlavorVars,
 buildFolioLayoutTemplates,buildEggFrontendVars,buildSingleProtocolVars,
@@ -8251,7 +8274,7 @@ eggCarrierSummary(v)].filter(Boolean).join(' · ');
 function label(key) {
 if (key === 'forcedTool') return '#01 强制工具';
 return [...catalog,...commands].find(x => x.id === key)?.label ||
-({mode:'画面',engine:'引擎',eggCount:'彩蛋数量',eggAutoRotate:'自动轮抽',wardrobeGender:'适用角色',carrierTextMap:'单载体独立控字',v23:'穿衣/彩蛋细调'})[key] || key;
+({mode:'画面',engine:'引擎',eggCount:'彩蛋数量',eggAutoRotate:'自动轮抽',wardrobeGender:'适用角色',carrierTextMap:'单载体独立控字',spicyGenre:'背面本子题材',spicyCast:'背面本子人数',spicyAttire:'背面本子服装',v23:'穿衣/彩蛋细调'})[key] || key;
 }
 function actionLabel(a,v) {
 if (DirectorControls.toolKeys.includes(a.kind)) return label(a.kind) + (a.value ? '开启' :'关闭');
@@ -8413,12 +8436,12 @@ if (!view?.writable || view.adapter !== 'dual-core' || view.gen < 31) return fal
 const D = DirectorDualCore,v23 = D.normalizeV23Pref(cfg.directorV23);
 const {center,content} = target;
 try {
-const proto = DirectorDualCore.buildSingleProtocolVars(view.mix,view.bubble,view.mode,view.folioLayout || '双格手札',view.gen,v23.carrierTextMap,v23,view.count);
+const proto = DirectorDualCore.buildSingleProtocolVars(view.mix,view.bubble,view.mode,view.folioLayout || '双格手札',view.gen,v23.carrierTextMap,v23,view.count,view);
 const eggKey = '彩蛋形式与前端互动专规';
 if (view.gen >= 32 && (v23.eggDoubleBack || v23.eggCustomPrompt || /<double_back>|【玩家自定义彩蛋命题/.test(target.slots.get(eggKey)?.value || ''))) {
 const pref = view.egg === '开' ? v23 :null;
 proto[eggKey] = D.buildEggFrontendVars(view.eggMode,view.bubble,view.eggCount,view.polaroidStyle,
-v23.eggAssignMode === 'unified' ? null :v23,cfg.directorEggRotIdx,v23.carrierTextMap,view.gen,pref)[eggKey];
+v23.eggAssignMode === 'unified' ? null :v23,cfg.directorEggRotIdx,v23.carrierTextMap,view.gen,pref,view)[eggKey];
 }
 const edits = [];
 for (const k of [D.UNIVERSAL_ATTACH_FIELD,'单格轮换前端附加协议','多格轮换前端附加协议',eggKey]) {
@@ -8503,7 +8526,7 @@ const view = flushed?.view || options.view || capture();
 if (flushed && !flushed.ok) return flushed;
 const check = DirectorProfiles.compatibility(profile,view);
 if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-(options.auto && (check.skipped.length || view.repairs || view.gen > 33 || profile.id === 'builtin_spicy'))) {
+(options.auto && (check.skipped.length || view.repairs || view.gen > 34 || profile.id === 'builtin_spicy'))) {
 return {...check,ok:false,view,message:check.message || '需要手动确认'};
 }
 const result = commit(view,{kind:'batch',payload:check.payload,label:profile.name,auto:options.auto,
@@ -8790,7 +8813,7 @@ let payload = clone(input.payload);
 const tools = C.toolKeys.filter(k => Object.hasOwn(payload,k));
 if (tools.some(k => typeof payload[k] !== 'boolean') || (payload.toolCallGuide === false && payload.forcedTool)) fail();
 if (adapter === 'dual-core') {
-if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 33 || !payload.mode) fail();
+if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 34 || !payload.mode) fail();
 for (const [old,k] of Object.entries({climaxCount:'climax',polaroidTier:'polaroidStyle',mixPref:'mix'})) {
 if (!Object.hasOwn(payload,old)) continue;
 if (Object.hasOwn(payload,k)) fail();
@@ -8800,7 +8823,7 @@ delete payload[old];
 payload = D.normalizePayload(payload,sourceGen);
 payload.engine = F.mode(payload.mode).engine;
 for (const [k,min] of Object.entries({mix:8,polaroidStyle:14,folioLayout:17,eggMode:17,eggAutoRotate:17,
-wardrobeMode:19,wardrobeGender:19,carrierTextMap:27})) if (sourceGen < min && k in payload) fail();
+wardrobeMode:19,wardrobeGender:19,carrierTextMap:27,spicyGenre:34,spicyCast:34,spicyAttire:34})) if (sourceGen < min && k in payload) fail();
 if (payload.eggAutoRotate && payload.eggMode && !D.CONCRETE_EGG_MODES.includes(payload.eggMode)) fail();
 } else {
 const a = payload.controls;
@@ -9281,9 +9304,9 @@ const store = 'meta_cache';
 const base = DirectorHelp.HELP_CATALOG.map(h => ({...h,mech:h.mech.slice()}));
 const clean = s => typeof s === 'string' ? s.trim().replace(/\\n/g,'\n') :'';
 const lines = s => clean(s).split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-const validVer = v => typeof v === 'string' && /^(?:\d+\.\d+\.\d+-)?p3[23](?:[-.][\w]+)?$/.test(v);
+const validVer = v => typeof v === 'string' && /^(?:\d+\.\d+\.\d+-)?p3[2-4](?:[-.][\w]+)?$/.test(v);
 const valid = p => p?.schema === 'fanwork-atlas-help-pack-v1' && validVer(p.version) &&
-/^pri双核全体验3[23]$/.test(p.presetBaseline || '') && p.directorHelp && typeof p.directorHelp === 'object' &&
+/^pri双核全体验3[2-4]$/.test(p.presetBaseline || '') && p.directorHelp && typeof p.directorHelp === 'object' &&
 Array.isArray(p.guideModules) && p.guideModules.some(m => clean(m?.title) && Array.isArray(m.items));
 let current,loading,refreshing;
 function applyToCatalog(pack,catalog = DirectorHelp.HELP_CATALOG) {
@@ -9598,6 +9621,15 @@ pane.innerHTML = `<div class="fg-dir-flow">
               </div>
               <div class="fg-dir-row"><b>背面画什么风味</b></div>
               <div class="fg-dir-pol-tiers">${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-doubleBackFlavor',k,l)).join('')}</div>
+            </div>
+            <div data-dir-show="dbSpicy" class="fg-dir-divider">
+              <div class="fg-dir-row"><b>🔥 本子题材</b><span class="fg-dir-muted" data-dir-text="spicySummary"></span></div>
+              <div class="fg-dir-pol-tiers">${Object.entries(D.SPICY_GENRES).map(([k,l]) => button('spicyGenre',k,l)).join('')}</div>
+              <div class="fg-wd-theme-custom"><input type="text" maxlength="40" id="fg_dir_spicy_custom" data-dir-spicy-input="1" placeholder="✏️ 自定义题材(如 温泉魅魔姐妹)" aria-label="自定义题材">${button('spicy-custom-apply','','应用')}</div>
+              <div class="fg-dir-row"><b>👥 背面人数</b></div>
+              <div class="fg-dir-pol-tiers">${Object.entries(D.SPICY_CASTS).map(([k,l]) => button('spicyCast',k,l)).join('')}</div>
+              <div class="fg-dir-row"><b>👙 本子战袍</b></div>
+              <div class="fg-dir-pol-tiers">${Object.entries(D.SPICY_ATTIRES).map(([k,l]) => button('spicyAttire',k,l)).join('')}</div>
             </div>
             <div class="fg-dir-preview" data-dir-show="dbHint">
               <span data-dir-text="dbHint"></span>
@@ -10223,6 +10255,8 @@ const customLingerieEl = pane.querySelector('#fg_dir_lingerie_custom');
 if (customLingerieEl && topDoc.activeElement !== customLingerieEl) customLingerieEl.value = v23.lingerieCustomText || '';
 const customEggEl = pane.querySelector('#fg_dir_egg_custom');
 if (customEggEl && topDoc.activeElement !== customEggEl) customEggEl.value = v23.eggCustomPrompt || '';
+const spEl = pane.querySelector('#fg_dir_spicy_custom');
+if (spEl && topDoc.activeElement !== spEl) spEl.value = (cap.spicyVars && !Object.hasOwn(D.SPICY_GENRES,view.spicyGenre)) ? (view.spicyGenre || '') :'';
 const dbB = cap.doubleBack ? D.computeCleanSingleSlotBounds(count || 7,mode,mix,gen) :{minClean:0,maxClean:0};
 const dbCur = Math.min(v23.doubleBackMaxCount,dbB.maxClean);
 const dbInp = pane.querySelector('[data-dir-db-input]');
@@ -10260,6 +10294,7 @@ const curStandaloneState = curStandaloneKey ? (cTextMap[curStandaloneKey] || 'fo
 const show = {
 pbOn:!cap.doubleBack || v23.backCardMode === 'text',
 dbOn:cap.doubleBack && v23.backCardMode === 'double',
+dbSpicy:cap.spicyVars && ((v23.backCardMode === 'double' && ['mix3','secret_spicy'].includes(v23.doubleBackFlavor)) || (v23.eggDoubleBack && ['mix3','secret_spicy'].includes(v23.eggDoubleFlavor))),
 dbEggBtn:cap.doubleBack && view.egg === '开',
 eggCustomOn:Boolean(v23.eggCustomPrompt),
 dbHint:cap.doubleBack && (v23.backCardMode === 'double' || v23.eggDoubleBack),
@@ -10297,6 +10332,7 @@ const boundCnt = qRoles.filter(r => r.actorName).length;
 const text = {
 dbHint:show.dbHint ? D.doubleHint(view,v23,cfg.directorEggRotIdx) :'',
 dbMaxLabel:dbB.maxClean > 0 ? `/ ${dbB.maxClean} 张` :'正片单面',
+spicySummary:cap.spicyVars ? `${view.spicyGenre} · ${view.spicyCast} · ${view.spicyAttire}` :'',
 ...directorStatusText(view),status,preset:view.presetName || '未选择预设',
 profile:view.profileName ? '· ' + view.profileName :'',
 notice:[P.notice,!P.saved && P.storageWarning].filter(Boolean).join(' '),
@@ -10363,6 +10399,7 @@ const pressed = {
 bubble:view.bubble === '开',egg:view.egg === '开',
 'polaroid-now':view.polaroidStyle,'folio-now':view.folioLayout,
 wardrobeMode:activePresetWardrobe,wardrobeGender:wdSummary.globalWardrobeGender || view.wardrobeGender,
+spicyGenre:view.spicyGenre,spicyCast:view.spicyCast,spicyAttire:view.spicyAttire,
 count:String(count),materials:eggCfg.enabled,
 'v23-peek-preset':v23.peekQuotaMode,
 'v23-lingerie-flavor':v23.lingerieFlavor,
@@ -10917,6 +10954,8 @@ scheduleSync(80,'切换适用性别',false);
 sync(DirectorBridge.capture());
 flash(`⚤ 已切换穿衣适用性别：${value}`);
 }).catch(err => flash(String(err?.message || err),true));
+} else if (kind === 'spicy-custom-apply') {
+apply({kind:'spicyGenre',value:D.sanitizeSpicyCustom(pane.querySelector('#fg_dir_spicy_custom')?.value) || '百变混搭'});
 } else apply({kind,scope,value:kind === 'count' ? Number(value) :value});
 });
 function commitDbCount(t) {
@@ -10979,7 +11018,7 @@ if (e.target.dataset.dirQcFilter) scheduleQcFilter(e.target.value);
 });
 for (const event of ['keydown','keyup','keypress']) {
 pane.addEventListener(event,e => {
-if (!e.target.dataset.dirInput && !e.target.dataset.dirDbInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme && !e.target.dataset.dirLingerieInput && !e.target.dataset.dirEggInput) return;
+if (!e.target.dataset.dirInput && !e.target.dataset.dirDbInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme && !e.target.dataset.dirLingerieInput && !e.target.dataset.dirEggInput && !e.target.dataset.dirSpicyInput) return;
 e.stopPropagation();
 if (event === 'keydown' && e.key === 'Enter') {
 e.preventDefault();
@@ -10988,6 +11027,7 @@ else if (e.target.dataset.dirDbInput) commitDbCount(e.target);
 else if (e.target.dataset.dirCustomTheme) runDirWardrobeAction('dir-wd-custom','').catch(err => flash(String(err?.message || err),true));
 else if (e.target.dataset.dirLingerieInput) handleV23Action('v23-lingerie-apply','');
 else if (e.target.dataset.dirEggInput) handleV23Action('v23-egg-custom-apply','');
+else if (e.target.dataset.dirSpicyInput) apply({kind:'spicyGenre',value:D.sanitizeSpicyCustom(e.target.value) || '百变混搭'});
 else commitCustomCount(e.target.dataset.dirCustomInput);
 } else if (event === 'keydown' && e.key === 'Escape' && e.target.dataset.dirCustomInput) {
 e.preventDefault();customCountOpenId = '';sync(view);

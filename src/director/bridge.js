@@ -159,12 +159,12 @@
       const D = DirectorDualCore, v23 = D.normalizeV23Pref(cfg.directorV23);
       const { center, content } = target;
       try {
-        const proto = DirectorDualCore.buildSingleProtocolVars(view.mix, view.bubble, view.mode, view.folioLayout || '双格手札', view.gen, v23.carrierTextMap, v23, view.count);
+        const proto = DirectorDualCore.buildSingleProtocolVars(view.mix, view.bubble, view.mode, view.folioLayout || '双格手札', view.gen, v23.carrierTextMap, v23, view.count, view);
         const eggKey = '彩蛋形式与前端互动专规';
         if (view.gen >= 32 && (v23.eggDoubleBack || v23.eggCustomPrompt || /<double_back>|【玩家自定义彩蛋命题/.test(target.slots.get(eggKey)?.value || ''))) {
           const pref = view.egg === '开' ? v23 : null;
           proto[eggKey] = D.buildEggFrontendVars(view.eggMode,view.bubble,view.eggCount,view.polaroidStyle,
-            v23.eggAssignMode === 'unified' ? null : v23,cfg.directorEggRotIdx,v23.carrierTextMap,view.gen,pref)[eggKey];
+            v23.eggAssignMode === 'unified' ? null : v23,cfg.directorEggRotIdx,v23.carrierTextMap,view.gen,pref,view)[eggKey];
         }
         const edits = [];
         for (const k of [D.UNIVERSAL_ATTACH_FIELD, '单格轮换前端附加协议', '多格轮换前端附加协议',eggKey]) {
@@ -252,7 +252,7 @@
       if (flushed && !flushed.ok) return flushed;
       const check = DirectorProfiles.compatibility(profile, view);
       if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-          (options.auto && (check.skipped.length || view.repairs || view.gen > 33 || profile.id === 'builtin_spicy'))) {
+          (options.auto && (check.skipped.length || view.repairs || view.gen > 34 || profile.id === 'builtin_spicy'))) {
         return { ...check, ok: false, view, message: check.message || '需要手动确认' };
       }
       const result = commit(view, { kind:'batch', payload:check.payload, label:profile.name, auto:options.auto,

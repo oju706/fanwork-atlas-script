@@ -1,3 +1,12 @@
+# v6.15.7 全面对接 pri双核全体验34（多题材本子 IF × 单双多人自由定员 × 本子战袍面板）
+
+- **【P0 · 双核 34 三维本子变量契约】支持 `背面本子题材 × 背面本子人数 × 背面本子服装` 正交变量**（`src/director/dual-core.js`、`src/director/bridge.js`、`src/director/profiles.js`、`src/director/features.js`）：
+  - `DirectorDualCore` 新增 `capabilities.spicyVars`（`gen >= 34`）、`SPICY_FIELDS / SPICY_GENRES / SPICY_CASTS / SPICY_ATTIRES`、`sanitizeSpicyCustom` 与 `buildSpicyRule`，完整兼容 `gen = 32`（纯单人去 POV）、`gen = 33`（双槽无脸男 NTR）与 `gen = 34`（7 档题材＋40 字自定义 × 4 档单/双/多人定员 × 6 档本子战袍）三代预设零回退；
+  - `DirectorProfiles` 放行 `sourceGen <= 34` 并支持 3 个新字段写入方案与分享码，`DirectorBridge` 放行 `view.gen <= 34` 自动切卡并在 `refreshUniversalAttach` 透传当前 `#00` 本子变量。
+- **【P1 · 导演台可视化面板】双面盲盒卡片按需展开三维选择器与自定义题材输入框**（`src/director/panel.js`）：
+  - 检测到 `pri双核全体验34` 且正片或彩蛋启用 `🎲 智能三混 / 🔥 表正经·里暗骚` 时，自动展示「🔥 本子题材（7 档 + 自定义框回车/点按应用）」「👥 背面人数（4 档）」「👙 本子战袍（6 档）」，并支持直接手改 `#00` 双向回显；完整保留 `v6.15.4` 全单格双面扩围排版与 `v6.15.5` 推文双收藏双向同步。
+- **【P2 · 说明包升级与回归覆盖】说明包升级至 `6.15.7-p34` 且加载器兼容 `p32 ~ p34`**（`src/ui/guide-loader.js`、`docs/help-pack.json`、`tests/v6150-double-back-and-help-pack.test.mjs`）。
+
 # v6.15.6 全面适配 pri双核全体验33（NTR 双槽无脸男本子 IF 与方案/绑定放行）
 
 - **【P0 · 双核 33 兼容修复】解除 `gen = 32` 上限拦截**（`src/director/profiles.js`、`src/director/bridge.js`）：

@@ -153,7 +153,7 @@
     function label(key) {
       if (key === 'forcedTool') return '#01 强制工具';
       return [...catalog, ...commands].find(x => x.id === key)?.label ||
-        ({ mode: '画面', engine: '引擎', eggCount: '彩蛋数量', eggAutoRotate: '自动轮抽', wardrobeGender: '适用角色', carrierTextMap: '单载体独立控字', v23: '穿衣/彩蛋细调' })[key] || key;
+        ({ mode: '画面', engine: '引擎', eggCount: '彩蛋数量', eggAutoRotate: '自动轮抽', wardrobeGender: '适用角色', carrierTextMap: '单载体独立控字', spicyGenre: '背面本子题材', spicyCast: '背面本子人数', spicyAttire: '背面本子服装', v23: '穿衣/彩蛋细调' })[key] || key;
     }
     function actionLabel(a, v) {
       if (DirectorControls.toolKeys.includes(a.kind)) return label(a.kind) + (a.value ? '开启' : '关闭');

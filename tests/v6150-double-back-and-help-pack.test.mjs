@@ -592,10 +592,10 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
   const db=idb(), {atlas}=setup(t,{idb:db}), L=atlas.GuidePackLoader;
   let requests=0;
   mock(t,'fetch',async url=>{requests++;assert.match(String(url),/docs\/help-pack.json/);return {ok:true,json:async()=>pack()};});
-  assert.equal((await L.load()).version,'6.15.6-p32');
+  assert.equal((await L.load()).version,'6.15.7-p34');
   await tick();
   const row=db.tables.get('meta_cache').get('guide');
-  assert.equal(row.scriptVer,'6.15.6');
+  assert.equal(row.scriptVer,'6.15.7');
   assert.equal(row.packVer,row.pack.version);
   assert.equal(db.events('get','meta_cache'),0);
   await L.load();
@@ -603,7 +603,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
 });
 for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
   const db=idb(),{atlas}=setup(t,{idb:db});
-  const p=pack(), row={scriptVer:'6.15.6',packVer:p.version,checkedAt:Date.now(),pack:p};
+  const p=pack(), row={scriptVer:'6.15.7',packVer:p.version,checkedAt:Date.now(),pack:p};
   if(stale) row[stale]='old';
   db.tables.set('meta_cache',new Map([['guide',row]]));
   let remoteTried=0;
@@ -710,7 +710,7 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
     throw new Error('blocked');
   });
   const got = await atlas.GuidePackLoader.refreshSilently();
-  assert.equal(got?.version, '6.15.6-p32');
+  assert.equal(got?.version, '6.15.7-p34');
   assert.ok(tried.some(u => u.includes('cdn.jsdelivr.net')) && tried.some(u => u.includes('fastly.jsdelivr.net')));
   // 5) doubleHint 统一彩蛋模式遇旧非具体 eggMode 回退取 eggUnifiedCarrier
   const hint = atlas.DirectorDualCore.doubleHint(
@@ -1089,7 +1089,7 @@ test('v6156 · 双核 33 方案保存与自动切换放行 + gen>=33 NTR 双槽�
   const P = h.atlas.DirectorProfiles;
   const saved33 = P.saveCurrent('双核33专属方案', view33);
   assert.equal(saved33.sourceGen, 33);
-  assert.throws(() => P.validate({ schemaVersion: 1, name: '超界34', adapter: 'dual-core', sourceGen: 34, payload: { mode: '单格_轮换', count: 7 } }));
+  assert.throws(() => P.validate({ schemaVersion: 1, name: '超界35', adapter: 'dual-core', sourceGen: 35, payload: { mode: '单格_轮换', count: 7 } }));
   const daily = P.list().find(p => p.id === 'builtin_daily');
   const autoRes = h.B.applyProfile(daily, { auto: true, view: view33 });
   assert.equal(autoRes.ok, true);
@@ -1134,8 +1134,99 @@ test('v6156 · 双核 33 方案保存与自动切换放行 + gen>=33 NTR 双槽�
   const badMacro = '$' + '{"name":"无脸男","angle":"back","upperBody":"nsfw","lowerBody":"nsfw"}' + '$';
   assert.throws(() => DI.preflight(parsed.backRequestPrompt.replace('boy, faceless male', badMacro + ', boy'), ctx), /找不到角色预设/);
 
-  // 4) GuidePackLoader 同时兼容 p32 与 p33 说明包基线，并拒绝 p34
-  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.6-p32', presetBaseline: 'pri双核全体验32' }), true);
-  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.6-p33', presetBaseline: 'pri双核全体验33' }), true);
-  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.6-p34', presetBaseline: 'pri双核全体验34' }), false);
+  // 4) GuidePackLoader 同时兼容 p32 ~ p34 说明包基线，并拒绝 p35
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.7-p32', presetBaseline: 'pri双核全体验32' }), true);
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.7-p33', presetBaseline: 'pri双核全体验33' }), true);
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.7-p34', presetBaseline: 'pri双核全体验34' }), true);
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.7-p35', presetBaseline: 'pri双核全体验35' }), false);
+});
+
+test('v6157 · 双核 34 三维本子变量(题材×人数×战袍+自定义)、导演台面板、分享码编解码与 3girls 多槽预检', async t => {
+  const makeP34 = (g = '百变混搭', c = '随题材自由', a = '随题材换装') => {
+    const entries = preset();
+    entries[0].content = entries[0].content
+      .replace(/pri双核全体验32/g, 'pri双核全体验34')
+      .replace(
+        '{@setvar::通用画外互动挂件协议::',
+        `{@setvar::背面本子题材::${g}@}\n{@setvar::背面本子人数::${c}@}\n{@setvar::背面本子服装::${a}@}\n{@setvar::通用画外互动挂件协议::`
+      );
+    return entries;
+  };
+
+  // 1) gen=34 识别、手改 #00 自定义题材回显、导演台 dbSpicy 面板联动写入协议与彩蛋专规
+  const h = await mounted(t, 32, { directorV23: { ...doublePref, doubleBackFlavor: 'secret_spicy', eggDoubleBack: true, eggDoubleFlavor: 'secret_spicy' } });
+  h.preset.entries = makeP34('时间停止', '双人对手', '漆皮兔女郎');
+  h.tab('director');
+  const view0 = h.B.capture();
+  assert.equal(view0.gen, 34);
+  assert.equal(view0.spicyGenre, '时间停止');
+  assert.equal(view0.spicyCast, '双人对手');
+  assert.equal(view0.spicyAttire, '漆皮兔女郎');
+  assert.equal(h.byId('fg_dir_spicy_custom').value, '时间停止');
+
+  // 点选内置三维按钮：百合芳华 × 多人簇拥 × 项圈吊带袜
+  h.click('spicyGenre', '百合芳华');
+  h.click('spicyCast', '多人簇拥');
+  h.click('spicyAttire', '项圈吊带袜');
+  let insp = h.D.inspect(h.preset.entries);
+  assert.equal(insp.state.spicyGenre, '百合芳华');
+  assert.equal(insp.state.spicyCast, '多人簇拥');
+  assert.equal(insp.state.spicyAttire, '项圈吊带袜');
+  assert.match(insp.slots.get(univ).value, /题材=百合芳华\(纯女yuri禁男/);
+  assert.match(insp.slots.get(univ).value, /人数=多人簇拥\(强制拆3~4槽同框\)/);
+  assert.match(insp.slots.get(univ).value, /战袍=项圈吊带袜/);
+  assert.match(insp.slots.get(eggKey).value, /题材=百合芳华/);
+
+  // 输入自定义题材并点「应用」
+  const spInp = h.byId('fg_dir_spicy_custom');
+  spInp.value = '温泉魅魔姐妹';
+  h.click('spicy-custom-apply', '');
+  insp = h.D.inspect(h.preset.entries);
+  assert.equal(insp.state.spicyGenre, '温泉魅魔姐妹');
+  assert.match(insp.slots.get(univ).value, /题材=温泉魅魔姐妹\(自定义:温泉魅魔姐妹\)/);
+
+  // 2) DirectorProfiles sourceGen=34 保存、分享码导出/解码、自动切卡放行 + sourceGen=33 拒绝携带 34 专属字段
+  const P = h.atlas.DirectorProfiles;
+  const saved34 = P.saveCurrent('双核34百合群芳', h.B.capture());
+  assert.equal(saved34.sourceGen, 34);
+  assert.equal(saved34.payload.spicyGenre, '温泉魅魔姐妹');
+  assert.equal(saved34.payload.spicyCast, '多人簇拥');
+  assert.equal(saved34.payload.spicyAttire, '项圈吊带袜');
+  const code = P.exportCode(saved34.id);
+  const decoded = P.decode(code);
+  assert.equal(decoded.sourceGen, 34);
+  assert.equal(decoded.payload.spicyGenre, '温泉魅魔姐妹');
+  assert.equal(decoded.payload.spicyCast, '多人簇拥');
+  assert.equal(decoded.payload.spicyAttire, '项圈吊带袜');
+  assert.throws(() => P.validate({ schemaVersion: 1, name: '低代越权', adapter: 'dual-core', sourceGen: 33, payload: { mode: '单格_轮换', spicyGenre: '百合芳华' } }));
+  const daily = P.list().find(p => p.id === 'builtin_daily');
+  const autoRes = h.B.applyProfile(daily, { auto: true, view: h.B.capture() });
+  assert.equal(autoRes.ok, true);
+  assert.equal(autoRes.view.gen, 34);
+
+  // 3) 3girls 多美少女群芳三槽（2 名已登记女角 nsfw 素体宏 + 1 名表外纯 Tag 银发少女）解析与预检通过
+  const db = idb(), { ctx, D: DI } = setup(t, { idb: db });
+  ctx.extensionSettings['st-chatu8'] = {
+    worldBookConfig: {},
+    characterPresets: {
+      serena: { nameCN: '塞蕾娜', nameEN: 'Serena', outfits: [] },
+      elena: { nameCN: '艾莲娜', nameEN: 'Elena', outfits: [] },
+    },
+    characterEnablePresetId: 'e1',
+    characterEnablePresets: { e1: { characters: ['serena', 'elena'] } },
+  };
+  const m1 = '$' + '{"name":"塞蕾娜","angle":"front","upperBody":"nsfw","lowerBody":"nsfw"}' + '$';
+  const m2 = '$' + '{"name":"艾莲娜","angle":"front","upperBody":"nsfw","lowerBody":"nsfw"}' + '$';
+  const threeSlotXml = '<image><size>832x1216</size><prompts><scene_composition>2girls, courtyard</scene_composition></prompts>' +
+    '<double_back><back_scene>3girls, multiple girls, yuri, nsfw, rating:explicit, dimly lit bedroom</back_scene>' +
+    '<back_char_1><back_prompt>' + m1 + ', black glossy bunny suit</back_prompt><back_centers>{0.250,0.560}</back_centers><back_uc>1.5::1boy, male::</back_uc></back_char_1>' +
+    '<back_char_2><back_prompt>' + m2 + ', white glossy bunny suit</back_prompt><back_centers>{0.500,0.500}</back_centers><back_uc>1.5::1boy, male::</back_uc></back_char_2>' +
+    '<back_char_3><back_prompt>girl, silver hair, long hair, red eyes, pink bunny suit, leaning close</back_prompt><back_centers>{0.750,0.560}</back_centers><back_uc>1.5::1boy, male::</back_uc></back_char_3>' +
+    '</double_back></image>';
+  const parsed3 = DI.parseXml(threeSlotXml, '832x1216');
+  assert.ok(parsed3);
+  const pre3 = DI.preflight(parsed3.backRequestPrompt, ctx);
+  assert.match(pre3, /Character 1 Prompt:/);
+  assert.match(pre3, /Character 2 Prompt:/);
+  assert.match(pre3, /Character 3 Prompt: girl, silver hair/);
 });

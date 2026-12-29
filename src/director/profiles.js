@@ -56,7 +56,7 @@
       const tools = C.toolKeys.filter(k => Object.hasOwn(payload,k));
       if (tools.some(k => typeof payload[k] !== 'boolean') || (payload.toolCallGuide === false && payload.forcedTool)) fail();
       if (adapter === 'dual-core') {
-        if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 33 || !payload.mode) fail();
+        if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 34 || !payload.mode) fail();
         for (const [old,k] of Object.entries({climaxCount:'climax', polaroidTier:'polaroidStyle', mixPref:'mix'})) {
           if (!Object.hasOwn(payload,old)) continue;
           if (Object.hasOwn(payload,k)) fail();
@@ -66,7 +66,7 @@
         payload = D.normalizePayload(payload,sourceGen);
         payload.engine = F.mode(payload.mode).engine;
         for (const [k,min] of Object.entries({ mix:8, polaroidStyle:14, folioLayout:17, eggMode:17, eggAutoRotate:17,
-          wardrobeMode:19, wardrobeGender:19, carrierTextMap:27 })) if (sourceGen < min && k in payload) fail();
+          wardrobeMode:19, wardrobeGender:19, carrierTextMap:27, spicyGenre:34, spicyCast:34, spicyAttire:34 })) if (sourceGen < min && k in payload) fail();
         if (payload.eggAutoRotate && payload.eggMode && !D.CONCRETE_EGG_MODES.includes(payload.eggMode)) fail();
       } else {
         const a = payload.controls;

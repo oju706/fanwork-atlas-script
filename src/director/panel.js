@@ -225,6 +225,15 @@
               <div class="fg-dir-row"><b>背面画什么风味</b></div>
               <div class="fg-dir-pol-tiers">${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-doubleBackFlavor',k,l)).join('')}</div>
             </div>
+            <div data-dir-show="dbSpicy" class="fg-dir-divider">
+              <div class="fg-dir-row"><b>🔥 本子题材</b><span class="fg-dir-muted" data-dir-text="spicySummary"></span></div>
+              <div class="fg-dir-pol-tiers">${Object.entries(D.SPICY_GENRES).map(([k,l]) => button('spicyGenre',k,l)).join('')}</div>
+              <div class="fg-wd-theme-custom"><input type="text" maxlength="40" id="fg_dir_spicy_custom" data-dir-spicy-input="1" placeholder="✏️ 自定义题材(如 温泉魅魔姐妹)" aria-label="自定义题材">${button('spicy-custom-apply','','应用')}</div>
+              <div class="fg-dir-row"><b>👥 背面人数</b></div>
+              <div class="fg-dir-pol-tiers">${Object.entries(D.SPICY_CASTS).map(([k,l]) => button('spicyCast',k,l)).join('')}</div>
+              <div class="fg-dir-row"><b>👙 本子战袍</b></div>
+              <div class="fg-dir-pol-tiers">${Object.entries(D.SPICY_ATTIRES).map(([k,l]) => button('spicyAttire',k,l)).join('')}</div>
+            </div>
             <div class="fg-dir-preview" data-dir-show="dbHint">
               <span data-dir-text="dbHint"></span>
               <div id="fg_db_actual" aria-live="polite"></div>
@@ -862,6 +871,8 @@
       if (customLingerieEl && topDoc.activeElement !== customLingerieEl) customLingerieEl.value = v23.lingerieCustomText || '';
       const customEggEl = pane.querySelector('#fg_dir_egg_custom');
       if (customEggEl && topDoc.activeElement !== customEggEl) customEggEl.value = v23.eggCustomPrompt || '';
+      const spEl = pane.querySelector('#fg_dir_spicy_custom');
+      if (spEl && topDoc.activeElement !== spEl) spEl.value = (cap.spicyVars && !Object.hasOwn(D.SPICY_GENRES, view.spicyGenre)) ? (view.spicyGenre || '') : '';
       const dbB = cap.doubleBack ? D.computeCleanSingleSlotBounds(count || 7, mode, mix, gen) : { minClean: 0, maxClean: 0 };
       const dbCur = Math.min(v23.doubleBackMaxCount, dbB.maxClean);
       const dbInp = pane.querySelector('[data-dir-db-input]');
@@ -903,6 +914,7 @@
       const show = {
         pbOn:!cap.doubleBack || v23.backCardMode === 'text',
         dbOn:cap.doubleBack && v23.backCardMode === 'double',
+        dbSpicy:cap.spicyVars && ((v23.backCardMode === 'double' && ['mix3','secret_spicy'].includes(v23.doubleBackFlavor)) || (v23.eggDoubleBack && ['mix3','secret_spicy'].includes(v23.eggDoubleFlavor))),
         dbEggBtn:cap.doubleBack && view.egg === '开',
         eggCustomOn:Boolean(v23.eggCustomPrompt),
         dbHint:cap.doubleBack && (v23.backCardMode === 'double' || v23.eggDoubleBack),
@@ -941,6 +953,7 @@
       const text = {
         dbHint:show.dbHint ? D.doubleHint(view,v23,cfg.directorEggRotIdx) : '',
         dbMaxLabel:dbB.maxClean > 0 ? `/ ${dbB.maxClean} 张` : '正片单面',
+        spicySummary:cap.spicyVars ? `${view.spicyGenre} · ${view.spicyCast} · ${view.spicyAttire}` : '',
         ...directorStatusText(view), status, preset: view.presetName || '未选择预设',
         profile: view.profileName ? '· ' + view.profileName : '',
         notice: [P.notice, !P.saved && P.storageWarning].filter(Boolean).join(' '),
@@ -1007,6 +1020,7 @@
         bubble: view.bubble === '开', egg: view.egg === '开',
         'polaroid-now': view.polaroidStyle, 'folio-now': view.folioLayout,
         wardrobeMode: activePresetWardrobe, wardrobeGender: wdSummary.globalWardrobeGender || view.wardrobeGender,
+        spicyGenre: view.spicyGenre, spicyCast: view.spicyCast, spicyAttire: view.spicyAttire,
         count: String(count), materials: eggCfg.enabled,
         'v23-peek-preset': v23.peekQuotaMode,
         'v23-lingerie-flavor': v23.lingerieFlavor,
@@ -1568,6 +1582,8 @@
           sync(DirectorBridge.capture());
           flash(`⚤ 已切换穿衣适用性别：${value}`);
         }).catch(err => flash(String(err?.message || err), true));
+      } else if (kind === 'spicy-custom-apply') {
+        apply({ kind: 'spicyGenre', value: D.sanitizeSpicyCustom(pane.querySelector('#fg_dir_spicy_custom')?.value) || '百变混搭' });
       } else apply({ kind, scope, value: kind === 'count' ? Number(value) : value });
     });
 
@@ -1631,7 +1647,7 @@
     });
     for (const event of ['keydown', 'keyup', 'keypress']) {
       pane.addEventListener(event, e => {
-        if (!e.target.dataset.dirInput && !e.target.dataset.dirDbInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme && !e.target.dataset.dirLingerieInput && !e.target.dataset.dirEggInput) return;
+        if (!e.target.dataset.dirInput && !e.target.dataset.dirDbInput && !e.target.dataset.dirCustomInput && !e.target.dataset.dirCustomTheme && !e.target.dataset.dirLingerieInput && !e.target.dataset.dirEggInput && !e.target.dataset.dirSpicyInput) return;
         e.stopPropagation();
         if (event === 'keydown' && e.key === 'Enter') {
           e.preventDefault();
@@ -1640,6 +1656,7 @@
           else if (e.target.dataset.dirCustomTheme) runDirWardrobeAction('dir-wd-custom', '').catch(err => flash(String(err?.message || err), true));
           else if (e.target.dataset.dirLingerieInput) handleV23Action('v23-lingerie-apply', '');
           else if (e.target.dataset.dirEggInput) handleV23Action('v23-egg-custom-apply', '');
+          else if (e.target.dataset.dirSpicyInput) apply({ kind: 'spicyGenre', value: D.sanitizeSpicyCustom(e.target.value) || '百变混搭' });
           else commitCustomCount(e.target.dataset.dirCustomInput);
         } else if (event === 'keydown' && e.key === 'Escape' && e.target.dataset.dirCustomInput) {
           e.preventDefault(); customCountOpenId = ''; sync(view);
