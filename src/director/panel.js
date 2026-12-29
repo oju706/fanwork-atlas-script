@@ -324,8 +324,11 @@
             <p class="fg-dir-note" data-dir-text="eggAssignDesc"></p>
             <div id="fg_dir_egg_carriers_body"></div>
           </div>
-          <div class="fg-dir-pol-tiers" data-dir-cap="doubleBack">
-            ${button('v23-eggDoubleBack','','🔄 彩蛋双面')}${button('v23-eggDoubleFlavor','tarot','塔罗')}${button('v23-eggDoubleFlavor','mix3','智能三混')}
+          <div class="fg-dir-divider" data-dir-cap="doubleBack">
+            <div class="fg-dir-row"><b>🃏 彩蛋独立双面盲盒</b><span class="fg-dir-muted">（复杂载体与分格小漫自动让位）</span></div>
+            <div class="fg-dir-pol-tiers">
+              ${button('v23-egg-db','off','关闭')}${button('v23-egg-db','tarot','🃏 塔罗牌背')}${button('v23-egg-db','mix3','🎲 智能三混')}
+            </div>
           </div>
           <p class="fg-dir-note" data-dir-text="eggHint"></p>
         </section>
@@ -955,6 +958,7 @@
         'v23-peek-preset': v23.peekQuotaMode,
         'v23-lingerie-flavor': v23.lingerieFlavor,
         ...Object.fromEntries(dbKeys.map(k => ['v23-'+k, k === 'eggDoubleBack' ? v23[k] : String(v23[k])])),
+        'v23-egg-db': v23.eggDoubleBack ? v23.eggDoubleFlavor : 'off',
         'v23-egg-assign': v23.eggAssignMode,
         'v23-ctext-set': curStandaloneState,
         'v23-pb-scope': v23.polaroidBackScope,
@@ -1271,6 +1275,12 @@
     function handleV23Action(kind, value) {
       const v23 = D.normalizeV23Pref(cfg.directorV23);
       const key = kind.slice(4);
+      if (kind === 'v23-egg-db') {
+        if (view.gen < 32) return;
+        const off = value === 'off' || (v23.eggDoubleBack && v23.eggDoubleFlavor === value);
+        const patch = off ? { eggDoubleBack: false } : { eggDoubleBack: true, eggDoubleFlavor: value };
+        return apply({ kind: 'v23', patch, forceEgg: true, label: off ? '关闭彩蛋双面' : '彩蛋双面·' + (value === 'tarot' ? '塔罗' : '三混') });
+      }
       if (dbKeys.includes(key)) {
         if (view.gen < 32) return;
         const patch = { [key]:key === 'eggDoubleBack' ? !v23[key] : value };

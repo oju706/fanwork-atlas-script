@@ -401,7 +401,7 @@
           } else if (eventName === 'regex-st-chatu8-result-message' && cfg.enabled && /^chatDataUtils-/.test(p.id) && typeof p.message === 'string') {
             args[0] = { ...p, message: WardrobeContinuity.stripSaves(p.message) };
           } else if (eventName === 'ch-llm-image-gen-response' || eventName === 'ch-llm-execute-response') {
-            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(p);
+            if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(p, eventName);
           } else if (eventName === 'generate-image-response') {
             if (!/^fg_db_/.test(p.id || p.requestId) && typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(p);
           }

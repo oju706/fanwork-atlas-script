@@ -115,14 +115,27 @@
       } catch (e) { showToast('收藏失败 ' + e.message,true); return null; }
       finally { btn.disabled = false; }
     }
+    async function hasDouble(key) {
+      if (!key) return false;
+      const recId = 'db_' + Chatu8SnsProtocol.fnv1aHex(key);
+      if (memFallback.has(recId)) return true;
+      const db = await openDb();
+      if (!db) return false;
+      return new Promise(done => {
+        try {
+          const r = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(recId);
+          r.onsuccess = () => done(Boolean(r.result));
+          r.onerror = () => done(false);
+        } catch { done(false); }
+      });
+    }
     async function toggleCollectDouble(card, img, btn, currentlySaved = false) {
       if (btn.disabled) return null;
       if (!currentlySaved) return collectDouble(card, img, btn);
       btn.disabled = true;
       try {
         const recId = 'db_' + Chatu8SnsProtocol.fnv1aHex(card.doubleBack.key);
-        const hit = await findByUrl('', '', card.id);
-        await removeCard(hit?.id || recId);
+        await removeCard(recId);
         btn.textContent = btn.classList?.contains?.('fg-db-tag') ? '🔄 双面 · ☆ 收藏' : '☆ 收藏';
         showToast('已从图文相册移除');
         return false;
@@ -259,7 +272,7 @@
       STORE_NAME,
       getReadNativeAlbum,
       setReadNativeAlbum,
-      snapshotBlobImg, collectDouble, toggleCollectDouble, syncDoubleBack,
+      snapshotBlobImg, collectDouble, toggleCollectDouble, hasDouble, syncDoubleBack,
       saveCard,
       removeCard,
       listCards,

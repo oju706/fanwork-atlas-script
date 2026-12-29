@@ -500,7 +500,8 @@ test('v6150 · #00 不暗改，关总字单载体开时两个通道都写，混�
   const lim=(base,ids)=>D.computeCleanSingleSlotBounds(7,'单格_轮换',{...D.defaultMixPref(32),sBase:base,sCarriers:ids});
   assert.deepEqual(lim(false,['adv','magazine']),{minClean:0,maxClean:0});
   assert.deepEqual(lim(true,['adv']),{minClean:4,maxClean:4});
-  assert.deepEqual(lim(true,['adv','postcard']),{minClean:4,maxClean:7});
+  assert.deepEqual(lim(true,['adv','postcard']),{minClean:5,maxClean:6});
+  assert.deepEqual(D.computeCleanSingleSlotBounds(4,'单格_轮换',{...D.defaultMixPref(32),sBase:false,sCarriers:['polaroid','adv','magazine','folio']}),{minClean:1,maxClean:1});
   assert.deepEqual(lim(false,['movie','postcard']),{minClean:7,maxClean:7});
   assert.deepEqual(lim(true,[]),{minClean:7,maxClean:7});
 });
@@ -537,10 +538,10 @@ test('v6150 · 导演台修复过期协议，实时预算与显式设为 4 张�
   assert.equal(view.count,7);
   assert.match(state().slots.get(univ).value,/double_back/);
   assert.ok(h.byId('fg_card_visual_attach'));
-  assert.match(h.label('dbHint'),/正面 8 张.*背面最多 3 张.*11 份提示词.*正片.*彩蛋.*消耗额度/);
+  assert.match(h.label('dbHint'),/正面 8 张（正片 7 张＋彩蛋 1 张）.*背面 最多 3 张.*11 份提示词.*消耗生图额度/);
   h.click('v23-doubleBackMaxCount','1');
   assert.equal(state().state.count,7);
-  assert.match(h.label('dbHint'),/背面最多 2 张/);
+  assert.match(h.label('dbHint'),/背面 最多 2 张/);
   assert.ok(!h.find('count','4').hidden);
   h.click('count','4');
   assert.equal(state().state.count,4);
@@ -593,7 +594,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
   assert.equal((await L.load()).version,'6.15.1-p32');
   await tick();
   const row=db.tables.get('meta_cache').get('guide');
-  assert.equal(row.scriptVer,'6.15.1');
+  assert.equal(row.scriptVer,'6.15.2');
   assert.equal(row.packVer,row.pack.version);
   assert.equal(db.events('get','meta_cache'),0);
   await L.load();
@@ -601,7 +602,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
 });
 for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
   const db=idb(),{atlas}=setup(t,{idb:db});
-  const p=pack(), row={scriptVer:'6.15.1',packVer:p.version,checkedAt:Date.now(),pack:p};
+  const p=pack(), row={scriptVer:'6.15.2',packVer:p.version,checkedAt:Date.now(),pack:p};
   if(stale) row[stale]='old';
   db.tables.set('meta_cache',new Map([['guide',row]]));
   let remoteTried=0;
@@ -717,7 +718,7 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
     atlas.DirectorDualCore.normalizeV23Pref({ backCardMode: 'off', eggDoubleBack: true, eggAssignMode: 'unified', eggUnifiedCarrier: '拍立得' }),
     0,
   );
-  assert.match(hint, /彩蛋 2＋2/);
+  assert.match(hint, /彩蛋背面 2 张/);
 });
 
 test('v6151 · 未启用服装宏自动展开、parseXml 容错、多用户图床与带参 DataURL、说明包热更与只读拍照',async t=>{
@@ -761,4 +762,114 @@ test('v6151 · 未启用服装宏自动展开、parseXml 容错、多用户图�
   const before = h.preset.entries[0].content;
   h.B.capture({ readonly: true });
   assert.equal(h.preset.entries[0].content, before);
+});
+
+test('v6152 · 五类防丢背面、里暗骚定级锚点、彩蛋三选一互斥与分支收藏隔离回归',async t=>{
+  // 1) 彩蛋双面三选一互斥开关与二次点击熄灭 + secret_spicy 定级锚点
+  const h = await mounted(t, 32, { directorV23: { ...doublePref, doubleBackFlavor: 'secret_spicy', eggDoubleBack: false, eggDoubleFlavor: 'tarot' } });
+  h.preset.entries = preset();
+  h.tab('director');
+  assert.equal(h.find('v23-egg-db', 'off').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.find('v23-egg-db', 'tarot').getAttribute('aria-pressed'), 'false');
+  h.click('v23-egg-db', 'tarot');
+  assert.equal(h.find('v23-egg-db', 'tarot').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.find('v23-egg-db', 'off').getAttribute('aria-pressed'), 'false');
+  assert.match(h.D.inspect(h.preset.entries).slots.get(eggKey).value, /<double_back>.*tarot/);
+  // 再次点击已高亮的 tarot 立即关闭并熄灭粉框
+  h.click('v23-egg-db', 'tarot');
+  assert.equal(h.find('v23-egg-db', 'off').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.find('v23-egg-db', 'tarot').getAttribute('aria-pressed'), 'false');
+  assert.doesNotMatch(h.D.inspect(h.preset.entries).slots.get(eggKey).value, /<double_back>/);
+  // 点击 mix3 一步开启并切到智能三混
+  h.click('v23-egg-db', 'mix3');
+  assert.equal(h.find('v23-egg-db', 'mix3').getAttribute('aria-pressed'), 'true');
+  assert.match(h.D.inspect(h.preset.entries).slots.get(eggKey).value, /secret_spicy 背面保底 nsfw, rating:questionable/);
+  // 正片 secret_spicy 锚点检查
+  const univText = h.D.inspect(h.preset.entries).slots.get(univ).value;
+  assert.match(univText, /secret_spicy 背面保底 nsfw, rating:questionable/);
+  assert.match(univText, /explicit/);
+
+  // 2) parseXml 容错：圆括号/全角逗号/.5坐标、<back_character_1>+省back_前缀、漏</double_back>、中文横图
+  const db = idb(), { R, P, S, D, PB, env, ctx, atlas, mount } = setup(t, { idb: db });
+  fileReader(t);
+  const tolerantXml = '<image><size>横图</size><prompts><scene_composition>quiet room</scene_composition></prompts>' +
+    '<double_back><back_scene>dim corridor</back_scene><back_character_1><prompt>velvet dress</prompt><centers>(.5， .54)</centers><uc>lowres</uc></back_character_1>' +
+    sns + '</image>';
+  const tBlock = P.extractChatu8ImageBlocks(tolerantXml)[0];
+  assert.equal(tBlock.doubleBack?.size, '1216x832');
+  assert.equal(tBlock.doubleBack?.backRequestPrompt, 'Scene Composition: dim corridor;\nCharacter 1 Prompt: velvet dress | centers: {0.5,0.54};\nCharacter 1 UC: lowres;');
+  assert.equal(tBlock.sns?.poster?.name, '阿叶');
+
+  // 3) 同场景普通图先点生图不偷挂相邻未出图双面卡 + 1对1残余槽兜底 + ch-llm-execute-response 单图改写不误删同楼双面卡
+  const { patchDoc } = createRealChatu8DomHarness(env);
+  const dom = patchDoc(env.doc, env.doc.documentElement);
+  const mes = dom.makeEl('div'), mesText = dom.makeEl('div');
+  mes.classList.add('mes'); mes.setAttribute('mesid', '1');
+  mesText.classList.add('mes_text'); mes.appendChild(mesText); env.doc.body.appendChild(mes);
+  const mkImg = (scene, ch, tail, anchor) =>
+    `<image><regex>${anchor}</regex><size>832x1216</size><prompts><scene_composition>${scene}</scene_composition><character_1><prompt>${ch}</prompt><centers>{0.5,0.5}</centers></character_1></prompts>${tail}</image>`;
+  const xmlFloor =
+    mkImg('shared cafe interior, warm lamp', 'girl A smiling, plain shot', '', '第一段普通镜头') +
+    mkImg('shared cafe interior, warm lamp', 'girl B holding tea, double shot', back('girl B secret back', 'cafe back'), '第二段双面镜头') +
+    mkImg('night balcony, breeze', 'girl C macro_expanded_raw', back('girl C balcony back', 'balcony back'), '第三段漂移镜头');
+  ctx.chat[1].mes = '第一段普通镜头。第二段双面镜头。第三段漂移镜头。';
+  const blocks = P.extractChatu8ImageBlocks(xmlFloor);
+  // 第 3 张模拟宏展开/正则替换导致 rawLink 与原标签指纹漂移，验证唯一残余 1 对 1 兜底能准确捞回
+  const slots = simulateStChatu8FloorInsertion({
+    dom, mesText, paragraphs: [ctx.chat[1].mes],
+    xmlItems: [
+      { regex: '第一段普通镜头', rawLink: 'image###' + blocks[0].canonicalTag + '###' },
+      { regex: '第二段双面镜头', rawLink: 'image###' + blocks[1].canonicalTag + '###' },
+      { regex: '第三段漂移镜头', rawLink: 'image###Scene Composition: totally rewritten balcony view; Character 1 Prompt: rewritten outfit text | centers: {0.5,0.5};###' },
+    ],
+  });
+  R.start();
+  await ctx.eventSource.emit('ch-llm-image-gen-request', { id: 'req_v6152', floorId: 1 });
+  await ctx.eventSource.emit('ch-llm-image-gen-response', { id: 'req_v6152', success: true, data: { reply: xmlFloor } });
+  R.sweepKnownSnsFloors();
+  // 先只渲染同场景普通图（第 0 槽）：绝不能偷挂第 1 槽的双面卡
+  const r0 = slots[0].renderImage();
+  R.sweepKnownSnsFloors();
+  assert.equal(PB.getStage(r0.container), undefined);
+  // 再渲染第 1、2 槽：均精准挂上各自的双面卡
+  const r1 = slots[1].renderImage(), r2 = slots[2].renderImage();
+  R.sweepKnownSnsFloors();
+  assert.equal(PB.getStage(r1.container)?.rev, blocks[1].doubleBack.backRevision);
+  assert.equal(PB.getStage(r2.container)?.rev, blocks[2].doubleBack.backRevision);
+  // 触发单图局部改写 ch-llm-execute-response：绝不触发 Double.accept 清空同楼其余双面卡
+  await ctx.eventSource.emit('ch-llm-execute-request', { id: 'exec_single', floorId: 1 });
+  await ctx.eventSource.emit('ch-llm-execute-response', { id: 'exec_single', success: true, data: { reply: mkImg('single rewrite', 'solo', '', '局部改写') } });
+  assert.equal(S.readMessageCards(ctx.chat[1]).length, 2);
+  assert.ok(PB.getStage(r1.container)?.double?.live());
+  assert.ok(PB.getStage(r2.container)?.double?.live());
+
+  // 4) msg.extra 被 saveChat 竞态清空后，从 memCardMap/IDB 恢复并自愈回写 msg.extra，确保 face.live() === true
+  delete ctx.chat[1].extra;
+  const oldStage1 = PB.getStage(r1.container);
+  assert.equal(oldStage1.double.live(), false);
+  assert.ok(R.resolveAndMountImg(r1.img));
+  assert.ok(S.readMessageCards(ctx.chat[1]).some(c => c.id === S.readMessageCards(ctx.chat[1])[0].id));
+  assert.equal(PB.getStage(r1.container)?.double?.live(), true);
+
+  // 5) hasDouble(key) 分支收藏隔离 + api.stage 移入水合
+  const V = atlas.Chatu8BoundVault;
+  const c1 = mount(9, cardOf(atlas, 9, back('ver one')));
+  await V.collectDouble(c1.card, c1.img, env.makeEl('button'));
+  assert.equal(await V.hasDouble(c1.key), true);
+  // 同卡号但不同背面版本：hasDouble 必须返回 false，不串旧分支收藏
+  const c2 = mount(9, cardOf(atlas, 9, back('ver two')));
+  assert.notEqual(c2.key, c1.key);
+  assert.equal(await V.hasDouble(c2.key), false);
+  // 重新挂载旧分支并移入整卡 api.stage：自动水合为已藏
+  const c1Re = mount(9, cardOf(atlas, 9, back('ver one')));
+  const badge1 = c1Re.c.querySelector('.fg-db-tag');
+  assert.equal(badge1.textContent, '🔄 双面 · ☆ 收藏');
+  c1Re.api.stage.dispatchEvent({ type: 'pointerenter' });
+  await tick(); await tick(); await tick();
+  assert.equal(badge1.textContent, '🔄 双面 · ⭐ 已藏');
+  // 取消旧分支收藏不影响其他分支
+  await V.collectDouble(c2.card, c2.img, env.makeEl('button'));
+  await V.toggleCollectDouble(c1Re.card, c1Re.img, badge1, true);
+  assert.equal(await V.hasDouble(c1.key), false);
+  assert.equal(await V.hasDouble(c2.key), true);
 });

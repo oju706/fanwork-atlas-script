@@ -472,29 +472,41 @@
     const doubleFlavors = {mix3:'智能三混',angle:'不同角度',contrast:'表里反差',secret_spicy:'表正经·里暗骚',tarot:'塔罗'};
     const cleanEgg = k => ['纯画作','拍立得','明信片','电影黑边'].includes(k);
     function computeCleanSingleSlotBounds(count, mode, mix, gen = 32) {
-      const n = clampInt(count,1,30,7);
+      const n = clampInt(count, 1, 30, 7);
       let minClean = 0, maxClean = 0;
-      if (gen >= 32 && ['单格_纯插图','单格_拍立得','单格_明信片','单格_剧场版'].includes(mode)) minClean = maxClean = n;
-      if (gen >= 32 && mode === '单格_轮换' && mix?.sCarriers) {
-        const s = buildMixVariablesAndPreview(n,{mCarriers:[],...mix},gen).s;
-        const clean = k => ['polaroid','postcard','movie'].includes(k);
-        minClean = mix.sCarriers.every(clean) ? n : s.plainCount;
-        maxClean = mix.sCarriers.some(clean) ? n : s.plainCount;
+      if (gen >= 32 && ['单格_纯插图', '单格_拍立得', '单格_明信片', '单格_剧场版'].includes(mode)) minClean = maxClean = n;
+      if (gen >= 32 && mode === '单格_轮换' && Array.isArray(mix?.sCarriers)) {
+        const s = buildMixVariablesAndPreview(n, { mCarriers: [], ...mix }, gen).s;
+        const clean = k => ['polaroid', 'postcard', 'movie'].includes(k);
+        const total = mix.sCarriers.length, ck = mix.sCarriers.filter(clean).length, dk = total - ck;
+        const cycles = total ? Math.floor(s.carrierCount / total) : 0, rem = total ? s.carrierCount % total : 0;
+        minClean = s.plainCount + (total ? cycles * ck + Math.max(0, rem - dk) : 0);
+        maxClean = s.plainCount + (total ? cycles * ck + Math.min(rem, ck) : 0);
       }
-      return {minClean,maxClean};
+      return { minClean, maxClean };
     }
-    const quota = (p,n,mode,mix,gen) => p.backCardMode === 'double' ?
-      Math.min(p.doubleBackMaxCount,computeCleanSingleSlotBounds(n,mode,mix,gen).maxClean) : 0;
-    function doubleHint(s,p,rot) {
-      const n = quota(p,s.count,s.mode,s.mix,s.gen), e = s.egg === '开' ? s.eggCount || 1 : 0;
-      const k = !e || !p.eggDoubleBack ? 0 : p.eggAssignMode === 'unified' ? (cleanEgg(EGG_CARRIER_MAP.has(s.eggMode) ? s.eggMode : p.eggUnifiedCarrier) ? e : 0) : resolveEggSlotCarriers(e,p,rot).filter(cleanEgg).length;
-      const x = s.count + e, y = n + k, max = e || s.mode === '单格_轮换' ? '最多' : '';
-      return `正面 ${x} 张 ＋ 背面${max} ${y} 张 ＝ 本轮共写${max} ${x+y} 份提示词` +
-        (e ? `（正片 ${s.count}＋${n}，彩蛋 ${e}＋${k}）` : '') + (s.engine === '多格' ? '，漫画另可扩 0–3 页' : '') +
-        '。首轮只生成正面，翻面免费，点击「生成背面画面」或「重画背面」才消耗额度。';
+    const quota = (p, n, mode, mix, gen) => p.backCardMode === 'double' ?
+      Math.min(p.doubleBackMaxCount, computeCleanSingleSlotBounds(n, mode, mix, gen).maxClean) : 0;
+    function doubleHint(s, p, rot) {
+      const b = computeCleanSingleSlotBounds(s.count, s.mode, s.mix, s.gen);
+      const n = p.backCardMode === 'double' ? Math.min(p.doubleBackMaxCount, b.maxClean) : 0;
+      const sMin = p.backCardMode === 'double' ? Math.min(p.doubleBackMaxCount, b.minClean) : 0;
+      const e = s.egg === '开' ? s.eggCount || 1 : 0;
+      const k = !e || !p.eggDoubleBack ? 0 : p.eggAssignMode === 'unified'
+        ? (cleanEgg(EGG_CARRIER_MAP.has(s.eggMode) ? s.eggMode : p.eggUnifiedCarrier) ? e : 0)
+        : resolveEggSlotCarriers(e, p, rot).filter(cleanEgg).length;
+      const x = s.count + e, y = n + k;
+      const sMax = n > 0 && (p.doubleBackMaxCount < 30 || sMin < n) ? '最多 ' : '', eMax = k > 0 && ['rotate', 'pool_shuffle'].includes(p.eggAssignMode) ? '最多 ' : '';
+      const tMax = (sMax || eMax) ? '最多 ' : '';
+      const frontDesc = e ? `正面 ${x} 张（正片 ${s.count} 张＋彩蛋 ${e} 张）` : `正片正面 ${s.count} 张`;
+      const backDesc = e ? `背面 ${tMax}${y} 张（正片背面 ${sMax}${n} 张，彩蛋背面 ${eMax}${k} 张）` : `背面 ${sMax}${n} 张`;
+      return `首轮画${frontDesc}，另预写${backDesc} ＝ AI 共写 ${tMax}${x + y} 份提示词` +
+        (s.engine === '多格' ? '（漫画另可扩 0–3 页）' : '') +
+        '。翻面免费，点击「生成背面画面」才消耗生图额度。';
     }
+    const spicyRule = '（secret_spicy 背面保底 nsfw, rating:questionable，真空/失守上 explicit，禁退回 sfw 微滑肩带；必画迷离春情眼神＋死角主动勾蹭/正装下真空情趣反差/门后腿软喘息）';
     const doubleRule = f => '按 #16 在 </prompts> 后写 <double_back>，正反独立定级，同画幅，先于评论楼。手法 ' +
-      (f === 'mix3' ? 'angle/contrast/secret_spicy 轮换，不用塔罗' : f);
+      (f === 'mix3' ? 'angle/contrast/secret_spicy 轮换，不用塔罗' + spicyRule : f + (f === 'secret_spicy' ? spicyRule : ''));
     function buildUniversalAttachmentProtocol(v23Raw, bubbleFlag = '开', activeMode = '单格_轮换', gen = 31, count = 7, mix = defaultMixPref(gen)) {
       if (gen < 31) return UNIVERSAL_ATTACH_DEFAULT;
       if (activeMode === '单格_手札' || activeMode === '多格_手札') return UNIVERSAL_ATTACH_DEFAULT;

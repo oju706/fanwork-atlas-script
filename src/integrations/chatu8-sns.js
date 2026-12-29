@@ -133,146 +133,91 @@
         saveBtn.addEventListener('click', async (e) => {
           e.stopPropagation(); if (saving) return; saving = true;
           try {
-            if (savedId) {
-              await Chatu8BoundVault.removeCard(savedId); setSavedUi('');
-              if (typeof showToast === 'function') showToast('已从图文相册移除');
-            } else {
-              if (card.doubleBack) { const s = await Chatu8BoundVault.collectDouble(card,getImgEl(),saveBtn); if (s) setSavedUi(s.id); return; }
+            if (savedId) { await Chatu8BoundVault.removeCard(savedId); setSavedUi(''); showToast('已从图文相册移除'); }
+            else if (card.doubleBack) { const s = await Chatu8BoundVault.collectDouble(card, getImgEl(), saveBtn); if (s) setSavedUi(s.id); }
+            else {
               const liveUrl = resolveImgSrc();
-              if (!liveUrl) { if (typeof showToast === 'function') showToast('图片尚未加载完成，请稍候再点收藏', true); return; }
+              if (!liveUrl) { showToast('图片尚未加载完成，请稍候再点收藏', true); return; }
               const imgNode = typeof getImgEl === 'function' ? getImgEl() : null;
               const persistUrl = Chatu8BoundVault.snapshotBlobImg ? Chatu8BoundVault.snapshotBlobImg(imgNode, liveUrl) : liveUrl;
-              const ctx = stAdapter.getContext();
               const saved = await Chatu8BoundVault.saveCard({
-                cardId: card.id || '', characterId: ctx?.characterId ?? '', carrierType: 'sns',
+                cardId: card.id || '', characterId: stAdapter.getContext()?.characterId ?? '', carrierType: 'sns',
                 imgUrl: persistUrl, size: card.size || '832x1216', title: titleFallback || '推文收藏',
                 rawFrontendXml: Protocol.serializeSnsRepliesToXml(sns), isBonusEgg: Boolean(card.isBonusEgg),
               });
-              if (saved) { setSavedUi(saved.id); if (typeof showToast === 'function') showToast('⭐ 已收藏推文图文至相册'); }
-              else if (typeof showToast === 'function') showToast('收藏失败：未获取到有效图片地址', true);
+              if (saved) { setSavedUi(saved.id); showToast('⭐ 已收藏推文图文至相册'); }
+              else showToast('收藏失败：未获取到有效图片地址', true);
             }
-          } catch (err) { if (typeof showToast === 'function') showToast('收藏失败：' + (err?.message || err), true); }
+          } catch (err) { showToast('收藏失败：' + (err?.message || err), true); }
           finally { saving = false; }
         });
         const initUrl = resolveImgSrc();
         if (!card.doubleBack && (initUrl || card.id)) {
-          Chatu8BoundVault.findByUrl(initUrl, 'sns', card.id || '').then(hit => {
-            if (hit && host.isConnected) setSavedUi(hit.id);
-          }).catch(() => {});
+          Chatu8BoundVault.findByUrl(initUrl, 'sns', card.id || '').then(hit => { if (hit && host.isConnected) setSavedUi(hit.id); }).catch(() => {});
         }
-        const albBtn = typeof Chatu8FolioRuntime !== 'undefined' ? elText(doc, 'button', 'sns-toolbtn', '📖 相册') : null;
         right.appendChild(saveBtn);
-        if (albBtn) {
-          albBtn.type = 'button'; albBtn.title = '打开图文绑定相册';
+        if (typeof Chatu8FolioRuntime !== 'undefined') {
+          const albBtn = Object.assign(elText(doc, 'button', 'sns-toolbtn', '📖 相册'), { type: 'button', title: '打开图文绑定相册' });
           albBtn.addEventListener('click', (e) => { e.stopPropagation(); Chatu8FolioRuntime.openBoundAlbumModal(); });
           right.appendChild(albBtn);
         }
       };
+      const appendWho = (box, u) => box.append(
+        elText(doc, 'span', 'sns-name', u.name), ...(u.verified ? [createBlueVIcon(doc)] : []),
+        ...(u.handle ? [elText(doc, 'span', 'sns-handle', u.handle)] : []),
+        elText(doc, 'span', 'sns-dot', '·'), elText(doc, 'span', 'sns-time', u.time),
+      );
 
       if (sns.poster || (!inAlbum && (card.isBonusEgg || sns.replies?.length))) {
         const p = sns.poster, metaBar = elText(doc, 'div', 'sns-meta'), left = elText(doc, 'span', 'sns-poster'), right = elText(doc, 'span', 'sns-poster');
         if (card.isBonusEgg) left.appendChild(elText(doc, 'span', 'sns-bonus-pill', '🎲 番外特典'));
-        if (p) {
-          left.appendChild(elText(doc, 'span', 'sns-name', p.name));
-          if (p.verified) left.appendChild(createBlueVIcon(doc));
-          if (p.handle) left.appendChild(elText(doc, 'span', 'sns-handle', p.handle));
-          left.appendChild(elText(doc, 'span', 'sns-dot', '·'));
-          left.appendChild(elText(doc, 'span', 'sns-time', p.time));
-          right.appendChild(elText(doc, 'span', '', p.stats));
-        }
+        if (p) { appendWho(left, p); right.appendChild(elText(doc, 'span', '', p.stats)); }
         mountTools(right, p?.name || (card.isBonusEgg ? '番外推文' : '推文收藏'));
-        metaBar.appendChild(left); metaBar.appendChild(right); root.appendChild(metaBar);
+        metaBar.append(left, right); root.appendChild(metaBar);
       }
 
       const replies = sns.replies || [];
       if (replies.length > 0) {
-        const list = elText(doc, 'div', 'sns-list');
-        const expanded = Boolean(pref.expanded);
-        const likeButtons = [];
+        const list = elText(doc, 'div', 'sns-list'), expanded = Boolean(pref.expanded), likeButtons = [];
+        const unfold = () => { for (const f of (list.querySelectorAll?.('.is-folded') || [])) f.classList.remove('is-folded'); root.querySelector?.('.sns-more')?.remove?.(); };
 
         replies.forEach((r, idx) => {
-          const item = elText(doc, 'div', 'sns-item' + (!expanded && idx >= FOLD_THRESHOLD ? ' is-folded' : ''));
-          const head = elText(doc, 'div', 'sns-head');
-          head.appendChild(elText(doc, 'span', 'sns-name', r.name));
-          if (r.verified) head.appendChild(createBlueVIcon(doc));
-          if (r.handle) head.appendChild(elText(doc, 'span', 'sns-handle', r.handle));
-          head.appendChild(elText(doc, 'span', 'sns-dot', '·'));
-          head.appendChild(elText(doc, 'span', 'sns-time', r.time));
-          item.appendChild(head);
-
-          if (r.replyTo) {
-            const rt = elText(doc, 'div', 'sns-replyto', '回复 ');
-            rt.appendChild(elText(doc, 'span', '', r.replyTo));
-            item.appendChild(rt);
-          }
-
+          const item = elText(doc, 'div', 'sns-item' + (!expanded && idx >= FOLD_THRESHOLD ? ' is-folded' : '')), head = elText(doc, 'div', 'sns-head');
+          appendWho(head, r); item.appendChild(head);
+          if (r.replyTo) { const rt = elText(doc, 'div', 'sns-replyto', '回复 '); rt.appendChild(elText(doc, 'span', '', r.replyTo)); item.appendChild(rt); }
           item.appendChild(elText(doc, 'div', 'sns-body', r.text));
-
-          const acts = elText(doc, 'div', 'sns-acts');
-          acts.appendChild(elText(doc, 'span', '', '💬'));
-          acts.appendChild(elText(doc, 'span', '', '🔁'));
-
-          const isLiked = likedSet.has(idx);
-          const likeBtn = doc.createElement('button');
-          likeBtn.type = 'button';
-          likeBtn.className = 'sns-likebtn' + (isLiked ? ' liked' : '');
-          likeBtn.dataset.replyIdx = String(idx);
-          likeBtn.dataset.baseLikes = String(r.likesNum);
-          const ic = elText(doc, 'span', 'lk-ic', isLiked ? '♥' : '♡');
-          const num = elText(doc, 'span', 'lk-num', String(isLiked ? r.likesNum + 1 : r.likesNum));
-          likeBtn.appendChild(ic);
-          likeBtn.appendChild(num);
+          const acts = elText(doc, 'div', 'sns-acts'), isLiked = likedSet.has(idx);
+          const likeBtn = Object.assign(doc.createElement('button'), { type: 'button', className: 'sns-likebtn' + (isLiked ? ' liked' : '') });
+          likeBtn.dataset.replyIdx = String(idx); likeBtn.dataset.baseLikes = String(r.likesNum);
+          const ic = elText(doc, 'span', 'lk-ic', isLiked ? '♥' : '♡'), num = elText(doc, 'span', 'lk-num', String(isLiked ? r.likesNum + 1 : r.likesNum));
+          likeBtn.append(ic, num);
           likeBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            const nowLiked = !likeBtn.classList.contains('liked');
-            likeBtn.classList.toggle('liked', nowLiked);
-            ic.textContent = nowLiked ? '♥' : '♡';
-            num.textContent = String(nowLiked ? r.likesNum + 1 : r.likesNum);
-            if (nowLiked) likedSet.add(idx); else likedSet.delete(idx);
-            const cur = Store.getPrefSync(card.id);
-            Store.savePref(card.id, { ...cur, liked: [...likedSet] });
+            const on = !likeBtn.classList.contains('liked');
+            likeBtn.classList.toggle('liked', on); ic.textContent = on ? '♥' : '♡'; num.textContent = String(on ? r.likesNum + 1 : r.likesNum);
+            if (on) likedSet.add(idx); else likedSet.delete(idx);
+            Store.savePref(card.id, { ...Store.getPrefSync(card.id), liked: [...likedSet] });
           });
           likeButtons.push({ idx, likeBtn, ic, num, base: r.likesNum });
-          acts.appendChild(likeBtn);
-          item.appendChild(acts);
-          list.appendChild(item);
+          acts.append(elText(doc, 'span', '', '💬'), elText(doc, 'span', '', '🔁'), likeBtn);
+          item.appendChild(acts); list.appendChild(item);
         });
-
         root.appendChild(list);
 
         if (!expanded && replies.length > FOLD_THRESHOLD) {
-          const hiddenCnt = replies.length - FOLD_THRESHOLD;
-          const moreBtn = elText(doc, 'button', 'sns-more', `展开另外 ${hiddenCnt} 条角色回复`);
-          moreBtn.type = 'button';
-          moreBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const folded = list.querySelectorAll?.('.is-folded') || [];
-            for (const f of folded) f.classList.remove('is-folded');
-            moreBtn.remove();
-            const cur = Store.getPrefSync(card.id);
-            Store.savePref(card.id, { ...cur, expanded: true });
-          });
+          const moreBtn = Object.assign(elText(doc, 'button', 'sns-more', `展开另外 ${replies.length - FOLD_THRESHOLD} 条角色回复`), { type: 'button' });
+          moreBtn.addEventListener('click', (e) => { e.stopPropagation(); unfold(); Store.savePref(card.id, { ...Store.getPrefSync(card.id), expanded: true }); });
           root.appendChild(moreBtn);
         }
 
-        // 异步从 IDB 水合点赞/展开状态（首次读盘不阻塞首帧渲染）
         const hydrate = () => Store.loadPref(card.id).then((loaded) => {
           if (!host.isConnected || !loaded) return;
           if (Array.isArray(loaded.liked) && loaded.liked.length) {
-            for (const lb of likeButtons) {
-              if (loaded.liked.includes(lb.idx) && !lb.likeBtn.classList.contains('liked')) {
-                likedSet.add(lb.idx);
-                lb.likeBtn.classList.add('liked');
-                lb.ic.textContent = '♥';
-                lb.num.textContent = String(lb.base + 1);
-              }
+            for (const lb of likeButtons) if (loaded.liked.includes(lb.idx) && !lb.likeBtn.classList.contains('liked')) {
+              likedSet.add(lb.idx); lb.likeBtn.classList.add('liked'); lb.ic.textContent = '♥'; lb.num.textContent = String(lb.base + 1);
             }
           }
-          if (loaded.expanded) {
-            const folded = list.querySelectorAll?.('.is-folded') || [];
-            for (const f of folded) f.classList.remove('is-folded');
-            root.querySelector?.('.sns-more')?.remove?.();
-          }
+          if (loaded.expanded) unfold();
         }).catch(() => {});
         if (card.doubleBack) host.addEventListener('pointerenter',hydrate,{once:true});
         else hydrate();
@@ -358,6 +303,7 @@
       const doc = container.ownerDocument || topDoc; ensureHostStyle(doc);
       const imgSrc = img.currentSrc || img.src || '', existing = boundContainers.get(container);
       if (existing && existing.cardId === card.id && existing.threadEl?.isConnected && existing.threadEl.parentNode === container) {
+        if (mountedBack && existing.threadEl.nextSibling) container.appendChild(existing.threadEl);
         if (existing.boundSrc !== imgSrc || existing.imgEl !== img) { existing.boundSrc = imgSrc; existing.imgEl = img; applyVisualCalibration(img, container, card, ctx, mesId); }
         return true;
       }
@@ -580,7 +526,7 @@
           if (!sawBtn && !cluster.length && (tag === 'P' || tag === 'DIV')) {
             const kids = cur.childNodes || cur.children;
             for (let sub = ('lastChild' in cur) ? cur.lastChild : kids?.[kids.length - 1]; sub; sub = prevSiblingNode(sub)) {
-              if (sub.nodeType === 8 || (sub.nodeType === 3 && !sub.textContent?.trim()) || isTitlePrefixNode(sub)) continue;
+              if (sub.nodeType === 8 || (sub.nodeType === 3 && !sub.textContent?.trim()) || isTitlePrefixNode(sub) || (isEl(sub) && (String(sub.tagName || '').toUpperCase() === 'BR' || (sub.classList?.contains?.('st-chatu8-image-span') && !sub.querySelector?.(IMG_SEL))))) continue;
               if (isImgTagButton(sub)) { cluster.unshift(sub); continue; }
               break;
             }
@@ -637,6 +583,7 @@
     const skeletonDigestHit = (x, d) => Boolean(d?.skeletonDigest && x?.skeletonDigest && !x.ambiguous && x.skeletonDigest === d.skeletonDigest);
     const eggCompat = (x, h) => h == null ? true : Boolean(x?.isBonusEgg) === h;
 
+    const hasSharedSceneBtn = (sd, selfBtn, allBtns, allDigests) => Boolean(sd && Array.isArray(allBtns) && allBtns.some((b, i) => b && b !== selfBtn && (allDigests ? allDigests[i] : getButtonDigests(b))?.sceneDigest === sd));
     function isReservedForAnotherBtn(item, selfBtn, allBtns, allDigests = null, selfD = null) {
       if (!item) return false;
       if (item.boundLinkDigest && selfD?.looseDigest && item.boundLinkDigest !== selfD.looseDigest) return true;
@@ -645,7 +592,7 @@
         const b = allBtns[i];
         if (!b || b === selfBtn) continue;
         const d2 = allDigests ? allDigests[i] : getButtonDigests(b);
-        if (d2 && (exactDigestHit(item, d2) || skeletonDigestHit(item, d2) || (d2.sceneDigest && item.sceneDigest === d2.sceneDigest))) return true;
+        if (d2 && (exactDigestHit(item, d2) || skeletonDigestHit(item, d2) || (d2.sceneDigest && item.sceneDigest === d2.sceneDigest && selfD?.sceneDigest !== item.sceneDigest))) return true;
       }
       return false;
     }
@@ -696,8 +643,8 @@
       if (skHits.length === 1) return { card: skHits[0], isExact: true };
       const { container: selfC = null, mesEl = null, scopeEl = null, btnIndex = -1, totalBtns = 0, btn = null, domEggHint = null, allBtns = null, allBtnDigests = null, allowFuzzy = true } = fb || {};
       const free = cards.filter(c => !isCardMountedOnOtherContainer(c.id, selfC, mesEl, scopeEl));
-      if (d?.sceneDigest) {
-        const h = free.filter(c => c.sceneDigest === d.sceneDigest && eggCompat(c, domEggHint));
+      if (d?.sceneDigest && !hasSharedSceneBtn(d.sceneDigest, btn, allBtns, allBtnDigests)) {
+        const h = free.filter(c => c.sceneDigest === d.sceneDigest && eggCompat(c, domEggHint) && !isReservedForAnotherBtn(c, btn, allBtns, allBtnDigests, d));
         if (h.length === 1) return { card: h[0], isExact: false };
       }
       if (!allowFuzzy || !fb) return null;
@@ -706,9 +653,11 @@
       if (btn || mesEl || scopeEl) {
         const h = pool.filter(c => c.anchorText && btnMatchesAnchorText(btn, scopeEl || mesEl, c.anchorText, totalBtns));
         if (h.length === 1) return { card: h[0], isExact: false };
+        const ord = h.length > 1 && btnIndex >= 0 && h.find(c => c.sourceIndex === btnIndex);
+        if (ord) return { card: ord, isExact: false };
       }
       if (btnIndex >= 0 && totalBtns > 0) {
-        const h = pool.filter(c => !c.doubleBack && c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns));
+        const h = pool.filter(c => c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns));
         if (h.length === 1) return { card: h[0], isExact: false };
       }
       return null;
@@ -726,7 +675,7 @@
           if (b.bound) continue;
           if (exactDigestHit(b, d)) ex.push({ batch, block: b });
           else if (skeletonDigestHit(b, d)) sk.push({ batch, block: b });
-          else if (d.sceneDigest && b.sceneDigest === d.sceneDigest && eggCompat(b, domEggHint)) sc.push({ batch, block: b });
+          else if (d.sceneDigest && b.sceneDigest === d.sceneDigest && eggCompat(b, domEggHint) && !hasSharedSceneBtn(d.sceneDigest, fb?.btn, fb?.allBtns, fb?.allBtnDigests) && !isReservedForAnotherBtn(b, fb?.btn, fb?.allBtns, fb?.allBtnDigests, d)) sc.push({ batch, block: b });
         }
       }
       const cands = ex.length ? ex : (sk.length ? sk : sc);
@@ -744,10 +693,11 @@
           if (btn || mesEl || scopeEl) {
             const hits = pool.filter(b => b.anchorText && btnMatchesAnchorText(btn, scopeEl || mesEl, b.anchorText, totalBtns));
             if (hits.length === 1) return { block: hits[0], batch, ambiguous: false, matchedPlain: false };
-            const ord = hits.length > 1 && btnIndex >= 0 && hits.find(b => !b.doubleBack && b.sourceIndex === btnIndex);
+            const ord = hits.length > 1 && btnIndex >= 0 && hits.find(b => b.sourceIndex === btnIndex);
             if (ord) return { block: ord, batch, ambiguous: false, matchedPlain: false };
           }
-          if (btnIndex >= 0 && totalBtns > 0 && batch.blocks.length === totalBtns && !batch.blocks[btnIndex]?.doubleBack && pool.includes(batch.blocks[btnIndex])) {
+          if (fb.unsettledCnt === 1 && pool.length === 1 && totalBtns > 0 && batch.blocks.length === totalBtns) return { block: pool[0], batch, ambiguous: false, matchedPlain: false };
+          if (btnIndex >= 0 && totalBtns > 0 && batch.blocks.length === totalBtns && pool.includes(batch.blocks[btnIndex])) {
             return { block: batch.blocks[btnIndex], batch, ambiguous: false, matchedPlain: false };
           }
         }
@@ -777,7 +727,7 @@
       const tryBind = (e, allowFuzzy) => {
         const d = e.digests;
         if (!d || (!d.looseDigest && !d.normDigest && !d.skeletonDigest)) { e.settled = true; return; }
-        const fb = { btn: e.btn, btnIndex: e.btnIndex, totalBtns, mesEl: rootEl, scopeEl: rootEl, mesId, domEggHint: e.domEggHint, allBtns: btns, allBtnDigests, allowFuzzy };
+        const fb = { btn: e.btn, btnIndex: e.btnIndex, totalBtns, unsettledCnt: allowFuzzy ? entries.reduce((n, x) => n + (!x.settled ? 1 : 0), 0) : 0, mesEl: rootEl, scopeEl: rootEl, mesId, domEggHint: e.domEggHint, allBtns: btns, allBtnDigests, allowFuzzy };
         if (allowFuzzy && matchCardInList(Store.readMessageCards(msg), d, fb)) { e.settled = true; return; }
         const m = matchPendingBlock(d, chatKey, snsEpoch, fb);
         if (m.ambiguous) { stats.ignoredAmbiguous++; e.settled = true; return; }
@@ -832,6 +782,8 @@
       const allBtnDigests = sameFloorHint ? floorHint.allBtnDigests : (allBtns.length > 1 ? allBtns.map(getButtonDigests) : null);
       const fallbackCtx = { btn, btnIndex, totalBtns, mesEl, scopeEl, container, mesId, domEggHint, allBtns, allBtnDigests, allowFuzzy: true };
       if (!rawLink) {
+        const pHit = msg && matchCardInList(persisted, null, fallbackCtx);
+        if (pHit?.card && !isCardMountedOnOtherContainer(pHit.card.id, container, mesEl, scopeEl)) return mountCardOnContainer(img, container, pHit.card, ctx, mesId);
         const byOrder = matchPendingBlock(null, chatKey, snsEpoch, fallbackCtx);
         if (byOrder.block && hasCardPayload(byOrder.block)) {
           const card = createCardFromBlock(byOrder.block, null, byOrder.batch?.blocks?.length || 0);
@@ -879,20 +831,16 @@
         reclaimCardFromOtherContainers(card.id, container, mesEl);
         return mountCardOnContainer(img, container, card, ctx, mesId);
       }
+      const heal = (c2, card) => { if (c2?.chat?.[mesId]) Store.writeMessageCard(c2, mesId, card, { chatKey, persist: false }); return mountCardOnContainer(img, container, card, c2, mesId); };
       const memHit = Store.getMemCard(chatKey, swipeId, digests);
-      if (memHit && !isCardMountedOnOtherContainer(memHit.id, container, mesEl, scopeEl)) {
-        plainSkipCache.delete(container);
-        return mountCardOnContainer(img, container, memHit, ctx, mesId);
-      }
+      if (memHit && !isCardMountedOnOtherContainer(memHit.id, container, mesEl, scopeEl)) { plainSkipCache.delete(container); return heal(ctx, memHit); }
       const liveSig = pendingFloor ? cardsSigOf(livePersisted) : cardSig;
       if (!pendingFloor) plainSkipCache.set(container, { img, src: curSrc, rawLink, epoch: snsEpoch, swipeId, cardSig: liveSig });
-      const mountedCnt = allContainers.reduce((n, c) => n + (c.getAttribute?.('data-fg-card-id') ? 1 : 0), 0);
-      if (livePersisted.length > 0 && mountedCnt >= livePersisted.length) return false;
+      if (livePersisted.length > 0 && allContainers.reduce((n, c) => n + (c.getAttribute?.('data-fg-card-id') ? 1 : 0), 0) >= livePersisted.length) return false;
       const captureEpoch = snsEpoch;
       Store.getIdbCard(chatKey, swipeId, digests).then(idbCard => {
         if (!idbCard || !active || !isEnabled() || captureEpoch !== snsEpoch || !img.isConnected || isCardMountedOnOtherContainer(idbCard.id, container, mesEl, scopeEl)) return;
-        plainSkipCache.delete(container);
-        mountCardOnContainer(img, container, idbCard, stAdapter.getContext(), mesId);
+        plainSkipCache.delete(container); heal(stAdapter.getContext(), idbCard);
       }).catch(() => {});
       return false;
     }
@@ -1003,32 +951,19 @@
 
     function scheduleBoundedBatchChecks() {
       clearRetryTimers();
-      for (const delay of [0, 80, 300, 1000, 2500, 6000, 12000]) {
-        const t = setTimeout(() => {
-          if (!active || !isEnabled() || pendingBatches.size === 0) {
-            clearRetryTimers();
-            return;
-          }
-          sweepKnownSnsFloors();
-          pruneStaleBatches();
-          if (pendingBatches.size === 0) clearRetryTimers();
-        }, delay);
-        retryTimers.push(t);
-      }
+      for (const ms of [0, 80, 300, 1000, 2500, 6000, 12000]) retryTimers.push(setTimeout(() => {
+        if (!active || !isEnabled() || !pendingBatches.size) return clearRetryTimers();
+        sweepKnownSnsFloors(); pruneStaleBatches();
+        if (!pendingBatches.size) clearRetryTimers();
+      }, ms));
     }
 
-    // 刷新/切聊天后，仅对含已存推文记录但智绘姬仍在异步读 IDB 的楼层做有限次水合补扫（全部挂齐立刻停表）
     function scheduleHydrationSweep() {
       clearHydrateTimers();
       if (!active || !isEnabled() || !hasWork) return;
-      for (const delay of [50, 250, 700, 1500, 3000]) {
-        const t = setTimeout(() => {
-          if (!active || !isEnabled() || !hasWork) { clearHydrateTimers(); return; }
-          const res = sweepKnownSnsFloors();
-          if (res.pendingFloors === 0 && pendingBatches.size === 0) clearHydrateTimers();
-        }, delay);
-        hydrateTimers.push(t);
-      }
+      for (const ms of [50, 250, 700, 1500, 3000]) hydrateTimers.push(setTimeout(() => {
+        if (!active || !isEnabled() || !hasWork || (!sweepKnownSnsFloors().pendingFloors && !pendingBatches.size)) clearHydrateTimers();
+      }, ms));
     }
 
     const clearTimerList = list => { for (const t of list) clearTimeout(t); if (Array.isArray(list)) list.length = 0; else list.clear(); };
@@ -1110,7 +1045,7 @@
       }, 0);
     }
 
-    function onLlmResponse(payload) {
+    function onLlmResponse(payload, eventName = '') {
       if (isDestroyed || !payload || typeof payload !== 'object') return;
       if (payload.success === false || payload.testMode) return;
       // 一次解包供衣柜、推文和手札共用。reasoning_content 仅在全文查看器中显示。
@@ -1135,7 +1070,7 @@
         return wardrobeSave;
       }
       const blocks = Protocol.extractChatu8ImageBlocks(answer);
-      if (hasImageXml) {
+      if (hasImageXml && eventName !== 'ch-llm-execute-response') {
         if (!Double.accept(reqMeta,payload,blocks,queryFloorAll,unmountCardFromContainer)) return wardrobeSave;
         Double.report(blocks);
       }

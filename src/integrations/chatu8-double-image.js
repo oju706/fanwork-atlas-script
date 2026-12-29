@@ -6,12 +6,12 @@
     const fits=s=>typeof s==='string'&&s.length&&s.length<=16384&&new Blob([s]).size<=16384;
     const normCenter=v=>{
       const t=String(v||'').trim();if(!t)return '{0.5,0.5}';
-      const x=t.replace(/^[\[{]\s*|\s*[\]}]$/g,'');
+      const x=t.replace(/^[\w\s:]*[\[{(]+|[\]})]+$/g,'').replace(/，/g,',').replace(/(^|,)\s*\./g,'$10.').trim();
       return /^(?:0(?:\.\d+)?|1(?:\.0+)?)\s*,\s*(?:0(?:\.\d+)?|1(?:\.0+)?)$/.test(x)?'{'+x.replace(/\s+/g,'')+'}':'';
     };
     function parseXml(xml,size){
       if(typeof xml!=='string')return null;
-      const st=typeof size==='string'?size.trim().toLowerCase():'',sz=!st||!/^\d+x\d+$/.test(st)?'832x1216':st;
+      const st=typeof size==='string'?size.trim().toLowerCase():'',sz=!st||!/^\d+x\d+$/.test(st)?(/横|land/i.test(st)?'1216x832':'832x1216'):st;
       const first=xml.replace(/<!--[\s\S]*?-->/g,'').replace(/^\s*<image\b[^>]*>/i,'').split(/<\/?image\b/i)[0];
       let tail='';
       if(/<\/prompts>/i.test(first))tail=first.split(/<\/prompts>/i)[1]||'';
@@ -19,24 +19,24 @@
         let e=-1;for(const m of first.matchAll(/<\/(?:character_\d+|scene_composition)>/gi))e=m.index+m[0].length;
         if(e>=0)tail=first.slice(e);
       }
-      const body=tail?.match(/<double_back\b[^>]*>([\s\S]*?)<\/double_back>/i)?.[1];
+      const body=tail?.match(/<double_back\b[^>]*>([\s\S]*?)(?:<\/double[-_]back>|(?=<(?:sns_replies|polaroid_back|folio_note)\b)|$)/i)?.[1];
       if(!fits(body)||!validSize(sz)||/<\/?(?:prompts|scene_composition|character_\d+|size|regex|title_styled|double_back|sns_replies|folio_note|polaroid_back)\b/i.test(body))return null;
-      const fld=(s,tag,nl)=>{
-        const v=(s.match(new RegExp('<back_'+tag+'>([\\s\\S]*?)</back_'+tag+'>','i'))?.[1]||'').replace(/;/g,',');
+      const fld=(s,k,nl)=>{
+        const v=(s.match(new RegExp('<'+k+'>([\\s\\S]*?)</'+k+'>','i'))?.[1]||'').replace(/;/g,',');
         return nl&&typeof NAI_HAS_T!=='undefined'&&NAI_HAS_T.test(v)?normalizeNovelAIPrompt(v):v.replace(/\s+/g,' ').trim();
       };
-      const scene=fld(body,'scene',1);
+      const scene=fld(body,'back_scene',1);
       if(!scene||(body.match(/<back_scene>/gi)||[]).length!==1)return null;
       const lines=['Scene Composition: '+scene+';'],seen=new Set();
-      for(const[,n,part]of body.matchAll(/<back_char_(\d+)>([\s\S]*?)<\/back_char_\1>/gi)){
-        const p=fld(part,'prompt',1),hc=(part.match(/<back_centers>/gi)||[]).length;
-        if((part.match(/<back_prompt>/gi)||[]).length!==1||hc>1)return null;
-        const c=normCenter(hc?fld(part,'centers'):''),u=fld(part,'uc');
+      for(const[,n,part]of body.matchAll(/<back_char(?:acter)?_(\d+)\s*>([\s\S]*?)<\/back_char(?:acter)?_\1\s*>/gi)){
+        const p=fld(part,'(?:back_)?prompt',1),hc=(part.match(/<(?:back_)?centers>/gi)||[]).length;
+        if((part.match(/<(?:back_)?prompt>/gi)||[]).length!==1||hc>1)return null;
+        const c=normCenter(hc?fld(part,'(?:back_)?centers'):''),u=fld(part,'(?:back_)?uc');
         if(!p||!/^[1-9]\d?$/.test(n)||seen.has(n)||!c)return null;
-        seen.add(n);lines.push('Character '+n+' Prompt: '+p+' | centers: '+c+';');
-        if(u)lines.push('Character '+n+' UC: '+u+';');
+        seen.add(n);lines.push('Character '+seen.size+' Prompt: '+p+' | centers: '+c+';');
+        if(u)lines.push('Character '+seen.size+' UC: '+u+';');
       }
-      if(seen.size*2!==(body.match(/<\/?back_char_/gi)||[]).length)return null;
+      if(seen.size*2!==(body.match(/<\/?back_char(?:acter)?_/gi)||[]).length)return null;
       return unpack([1,lines.join('\n'),sz]);
     }
     const decoded=new WeakMap();
@@ -222,11 +222,11 @@
         if(x==null)return;sv=Boolean(x);badge.classList.toggle('is-saved',sv);star.classList.toggle('is-saved',sv);
         badge.textContent=sv?'🔄 双面 · ⭐ 已藏':'🔄 双面 · ☆ 收藏';star.textContent=sv?'⭐ 已藏':'☆ 收藏';
       };
-      const hyd=async()=>{if(hy||dead)return sv;hy=true;try{if(await V.findByUrl?.('','',card.id)&&!dead)sync(true);}catch{}return sv;};
+      const hyd=async()=>{if(hy||dead)return sv;hy=true;try{if(await V.hasDouble?.(key)&&!dead)sync(true);}catch{}return sv;};
       const stop=e=>e.stopPropagation();
       const tog=async(b,e)=>{if(e)stop(e);await hyd();const r=await(V.toggleCollectDouble||V.collectDouble)(card,api.img,b,sv);if(r!==null)sync(Boolean(r));};
       api.img.parentNode.appendChild(badge);
-      badge.addEventListener('pointerenter',()=>{hyd();},{once:true});
+      (api.stage||badge).addEventListener('pointerenter',()=>{hyd();},{once:true});
       badge.addEventListener('click',e=>tog(badge,e));
       const album=el('button','','相册');album.addEventListener('click',()=>Chatu8FolioRuntime.openBoundAlbumModal());
       art.hidden=true;art.alt='背面插画';bar.append(ret,star,album,gen);back.append(art,info,bar);
@@ -266,7 +266,7 @@
       const S=Chatu8SnsStore,msg=stAdapter.getContext()?.chat?.[floor],box=S.boxOf(msg);
       if(req.invalid||req.backSwipe!==S.getSwipeId(msg)||(payload.floorId!=null&&+payload.floorId!==floor))return false;
       if(!Array.isArray(box?.cards)||!box.cards.some(c=>c.db))return true;
-      const kept=box.cards.filter(c=>!c.db||blocks.some(b=>!b.ambiguous&&b.looseDigest===c.ld&&b.doubleBack?.backRequestPrompt===c.db[1]&&b.doubleBack?.size===c.db[2]));
+      const kept=box.cards.filter(c=>!c.db||blocks.some(b=>!b.ambiguous&&(b.looseDigest===c.ld||(c.bd&&b.looseDigest===c.bd)||(c.kd&&b.skeletonDigest===c.kd))&&b.doubleBack?.backRequestPrompt===c.db[1]&&b.doubleBack?.size===c.db[2]));
       if(kept.length!==box.cards.length){
         box.cards=kept;const sw=msg.swipe_info?.[S.getSwipeId(msg)]?.extra;if(sw)sw.fg_sns_replies=box;
         S.scheduleChatSave(req.chatKey);

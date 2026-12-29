@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.15.1';
+const SCRIPT_VERSION = '6.15.2';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -6242,26 +6242,38 @@ function computeCleanSingleSlotBounds(count,mode,mix,gen = 32) {
 const n = clampInt(count,1,30,7);
 let minClean = 0,maxClean = 0;
 if (gen >= 32 && ['单格_纯插图','单格_拍立得','单格_明信片','单格_剧场版'].includes(mode)) minClean = maxClean = n;
-if (gen >= 32 && mode === '单格_轮换' && mix?.sCarriers) {
+if (gen >= 32 && mode === '单格_轮换' && Array.isArray(mix?.sCarriers)) {
 const s = buildMixVariablesAndPreview(n,{mCarriers:[],...mix},gen).s;
 const clean = k => ['polaroid','postcard','movie'].includes(k);
-minClean = mix.sCarriers.every(clean) ? n :s.plainCount;
-maxClean = mix.sCarriers.some(clean) ? n :s.plainCount;
+const total = mix.sCarriers.length,ck = mix.sCarriers.filter(clean).length,dk = total - ck;
+const cycles = total ? Math.floor(s.carrierCount / total) :0,rem = total ? s.carrierCount % total :0;
+minClean = s.plainCount + (total ? cycles * ck + Math.max(0,rem - dk) :0);
+maxClean = s.plainCount + (total ? cycles * ck + Math.min(rem,ck) :0);
 }
 return {minClean,maxClean};
 }
 const quota = (p,n,mode,mix,gen) => p.backCardMode === 'double' ?
 Math.min(p.doubleBackMaxCount,computeCleanSingleSlotBounds(n,mode,mix,gen).maxClean) :0;
 function doubleHint(s,p,rot) {
-const n = quota(p,s.count,s.mode,s.mix,s.gen),e = s.egg === '开' ? s.eggCount || 1 :0;
-const k = !e || !p.eggDoubleBack ? 0 :p.eggAssignMode === 'unified' ? (cleanEgg(EGG_CARRIER_MAP.has(s.eggMode) ? s.eggMode :p.eggUnifiedCarrier) ? e :0) :resolveEggSlotCarriers(e,p,rot).filter(cleanEgg).length;
-const x = s.count + e,y = n + k,max = e || s.mode === '单格_轮换' ? '最多' :'';
-return `正面 ${x} 张 ＋ 背面${max} ${y} 张 ＝ 本轮共写${max} ${x+y} 份提示词` +
-(e ? `（正片 ${s.count}＋${n}，彩蛋 ${e}＋${k}）` :'') + (s.engine === '多格' ? '，漫画另可扩 0–3 页' :'') +
-'。首轮只生成正面，翻面免费，点击「生成背面画面」或「重画背面」才消耗额度。';
+const b = computeCleanSingleSlotBounds(s.count,s.mode,s.mix,s.gen);
+const n = p.backCardMode === 'double' ? Math.min(p.doubleBackMaxCount,b.maxClean) :0;
+const sMin = p.backCardMode === 'double' ? Math.min(p.doubleBackMaxCount,b.minClean) :0;
+const e = s.egg === '开' ? s.eggCount || 1 :0;
+const k = !e || !p.eggDoubleBack ? 0 :p.eggAssignMode === 'unified'
+? (cleanEgg(EGG_CARRIER_MAP.has(s.eggMode) ? s.eggMode :p.eggUnifiedCarrier) ? e :0)
+:resolveEggSlotCarriers(e,p,rot).filter(cleanEgg).length;
+const x = s.count + e,y = n + k;
+const sMax = n > 0 && (p.doubleBackMaxCount < 30 || sMin < n) ? '最多 ' :'',eMax = k > 0 && ['rotate','pool_shuffle'].includes(p.eggAssignMode) ? '最多 ' :'';
+const tMax = (sMax || eMax) ? '最多 ' :'';
+const frontDesc = e ? `正面 ${x} 张（正片 ${s.count} 张＋彩蛋 ${e} 张）` :`正片正面 ${s.count} 张`;
+const backDesc = e ? `背面 ${tMax}${y} 张（正片背面 ${sMax}${n} 张，彩蛋背面 ${eMax}${k} 张）` :`背面 ${sMax}${n} 张`;
+return `首轮画${frontDesc}，另预写${backDesc} ＝ AI 共写 ${tMax}${x + y} 份提示词` +
+(s.engine === '多格' ? '（漫画另可扩 0–3 页）' :'') +
+'。翻面免费，点击「生成背面画面」才消耗生图额度。';
 }
+const spicyRule = '（secret_spicy 背面保底 nsfw, rating:questionable，真空/失守上 explicit，禁退回 sfw 微滑肩带；必画迷离春情眼神＋死角主动勾蹭/正装下真空情趣反差/门后腿软喘息）';
 const doubleRule = f => '按 #16 在 </prompts> 后写 <double_back>，正反独立定级，同画幅，先于评论楼。手法 ' +
-(f === 'mix3' ? 'angle/contrast/secret_spicy 轮换，不用塔罗' :f);
+(f === 'mix3' ? 'angle/contrast/secret_spicy 轮换，不用塔罗' + spicyRule :f + (f === 'secret_spicy' ? spicyRule :''));
 function buildUniversalAttachmentProtocol(v23Raw,bubbleFlag = '开',activeMode = '单格_轮换',gen = 31,count = 7,mix = defaultMixPref(gen)) {
 if (gen < 31) return UNIVERSAL_ATTACH_DEFAULT;
 if (activeMode === '单格_手札' || activeMode === '多格_手札') return UNIVERSAL_ATTACH_DEFAULT;
@@ -9676,8 +9688,11 @@ pane.innerHTML = `<div class="fg-dir-flow">
             <p class="fg-dir-note" data-dir-text="eggAssignDesc"></p>
             <div id="fg_dir_egg_carriers_body"></div>
           </div>
-          <div class="fg-dir-pol-tiers" data-dir-cap="doubleBack">
-            ${button('v23-eggDoubleBack','','🔄 彩蛋双面')}${button('v23-eggDoubleFlavor','tarot','塔罗')}${button('v23-eggDoubleFlavor','mix3','智能三混')}
+          <div class="fg-dir-divider" data-dir-cap="doubleBack">
+            <div class="fg-dir-row"><b>🃏 彩蛋独立双面盲盒</b><span class="fg-dir-muted">（复杂载体与分格小漫自动让位）</span></div>
+            <div class="fg-dir-pol-tiers">
+              ${button('v23-egg-db','off','关闭')}${button('v23-egg-db','tarot','🃏 塔罗牌背')}${button('v23-egg-db','mix3','🎲 智能三混')}
+            </div>
           </div>
           <p class="fg-dir-note" data-dir-text="eggHint"></p>
         </section>
@@ -10289,6 +10304,7 @@ count:String(count),materials:eggCfg.enabled,
 'v23-peek-preset':v23.peekQuotaMode,
 'v23-lingerie-flavor':v23.lingerieFlavor,
 ...Object.fromEntries(dbKeys.map(k => ['v23-'+k,k === 'eggDoubleBack' ? v23[k] :String(v23[k])])),
+'v23-egg-db':v23.eggDoubleBack ? v23.eggDoubleFlavor :'off',
 'v23-egg-assign':v23.eggAssignMode,
 'v23-ctext-set':curStandaloneState,
 'v23-pb-scope':v23.polaroidBackScope,
@@ -10600,6 +10616,12 @@ const dbKeys = ['backCardMode','doubleBackMaxCount','doubleBackFlavor','eggDoubl
 function handleV23Action(kind,value) {
 const v23 = D.normalizeV23Pref(cfg.directorV23);
 const key = kind.slice(4);
+if (kind === 'v23-egg-db') {
+if (view.gen < 32) return;
+const off = value === 'off' || (v23.eggDoubleBack && v23.eggDoubleFlavor === value);
+const patch = off ? {eggDoubleBack:false} :{eggDoubleBack:true,eggDoubleFlavor:value};
+return apply({kind:'v23',patch,forceEgg:true,label:off ? '关闭彩蛋双面' :'彩蛋双面·' + (value === 'tarot' ? '塔罗' :'三混')});
+}
 if (dbKeys.includes(key)) {
 if (view.gen < 32) return;
 const patch = {[key]:key === 'eggDoubleBack' ? !v23[key] :value};
@@ -28967,7 +28989,7 @@ if (!p.__fgBackImageReq && typeof onEggChatu8ImageGenRequest === 'function') onE
 } else if (eventName === 'regex-st-chatu8-result-message' && cfg.enabled && /^chatDataUtils-/.test(p.id) && typeof p.message === 'string') {
 args[0] = {...p,message:WardrobeContinuity.stripSaves(p.message)};
 } else if (eventName === 'ch-llm-image-gen-response' || eventName === 'ch-llm-execute-response') {
-if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(p);
+if (typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onLlmResponse(p,eventName);
 } else if (eventName === 'generate-image-response') {
 if (!/^fg_db_/.test(p.id || p.requestId) && typeof Chatu8SnsRuntime !== 'undefined') Chatu8SnsRuntime._onGenerateImageResponse(p);
 }
@@ -31474,12 +31496,12 @@ const validPath=s=>typeof s==='string'&&s.length<512&&!s.includes('..')&&/^(?:\/
 const fits=s=>typeof s==='string'&&s.length&&s.length<=16384&&new Blob([s]).size<=16384;
 const normCenter=v=>{
 const t=String(v||'').trim();if(!t)return '{0.5,0.5}';
-const x=t.replace(/^[\[{]\s*|\s*[\]}]$/g,'');
+const x=t.replace(/^[\w\s:]*[\[{(]+|[\]})]+$/g,'').replace(/，/g,',').replace(/(^|,)\s*\./g,'$10.').trim();
 return /^(?:0(?:\.\d+)?|1(?:\.0+)?)\s*,\s*(?:0(?:\.\d+)?|1(?:\.0+)?)$/.test(x)?'{'+x.replace(/\s+/g,'')+'}':'';
 };
 function parseXml(xml,size){
 if(typeof xml!=='string')return null;
-const st=typeof size==='string'?size.trim().toLowerCase():'',sz=!st||!/^\d+x\d+$/.test(st)?'832x1216':st;
+const st=typeof size==='string'?size.trim().toLowerCase():'',sz=!st||!/^\d+x\d+$/.test(st)?(/横|land/i.test(st)?'1216x832':'832x1216'):st;
 const first=xml.replace(/<!--[\s\S]*?-->/g,'').replace(/^\s*<image\b[^>]*>/i,'').split(/<\/?image\b/i)[0];
 let tail='';
 if(/<\/prompts>/i.test(first))tail=first.split(/<\/prompts>/i)[1]||'';
@@ -31487,24 +31509,24 @@ else if(/<prompts\b/i.test(first)){
 let e=-1;for(const m of first.matchAll(/<\/(?:character_\d+|scene_composition)>/gi))e=m.index+m[0].length;
 if(e>=0)tail=first.slice(e);
 }
-const body=tail?.match(/<double_back\b[^>]*>([\s\S]*?)<\/double_back>/i)?.[1];
+const body=tail?.match(/<double_back\b[^>]*>([\s\S]*?)(?:<\/double[-_]back>|(?=<(?:sns_replies|polaroid_back|folio_note)\b)|$)/i)?.[1];
 if(!fits(body)||!validSize(sz)||/<\/?(?:prompts|scene_composition|character_\d+|size|regex|title_styled|double_back|sns_replies|folio_note|polaroid_back)\b/i.test(body))return null;
-const fld=(s,tag,nl)=>{
-const v=(s.match(new RegExp('<back_'+tag+'>([\\s\\S]*?)</back_'+tag+'>','i'))?.[1]||'').replace(/;/g,',');
+const fld=(s,k,nl)=>{
+const v=(s.match(new RegExp('<'+k+'>([\\s\\S]*?)</'+k+'>','i'))?.[1]||'').replace(/;/g,',');
 return nl&&typeof NAI_HAS_T!=='undefined'&&NAI_HAS_T.test(v)?normalizeNovelAIPrompt(v):v.replace(/\s+/g,' ').trim();
 };
-const scene=fld(body,'scene',1);
+const scene=fld(body,'back_scene',1);
 if(!scene||(body.match(/<back_scene>/gi)||[]).length!==1)return null;
 const lines=['Scene Composition: '+scene+';'],seen=new Set();
-for(const[,n,part]of body.matchAll(/<back_char_(\d+)>([\s\S]*?)<\/back_char_\1>/gi)){
-const p=fld(part,'prompt',1),hc=(part.match(/<back_centers>/gi)||[]).length;
-if((part.match(/<back_prompt>/gi)||[]).length!==1||hc>1)return null;
-const c=normCenter(hc?fld(part,'centers'):''),u=fld(part,'uc');
+for(const[,n,part]of body.matchAll(/<back_char(?:acter)?_(\d+)\s*>([\s\S]*?)<\/back_char(?:acter)?_\1\s*>/gi)){
+const p=fld(part,'(?:back_)?prompt',1),hc=(part.match(/<(?:back_)?centers>/gi)||[]).length;
+if((part.match(/<(?:back_)?prompt>/gi)||[]).length!==1||hc>1)return null;
+const c=normCenter(hc?fld(part,'(?:back_)?centers'):''),u=fld(part,'(?:back_)?uc');
 if(!p||!/^[1-9]\d?$/.test(n)||seen.has(n)||!c)return null;
-seen.add(n);lines.push('Character '+n+' Prompt: '+p+' | centers: '+c+';');
-if(u)lines.push('Character '+n+' UC: '+u+';');
+seen.add(n);lines.push('Character '+seen.size+' Prompt: '+p+' | centers: '+c+';');
+if(u)lines.push('Character '+seen.size+' UC: '+u+';');
 }
-if(seen.size*2!==(body.match(/<\/?back_char_/gi)||[]).length)return null;
+if(seen.size*2!==(body.match(/<\/?back_char(?:acter)?_/gi)||[]).length)return null;
 return unpack([1,lines.join('\n'),sz]);
 }
 const decoded=new WeakMap();
@@ -31686,11 +31708,11 @@ const sync=x=>{
 if(x==null)return;sv=Boolean(x);badge.classList.toggle('is-saved',sv);star.classList.toggle('is-saved',sv);
 badge.textContent=sv?'🔄 双面 · ⭐ 已藏':'🔄 双面 · ☆ 收藏';star.textContent=sv?'⭐ 已藏':'☆ 收藏';
 };
-const hyd=async()=>{if(hy||dead)return sv;hy=true;try{if(await V.findByUrl?.('','',card.id)&&!dead)sync(true);}catch{}return sv;};
+const hyd=async()=>{if(hy||dead)return sv;hy=true;try{if(await V.hasDouble?.(key)&&!dead)sync(true);}catch{}return sv;};
 const stop=e=>e.stopPropagation();
 const tog=async(b,e)=>{if(e)stop(e);await hyd();const r=await(V.toggleCollectDouble||V.collectDouble)(card,api.img,b,sv);if(r!==null)sync(Boolean(r));};
 api.img.parentNode.appendChild(badge);
-badge.addEventListener('pointerenter',()=>{hyd();},{once:true});
+(api.stage||badge).addEventListener('pointerenter',()=>{hyd();},{once:true});
 badge.addEventListener('click',e=>tog(badge,e));
 const album=el('button','','相册');album.addEventListener('click',()=>Chatu8FolioRuntime.openBoundAlbumModal());
 art.hidden=true;art.alt='背面插画';bar.append(ret,star,album,gen);back.append(art,info,bar);
@@ -31730,7 +31752,7 @@ const floor=req?.targetFloorId;if(!Number.isInteger(floor)||floor<0)return true;
 const S=Chatu8SnsStore,msg=stAdapter.getContext()?.chat?.[floor],box=S.boxOf(msg);
 if(req.invalid||req.backSwipe!==S.getSwipeId(msg)||(payload.floorId!=null&&+payload.floorId!==floor))return false;
 if(!Array.isArray(box?.cards)||!box.cards.some(c=>c.db))return true;
-const kept=box.cards.filter(c=>!c.db||blocks.some(b=>!b.ambiguous&&b.looseDigest===c.ld&&b.doubleBack?.backRequestPrompt===c.db[1]&&b.doubleBack?.size===c.db[2]));
+const kept=box.cards.filter(c=>!c.db||blocks.some(b=>!b.ambiguous&&(b.looseDigest===c.ld||(c.bd&&b.looseDigest===c.bd)||(c.kd&&b.skeletonDigest===c.kd))&&b.doubleBack?.backRequestPrompt===c.db[1]&&b.doubleBack?.size===c.db[2]));
 if(kept.length!==box.cards.length){
 box.cards=kept;const sw=msg.swipe_info?.[S.getSwipeId(msg)]?.extra;if(sw)sw.fg_sns_replies=box;
 S.scheduleChatSave(req.chatKey);
@@ -32363,7 +32385,7 @@ const swInfo = Array.isArray(msg.swipe_info) && msg.swipe_info[sw];
 if (swInfo && typeof swInfo === 'object') (swInfo.extra && typeof swInfo.extra === 'object' ? swInfo.extra :(swInfo.extra = {})).fg_sns_replies = box;
 const ck = chatKey || getCurrentChatKey(ctx);
 putMemCard(ck,sw,card);
-if (!card.doubleBack) putIdbCard(ck,uid,sw,card).catch(() => {});
+if (persist) putIdbCard(ck,uid,sw,card).catch(() => {});
 if (persist) scheduleChatSave(ck,chatSessionEpoch);
 return uid;
 }
@@ -32406,7 +32428,7 @@ return Number(await idbOp(await openSnsDb(),STORE_CARDS,'readonly',tx => tx.obje
 }
 const memKey = (ck,sw,d) => `${ck}|s${sw}|${d}`;
 function putMemCard(ck,sw,card) {
-if (!card || card.doubleBack) return;
+if (!card) return;
 for (const d of new Set([card.looseDigest,card.boundLinkDigest,card.skeletonDigest,card.normDigest,card.rawNormDigest,card.tagDigest,card.rawTagDigest].filter(Boolean))) {
 const k = memKey(ck || '',sw || 0,d);
 memCardMap.delete(k);memCardMap.set(k,card);
@@ -32630,14 +32652,27 @@ return saved;
 } catch (e) {showToast('收藏失败 ' + e.message,true);return null;}
 finally {btn.disabled = false;}
 }
+async function hasDouble(key) {
+if (!key) return false;
+const recId = 'db_' + Chatu8SnsProtocol.fnv1aHex(key);
+if (memFallback.has(recId)) return true;
+const db = await openDb();
+if (!db) return false;
+return new Promise(done => {
+try {
+const r = db.transaction(STORE_NAME,'readonly').objectStore(STORE_NAME).get(recId);
+r.onsuccess = () => done(Boolean(r.result));
+r.onerror = () => done(false);
+} catch {done(false);}
+});
+}
 async function toggleCollectDouble(card,img,btn,currentlySaved = false) {
 if (btn.disabled) return null;
 if (!currentlySaved) return collectDouble(card,img,btn);
 btn.disabled = true;
 try {
 const recId = 'db_' + Chatu8SnsProtocol.fnv1aHex(card.doubleBack.key);
-const hit = await findByUrl('','',card.id);
-await removeCard(hit?.id || recId);
+await removeCard(recId);
 btn.textContent = btn.classList?.contains?.('fg-db-tag') ? '🔄 双面 · ☆ 收藏' :'☆ 收藏';
 showToast('已从图文相册移除');
 return false;
@@ -32767,7 +32802,7 @@ DB_NAME,
 STORE_NAME,
 getReadNativeAlbum,
 setReadNativeAlbum,
-snapshotBlobImg,collectDouble,toggleCollectDouble,syncDoubleBack,
+snapshotBlobImg,collectDouble,toggleCollectDouble,hasDouble,syncDoubleBack,
 saveCard,
 removeCard,
 listCards,
@@ -42083,135 +42118,86 @@ saveBtn.textContent = savedId ? '⭐ 已藏' :'☆ 收藏';
 saveBtn.addEventListener('click',async (e) => {
 e.stopPropagation();if (saving) return;saving = true;
 try {
-if (savedId) {
-await Chatu8BoundVault.removeCard(savedId);setSavedUi('');
-if (typeof showToast === 'function') showToast('已从图文相册移除');
-} else {
-if (card.doubleBack) {const s = await Chatu8BoundVault.collectDouble(card,getImgEl(),saveBtn);if (s) setSavedUi(s.id);return;}
+if (savedId) {await Chatu8BoundVault.removeCard(savedId);setSavedUi('');showToast('已从图文相册移除');}
+else if (card.doubleBack) {const s = await Chatu8BoundVault.collectDouble(card,getImgEl(),saveBtn);if (s) setSavedUi(s.id);}
+else {
 const liveUrl = resolveImgSrc();
-if (!liveUrl) {if (typeof showToast === 'function') showToast('图片尚未加载完成，请稍候再点收藏',true);return;}
+if (!liveUrl) {showToast('图片尚未加载完成，请稍候再点收藏',true);return;}
 const imgNode = typeof getImgEl === 'function' ? getImgEl() :null;
 const persistUrl = Chatu8BoundVault.snapshotBlobImg ? Chatu8BoundVault.snapshotBlobImg(imgNode,liveUrl) :liveUrl;
-const ctx = stAdapter.getContext();
 const saved = await Chatu8BoundVault.saveCard({
-cardId:card.id || '',characterId:ctx?.characterId ?? '',carrierType:'sns',
+cardId:card.id || '',characterId:stAdapter.getContext()?.characterId ?? '',carrierType:'sns',
 imgUrl:persistUrl,size:card.size || '832x1216',title:titleFallback || '推文收藏',
 rawFrontendXml:Protocol.serializeSnsRepliesToXml(sns),isBonusEgg:Boolean(card.isBonusEgg),
 });
-if (saved) {setSavedUi(saved.id);if (typeof showToast === 'function') showToast('⭐ 已收藏推文图文至相册');}
-else if (typeof showToast === 'function') showToast('收藏失败：未获取到有效图片地址',true);
+if (saved) {setSavedUi(saved.id);showToast('⭐ 已收藏推文图文至相册');}
+else showToast('收藏失败：未获取到有效图片地址',true);
 }
-} catch (err) {if (typeof showToast === 'function') showToast('收藏失败：' + (err?.message || err),true);}
+} catch (err) {showToast('收藏失败：' + (err?.message || err),true);}
 finally {saving = false;}
 });
 const initUrl = resolveImgSrc();
 if (!card.doubleBack && (initUrl || card.id)) {
-Chatu8BoundVault.findByUrl(initUrl,'sns',card.id || '').then(hit => {
-if (hit && host.isConnected) setSavedUi(hit.id);
-}).catch(() => {});
+Chatu8BoundVault.findByUrl(initUrl,'sns',card.id || '').then(hit => {if (hit && host.isConnected) setSavedUi(hit.id);}).catch(() => {});
 }
-const albBtn = typeof Chatu8FolioRuntime !== 'undefined' ? elText(doc,'button','sns-toolbtn','📖 相册') :null;
 right.appendChild(saveBtn);
-if (albBtn) {
-albBtn.type = 'button';albBtn.title = '打开图文绑定相册';
+if (typeof Chatu8FolioRuntime !== 'undefined') {
+const albBtn = Object.assign(elText(doc,'button','sns-toolbtn','📖 相册'),{type:'button',title:'打开图文绑定相册'});
 albBtn.addEventListener('click',(e) => {e.stopPropagation();Chatu8FolioRuntime.openBoundAlbumModal();});
 right.appendChild(albBtn);
 }
 };
+const appendWho = (box,u) => box.append(
+elText(doc,'span','sns-name',u.name),...(u.verified ? [createBlueVIcon(doc)] :[]),
+...(u.handle ? [elText(doc,'span','sns-handle',u.handle)] :[]),
+elText(doc,'span','sns-dot','·'),elText(doc,'span','sns-time',u.time),
+);
 if (sns.poster || (!inAlbum && (card.isBonusEgg || sns.replies?.length))) {
 const p = sns.poster,metaBar = elText(doc,'div','sns-meta'),left = elText(doc,'span','sns-poster'),right = elText(doc,'span','sns-poster');
 if (card.isBonusEgg) left.appendChild(elText(doc,'span','sns-bonus-pill','🎲 番外特典'));
-if (p) {
-left.appendChild(elText(doc,'span','sns-name',p.name));
-if (p.verified) left.appendChild(createBlueVIcon(doc));
-if (p.handle) left.appendChild(elText(doc,'span','sns-handle',p.handle));
-left.appendChild(elText(doc,'span','sns-dot','·'));
-left.appendChild(elText(doc,'span','sns-time',p.time));
-right.appendChild(elText(doc,'span','',p.stats));
-}
+if (p) {appendWho(left,p);right.appendChild(elText(doc,'span','',p.stats));}
 mountTools(right,p?.name || (card.isBonusEgg ? '番外推文' :'推文收藏'));
-metaBar.appendChild(left);metaBar.appendChild(right);root.appendChild(metaBar);
+metaBar.append(left,right);root.appendChild(metaBar);
 }
 const replies = sns.replies || [];
 if (replies.length > 0) {
-const list = elText(doc,'div','sns-list');
-const expanded = Boolean(pref.expanded);
-const likeButtons = [];
+const list = elText(doc,'div','sns-list'),expanded = Boolean(pref.expanded),likeButtons = [];
+const unfold = () => {for (const f of (list.querySelectorAll?.('.is-folded') || [])) f.classList.remove('is-folded');root.querySelector?.('.sns-more')?.remove?.();};
 replies.forEach((r,idx) => {
-const item = elText(doc,'div','sns-item' + (!expanded && idx >= FOLD_THRESHOLD ? ' is-folded' :''));
-const head = elText(doc,'div','sns-head');
-head.appendChild(elText(doc,'span','sns-name',r.name));
-if (r.verified) head.appendChild(createBlueVIcon(doc));
-if (r.handle) head.appendChild(elText(doc,'span','sns-handle',r.handle));
-head.appendChild(elText(doc,'span','sns-dot','·'));
-head.appendChild(elText(doc,'span','sns-time',r.time));
-item.appendChild(head);
-if (r.replyTo) {
-const rt = elText(doc,'div','sns-replyto','回复 ');
-rt.appendChild(elText(doc,'span','',r.replyTo));
-item.appendChild(rt);
-}
+const item = elText(doc,'div','sns-item' + (!expanded && idx >= FOLD_THRESHOLD ? ' is-folded' :'')),head = elText(doc,'div','sns-head');
+appendWho(head,r);item.appendChild(head);
+if (r.replyTo) {const rt = elText(doc,'div','sns-replyto','回复 ');rt.appendChild(elText(doc,'span','',r.replyTo));item.appendChild(rt);}
 item.appendChild(elText(doc,'div','sns-body',r.text));
-const acts = elText(doc,'div','sns-acts');
-acts.appendChild(elText(doc,'span','','💬'));
-acts.appendChild(elText(doc,'span','','🔁'));
-const isLiked = likedSet.has(idx);
-const likeBtn = doc.createElement('button');
-likeBtn.type = 'button';
-likeBtn.className = 'sns-likebtn' + (isLiked ? ' liked' :'');
-likeBtn.dataset.replyIdx = String(idx);
-likeBtn.dataset.baseLikes = String(r.likesNum);
-const ic = elText(doc,'span','lk-ic',isLiked ? '♥' :'♡');
-const num = elText(doc,'span','lk-num',String(isLiked ? r.likesNum + 1 :r.likesNum));
-likeBtn.appendChild(ic);
-likeBtn.appendChild(num);
+const acts = elText(doc,'div','sns-acts'),isLiked = likedSet.has(idx);
+const likeBtn = Object.assign(doc.createElement('button'),{type:'button',className:'sns-likebtn' + (isLiked ? ' liked' :'')});
+likeBtn.dataset.replyIdx = String(idx);likeBtn.dataset.baseLikes = String(r.likesNum);
+const ic = elText(doc,'span','lk-ic',isLiked ? '♥' :'♡'),num = elText(doc,'span','lk-num',String(isLiked ? r.likesNum + 1 :r.likesNum));
+likeBtn.append(ic,num);
 likeBtn.addEventListener('click',(e) => {
 e.stopPropagation();
-const nowLiked = !likeBtn.classList.contains('liked');
-likeBtn.classList.toggle('liked',nowLiked);
-ic.textContent = nowLiked ? '♥' :'♡';
-num.textContent = String(nowLiked ? r.likesNum + 1 :r.likesNum);
-if (nowLiked) likedSet.add(idx);else likedSet.delete(idx);
-const cur = Store.getPrefSync(card.id);
-Store.savePref(card.id,{...cur,liked:[...likedSet]});
+const on = !likeBtn.classList.contains('liked');
+likeBtn.classList.toggle('liked',on);ic.textContent = on ? '♥' :'♡';num.textContent = String(on ? r.likesNum + 1 :r.likesNum);
+if (on) likedSet.add(idx);else likedSet.delete(idx);
+Store.savePref(card.id,{...Store.getPrefSync(card.id),liked:[...likedSet]});
 });
 likeButtons.push({idx,likeBtn,ic,num,base:r.likesNum});
-acts.appendChild(likeBtn);
-item.appendChild(acts);
-list.appendChild(item);
+acts.append(elText(doc,'span','','💬'),elText(doc,'span','','🔁'),likeBtn);
+item.appendChild(acts);list.appendChild(item);
 });
 root.appendChild(list);
 if (!expanded && replies.length > FOLD_THRESHOLD) {
-const hiddenCnt = replies.length - FOLD_THRESHOLD;
-const moreBtn = elText(doc,'button','sns-more',`展开另外 ${hiddenCnt} 条角色回复`);
-moreBtn.type = 'button';
-moreBtn.addEventListener('click',(e) => {
-e.stopPropagation();
-const folded = list.querySelectorAll?.('.is-folded') || [];
-for (const f of folded) f.classList.remove('is-folded');
-moreBtn.remove();
-const cur = Store.getPrefSync(card.id);
-Store.savePref(card.id,{...cur,expanded:true});
-});
+const moreBtn = Object.assign(elText(doc,'button','sns-more',`展开另外 ${replies.length - FOLD_THRESHOLD} 条角色回复`),{type:'button'});
+moreBtn.addEventListener('click',(e) => {e.stopPropagation();unfold();Store.savePref(card.id,{...Store.getPrefSync(card.id),expanded:true});});
 root.appendChild(moreBtn);
 }
 const hydrate = () => Store.loadPref(card.id).then((loaded) => {
 if (!host.isConnected || !loaded) return;
 if (Array.isArray(loaded.liked) && loaded.liked.length) {
-for (const lb of likeButtons) {
-if (loaded.liked.includes(lb.idx) && !lb.likeBtn.classList.contains('liked')) {
-likedSet.add(lb.idx);
-lb.likeBtn.classList.add('liked');
-lb.ic.textContent = '♥';
-lb.num.textContent = String(lb.base + 1);
+for (const lb of likeButtons) if (loaded.liked.includes(lb.idx) && !lb.likeBtn.classList.contains('liked')) {
+likedSet.add(lb.idx);lb.likeBtn.classList.add('liked');lb.ic.textContent = '♥';lb.num.textContent = String(lb.base + 1);
 }
 }
-}
-if (loaded.expanded) {
-const folded = list.querySelectorAll?.('.is-folded') || [];
-for (const f of folded) f.classList.remove('is-folded');
-root.querySelector?.('.sns-more')?.remove?.();
-}
+if (loaded.expanded) unfold();
 }).catch(() => {});
 if (card.doubleBack) host.addEventListener('pointerenter',hydrate,{once:true});
 else hydrate();
@@ -42291,6 +42277,7 @@ if (!card.sns) return mountedBack;
 const doc = container.ownerDocument || topDoc;ensureHostStyle(doc);
 const imgSrc = img.currentSrc || img.src || '',existing = boundContainers.get(container);
 if (existing && existing.cardId === card.id && existing.threadEl?.isConnected && existing.threadEl.parentNode === container) {
+if (mountedBack && existing.threadEl.nextSibling) container.appendChild(existing.threadEl);
 if (existing.boundSrc !== imgSrc || existing.imgEl !== img) {existing.boundSrc = imgSrc;existing.imgEl = img;applyVisualCalibration(img,container,card,ctx,mesId);}
 return true;
 }
@@ -42497,7 +42484,7 @@ if (tag === 'BR') {if (sawBtn || ++brCnt > 2) break;continue;}
 if (!sawBtn && !cluster.length && (tag === 'P' || tag === 'DIV')) {
 const kids = cur.childNodes || cur.children;
 for (let sub = ('lastChild' in cur) ? cur.lastChild :kids?.[kids.length - 1];sub;sub = prevSiblingNode(sub)) {
-if (sub.nodeType === 8 || (sub.nodeType === 3 && !sub.textContent?.trim()) || isTitlePrefixNode(sub)) continue;
+if (sub.nodeType === 8 || (sub.nodeType === 3 && !sub.textContent?.trim()) || isTitlePrefixNode(sub) || (isEl(sub) && (String(sub.tagName || '').toUpperCase() === 'BR' || (sub.classList?.contains?.('st-chatu8-image-span') && !sub.querySelector?.(IMG_SEL))))) continue;
 if (isImgTagButton(sub)) {cluster.unshift(sub);continue;}
 break;
 }
@@ -42549,6 +42536,7 @@ const exactDigestHit = (x,d) => Boolean(d && x && (
 ));
 const skeletonDigestHit = (x,d) => Boolean(d?.skeletonDigest && x?.skeletonDigest && !x.ambiguous && x.skeletonDigest === d.skeletonDigest);
 const eggCompat = (x,h) => h == null ? true :Boolean(x?.isBonusEgg) === h;
+const hasSharedSceneBtn = (sd,selfBtn,allBtns,allDigests) => Boolean(sd && Array.isArray(allBtns) && allBtns.some((b,i) => b && b !== selfBtn && (allDigests ? allDigests[i] :getButtonDigests(b))?.sceneDigest === sd));
 function isReservedForAnotherBtn(item,selfBtn,allBtns,allDigests = null,selfD = null) {
 if (!item) return false;
 if (item.boundLinkDigest && selfD?.looseDigest && item.boundLinkDigest !== selfD.looseDigest) return true;
@@ -42557,7 +42545,7 @@ for (let i = 0;i < allBtns.length;i++) {
 const b = allBtns[i];
 if (!b || b === selfBtn) continue;
 const d2 = allDigests ? allDigests[i] :getButtonDigests(b);
-if (d2 && (exactDigestHit(item,d2) || skeletonDigestHit(item,d2) || (d2.sceneDigest && item.sceneDigest === d2.sceneDigest))) return true;
+if (d2 && (exactDigestHit(item,d2) || skeletonDigestHit(item,d2) || (d2.sceneDigest && item.sceneDigest === d2.sceneDigest && selfD?.sceneDigest !== item.sceneDigest))) return true;
 }
 return false;
 }
@@ -42605,8 +42593,8 @@ const skHits = d?.skeletonDigest ? cards.filter(c => skeletonDigestHit(c,d)) :[]
 if (skHits.length === 1) return {card:skHits[0],isExact:true};
 const {container:selfC = null,mesEl = null,scopeEl = null,btnIndex = -1,totalBtns = 0,btn = null,domEggHint = null,allBtns = null,allBtnDigests = null,allowFuzzy = true} = fb || {};
 const free = cards.filter(c => !isCardMountedOnOtherContainer(c.id,selfC,mesEl,scopeEl));
-if (d?.sceneDigest) {
-const h = free.filter(c => c.sceneDigest === d.sceneDigest && eggCompat(c,domEggHint));
+if (d?.sceneDigest && !hasSharedSceneBtn(d.sceneDigest,btn,allBtns,allBtnDigests)) {
+const h = free.filter(c => c.sceneDigest === d.sceneDigest && eggCompat(c,domEggHint) && !isReservedForAnotherBtn(c,btn,allBtns,allBtnDigests,d));
 if (h.length === 1) return {card:h[0],isExact:false};
 }
 if (!allowFuzzy || !fb) return null;
@@ -42615,9 +42603,11 @@ if (!pool.length) return null;
 if (btn || mesEl || scopeEl) {
 const h = pool.filter(c => c.anchorText && btnMatchesAnchorText(btn,scopeEl || mesEl,c.anchorText,totalBtns));
 if (h.length === 1) return {card:h[0],isExact:false};
+const ord = h.length > 1 && btnIndex >= 0 && h.find(c => c.sourceIndex === btnIndex);
+if (ord) return {card:ord,isExact:false};
 }
 if (btnIndex >= 0 && totalBtns > 0) {
-const h = pool.filter(c => !c.doubleBack && c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns));
+const h = pool.filter(c => c.sourceIndex === btnIndex && (!c.totalBlocks || c.totalBlocks === totalBtns));
 if (h.length === 1) return {card:h[0],isExact:false};
 }
 return null;
@@ -42634,7 +42624,7 @@ for (const b of batch.blocks) {
 if (b.bound) continue;
 if (exactDigestHit(b,d)) ex.push({batch,block:b});
 else if (skeletonDigestHit(b,d)) sk.push({batch,block:b});
-else if (d.sceneDigest && b.sceneDigest === d.sceneDigest && eggCompat(b,domEggHint)) sc.push({batch,block:b});
+else if (d.sceneDigest && b.sceneDigest === d.sceneDigest && eggCompat(b,domEggHint) && !hasSharedSceneBtn(d.sceneDigest,fb?.btn,fb?.allBtns,fb?.allBtnDigests) && !isReservedForAnotherBtn(b,fb?.btn,fb?.allBtns,fb?.allBtnDigests,d)) sc.push({batch,block:b});
 }
 }
 const cands = ex.length ? ex :(sk.length ? sk :sc);
@@ -42652,10 +42642,11 @@ if (!pool.length) continue;
 if (btn || mesEl || scopeEl) {
 const hits = pool.filter(b => b.anchorText && btnMatchesAnchorText(btn,scopeEl || mesEl,b.anchorText,totalBtns));
 if (hits.length === 1) return {block:hits[0],batch,ambiguous:false,matchedPlain:false};
-const ord = hits.length > 1 && btnIndex >= 0 && hits.find(b => !b.doubleBack && b.sourceIndex === btnIndex);
+const ord = hits.length > 1 && btnIndex >= 0 && hits.find(b => b.sourceIndex === btnIndex);
 if (ord) return {block:ord,batch,ambiguous:false,matchedPlain:false};
 }
-if (btnIndex >= 0 && totalBtns > 0 && batch.blocks.length === totalBtns && !batch.blocks[btnIndex]?.doubleBack && pool.includes(batch.blocks[btnIndex])) {
+if (fb.unsettledCnt === 1 && pool.length === 1 && totalBtns > 0 && batch.blocks.length === totalBtns) return {block:pool[0],batch,ambiguous:false,matchedPlain:false};
+if (btnIndex >= 0 && totalBtns > 0 && batch.blocks.length === totalBtns && pool.includes(batch.blocks[btnIndex])) {
 return {block:batch.blocks[btnIndex],batch,ambiguous:false,matchedPlain:false};
 }
 }
@@ -42683,7 +42674,7 @@ let boundNow = 0;
 const tryBind = (e,allowFuzzy) => {
 const d = e.digests;
 if (!d || (!d.looseDigest && !d.normDigest && !d.skeletonDigest)) {e.settled = true;return;}
-const fb = {btn:e.btn,btnIndex:e.btnIndex,totalBtns,mesEl:rootEl,scopeEl:rootEl,mesId,domEggHint:e.domEggHint,allBtns:btns,allBtnDigests,allowFuzzy};
+const fb = {btn:e.btn,btnIndex:e.btnIndex,totalBtns,unsettledCnt:allowFuzzy ? entries.reduce((n,x) => n + (!x.settled ? 1 :0),0) :0,mesEl:rootEl,scopeEl:rootEl,mesId,domEggHint:e.domEggHint,allBtns:btns,allBtnDigests,allowFuzzy};
 if (allowFuzzy && matchCardInList(Store.readMessageCards(msg),d,fb)) {e.settled = true;return;}
 const m = matchPendingBlock(d,chatKey,snsEpoch,fb);
 if (m.ambiguous) {stats.ignoredAmbiguous++;e.settled = true;return;}
@@ -42736,6 +42727,8 @@ const totalBtns = allBtns.length || allContainers.length;
 const allBtnDigests = sameFloorHint ? floorHint.allBtnDigests :(allBtns.length > 1 ? allBtns.map(getButtonDigests) :null);
 const fallbackCtx = {btn,btnIndex,totalBtns,mesEl,scopeEl,container,mesId,domEggHint,allBtns,allBtnDigests,allowFuzzy:true};
 if (!rawLink) {
+const pHit = msg && matchCardInList(persisted,null,fallbackCtx);
+if (pHit?.card && !isCardMountedOnOtherContainer(pHit.card.id,container,mesEl,scopeEl)) return mountCardOnContainer(img,container,pHit.card,ctx,mesId);
 const byOrder = matchPendingBlock(null,chatKey,snsEpoch,fallbackCtx);
 if (byOrder.block && hasCardPayload(byOrder.block)) {
 const card = createCardFromBlock(byOrder.block,null,byOrder.batch?.blocks?.length || 0);
@@ -42783,20 +42776,16 @@ pruneStaleBatches();
 reclaimCardFromOtherContainers(card.id,container,mesEl);
 return mountCardOnContainer(img,container,card,ctx,mesId);
 }
+const heal = (c2,card) => {if (c2?.chat?.[mesId]) Store.writeMessageCard(c2,mesId,card,{chatKey,persist:false});return mountCardOnContainer(img,container,card,c2,mesId);};
 const memHit = Store.getMemCard(chatKey,swipeId,digests);
-if (memHit && !isCardMountedOnOtherContainer(memHit.id,container,mesEl,scopeEl)) {
-plainSkipCache.delete(container);
-return mountCardOnContainer(img,container,memHit,ctx,mesId);
-}
+if (memHit && !isCardMountedOnOtherContainer(memHit.id,container,mesEl,scopeEl)) {plainSkipCache.delete(container);return heal(ctx,memHit);}
 const liveSig = pendingFloor ? cardsSigOf(livePersisted) :cardSig;
 if (!pendingFloor) plainSkipCache.set(container,{img,src:curSrc,rawLink,epoch:snsEpoch,swipeId,cardSig:liveSig});
-const mountedCnt = allContainers.reduce((n,c) => n + (c.getAttribute?.('data-fg-card-id') ? 1 :0),0);
-if (livePersisted.length > 0 && mountedCnt >= livePersisted.length) return false;
+if (livePersisted.length > 0 && allContainers.reduce((n,c) => n + (c.getAttribute?.('data-fg-card-id') ? 1 :0),0) >= livePersisted.length) return false;
 const captureEpoch = snsEpoch;
 Store.getIdbCard(chatKey,swipeId,digests).then(idbCard => {
 if (!idbCard || !active || !isEnabled() || captureEpoch !== snsEpoch || !img.isConnected || isCardMountedOnOtherContainer(idbCard.id,container,mesEl,scopeEl)) return;
-plainSkipCache.delete(container);
-mountCardOnContainer(img,container,idbCard,stAdapter.getContext(),mesId);
+plainSkipCache.delete(container);heal(stAdapter.getContext(),idbCard);
 }).catch(() => {});
 return false;
 }
@@ -42902,30 +42891,18 @@ return {pendingFloors:unmountedExpected};
 }
 function scheduleBoundedBatchChecks() {
 clearRetryTimers();
-for (const delay of [0,80,300,1000,2500,6000,12000]) {
-const t = setTimeout(() => {
-if (!active || !isEnabled() || pendingBatches.size === 0) {
-clearRetryTimers();
-return;
-}
-sweepKnownSnsFloors();
-pruneStaleBatches();
-if (pendingBatches.size === 0) clearRetryTimers();
-},delay);
-retryTimers.push(t);
-}
+for (const ms of [0,80,300,1000,2500,6000,12000]) retryTimers.push(setTimeout(() => {
+if (!active || !isEnabled() || !pendingBatches.size) return clearRetryTimers();
+sweepKnownSnsFloors();pruneStaleBatches();
+if (!pendingBatches.size) clearRetryTimers();
+},ms));
 }
 function scheduleHydrationSweep() {
 clearHydrateTimers();
 if (!active || !isEnabled() || !hasWork) return;
-for (const delay of [50,250,700,1500,3000]) {
-const t = setTimeout(() => {
-if (!active || !isEnabled() || !hasWork) {clearHydrateTimers();return;}
-const res = sweepKnownSnsFloors();
-if (res.pendingFloors === 0 && pendingBatches.size === 0) clearHydrateTimers();
-},delay);
-hydrateTimers.push(t);
-}
+for (const ms of [50,250,700,1500,3000]) hydrateTimers.push(setTimeout(() => {
+if (!active || !isEnabled() || !hasWork || (!sweepKnownSnsFloors().pendingFloors && !pendingBatches.size)) clearHydrateTimers();
+},ms));
 }
 const clearTimerList = list => {for (const t of list) clearTimeout(t);if (Array.isArray(list)) list.length = 0;else list.clear();};
 const clearRetryTimers = () => clearTimerList(retryTimers);
@@ -42998,7 +42975,7 @@ if (isDestroyed) return;
 try {DirectorBridge.rotateEggFrontendIfAuto();} catch {}
 },0);
 }
-function onLlmResponse(payload) {
+function onLlmResponse(payload,eventName = '') {
 if (isDestroyed || !payload || typeof payload !== 'object') return;
 if (payload.success === false || payload.testMode) return;
 const answer = extractWardrobeSaveAnswer(payload);
@@ -43020,7 +42997,7 @@ if (hasImageXml) scheduleAutoEggRotate();
 return wardrobeSave;
 }
 const blocks = Protocol.extractChatu8ImageBlocks(answer);
-if (hasImageXml) {
+if (hasImageXml && eventName !== 'ch-llm-execute-response') {
 if (!Double.accept(reqMeta,payload,blocks,queryFloorAll,unmountCardFromContainer)) return wardrobeSave;
 Double.report(blocks);
 }

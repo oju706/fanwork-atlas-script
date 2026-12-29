@@ -134,7 +134,7 @@
       if (swInfo && typeof swInfo === 'object') (swInfo.extra && typeof swInfo.extra === 'object' ? swInfo.extra : (swInfo.extra = {})).fg_sns_replies = box;
       const ck = chatKey || getCurrentChatKey(ctx);
       putMemCard(ck, sw, card);
-      if (!card.doubleBack) putIdbCard(ck, uid, sw, card).catch(() => {});
+      if (persist) putIdbCard(ck, uid, sw, card).catch(() => {});
       if (persist) scheduleChatSave(ck, chatSessionEpoch);
       return uid;
     }
@@ -183,7 +183,7 @@
 
     const memKey = (ck, sw, d) => `${ck}|s${sw}|${d}`;
     function putMemCard(ck, sw, card) {
-      if (!card || card.doubleBack) return;
+      if (!card) return;
       for (const d of new Set([card.looseDigest, card.boundLinkDigest, card.skeletonDigest, card.normDigest, card.rawNormDigest, card.tagDigest, card.rawTagDigest].filter(Boolean))) {
         const k = memKey(ck || '', sw || 0, d);
         memCardMap.delete(k); memCardMap.set(k, card);

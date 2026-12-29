@@ -1,3 +1,17 @@
+# v6.15.2 根治双面背面丢失、里暗骚定级锚点与彩蛋双面三选一
+
+- **【P0】根治五类「丢失背面」根因**（`src/integrations/chatu8-sns.js`、`src/storage/sns-store.js`、`src/integrations/chatu8.js`、`src/integrations/chatu8-double-image.js`）：
+  - 同场景普通图先点生图时通过 `hasSharedSceneBtn` + `!isReservedForAnotherBtn` 防止偷挂相邻未出图双面卡；解除双面图的同段消歧与顺序兜底禁令，补齐唯一残余 1 对 1 槽位兜底、跨 `<p>` 空 `span`/`<br>` 穿透、`!rawLink` 预绑恢复及重画原画时评论楼位置维持；
+  - 区分 `ch-llm-execute-response` 单图改写，防止局部 `🪶` 改写触发 `Double.accept` 清空同楼其余双面卡或冲掉 `#fg_db_actual` 统计；`Double.accept` 同步兼容 `c.bd`/`c.kd` 防宏展开误删；
+  - 放开 `doubleBack` 卡片的 `memCardMap` 热缓存与 `persist=true` 时的 `ST_Fanwork_SNS_DB` 备份（保持冷挂载 0 IDB 红线），缓存恢复时自愈回写 `msg.extra` 确保 `face.live() === true`；
+  - `Double.parseXml` 增强容错，兼容圆括号/全角逗号/`.5` 简写坐标、`<back_character_N>` 及省去 `back_` 前缀子标签、漏闭合 `</double_back>` 与中文 `横图`（`1216x832`）。
+- **【P1】里暗骚定级锚点、精准轮换配额与彩蛋双面互斥三选一**（`src/director/dual-core.js`、`src/director/panel.js`）：
+  - `doubleRule` 为 `secret_spicy` 增补硬锚点（背面保底 `nsfw, rating:questionable`，真空/失守上 `explicit`，禁退回清纯 `sfw` 微滑肩带）；
+  - `computeCleanSingleSlotBounds` 按已勾载体循环不连刷精确计算干净槽位上下界，重写 `doubleHint` 为清晰直白的正片/彩蛋/正背面账单；
+  - 末尾彩蛋双面改为互斥三选一按钮组（`关闭` / `🃏 塔罗牌背` / `🎲 智能三混`），点击已亮项可立即熄灭关闭，点击风味一步联动生效。
+- **【P2】双面收藏按分支主键隔离与整卡悬停水合**（`src/storage/bound-vault.js`、`src/integrations/chatu8-double-image.js`）：
+  - 新增 `Chatu8BoundVault.hasDouble(key)` 按分支主键精确查删，移入整卡 `api.stage` 即触发惰性水合，避免重画背面版本后收藏串卡。
+
 # v6.15.1 双面盲盒容错增强、服装宏展开与说明包热更兼容
 
 - **双面图提示词与图床容错**（`src/integrations/chatu8-double-image.js`）：未处于智绘姬启用列表但在全库存在实际标签的服装宏主动展开防裸发 JSON，优化模糊打分防假重名；`parseXml` 放宽支持 0 角色纯风景/塔罗、无花括号坐标、漏 `</prompts>` 闭合与中文/大写 `<size>` 兜底，并保留含 `Text:` 的 NAI 换行；`upload()` 改用 O(1) 切片兼容带参 MIME DataURL 与多用户非 `user/` 图床路径。
