@@ -208,16 +208,19 @@
               ${button('v23-backCardMode','off','关闭')}${button('v23-backCardMode','text','文字背签')}${button('v23-backCardMode','double','🖼️ 双面纯图')}
             </div>
             <div data-dir-show="dbOn">
-              <div class="fg-dir-row"><b>正片给几张配背面</b><span class="fg-dir-muted">（纯插图 / 拍立得 / 明信片 / 电影黑边支持）</span></div>
-              <div class="fg-dir-pol-tiers">${[1,2,3].map(n => button('v23-doubleBackMaxCount',n,n+' 张')).join('')}${button('v23-doubleBackMaxCount','all','全部配背面')}</div>
               <div class="fg-dir-top">
-                ${button('v23-eggDoubleBack','','🎁 彩蛋也配背面','data-dir-show="dbEggBtn"')}
+                <div><b>正片给几张配背面</b><div class="fg-dir-note">除秘藏手札与多格漫画外，全部单格画面均支持双面。</div></div>
                 <div class="fg-dir-step">
                   ${button('v23-db-step','-1','−','aria-label="减少背面张数"')}
                   <input type="number" min="1" max="30" step="1" data-dir-db-input="1" aria-label="正片背面张数">
                   <span class="fg-dir-muted" data-dir-text="dbMaxLabel"></span>
                   ${button('v23-db-step','1','+','aria-label="增加背面张数"')}
                 </div>
+              </div>
+              <div class="fg-dir-pol-tiers">${[1,2,3].map(n => button('v23-doubleBackMaxCount',n,n+' 张')).join('')}${button('v23-doubleBackMaxCount','all','全部配背面')}</div>
+              <div class="fg-dir-top" data-dir-show="dbEggBtn">
+                <span class="fg-dir-note">末尾彩蛋同步开关（与正片独立计数）：</span>
+                ${button('v23-eggDoubleBack','','🎁 彩蛋也配背面')}
               </div>
               <div class="fg-dir-row"><b>背面画什么风味</b></div>
               <div class="fg-dir-pol-tiers">${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-doubleBackFlavor',k,l)).join('')}</div>
@@ -337,7 +340,7 @@
             <div id="fg_dir_egg_carriers_body"></div>
           </div>
           <div class="fg-dir-divider" data-dir-cap="doubleBack">
-            <div class="fg-dir-row"><b>🃏 彩蛋独立双面盲盒</b><span class="fg-dir-muted">（推文/手札/ADV/杂志/小漫自动单面）</span></div>
+            <div class="fg-dir-row"><b>🃏 彩蛋独立双面盲盒</b><span class="fg-dir-muted">（仅手札/笔记与分格小漫保持单面）</span></div>
             <div class="fg-dir-pol-tiers">
               ${button('v23-egg-db','off','关闭')}${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-egg-db',k,k==='tarot'?'🃏 塔罗牌背':l)).join('')}
             </div>
@@ -507,8 +510,10 @@
         if (act === 'count') b.setAttribute('aria-pressed', String(nextCount === Number(val)));
         else if (act === 'v23-doubleBackMaxCount') {
           const isAll = val === 'all';
+          b.hidden = !isAll && dbB.maxClean > 0 && Number(val) >= dbB.maxClean;
+          if (isAll) b.textContent = dbB.maxClean > 0 ? `全部配背面 (${dbB.maxClean}张)` : '全部配背面';
           b.disabled = !view.writable || dbB.maxClean <= 0 || (!isAll && Number(val) > dbB.maxClean);
-          b.setAttribute('aria-pressed', String(dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean : dbCur === Number(val))));
+          b.setAttribute('aria-pressed', String(dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean : (dbCur === Number(val) && dbCur < dbB.maxClean))));
         } else if (act === 'v23-db-step') {
           b.disabled = !view.writable || dbB.maxClean <= 0 || (Number(val) < 0 ? dbCur <= 1 : dbCur >= dbB.maxClean);
         } else if (act === 'step') {
@@ -1047,7 +1052,12 @@
           disabled = !state?.writable;
         } else if (kind === 'v23-doubleBackMaxCount') {
           const isAll = value === 'all';
-          selected = dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean : dbCur === Number(value));
+          b.hidden = !isAll && dbB.maxClean > 0 && Number(value) >= dbB.maxClean;
+          if (isAll) {
+            const lbl = dbB.maxClean > 0 ? `全部配背面 (${dbB.maxClean}张)` : '全部配背面';
+            if (b.textContent !== lbl) b.textContent = lbl;
+          }
+          selected = dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean : (dbCur === Number(value) && dbCur < dbB.maxClean));
           disabled ||= dbB.maxClean <= 0 || (!isAll && Number(value) > dbB.maxClean);
         } else if (kind === 'v23-db-step') {
           disabled ||= dbB.maxClean <= 0 || (Number(value) < 0 ? dbCur <= 1 : dbCur >= dbB.maxClean);

@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.15.3';
+const SCRIPT_VERSION = '6.15.4';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -6237,14 +6237,14 @@ const buildSnsRepliesXmlExample = (sceneHint = '该画面') =>
 '@reply|评论角色名2|@评论ID_2|-或v|刚刚|@评论ID_1|楼中楼互怼或补充吐槽单行评论|♡ 19\n' +
 '</sns_replies>';
 const doubleFlavors = {mix3:'智能三混',angle:'不同角度',contrast:'表里反差',secret_spicy:'表正经·里暗骚',tarot:'塔罗'};
-const cleanEgg = k => ['纯画作','拍立得','明信片','电影黑边'].includes(k);
+const cleanEgg = k => !['分格小漫','双格手札','整页笔记'].includes(k);
 function computeCleanSingleSlotBounds(count,mode,mix,gen = 32) {
 const n = clampInt(count,1,30,7);
 let minClean = 0,maxClean = 0;
-if (gen >= 32 && ['单格_纯插图','单格_拍立得','单格_明信片','单格_剧场版'].includes(mode)) minClean = maxClean = n;
+if (gen >= 32 && mode?.startsWith('单格_') && mode !== '单格_手札' && mode !== '单格_轮换') minClean = maxClean = n;
 if (gen >= 32 && mode === '单格_轮换' && Array.isArray(mix?.sCarriers)) {
 const s = buildMixVariablesAndPreview(n,{mCarriers:[],...mix},gen).s;
-const clean = k => ['polaroid','postcard','movie'].includes(k);
+const clean = k => k !== 'folio';
 const total = mix.sCarriers.length,ck = mix.sCarriers.filter(clean).length,dk = total - ck;
 const cycles = total ? Math.floor(s.carrierCount / total) :0,rem = total ? s.carrierCount % total :0;
 minClean = s.plainCount + (total ? cycles * ck + Math.max(0,rem - dk) :0);
@@ -6263,13 +6263,13 @@ const k = !e || !p.eggDoubleBack ? 0 :p.eggAssignMode === 'unified'
 :resolveEggSlotCarriers(e,p,rot).filter(cleanEgg).length;
 const x = s.count + e,y = n + k,eMax = k > 0 && ['rotate','pool_shuffle'].includes(p.eggAssignMode) ? '最多 ' :'';
 const sDesc = p.backCardMode !== 'double' ? `正片 ${s.count} 张单面`
-:!b.maxClean ? `正片 ${s.count} ${s.engine === '多格' ? '页漫画' :'张特殊版式'}单面`
+:!b.maxClean ? `正片 ${s.count} ${s.engine === '多格' ? '页漫画' :'张秘藏手札'}单面`
 :n === s.count ? `正片 ${s.count} 张全配背面（${s.count} 正 ↔ ${n} 背）`
-:(n === b.maxClean && single > 0) ? `正片 ${s.count} 张（${n} 张配背面，${single} 张推文/手札等版式单面）`
+:(n === b.maxClean && single > 0) ? `正片 ${s.count} 张（${n} 张配背面，${single} 张秘藏手札单面）`
 :`正片 ${s.count} 张（挑 ${n} 张配背面）`;
 const eDesc = !e ? '' :!p.eggDoubleBack
 ? `｜彩蛋 ${e} 张单面${p.backCardMode === 'double' ? '（点「🎁 彩蛋也配背面」可同步配齐）' :''}`
-:!k ? `｜彩蛋 ${e} 张当前载体单面` :`｜彩蛋 ${e} 张（彩蛋背面 ${eMax}${k} 张）`;
+:!k ? `｜彩蛋 ${e} 张（手札/小漫保持单面）` :`｜彩蛋 ${e} 张（彩蛋背面 ${eMax}${k} 张）`;
 const heavy = (x + y >= 12 || y >= 5) ? ' ⚠️ 共写提示词偏长，部分模型易触发截断，建议背面控制在 2~4 张。' :'';
 return `${sDesc}${eDesc} ＝ 首轮画正面 ${x} 张、预写背面 ${eMax}${y} 张（共 ${eMax}${x + y} 份提示词${s.engine === '多格' ? '，漫画另可扩 0–3 页' :''}）。翻面免费，点击「生成背面画面」才消耗生图额度。${heavy}`;
 }
@@ -6286,7 +6286,7 @@ const backOn = bubbleFlag !== '关' && p.backCardMode === 'text' && p.polaroidBa
 const snsOn = bubbleFlag !== '关' && activeMode !== '单格_推文' && p.snsAttachmentScope !== 'tweet';
 if (!num && !backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
 const parts = [];
-if (num) parts.push(`【正片双面】仅无框原画、拍立得、明信片、电影黑边，最多 ${num} 张（轮换优先选可双面载体凑满 ${num} 张），复杂版式和漫画禁用。` + doubleRule(p.doubleBackFlavor));
+if (num) parts.push(`【正片双面】除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像，且先于评论楼）。` + doubleRule(p.doubleBackFlavor));
 if (backOn) {
 const scopeDesc = p.polaroidBackScope === 'polaroid'
 ? '仅拍立得相卡挂载（遇 <folio_note> 手札图自动让路不叠挂）'
@@ -6449,14 +6449,15 @@ if (carrierKey === '杂志封面') {
 return `【📰特刊杂志封面】单幅主编风味杂志封面（主串写 \`fake magazine cover, editorial cover layout, stylish typography\`，禁假条形码），${isBubOn ? '仅在 `<scene_composition>` 输出唯一 1 次撞色玩梗主打标题 `Text: 4~10字封面标题`' :'无字纯净封面大片'}；${close}`;
 }
 if (carrierKey === '番外推文') {
+const dbClause = double ? `（同图开启双面，背面画无框正比插画不拆Q版头像；${double}）` :'';
 const snsTail = emitCard
 ? (inImgText
 ? '发帖文案仅在 `<scene_composition>` 末尾零引号写 `, chinese text, text. Text: 6~15字番外发帖短句`；'
 :'当前设为【📖画内无字·留互动卡】：画内严禁写 `chinese text / Text:` 且全员 `<uc>` 压 `text`，') +
-`并在该张彩蛋 \`</prompts>\` **之后**、\`</image>\` **之前**输出 \`<sns_replies>\`（严格按 6 列发帖 + 8 列回复，严禁省略评论！）：\n${buildSnsRepliesXmlExample('该番外彩蛋画面')}`
+`${dbClause}并在该张彩蛋 \`</prompts>\` **之后**、\`</image>\` **之前**输出 \`<sns_replies>\`（严格按 6 列发帖 + 8 列回复，严禁省略评论！）：\n${buildSnsRepliesXmlExample('该番外彩蛋画面')}`
 :(!isBubOn
-? '当前全局文字为【关】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。'
-:'当前推文设为【🔇全无字】：保留纯净无字社交动态卡片界面构图，不写 `Text:` 与 `<sns_replies>`，直接闭合 `</image>`。');
+? `当前全局文字为【关】：保留纯净无字社交动态卡片界面构图，不写 \`Text:\` 与 \`<sns_replies>\`；${dbClause || '直接闭合 `</image>`。'}`
+:`当前推文设为【🔇全无字】：保留纯净无字社交动态卡片界面构图，不写 \`Text:\` 与 \`<sns_replies>\`；${dbClause || '直接闭合 `</image>`。'}`);
 return `【📱平行番外动态推文帖+角色评论盖楼】社交动态帖卡片装帧（主串禁写 \`solo\` 改 \`solo focus, chibi inset, fake phone screenshot, social media post, like and retweet\`；西幻古风换 \`adventurer guild crystal bulletin post card interface\`）；【拆槽铁律】仅该张彩蛋的 \`<character_1>\` 钉在左上 \`{0.130,0.085}\` 专画发帖人 Q 版圆头像（\`chibi, circular profile picture icon, head only, face focus\`，UC 压 \`1.4::torso, upper body, full body, breasts, arms, hands::, text\`），\`<character_2+>\` 钉在 \`{0.500,0.575}\` 用正比角色 100% 忠实还原彩蛋画面（UC 加 \`1.4::chibi, chibi inset::, speech bubble, text, comment section\`）；${snsTail}`;
 }
 if (carrierKey === '双格手札') {
@@ -6488,7 +6489,7 @@ const slotCarriers = v23Raw
 :Array(M).fill(EGG_CARRIER_MAP.has(concreteEggMode) ? concreteEggMode :'纯画作');
 const db = gen >= 32 && pref?.eggDoubleBack === true && slotCarriers.some(cleanEgg);
 const describe = k => describeSingleEggCarrierSpec(k,isBubOn,polStyle,cTextMap,
-db && cleanEgg(k) ? '仅当最终仍是独立干净单格彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor) + '，改用复杂载体或漫画则禁用。' :'');
+db && cleanEgg(k) ? '仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor) + '，改用秘藏手札或分格小漫则禁用。' :'');
 const allSame = slotCarriers.every(c => c === slotCarriers[0]);
 const ec = sanitizeEggCustom(pref?.eggCustomPrompt || v23Raw?.eggCustomPrompt);
 const customTail = ec ? `\n【玩家自定义彩蛋命题（最高优先）】本轮末尾彩蛋须围绕「${ec}」构思演绎（若同时有绿灯素材可自然融合，冲突时以自定义命题为准）！` :'';
@@ -9577,16 +9578,19 @@ pane.innerHTML = `<div class="fg-dir-flow">
               ${button('v23-backCardMode','off','关闭')}${button('v23-backCardMode','text','文字背签')}${button('v23-backCardMode','double','🖼️ 双面纯图')}
             </div>
             <div data-dir-show="dbOn">
-              <div class="fg-dir-row"><b>正片给几张配背面</b><span class="fg-dir-muted">（纯插图 / 拍立得 / 明信片 / 电影黑边支持）</span></div>
-              <div class="fg-dir-pol-tiers">${[1,2,3].map(n => button('v23-doubleBackMaxCount',n,n+' 张')).join('')}${button('v23-doubleBackMaxCount','all','全部配背面')}</div>
               <div class="fg-dir-top">
-                ${button('v23-eggDoubleBack','','🎁 彩蛋也配背面','data-dir-show="dbEggBtn"')}
+                <div><b>正片给几张配背面</b><div class="fg-dir-note">除秘藏手札与多格漫画外，全部单格画面均支持双面。</div></div>
                 <div class="fg-dir-step">
                   ${button('v23-db-step','-1','−','aria-label="减少背面张数"')}
                   <input type="number" min="1" max="30" step="1" data-dir-db-input="1" aria-label="正片背面张数">
                   <span class="fg-dir-muted" data-dir-text="dbMaxLabel"></span>
                   ${button('v23-db-step','1','+','aria-label="增加背面张数"')}
                 </div>
+              </div>
+              <div class="fg-dir-pol-tiers">${[1,2,3].map(n => button('v23-doubleBackMaxCount',n,n+' 张')).join('')}${button('v23-doubleBackMaxCount','all','全部配背面')}</div>
+              <div class="fg-dir-top" data-dir-show="dbEggBtn">
+                <span class="fg-dir-note">末尾彩蛋同步开关（与正片独立计数）：</span>
+                ${button('v23-eggDoubleBack','','🎁 彩蛋也配背面')}
               </div>
               <div class="fg-dir-row"><b>背面画什么风味</b></div>
               <div class="fg-dir-pol-tiers">${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-doubleBackFlavor',k,l)).join('')}</div>
@@ -9706,7 +9710,7 @@ pane.innerHTML = `<div class="fg-dir-flow">
             <div id="fg_dir_egg_carriers_body"></div>
           </div>
           <div class="fg-dir-divider" data-dir-cap="doubleBack">
-            <div class="fg-dir-row"><b>🃏 彩蛋独立双面盲盒</b><span class="fg-dir-muted">（推文/手札/ADV/杂志/小漫自动单面）</span></div>
+            <div class="fg-dir-row"><b>🃏 彩蛋独立双面盲盒</b><span class="fg-dir-muted">（仅手札/笔记与分格小漫保持单面）</span></div>
             <div class="fg-dir-pol-tiers">
               ${button('v23-egg-db','off','关闭')}${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-egg-db',k,k==='tarot'?'🃏 塔罗牌背':l)).join('')}
             </div>
@@ -9873,8 +9877,10 @@ const {dirAction:act,dirValue:val,dirNumber:dn} = b.dataset;
 if (act === 'count') b.setAttribute('aria-pressed',String(nextCount === Number(val)));
 else if (act === 'v23-doubleBackMaxCount') {
 const isAll = val === 'all';
+b.hidden = !isAll && dbB.maxClean > 0 && Number(val) >= dbB.maxClean;
+if (isAll) b.textContent = dbB.maxClean > 0 ? `全部配背面 (${dbB.maxClean}张)` :'全部配背面';
 b.disabled = !view.writable || dbB.maxClean <= 0 || (!isAll && Number(val) > dbB.maxClean);
-b.setAttribute('aria-pressed',String(dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean :dbCur === Number(val))));
+b.setAttribute('aria-pressed',String(dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean :(dbCur === Number(val) && dbCur < dbB.maxClean))));
 } else if (act === 'v23-db-step') {
 b.disabled = !view.writable || dbB.maxClean <= 0 || (Number(val) < 0 ? dbCur <= 1 :dbCur >= dbB.maxClean);
 } else if (act === 'step') {
@@ -10398,7 +10404,12 @@ selected = !!state?.active;
 disabled = !state?.writable;
 } else if (kind === 'v23-doubleBackMaxCount') {
 const isAll = value === 'all';
-selected = dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean :dbCur === Number(value));
+b.hidden = !isAll && dbB.maxClean > 0 && Number(value) >= dbB.maxClean;
+if (isAll) {
+const lbl = dbB.maxClean > 0 ? `全部配背面 (${dbB.maxClean}张)` :'全部配背面';
+if (b.textContent !== lbl) b.textContent = lbl;
+}
+selected = dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean :(dbCur === Number(value) && dbCur < dbB.maxClean));
 disabled ||= dbB.maxClean <= 0 || (!isAll && Number(value) > dbB.maxClean);
 } else if (kind === 'v23-db-step') {
 disabled ||= dbB.maxClean <= 0 || (Number(value) < 0 ? dbCur <= 1 :dbCur >= dbB.maxClean);

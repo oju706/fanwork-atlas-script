@@ -461,7 +461,7 @@ test('v6150 · 真实 32 门控夹具，14 模式 × 气泡 × 彩蛋 × ToolCal
     assert.equal(next.state.activeEntries,toolCallGuide?46:39);
     assert.equal(slot('生图数量'),'7');
     const effective=entries.filter(x=>x.enabled).map(x=>x.content.replace(/\{@getvar::([^@]+)@\}/g,(_,k)=>next.slots.get(k)?.value || '')).slice(1).join('\n');
-    const ok=['单格_轮换','单格_纯插图','单格_拍立得','单格_明信片','单格_剧场版'].includes(m.key);
+    const ok=m.engine==='单格' && m.key!=='单格_手札';
     assert.equal((effective.match(/【正片双面】/g)||[]).length,ok?1:0,m.key+'/'+bubble);
     assert.equal(slot(univ).includes('<double_back>'),ok);
     assert.equal(slot(eggKey).includes('<double_back>'),egg==='开');
@@ -498,11 +498,12 @@ test('v6150 · #00 不暗改，关总字单载体开时两个通道都写，混�
   const no=step({mode:'多格_纯漫画'});
   assert.doesNotMatch(no.slots.get(univ).value,/double_back/);
   const lim=(base,ids)=>D.computeCleanSingleSlotBounds(7,'单格_轮换',{...D.defaultMixPref(32),sBase:base,sCarriers:ids});
-  assert.deepEqual(lim(false,['adv','magazine']),{minClean:0,maxClean:0});
-  assert.deepEqual(lim(true,['adv']),{minClean:4,maxClean:4});
-  assert.deepEqual(lim(true,['adv','postcard']),{minClean:5,maxClean:6});
-  assert.deepEqual(D.computeCleanSingleSlotBounds(4,'单格_轮换',{...D.defaultMixPref(32),sBase:false,sCarriers:['polaroid','adv','magazine','folio']}),{minClean:1,maxClean:1});
-  assert.deepEqual(lim(false,['movie','postcard']),{minClean:7,maxClean:7});
+  assert.deepEqual(lim(false,['folio']),{minClean:0,maxClean:0});
+  assert.deepEqual(lim(true,['folio']),{minClean:4,maxClean:4});
+  assert.deepEqual(lim(true,['folio','postcard']),{minClean:5,maxClean:6});
+  assert.deepEqual(D.computeCleanSingleSlotBounds(4,'单格_轮换',{...D.defaultMixPref(32),sBase:false,sCarriers:['polaroid','adv','magazine','folio']}),{minClean:3,maxClean:3});
+  assert.deepEqual(D.computeCleanSingleSlotBounds(4,'单格_轮换',{...D.defaultMixPref(32),sBase:true,sCarriers:['polaroid','funframe']}),{minClean:4,maxClean:4});
+  assert.deepEqual(lim(false,['movie','postcard','funframe','adv','magazine','tweet']),{minClean:7,maxClean:7});
   assert.deepEqual(lim(true,[]),{minClean:7,maxClean:7});
 });
 
@@ -515,7 +516,7 @@ test('v6150 · 多格彩蛋独立启用双面，统一/轮换/混抽/逐张指�
     apply(D.planBatch(D.inspect(entries),{mode:'多格_轮换',eggCount:5,bubble:'关'},{v23,forceEgg:true,forceUniversal:true,rotIdx:2}));
     const target=D.inspect(entries),rule=target.slots.get(eggKey).value;
     assert.doesNotMatch(target.slots.get(univ).value,/double_back/);
-    assert.equal((rule.match(/<double_back>/g)||[]).length,['rotate','unified'].includes(mode)?1:3);
+    assert.equal((rule.match(/<double_back>/g)||[]).length,['rotate','unified'].includes(mode)?1:4);
     for (const line of rule.split('\n').filter(s=>s.includes('<double_back>'))) {
       assert.match(line,/tarot/);
       assert.doesNotMatch(line,/直接闭合|无附加前端块/);
@@ -525,7 +526,7 @@ test('v6150 · 多格彩蛋独立启用双面，统一/轮换/混抽/逐张指�
   for (const {key} of D.EGG_CARRIER_CATALOG) {
     const pref={...doublePref,eggUnifiedCarrier:key};
     const rule=D.buildEggFrontendVars(key,'开',3,'轻小表情',pref)[eggKey];
-    assert.equal(rule.includes('<double_back>'),['纯画作','电影黑边','明信片','拍立得'].includes(key),key);
+    assert.equal(rule.includes('<double_back>'),!['分格小漫','双格手札','整页笔记'].includes(key),key);
   }
 });
 
@@ -591,10 +592,10 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
   const db=idb(), {atlas}=setup(t,{idb:db}), L=atlas.GuidePackLoader;
   let requests=0;
   mock(t,'fetch',async url=>{requests++;assert.match(String(url),/docs\/help-pack.json/);return {ok:true,json:async()=>pack()};});
-  assert.equal((await L.load()).version,'6.15.3-p32');
+  assert.equal((await L.load()).version,'6.15.4-p32');
   await tick();
   const row=db.tables.get('meta_cache').get('guide');
-  assert.equal(row.scriptVer,'6.15.3');
+  assert.equal(row.scriptVer,'6.15.4');
   assert.equal(row.packVer,row.pack.version);
   assert.equal(db.events('get','meta_cache'),0);
   await L.load();
@@ -602,7 +603,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
 });
 for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
   const db=idb(),{atlas}=setup(t,{idb:db});
-  const p=pack(), row={scriptVer:'6.15.3',packVer:p.version,checkedAt:Date.now(),pack:p};
+  const p=pack(), row={scriptVer:'6.15.4',packVer:p.version,checkedAt:Date.now(),pack:p};
   if(stale) row[stale]='old';
   db.tables.set('meta_cache',new Map([['guide',row]]));
   let remoteTried=0;
@@ -709,7 +710,7 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
     throw new Error('blocked');
   });
   const got = await atlas.GuidePackLoader.refreshSilently();
-  assert.equal(got?.version, '6.15.3-p32');
+  assert.equal(got?.version, '6.15.4-p32');
   assert.ok(tried.some(u => u.includes('cdn.jsdelivr.net')) && tried.some(u => u.includes('fastly.jsdelivr.net')));
   // 5) doubleHint 统一彩蛋模式遇旧非具体 eggMode 回退取 eggUnifiedCarrier
   const hint = atlas.DirectorDualCore.doubleHint(
@@ -966,4 +967,16 @@ test('v6153 · 正反面零遮挡图下底栏、1~N 防爆步进与截断预警�
   assert.ok(goDirBtn);
   h.click(goDirBtn);
   assert.equal(h.byId('fg_ws_egg').hidden, false);
+
+  // 4) v6.15.4 实机防双高亮与全单格载体口径校验：上限=3 时折叠「3 张」只亮「全部配背面 (3张)」；大头贴/雾面 4/4 全双面
+  h.tab('director');
+  h.click('ws', 'visual');
+  h.click('count', '3');
+  h.click('v23-doubleBackMaxCount', 'all');
+  const b3 = h.find('v23-doubleBackMaxCount', '3');
+  const bAll = h.find('v23-doubleBackMaxCount', 'all');
+  assert.equal(b3.hidden, true);
+  assert.equal(b3.getAttribute('aria-pressed'), 'false');
+  assert.equal(bAll.getAttribute('aria-pressed'), 'true');
+  assert.equal(bAll.textContent, '全部配背面 (3张)');
 });
