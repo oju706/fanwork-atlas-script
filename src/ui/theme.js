@@ -68,7 +68,8 @@
     if (old) old.remove();
     const mask = topDoc.createElement('div');
     mask.id = 'fg_danbooru_confirm_mask';
-    mask.style.cssText = 'position:fixed;inset:0;z-index:2147483640;background:rgba(15,23,42,.58);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
+    mask.setAttribute('data-tt-mobile-surface', 'backdrop');
+    mask.style.cssText = 'position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100dvh!important;margin:0!important;transform:none!important;z-index:2147483640!important;background:rgba(15,23,42,.58)!important;display:flex!important;align-items:center!important;justify-content:center!important;padding:16px!important;box-sizing:border-box!important;overflow:hidden!important;';
     mask.innerHTML = `
       <div style="width:min(420px,100%);background:#fff;color:#0f172a;border-radius:14px;padding:16px;box-shadow:0 16px 40px rgba(0,0,0,.28);font-family:inherit;line-height:1.5;box-sizing:border-box;">
         <div style="font-size:15px;font-weight:700;margin-bottom:8px;">🔗 即将跳转至 Danbooru 官方标签页</div>
@@ -84,7 +85,7 @@
           <a id="fg_db_go_link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" style="padding:6px 14px;border-radius:8px;background:#0f172a;color:#fff;font-size:12.5px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;cursor:pointer;">继续前往 D站 ↗</a>
         </div>
       </div>`;
-    (typeof getOverlayMountRoot === 'function' ? getOverlayMountRoot() : (topDoc.documentElement || topDoc.body)).appendChild(mask);
+    ((typeof getMountRoot === 'function' ? getMountRoot() : null) || topDoc.documentElement || topDoc.body).appendChild(mask);
     const close = () => { OverlayStack.remove('danbooru-confirm'); try { mask.remove(); } catch {} };
     OverlayStack.push('danbooru-confirm', close, () => Boolean(topDoc.getElementById('fg_danbooru_confirm_mask')));
     mask.addEventListener('click', (e) => { if (e.target === mask) close(); });

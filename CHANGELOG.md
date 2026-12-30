@@ -1,3 +1,16 @@
+# v6.15.8 手机端藏品相册顶栏裁切与全屏遮罩全面修复
+
+- **【P0 · 藏品相册手机端定位修复】根治相册顶栏/关闭按钮被切出屏幕顶部与暗色遮罩失效**（`src/integrations/chatu8-folio.js`、`src/integrations/chatu8-folio.css`）：
+  - 修正外层遮罩 `#fg_bound_album_mask` 错挂 `data-tt-mobile-surface="fullscreen-window"` 的缺陷，对齐主面板改为外层遮罩 `backdrop`、内层 `.fg-album-dialog` 挂 `fullscreen-window`，并改用 `getMountRoot()` 挂载；
+  - 强制锁定 `#fg_bound_album_mask` 全视口固定定位（`position: fixed !important; top/left/right/bottom: 0 !important; width: 100vw !important; height: 100dvh !important; margin: 0 !important; transform: none !important; overflow: hidden !important`），接入四向安全区（`env(safe-area-inset-*)` / `--tt-inset-*` / `--tt-ime-bottom`）与 `visualViewport` 实时视口同步（关闭时自动清理监听）；
+  - 手机端（`<= 768px`）改为顶部对齐（`align-items: flex-start`），给 `.fg-album-hd` / `.fg-album-bar` 加 `flex-shrink: 0`、详情工具栏 `.fg-album-stage-bar` 加 `flex-wrap: wrap`，并阻断弹窗内 `touchmove`/`wheel` 冒泡防滚动穿透。
+- **【P1 · 相册筛选、空态引导与并发竞态修复】**（`src/integrations/chatu8-folio.js`）：
+  - 筛选栏新增 `🔄 双面` 胶囊，支持一键筛选所有双面图藏品；
+  - 当前角色暂无收藏但全部收藏非空时，明确提示并给出「查看全部收藏」直达按钮；
+  - 新增 `renderSeq` 版本护栏防止异步 IDB 读盘乱序或关闭后写入已移除节点，并为损坏手札 XML 补充原图兜底渲染。
+- **【P1 · 同源遮罩隐患批量加固】**（`src/integrations/chatu8-bilingual.js`、`src/ui/theme.js`）：
+  - 同步修正智绘姬双语对比手机抽屉遮罩 `.fg-c8bi-mobile-mask`、完整 AI 回复弹窗与 Danbooru 外链确认遮罩的 `backdrop` 标记、`!important` 全视口锁死与 `getMountRoot()` 调用。
+
 # v6.15.7 全面对接 pri双核全体验34（多题材本子 IF × 单双多人自由定员 × 本子战袍面板）
 
 - **【P0 · 双核 34 三维本子变量契约】支持 `背面本子题材 × 背面本子人数 × 背面本子服装` 正交变量**（`src/director/dual-core.js`、`src/director/bridge.js`、`src/director/profiles.js`、`src/director/features.js`）：

@@ -969,23 +969,43 @@
 
 /* === ALBUM === */
 #fg_bound_album_mask {
-  position: fixed;
-  inset: 0;
-  z-index: 2147483080;
-  background: #0a0c12b8;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px;
-  box-sizing: border-box;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  height: 100vh;
+  height: 100dvh !important;
+  margin: 0 !important;
+  transform: none !important;
+  zoom: 1 !important;
+  z-index: 2147483080 !important;
+  background: #0a0c12b8 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding:
+    calc(12px + max(env(safe-area-inset-top, 0px), var(--tt-inset-top, 0px)))
+    calc(12px + max(env(safe-area-inset-right, 0px), var(--tt-inset-right, 0px)))
+    calc(12px + max(env(safe-area-inset-bottom, 0px), var(--tt-inset-bottom, 0px), var(--tt-ime-bottom, 0px)))
+    calc(12px + max(env(safe-area-inset-left, 0px), var(--tt-inset-left, 0px))) !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+  overscroll-behavior: contain !important;
   text-shadow: none;
   letter-spacing: normal;
   word-spacing: normal;
 }
 #fg_bound_album_mask * { box-sizing: border-box; }
 .fg-album-dialog {
-  width: min(860px, 100%);
-  max-height: min(88vh, 88dvh);
+  width: min(860px, 100%) !important;
+  max-width: 100% !important;
+  max-height: calc(100% - 2px) !important;
+  min-height: 0;
+  margin: 0 auto !important;
+  position: relative !important;
+  transform: none !important;
   display: flex;
   flex-direction: column;
   background: #181b24;
@@ -999,6 +1019,7 @@
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
 }
 .fg-album-hd {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1008,6 +1029,7 @@
 }
 .fg-album-hd strong { font-size: 15px; }
 .fg-album-bar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1030,9 +1052,11 @@
 }
 .fg-album-btn.on { background: #ad3c65; border-color: #ad3c65; color: #fff; font-weight: 700; }
 .fg-album-body {
-  flex: 1;
-  min-height: 180px;
+  flex: 1 1 auto;
+  min-height: 160px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 14px 16px;
 }
 .fg-album-grid {
@@ -1064,6 +1088,7 @@
 .fg-album-stage-bar {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
@@ -1074,4 +1099,12 @@
   color: #9ba5b8;
   font-size: 13px;
   line-height: 1.7;
+}
+@media (max-width: 768px) {
+  #fg_bound_album_mask {
+    align-items: flex-start !important;
+  }
+  .fg-album-dialog {
+    border-radius: 14px;
+  }
 }

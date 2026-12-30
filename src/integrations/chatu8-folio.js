@@ -692,7 +692,30 @@
     }
 
     // ==================== 极简图文绑定相册弹窗 ====================
+    let albumVpHandler = null;
+    function unbindAlbumViewport() {
+      if (!albumVpHandler) return;
+      try {
+        topWin?.removeEventListener?.('resize', albumVpHandler);
+        topWin?.removeEventListener?.('orientationchange', albumVpHandler);
+        topWin?.visualViewport?.removeEventListener?.('resize', albumVpHandler);
+        topWin?.visualViewport?.removeEventListener?.('scroll', albumVpHandler);
+      } catch {}
+      albumVpHandler = null;
+    }
+
+    function syncAlbumViewportBox() {
+      const m = topDoc?.getElementById?.(ALBUM_MASK_ID);
+      if (!m) { unbindAlbumViewport(); return; }
+      const vv = topWin?.visualViewport;
+      const vh = Math.max(260, Math.floor((vv && vv.height) ? vv.height : (topWin?.innerHeight || 700)));
+      const offsetTop = (vv && typeof vv.offsetTop === 'number') ? Math.max(0, Math.floor(vv.offsetTop)) : 0;
+      m.style?.setProperty?.('top', `${offsetTop}px`, 'important');
+      m.style?.setProperty?.('height', `${vh}px`, 'important');
+    }
+
     function closeBoundAlbumModal() {
+      unbindAlbumViewport();
       OverlayStack.remove('bound-album');
       const m = topDoc?.getElementById?.(ALBUM_MASK_ID);
       if (m) m.remove();
@@ -706,28 +729,49 @@
       const ctx = stAdapter.getContext();
       const curCharId = String(ctx?.characterId ?? '');
       let scope = curCharId ? 'char' : 'all';
-      let filterType = 'all'; // 'all' | 'folio' | 'sns'
+      let filterType = 'all'; // 'all' | 'folio' | 'sns' | 'double'
       let readNative = Chatu8BoundVault.getReadNativeAlbum();
       let viewing = null;
+      let renderSeq = 0;
 
       const mask = topDoc.createElement('div');
       mask.id = ALBUM_MASK_ID;
-      mask.setAttribute('data-tt-mobile-surface', 'fullscreen-window');
+      mask.setAttribute('data-tt-mobile-surface', 'backdrop');
       mask.addEventListener('click', (e) => { if (e.target === mask) closeBoundAlbumModal(); });
 
       const dialog = topDoc.createElement('div');
       dialog.className = 'fg-album-dialog';
+      dialog.setAttribute('data-tt-mobile-surface', 'fullscreen-window');
+      dialog.addEventListener('touchmove', (e) => { e.stopPropagation(); }, { passive: true });
+      dialog.addEventListener('wheel', (e) => { e.stopPropagation(); }, { passive: true });
       mask.appendChild(dialog);
-      (typeof getOverlayMountRoot === 'function' ? getOverlayMountRoot() : (topDoc.documentElement || topDoc.body)).appendChild(mask);
+      ((typeof getMountRoot === 'function' ? getMountRoot() : null) || topDoc.documentElement || topDoc.body).appendChild(mask);
+      syncAlbumViewportBox();
+      albumVpHandler = () => syncAlbumViewportBox();
+      try {
+        topWin?.addEventListener?.('resize', albumVpHandler);
+        topWin?.addEventListener?.('orientationchange', albumVpHandler);
+        topWin?.visualViewport?.addEventListener?.('resize', albumVpHandler);
+        topWin?.visualViewport?.addEventListener?.('scroll', albumVpHandler);
+      } catch {}
       OverlayStack.push('bound-album', closeBoundAlbumModal, () => Boolean(topDoc.getElementById(ALBUM_MASK_ID)));
 
       async function renderAlbum() {
+        const seq = ++renderSeq;
         const saved = await Chatu8BoundVault.listCards({ characterId: scope === 'char' ? curCharId : '' });
+        if (seq !== renderSeq || !topDoc.getElementById(ALBUM_MASK_ID)) return;
         let items = saved.slice();
-        if (filterType !== 'all') items = items.filter(x => x.carrierType === filterType);
+        if (filterType === 'double') items = items.filter(x => Boolean(x.backImgUrl || x.isDoubleBack));
+        else if (filterType !== 'all') items = items.filter(x => x.carrierType === filterType);
         if (readNative && filterType === 'all') {
           const urls = new Set(saved.map(x => x.imgUrl));
           items = items.concat(Chatu8BoundVault.collectNativeChatu8AlbumItems(urls));
+        }
+        let otherCount = 0;
+        if (!items.length && scope === 'char' && curCharId) {
+          const allSaved = await Chatu8BoundVault.listCards({ characterId: '' });
+          if (seq !== renderSeq || !topDoc.getElementById(ALBUM_MASK_ID)) return;
+          otherCount = allSaved.length;
         }
 
         dialog.innerHTML = `
@@ -742,6 +786,7 @@
               <button type="button" class="fg-album-btn${filterType === 'all' ? ' on' : ''}" data-al-type="all">全部</button>
               <button type="button" class="fg-album-btn${filterType === 'folio' ? ' on' : ''}" data-al-type="folio">📔 手札</button>
               <button type="button" class="fg-album-btn${filterType === 'sns' ? ' on' : ''}" data-al-type="sns">🐦 推文</button>
+              <button type="button" class="fg-album-btn${filterType === 'double' ? ' on' : ''}" data-al-type="double">🔄 双面</button>
             </div>
             <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:#cbd4e4;">
               <input type="checkbox" id="fg_album_native_chk" ${readNative ? 'checked' : ''}/> 同时读取智绘姬原生纯图相册
@@ -772,6 +817,12 @@
           const wrap = topDoc.createElement('div');
           const viewIsLand = Chatu8SnsProtocol.parseOrientFromSize(viewing.size) === 'landscape';
           wrap.style.cssText = `width:100%;max-width:${viewIsLand ? 560 : 430}px;`;
+          const appendFallbackImg = () => {
+            const img = topDoc.createElement('img');
+            img.src = viewing.imgUrl;
+            img.style.cssText = 'width:100%;border-radius:10px;display:block;';
+            wrap.appendChild(img);
+          };
           if (viewing.carrierType === 'folio') {
             const parsed = Chatu8SnsProtocol.parseFolioNoteFromXml(viewing.rawFrontendXml);
             if (parsed) {
@@ -791,15 +842,14 @@
                   Chatu8BoundVault.saveCard(viewing);
                 },
               }));
+            } else {
+              appendFallbackImg();
             }
           } else if (viewing.carrierType === 'sns' && typeof Chatu8SnsRuntime !== 'undefined' && typeof Chatu8SnsRuntime.buildSnsPreviewCard === 'function') {
             const parsed = Chatu8SnsProtocol.parseSnsRepliesFromXml(viewing.rawFrontendXml);
             wrap.appendChild(Chatu8SnsRuntime.buildSnsPreviewCard(topDoc, viewing.imgUrl, parsed, { isBonusEgg: Boolean(viewing.isBonusEgg) }));
           } else {
-            const img = topDoc.createElement('img');
-            img.src = viewing.imgUrl;
-            img.style.cssText = 'width:100%;border-radius:10px;display:block;';
-            wrap.appendChild(img);
+            appendFallbackImg();
           }
           stage.appendChild(wrap);
           if (viewing.backImgUrl) {
@@ -808,7 +858,7 @@
             flip.className = 'fg-album-btn';
             flip.textContent = '🔄 查看背面插画';
             back.hidden = true;
-            back.style.cssText = 'width:100%;max-height:80vh;object-fit:contain;';
+            back.style.cssText = 'width:100%;max-height:min(72vh,72dvh);object-fit:contain;border-radius:10px;';
             flip.addEventListener('click',() => {
               wrap.hidden = !wrap.hidden;
               back.hidden = !wrap.hidden;
@@ -834,7 +884,10 @@
         }
 
         if (!items.length) {
-          body.innerHTML = `<div class="fg-album-empty">暂无收藏卡片。<br>在手札、推文或双面图上点击收藏。</div>`;
+          body.innerHTML = otherCount > 0
+            ? `<div class="fg-album-empty">当前角色暂无收藏卡片（全部收藏中共 ${otherCount} 条）。<div style="margin-top:10px;"><button type="button" class="fg-album-btn on" id="fg_al_show_all">查看全部收藏</button></div></div>`
+            : `<div class="fg-album-empty">暂无收藏卡片。<br>在手札、推文或双面图上点击收藏。</div>`;
+          body.querySelector('#fg_al_show_all')?.addEventListener('click', () => { scope = 'all'; filterType = 'all'; renderAlbum(); });
           return;
         }
 

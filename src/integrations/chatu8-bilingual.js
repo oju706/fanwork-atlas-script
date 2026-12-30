@@ -894,14 +894,23 @@
 
       /* 双语对比独立面板（继承智绘姬双主题变量 + 樱粉柔和点缀） */
       .fg-c8bi-mobile-mask {
-        position: fixed;
-        inset: 0;
-        z-index: 2147483640;
-        background: rgba(15, 18, 28, 0.48);
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100vw !important;
+        height: 100vh;
+        height: 100dvh !important;
+        margin: 0 !important;
+        transform: none !important;
+        z-index: 2147483640 !important;
+        background: rgba(15, 18, 28, 0.48) !important;
         backdrop-filter: blur(3px);
-        display: flex;
-        align-items: flex-end;
-        justify-content: center;
+        display: flex !important;
+        align-items: flex-end !important;
+        justify-content: center !important;
+        overflow: hidden !important;
       }
       #fg_chatu8_bi_host,
       .fg-c8bi-panel {
@@ -1929,7 +1938,8 @@
       } else {
         const mask = topDoc.createElement('div');
         mask.className = 'fg-c8bi-mobile-mask';
-        mask.setAttribute('data-tt-mobile-surface', 'fullscreen-window');
+        mask.setAttribute('data-tt-mobile-surface', 'backdrop');
+        panel.setAttribute('data-tt-mobile-surface', 'fullscreen-window');
         mask.addEventListener('click', (e) => {
           e.stopPropagation();
           if (e.target === mask) closePanel();
@@ -2380,7 +2390,8 @@
     const muted = isDark ? '#94a3b8' : '#64748b';
     const wrap = topDoc.createElement('div');
     wrap.id = 'fg_c8_full_reply_modal';
-    wrap.style.cssText = `position:fixed;inset:0;z-index:2147483605;background:rgba(15,23,42,0.58);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:max(12px,var(--fg-safe-top,0px)) 12px max(12px,var(--fg-safe-bottom,0px));box-sizing:border-box;`;
+    wrap.setAttribute('data-tt-mobile-surface', 'backdrop');
+    wrap.style.cssText = `position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100dvh!important;margin:0!important;transform:none!important;z-index:2147483605!important;background:rgba(15,23,42,0.58)!important;backdrop-filter:blur(4px);display:flex!important;align-items:center!important;justify-content:center!important;padding:max(12px,var(--fg-safe-top,0px)) 12px max(12px,var(--fg-safe-bottom,0px))!important;box-sizing:border-box!important;overflow:hidden!important;`;
     const btnCss = `padding:5px 10px;border-radius:8px;border:1px solid ${bd};background:${card};color:${tx};font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;`;
     wrap.innerHTML = `
       <div style="width:min(880px,100%);height:min(86vh,780px);background:${bg};color:${tx};border:1px solid ${bd};border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 18px 48px rgba(0,0,0,0.35);">

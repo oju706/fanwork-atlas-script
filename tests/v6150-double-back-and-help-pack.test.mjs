@@ -595,7 +595,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
   assert.equal((await L.load()).version,'6.15.7-p34');
   await tick();
   const row=db.tables.get('meta_cache').get('guide');
-  assert.equal(row.scriptVer,'6.15.7');
+  assert.equal(row.scriptVer,'6.15.8');
   assert.equal(row.packVer,row.pack.version);
   assert.equal(db.events('get','meta_cache'),0);
   await L.load();
@@ -603,7 +603,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
 });
 for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
   const db=idb(),{atlas}=setup(t,{idb:db});
-  const p=pack(), row={scriptVer:'6.15.7',packVer:p.version,checkedAt:Date.now(),pack:p};
+  const p=pack(), row={scriptVer:'6.15.8',packVer:p.version,checkedAt:Date.now(),pack:p};
   if(stale) row[stale]='old';
   db.tables.set('meta_cache',new Map([['guide',row]]));
   let remoteTried=0;
@@ -1229,4 +1229,80 @@ test('v6157 · 双核 34 三维本子变量(题材×人数×战袍+自定义)、
   assert.match(pre3, /Character 1 Prompt:/);
   assert.match(pre3, /Character 2 Prompt:/);
   assert.match(pre3, /Character 3 Prompt: girl, silver hair/);
+});
+
+test('v6158 · 藏品相册手机端视口锁死、遮罩分级、双面筛选、跨角色空态引导与同源浮层加固', async t => {
+  const folioCss = read('../src/integrations/chatu8-folio.css');
+  const folioJs = read('../src/integrations/chatu8-folio.js');
+  const biJs = read('../src/integrations/chatu8-bilingual.js');
+  const themeJs = read('../src/ui/theme.js');
+
+  // 1) CSS 静态门禁：全视口 !important 锁定 + 安全区 + 手机端顶对齐 + 顶栏防压缩 + 详情工具栏允许折行
+  assert.match(folioCss, /#fg_bound_album_mask\s*\{[^}]*position:\s*fixed\s*!important[^}]*height:\s*100dvh\s*!important[^}]*transform:\s*none\s*!important[^}]*overflow:\s*hidden\s*!important/s);
+  assert.match(folioCss, /#fg_bound_album_mask\s*\{[^}]*safe-area-inset-top[^}]*--tt-inset-top[^}]*--tt-ime-bottom/s);
+  assert.match(folioCss, /\.fg-album-hd\s*\{[^}]*flex-shrink:\s*0/s);
+  assert.match(folioCss, /\.fg-album-bar\s*\{[^}]*flex-shrink:\s*0/s);
+  assert.match(folioCss, /\.fg-album-stage-bar\s*\{[^}]*flex-wrap:\s*wrap/s);
+  assert.match(folioCss, /@media\s*\(max-width:\s*768px\)\s*\{[^}]*#fg_bound_album_mask\s*\{[^}]*align-items:\s*flex-start\s*!important/s);
+  assert.doesNotMatch(folioJs + themeJs, /getOverlayMountRoot/);
+  assert.match(biJs, /\.fg-c8bi-mobile-mask\s*\{[^}]*position:\s*fixed\s*!important[^}]*height:\s*100dvh\s*!important/s);
+  assert.match(biJs, /mask\.setAttribute\('data-tt-mobile-surface',\s*'backdrop'\)/);
+  assert.match(biJs, /panel\.setAttribute\('data-tt-mobile-surface',\s*'fullscreen-window'\)/);
+  assert.match(themeJs, /mask\.setAttribute\('data-tt-mobile-surface',\s*'backdrop'\)/);
+
+  // 2) 运行态验证：外层遮罩 backdrop / 内层 dialog fullscreen-window + visualViewport 同步 + 关闭解绑
+  const db = idb(), { atlas, ctx, env } = setup(t, { idb: db });
+  const vvAdded = [], vvRemoved = [];
+  const winObj = globalThis.window;
+  const origVv = winObj.visualViewport;
+  winObj.visualViewport = {
+    height: 612,
+    offsetTop: 18,
+    addEventListener(ev, fn) { vvAdded.push([ev, fn]); },
+    removeEventListener(ev, fn) { vvRemoved.push([ev, fn]); },
+  };
+  t.after(() => { winObj.visualViewport = origVv; });
+  const V = atlas.Chatu8BoundVault;
+  await V.saveCard({ id: 'c_other_db', characterId: 'other_char', carrierType: 'image', imgUrl: 'https://example.test/db.png', title: '他角双面', isDoubleBack: true, backImgUrl: 'https://example.test/db_back.png' });
+  await V.saveCard({ id: 'c_other_folio', characterId: 'other_char', carrierType: 'folio', imgUrl: 'https://example.test/f.png', title: '坏XML手札', rawFrontendXml: '<broken>' });
+
+  ctx.characterId = 'empty_char';
+  await atlas.Chatu8FolioRuntime.openBoundAlbumModal();
+  const mask = env.doc.getElementById('fg_bound_album_mask');
+  assert.ok(mask);
+  assert.equal(mask.getAttribute('data-tt-mobile-surface'), 'backdrop');
+  assert.equal(mask.firstChild.getAttribute('data-tt-mobile-surface'), 'fullscreen-window');
+  assert.equal(mask.style.top, '18px');
+  assert.equal(mask.style.height, '612px');
+  assert.ok(vvAdded.length >= 2);
+
+  // 当前角色无收藏但全库有 2 条 -> 展示直达「查看全部收藏」按钮
+  const showAllBtn = env.doc.getElementById('fg_al_show_all');
+  assert.ok(showAllBtn);
+  showAllBtn.click();
+  await tick(); await tick();
+
+  // 切换到「🔄 双面」筛选，仅剩双面卡片
+  const doubleBtn = mask.querySelectorAll('[data-al-type]').find(b => b.dataset.alType === 'double');
+  assert.ok(doubleBtn);
+  doubleBtn.click();
+  await tick(); await tick();
+  const filteredCards = env.doc.getElementById('fg_album_body').firstChild.children;
+  assert.equal(filteredCards.length, 1);
+  assert.match(filteredCards[0].innerHTML, /他角双面/);
+
+  // 切回「全部」，点损坏 XML 手札 -> 不空白，降级渲染原图
+  const allTypeBtn = mask.querySelectorAll('[data-al-type]').find(b => b.dataset.alType === 'all');
+  allTypeBtn.click();
+  await tick(); await tick();
+  const badFolioCard = env.doc.getElementById('fg_album_body').firstChild.children.find(c => c.innerHTML.includes('坏XML手札'));
+  badFolioCard.click();
+  await tick(); await tick();
+  const fallbackStage = env.doc.getElementById('fg_album_body').firstChild;
+  assert.equal(fallbackStage.children[1].firstChild.src, 'https://example.test/f.png');
+
+  // 关闭相册时必须解绑 visualViewport 监听并移除遮罩
+  atlas.Chatu8FolioRuntime.closeBoundAlbumModal();
+  assert.equal(env.doc.getElementById('fg_bound_album_mask'), null);
+  assert.equal(vvRemoved.length, vvAdded.length);
 });
