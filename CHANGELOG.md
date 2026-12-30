@@ -1,3 +1,13 @@
+# v6.15.9 全面对接 pri双核全体验35（放行 gen=35 × 服装全局专规防劣化对齐）
+
+- **【P0 · 双核 35 全面放行】兼容 `pri双核全体验35`（`gen = 35`）并保持 32/33/34 零回归**（`src/director/profiles.js`、`src/director/bridge.js`、`src/ui/guide-loader.js`、`docs/help-pack.json`）：
+  - `DirectorProfiles` 分享码/方案校验与 `DirectorBridge.applyProfile` 自动切卡守卫放行 `gen <= 35`；
+  - 说明包升级至 `6.15.9-p35`（`presetBaseline: "pri双核全体验35"`），`GuidePackLoader` 同时兼容 `p32 ~ p35`。
+- **【P0 · 对齐双核 35 画风防劣化】消除服装全局专规与主题配方对 `#00` 的反向覆写**（`src/director/dual-core.js`、`src/director/wardrobe-themes.js`）：
+  - `buildWardrobeGlobalVars` 的 `peekQuotaLine` 与 `lingerieQuotaLine` 移除「俯身撑桌」引导并明确封杀双人同俯趴桌面死角，显式允许看脸 `portrait / upper body` 近景按 `#15` 裁掉画外 `50cm short skirt` 等下装袜词防镜头退远糊脸；
+  - 走光/内衣走光/泳装全局专规与 `selectThemeRecipeByGender` 统一取消「母件与细节段双重刷两遍 `1.1::print::`」，改为在母件单次自然顺移写出防贴纸感吞画风（同时保留原衣标志图案与轻材质质感、禁洗成纯色素布）。
+- **【P1 · 自动化回归】补齐 `v6159` 回归测试覆盖 `gen = 35` 全链与防劣化专规验收**（`tests/v6150-double-back-and-help-pack.test.mjs`）。
+
 # v6.15.8 手机端藏品相册顶栏裁切与全屏遮罩全面修复
 
 - **【P0 · 藏品相册手机端定位修复】根治相册顶栏/关闭按钮被切出屏幕顶部与暗色遮罩失效**（`src/integrations/chatu8-folio.js`、`src/integrations/chatu8-folio.css`）：

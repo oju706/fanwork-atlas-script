@@ -592,10 +592,10 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
   const db=idb(), {atlas}=setup(t,{idb:db}), L=atlas.GuidePackLoader;
   let requests=0;
   mock(t,'fetch',async url=>{requests++;assert.match(String(url),/docs\/help-pack.json/);return {ok:true,json:async()=>pack()};});
-  assert.equal((await L.load()).version,'6.15.7-p34');
+  assert.equal((await L.load()).version,'6.15.9-p35');
   await tick();
   const row=db.tables.get('meta_cache').get('guide');
-  assert.equal(row.scriptVer,'6.15.8');
+  assert.equal(row.scriptVer,'6.15.9');
   assert.equal(row.packVer,row.pack.version);
   assert.equal(db.events('get','meta_cache'),0);
   await L.load();
@@ -603,7 +603,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
 });
 for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
   const db=idb(),{atlas}=setup(t,{idb:db});
-  const p=pack(), row={scriptVer:'6.15.8',packVer:p.version,checkedAt:Date.now(),pack:p};
+  const p=pack(), row={scriptVer:'6.15.9',packVer:p.version,checkedAt:Date.now(),pack:p};
   if(stale) row[stale]='old';
   db.tables.set('meta_cache',new Map([['guide',row]]));
   let remoteTried=0;
@@ -710,7 +710,7 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
     throw new Error('blocked');
   });
   const got = await atlas.GuidePackLoader.refreshSilently();
-  assert.equal(got?.version, '6.15.7-p34');
+  assert.equal(got?.version, '6.15.9-p35');
   assert.ok(tried.some(u => u.includes('cdn.jsdelivr.net')) && tried.some(u => u.includes('fastly.jsdelivr.net')));
   // 5) doubleHint 统一彩蛋模式遇旧非具体 eggMode 回退取 eggUnifiedCarrier
   const hint = atlas.DirectorDualCore.doubleHint(
@@ -1089,7 +1089,7 @@ test('v6156 · 双核 33 方案保存与自动切换放行 + gen>=33 NTR 双槽�
   const P = h.atlas.DirectorProfiles;
   const saved33 = P.saveCurrent('双核33专属方案', view33);
   assert.equal(saved33.sourceGen, 33);
-  assert.throws(() => P.validate({ schemaVersion: 1, name: '超界35', adapter: 'dual-core', sourceGen: 35, payload: { mode: '单格_轮换', count: 7 } }));
+  assert.throws(() => P.validate({ schemaVersion: 1, name: '超界36', adapter: 'dual-core', sourceGen: 36, payload: { mode: '单格_轮换', count: 7 } }));
   const daily = P.list().find(p => p.id === 'builtin_daily');
   const autoRes = h.B.applyProfile(daily, { auto: true, view: view33 });
   assert.equal(autoRes.ok, true);
@@ -1134,11 +1134,12 @@ test('v6156 · 双核 33 方案保存与自动切换放行 + gen>=33 NTR 双槽�
   const badMacro = '$' + '{"name":"无脸男","angle":"back","upperBody":"nsfw","lowerBody":"nsfw"}' + '$';
   assert.throws(() => DI.preflight(parsed.backRequestPrompt.replace('boy, faceless male', badMacro + ', boy'), ctx), /找不到角色预设/);
 
-  // 4) GuidePackLoader 同时兼容 p32 ~ p34 说明包基线，并拒绝 p35
-  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.7-p32', presetBaseline: 'pri双核全体验32' }), true);
-  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.7-p33', presetBaseline: 'pri双核全体验33' }), true);
-  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.7-p34', presetBaseline: 'pri双核全体验34' }), true);
-  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.7-p35', presetBaseline: 'pri双核全体验35' }), false);
+  // 4) GuidePackLoader 同时兼容 p32 ~ p35 说明包基线，并拒绝 p36
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.9-p32', presetBaseline: 'pri双核全体验32' }), true);
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.9-p33', presetBaseline: 'pri双核全体验33' }), true);
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.9-p34', presetBaseline: 'pri双核全体验34' }), true);
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.9-p35', presetBaseline: 'pri双核全体验35' }), true);
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.9-p36', presetBaseline: 'pri双核全体验36' }), false);
 });
 
 test('v6157 · 双核 34 三维本子变量(题材×人数×战袍+自定义)、导演台面板、分享码编解码与 3girls 多槽预检', async t => {
@@ -1305,4 +1306,60 @@ test('v6158 · 藏品相册手机端视口锁死、遮罩分级、双面筛选�
   atlas.Chatu8FolioRuntime.closeBoundAlbumModal();
   assert.equal(env.doc.getElementById('fg_bound_album_mask'), null);
   assert.equal(vvRemoved.length, vvAdded.length);
+});
+
+test('v6159 · 双核 35 放行（分享码/自动套用/说明包）与服装专规防劣化对齐', async t => {
+  const makeP35 = (g = '百变混搭', c = '随题材自由', a = '随题材换装') => {
+    const entries = preset();
+    entries[0].content = entries[0].content
+      .replace(/pri双核全体验32/g, 'pri双核全体验35')
+      .replace(
+        '{@setvar::通用画外互动挂件协议::',
+        `{@setvar::背面本子题材::${g}@}\n{@setvar::背面本子人数::${c}@}\n{@setvar::背面本子服装::${a}@}\n{@setvar::通用画外互动挂件协议::`
+      );
+    return entries;
+  };
+
+  const h = await mounted(t, 32, { directorV23: { ...doublePref, doubleBackFlavor: 'secret_spicy' } });
+  h.preset.entries = makeP35('百合芳华', '双人对手', '漆皮兔女郎');
+  h.tab('director');
+  const view = h.B.capture();
+  assert.equal(view.gen, 35);
+  assert.equal(view.spicyGenre, '百合芳华');
+
+  // 1) 分享码编解码放行 sourceGen = 35，拒绝 sourceGen = 36
+  const P = h.atlas.DirectorProfiles;
+  const saved35 = P.saveCurrent('双核35测试方案', view);
+  assert.equal(saved35.sourceGen, 35);
+  const code = P.exportCode(saved35.id);
+  const decoded = P.decode(code);
+  assert.equal(decoded.sourceGen, 35);
+  assert.equal(decoded.payload.spicyGenre, '百合芳华');
+  assert.throws(() => P.validate({ schemaVersion: 1, name: '超界36', adapter: 'dual-core', sourceGen: 36, payload: { mode: '单格_轮换', count: 7 } }));
+
+  // 2) auto 套用放行 gen = 35
+  const daily = P.list().find(p => p.id === 'builtin_daily');
+  const autoRes = h.B.applyProfile(daily, { auto: true, view });
+  assert.equal(autoRes.ok, true);
+  assert.equal(autoRes.view.gen, 35);
+
+  // 3) 服装全局专规与主题配方已对齐双核 35 防劣化条款（无俯身撑桌、无双重焊死 1.1::、允许看脸近景裁净下装）
+  const D = h.atlas.DirectorDualCore;
+  for (const mode of ['色气暴改', '直球走光', '内衣走光', '泳装']) {
+    for (const quotaMode of ['all', 'default70']) {
+      const rule = D.buildWardrobeGlobalVars(mode, '仅女角', 7, { peekQuotaMode: quotaMode })['服装演出全局专规'];
+      assert.doesNotMatch(rule, /俯身撑桌/);
+      assert.doesNotMatch(rule, /同时焊死在母件与第三段/);
+      assert.match(rule, /禁母件与细节段双重刷两遍 1\.1::print::/);
+      assert.match(rule, /严禁洗成纯色素布/);
+      if (mode !== '泳装') {
+        assert.match(rule, /禁双人同俯趴桌面/);
+        assert.match(rule, /裁.*下装|裁掉画外/);
+      }
+    }
+  }
+  const recipe = h.atlas.WardrobeThemes.selectThemeRecipeByGender('theme:bunny', 1, 'A');
+  assert.match(recipe, /继承原衣轻材质/);
+  assert.match(recipe, /禁双重刷两遍 1\.1::print::/);
+  assert.match(recipe, /禁洗成纯色素布/);
 });

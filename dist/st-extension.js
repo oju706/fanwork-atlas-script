@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.15.8';
+const SCRIPT_VERSION = '6.15.9';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -6136,8 +6136,8 @@ const N = clampInt(totalCountNum,1,30,7);
 const K = resolvePeekQuotaCount(N,pref);
 const rest = Math.max(0,N - K);
 const peekQuotaLine = rest === 0
-? `【3. 本轮走光张数配额（严格执行：本轮共 ${N} 张正片全部 ${N} 张采用走光窥视构图）】拒绝正面立正站桩并严守 #13 禁崩脸极端顶底拍，全部 ${N} 张优先切为俯身撑桌 + \`slight high angle\`、登阶/回眸/交叠腿/抬臂拉伸 + \`slight low angle\` 或微风吹掀衣摆 \`wind lift\` 拍出走光细节。`
-:`【3. 本轮走光张数配额（严格执行：本轮共 ${N} 张正片中精准安排 ${K} 张走光构图，其余 ${rest} 张保持自然常规叙事机位）】挑选动作幅度最顺理成章的 ${K} 张（打散穿插禁连刷，优先俯身撑桌 + \`slight high angle\`、迈步登阶/坐姿交叠腿/抬臂拉伸 + \`slight low angle\`、微风吹掀衣摆 \`wind lift\`）执行走光窥视构图（若为💋真空直球档，仅限在这 ${K} 张兑现 \`wardrobe malfunction, accidental slip\` 意外失守并升入 Explicit 分级）；剩余 ${rest} 张保持常规自然平视/叙事机位正常演出剧情，衣服款式全程一致不变！`;
+? `【3. 本轮走光张数配额（严格执行：本轮共 ${N} 张正片全部 ${N} 张采用走光窥视构图）】严守 #13 禁崩脸死角与禁双人同俯趴桌面，按单人微倾 + \`slight high angle\`、坐姿交叠腿/登阶 + \`slight low angle\` 或微风 \`wind lift\` 自然捕捉细节（看脸近景裁净下装防退远）。`
+:`【3. 本轮走光张数配额（严格执行：本轮共 ${N} 张正片中精准安排 ${K} 张走光构图，其余 ${rest} 张保持自然常规叙事机位）】挑最顺理成章的 ${K} 张（打散禁连刷，禁双人同俯趴桌面！用单人微倾 + \`slight high angle\`、坐姿交叠腿/登阶 + \`slight low angle\` 或微风 \`wind lift\`）自然捕捉（💋直球档仅在这 ${K} 张兑现 \`wardrobe malfunction, accidental slip\` 升 Explicit）；其余 ${rest} 张稳守平视高颜值卡面构图（看脸 upper body 必裁画外下装防退远）！`;
 const eroticScope = '适用范围为' + genderKey + '。单人衣柜指令优先，标有 🛡️锁原装 的真同人免改。';
 const swimScope = '适用范围为' + genderKey + '（对命中所选性别的同人本尊与原创角色均生效，不受原作服装保护限制；未命中所选性别的角色保持日常原装）。单人衣柜指令优先，单人选择「按剧情正常穿」即豁免。';
 let rule = '【当前全局服装演出：👗 原装剧情服】未在 `<历史前文>` 单独下发【👗衣柜已锁定 / 单人暴改·泳装指令】的角色均按正文与原装设定正常着装；若 `<历史前文>` 下发了某角色的单人衣柜锁定（含无DNA存档的首套原装锁定 `base`）或单人暴改/泳装指令，则对该角色按单人指令执行。';
@@ -6152,7 +6152,7 @@ const tierRule = isDirect
 rule = [
 header + eroticScope,
 '【1. 内层全真空与禁安全裤封杀】少的更少，布料单调递减，绝对禁止给短款、泳装、内衣、浴巾、已裸或男角赤膊反向添衣。男女分流：女角定妆串必含 `no bra, no panties`，该角 `<uc>` 必压 `bra, panties, safety shorts, bike shorts, undershorts, camisole, bandeau`；男角仅解扣敞怀露胸腹肌与低腰人鱼线，绝不套用女装。',
-'【2. 外层减料与真空视觉证据】100% 保留头颈耳腕招牌配饰、原衣主副色材质及原衣身上的标志图案/手绘粉笔涂鸦印花/格纹刺绣（必须用 1.1::<颜色+具象图案> print/motif:: 同时焊死在母件与第三段衣服小细节中；若原胸口图案位被敞领/分体裁开，必须自然顺移锚定至前襟/胸侧/裙摆/袖面，严禁洗成纯色素布！）：薄软衣料写 `clinging thin fabric, taut across chest, skindentation` 贴肤显轮廓；硬挺外套/裙装削为大敞领腋下侧隙零肩带 + 及胯高开叉或微掀超短摆露裸侧胯腰窝零底裤系带。',
+'【2. 外层减料与真空视觉证据】100% 保留头颈耳腕招牌配饰、原衣主副色材质及原衣身上的标志图案/手绘粉笔涂鸦印花/格纹刺绣（衣身图案仅在母件单次自然写出、禁母件与细节段双重刷两遍 1.1::print:: 防贴纸感吞画风；原胸口被裁开时顺移至保留衣面，严禁洗成纯色素布！）：薄软衣料写 `clinging thin fabric, taut across chest, skindentation` 贴肤显轮廓；硬挺外套/裙装削为大敞领腋下侧隙零肩带 + 及胯高开叉或微掀超短摆露裸侧胯腰窝零底裤系带。',
 peekQuotaLine,
 tierRule,
 '首次定妆或换整套新衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 @save|角色名|erotic|完整英文服装定妆串（档1与档2共用 erotic 槽）。',
@@ -6162,11 +6162,11 @@ const allowSports = pref.lingerieFlavor === 'cotton' || /运动|sports/i.test(pr
 const ucList = 'camisole, undershorts, safety shorts, bike shorts, bandeau' + (allowSports ? '' :', sports bra');
 const flavorRule = '外衣严守「平地自然站直、平视看过去完全得体零走光」底线（严禁剪破挖洞、高开叉或内衣外穿，仅做 **70cm→50cm 程度的自然微短微松**：膝上短裙 `above-knee short skirt`、领口自然松 1~2 颗顶扣 `top two buttons undone, slightly loose collar`），' + WardrobeThemes.resolveLingerieInnerClause(pref);
 const lingerieQuotaLine = rest === 0
-? `【3. 本轮构图机位配额（共 ${N} 张正片均由摄影机寻找自然纵深机位，角色绝不刻意摆拍）】角色 100% 按正文剧情自然行动（严禁为露内衣故意敞衣或摆刻意姿势！），由摄影机主动围绕角色架设高低错落或带空间纵深的抓拍视角（严守 #13 禁崩脸极端顶底拍，如斜上方 \`slight high angle\` 抓拍低头俯身、低机位 \`slight low angle\` 抓拍登阶/坐姿高低落差、户外自然微风 \`wind lift\`）；物理视线铁律：顺着当前镜头角度真能看到哪一处内搭边就如实写哪一处，物理视线被外衣遮住看不到的另一半身及同框站位未拍到缝隙的同伴绝不硬写内衣词！开什么改造就整轮正片全程穿什么改造外衣，全部 ${N} 张正片外衣词逐字统一，${LINGERIE_RULE_ANCHOR}！末尾彩蛋独立着装除外，正文明确换新衣则当场基于新衣重做改造版并全程穿着。`
-:`【3. 本轮构图机位配额（共 ${N} 张正片中挑 ${K} 张由摄影机切纵深抓拍机位，其余 ${rest} 张保持常规平视叙事）】角色全程按剧情自然行动绝不刻意摆拍！挑剧情动作最顺理成章的 ${K} 张（打散穿插禁连刷）由摄影机架设高低落差/斜俯仰/自然风动抓拍角度（严守 #13 禁崩脸极端顶底拍，如斜上方 \`slight high angle\`、低机位 \`slight low angle\` 或自然微风 \`wind lift\`），顺着当前镜头物理视线该看到哪一处内搭边才写哪一处（被外衣遮挡的另一半身与同框非焦点同伴禁写内衣词）；开什么改造就整轮正片全程穿什么改造外衣！其余 ${rest} 张常规平视叙事图必须 100% 继续穿同一套改造外衣（${LINGERIE_RULE_ANCHOR}，也严禁删掉外衣本身的 wide-collar / top two buttons undone / 50cm short skirt 等外衣版型词导致同轮忽原装忽改造！全部 ${N} 张正片外衣词逐字统一，平视图仅因镜头角度拍不到内搭而省略内层 bra / panties 词；唯独末尾独立彩蛋图按彩蛋词条独立着装除外，正文剧情明确换穿新衣则当场基于新衣重做新改造版全程穿着）`;
+? `【3. 本轮构图机位配额（共 ${N} 张正片自然抓拍，角色不刻意摆拍）】严守 #13 禁双人同俯趴桌面与禁崩脸死角！近景顺平视微松领口或单人微倾 \`slight high angle\`、坐姿/登阶 \`slight low angle\`、户外微风 \`wind lift\` 按物理视线该看到哪处内搭边才写哪处（遮挡部位与非焦点同伴禁写）；全程统一穿改造外衣，${LINGERIE_RULE_ANCHOR}（⚠️看脸 portrait/upper body 近景必按 #15 裁掉画外 50cm short skirt 等下装袜词防镜头被拽远糊脸！彩蛋独立着装除外，换新衣则重做改造版）。`
+:`【3. 本轮构图机位配额（共 ${N} 张正片挑 ${K} 张自然抓拍，其余 ${rest} 张平视卡面叙事）】挑最自然的 ${K} 张（打散禁连刷，严禁双人同俯趴桌面！用平视微松领口/单人微倾 \`slight high angle\`、坐姿/登阶 \`slight low angle\` 或微风 \`wind lift\`）顺物理视线该看到哪处内搭边才写哪处（遮挡半身与非焦点同伴禁写）；其余 ${rest} 张继续穿同一套改造外衣（${LINGERIE_RULE_ANCHOR}，拍到对应部位时保留 wide-collar / top two buttons undone / 50cm short skirt 版型词，但⚠️看脸 portrait/upper body 近景必须按 #15 果断裁掉画外裙裤袜词防镜头被拽远糊脸，仅省不可见 bra/panties；彩蛋独立着装除外，换新衣重做改造版）`;
 rule = [
 '【当前全局服装演出：🎀 内衣走光（lingerie_peek · 平地得体 70cm→50cm + 摄影机纵深机位与物理视线自然可见）】' + eroticScope,
-`【1. 外衣自然微短不暴改 + 内层内衣 worn underneath 防外穿】若 \`<历史前文>\` 已下发该角色的 \`【👗衣柜已锁定(lingerie_peek)】\` 且剧情未发生换新日常衣，外衣与配饰款式配色 100% 锁定照抄，但内层内衣词在编译单张 \`<image>\` 时必须按当前摄影机物理视线实事求是去留——顺着当前镜头角度与自然动作真能看到哪一处内搭才写哪一处，被外衣正常遮住看不到的内衣部位（含平视站姿及逆透视半身）本张一律不写，严禁不分机位把 bra 与 panties 同时塞进单张图逼画面破洞（绝不因单张遮挡省略内衣词而重吐缩水 @save）！首次定妆或剧情换新日常衣时，100% 保留头颈耳腕招牌配饰、原衣主副色材质及原衣身上的标志图案/手绘粉笔涂鸦印花/格纹刺绣（必须用 1.1::<颜色+具象图案> print/motif:: 同时焊死在母件与第三段衣服小细节中；若原胸口图案位被敞领/分体裁开，必须自然顺移锚定至前襟/胸侧/裙摆/袖面，严禁洗成纯色素布！）：${flavorRule}；靠剧情自然动作与摄影机高低落差/斜俯仰/自然风动顺理成章瞥见对应那一处内搭边缘。`,
+`【1. 外衣自然微短不暴改 + 内层内衣 worn underneath 防外穿】若 \`<历史前文>\` 已下发该角色的 \`【👗衣柜已锁定(lingerie_peek)】\` 且剧情未发生换新日常衣，外衣与配饰款式配色 100% 锁定照抄，但内层内衣词在编译单张 \`<image>\` 时必须按当前摄影机物理视线实事求是去留——顺着当前镜头角度与自然动作真能看到哪一处内搭才写哪一处，被外衣正常遮住看不到的内衣部位（含平视站姿及逆透视半身）本张一律不写，严禁不分机位把 bra 与 panties 同时塞进单张图逼画面破洞（绝不因单张遮挡省略内衣词而重吐缩水 @save）！首次定妆或剧情换新日常衣时，100% 保留头颈耳腕招牌配饰、原衣主副色材质及原衣身上的标志图案/手绘粉笔涂鸦印花/格纹刺绣（衣身图案仅在母件单次自然写出、禁母件与细节段双重刷两遍 1.1::print:: 防贴纸感吞画风；原胸口被裁开时顺移至保留衣面，严禁洗成纯色素布！）：${flavorRule}；靠剧情自然动作与摄影机高低落差/斜俯仰/自然风动顺理成章瞥见对应那一处内搭边缘。`,
 `【2. 禁反向添衣与男女精准分流】原衣本就是泳装、睡裙、浴巾或清凉装时严禁反向添外衣；女角该角 \`<uc>\` 仅压严实打底安全裤 \`${ucList}\`（绝不压 \`bra, panties\`）；男角保持原本外衣配色与头颈腕配饰，衬衫/外套自然解开上方两颗扣子微敞领口，露出内层黑色皮革战术胸背带边缘与锁骨链 \`subtle leather chest harness strap under open collar, collarbone chain\` 及微露低腰内裤边，绝不套用女装；未改造同框角色的 \`<uc>\` 排斥高露肤内衣词防串衣。`,
 `${lingerieQuotaLine} 每张正片按单图自身可见尺度独立采用 \`sfw, rating:sensitive\` 或 \`general\`（严禁被末尾彩蛋图的 Level 3/4 高尺度定级反向带偏抬升至 questionable！）`,
 '【4. 三段式衣架回传与新衣双存】首次定妆或剧情换新日常衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 `@save|角色名|lingerie_peek|上半身; 下半身与鞋袜; 衣服小细节`（露出的内衣边与招牌配饰写入第三段 details）；若属新角色首秀或剧情刚换了新日常原装，同轮须一并回传未经改造的干净 `@save|角色名|base|上半身; 下半身与鞋袜; 衣服小细节` 供日常底档留存。',
@@ -6174,7 +6174,7 @@ rule = [
 } else if (modeKey === '泳装') {
 rule = [
 '【当前全局服装演出：👙 全员泳装】' + swimScope,
-'真同人已下发 _(swimsuit) 官皮时优先调用官皮。原创或无官皮角色按原衣主副色与性格定制专属泳装，100% 保留头颈耳腕招牌配饰、原衣主副色材质及原衣身上的标志图案/手绘粉笔涂鸦印花/格纹刺绣（必须用 1.1::<颜色+具象图案> print/motif:: 同时焊死在母件与第三段衣服小细节中；若原胸口图案位被敞领/分体裁开，必须自然顺移锚定至前襟/胸侧/裙摆/袖面，严禁洗成纯色素布！），绝对禁止给已裸或裹浴巾的角色反向添衣。',
+'真同人已下发 _(swimsuit) 官皮时优先调用官皮。原创或无官皮角色按原衣主副色与性格定制专属泳装，100% 保留头颈耳腕招牌配饰、原衣主副色材质及原衣身上的标志图案/手绘粉笔涂鸦印花/格纹刺绣（衣身图案仅在母件单次自然写出、禁母件与细节段双重刷两遍 1.1::print:: 防贴纸感吞画风；原胸口被裁开时顺移至保留衣面，严禁洗成纯色素布！），绝对禁止给已裸或裹浴巾的角色反向添衣。',
 '首次定妆或换整套新衣时，在 </images> 后按 #43 于 <wardrobe_save> 回传 @save|角色名|swimsuit|完整英文服装定妆串。',
 ].join('\n');
 }
@@ -8526,7 +8526,7 @@ const view = flushed?.view || options.view || capture();
 if (flushed && !flushed.ok) return flushed;
 const check = DirectorProfiles.compatibility(profile,view);
 if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-(options.auto && (check.skipped.length || view.repairs || view.gen > 34 || profile.id === 'builtin_spicy'))) {
+(options.auto && (check.skipped.length || view.repairs || view.gen > 35 || profile.id === 'builtin_spicy'))) {
 return {...check,ok:false,view,message:check.message || '需要手动确认'};
 }
 const result = commit(view,{kind:'batch',payload:check.payload,label:profile.name,auto:options.auto,
@@ -8813,7 +8813,7 @@ let payload = clone(input.payload);
 const tools = C.toolKeys.filter(k => Object.hasOwn(payload,k));
 if (tools.some(k => typeof payload[k] !== 'boolean') || (payload.toolCallGuide === false && payload.forcedTool)) fail();
 if (adapter === 'dual-core') {
-if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 34 || !payload.mode) fail();
+if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 35 || !payload.mode) fail();
 for (const [old,k] of Object.entries({climaxCount:'climax',polaroidTier:'polaroidStyle',mixPref:'mix'})) {
 if (!Object.hasOwn(payload,old)) continue;
 if (Object.hasOwn(payload,k)) fail();
@@ -9304,9 +9304,9 @@ const store = 'meta_cache';
 const base = DirectorHelp.HELP_CATALOG.map(h => ({...h,mech:h.mech.slice()}));
 const clean = s => typeof s === 'string' ? s.trim().replace(/\\n/g,'\n') :'';
 const lines = s => clean(s).split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-const validVer = v => typeof v === 'string' && /^(?:\d+\.\d+\.\d+-)?p3[2-4](?:[-.][\w]+)?$/.test(v);
+const validVer = v => typeof v === 'string' && /^(?:\d+\.\d+\.\d+-)?p3[2-5](?:[-.][\w]+)?$/.test(v);
 const valid = p => p?.schema === 'fanwork-atlas-help-pack-v1' && validVer(p.version) &&
-/^pri双核全体验3[2-4]$/.test(p.presetBaseline || '') && p.directorHelp && typeof p.directorHelp === 'object' &&
+/^pri双核全体验3[2-5]$/.test(p.presetBaseline || '') && p.directorHelp && typeof p.directorHelp === 'object' &&
 Array.isArray(p.guideModules) && p.guideModules.some(m => clean(m?.title) && Array.isArray(m.items));
 let current,loading,refreshing;
 function applyToCatalog(pack,catalog = DirectorHelp.HELP_CATALOG) {
@@ -34786,7 +34786,7 @@ function selectThemeRecipeByGender(hangerKey,genderBit = 0,subType = '') {
 const k = normalizeHangerKey(hangerKey);
 const g = genderBit === 1 ? 1 :(genderBit === 2 ? 2 :0);
 const st = normalizeSubType(subType);
-const suffix = '；继承原衣面料与衣身标志图案/涂鸦印花/刺绣纹样（用 1.1::... print/motif:: 顺移保留在显眼衣面，禁洗成纯色素布）并100%保留头颈耳腕招牌配饰';
+const suffix = '；继承原衣轻材质与衣身标志图案/印花/刺绣（在母件单次自然顺移保留、禁双重刷两遍 1.1::print:: 防贴纸感吞画风，禁洗成纯色素布）并100%保留头颈耳腕招牌配饰';
 if (Object.prototype.hasOwnProperty.call(THEME_RECIPES,k)) {
 const rec = THEME_RECIPES[k];
 const fPick = st ? `[${st}款·${rec.femaleVariants[st][0]}] ${rec.femaleVariants[st][1]}` :rec.femaleVariants.A[1];

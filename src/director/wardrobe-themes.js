@@ -519,7 +519,7 @@
       const k = normalizeHangerKey(hangerKey);
       const g = genderBit === 1 ? 1 : (genderBit === 2 ? 2 : 0);
       const st = normalizeSubType(subType);
-      const suffix = '；继承原衣面料与衣身标志图案/涂鸦印花/刺绣纹样（用 1.1::... print/motif:: 顺移保留在显眼衣面，禁洗成纯色素布）并100%保留头颈耳腕招牌配饰';
+      const suffix = '；继承原衣轻材质与衣身标志图案/印花/刺绣（在母件单次自然顺移保留、禁双重刷两遍 1.1::print:: 防贴纸感吞画风，禁洗成纯色素布）并100%保留头颈耳腕招牌配饰';
       if (Object.prototype.hasOwnProperty.call(THEME_RECIPES, k)) {
         const rec = THEME_RECIPES[k];
         const fPick = st ? `[${st}款·${rec.femaleVariants[st][0]}] ${rec.femaleVariants[st][1]}` : rec.femaleVariants.A[1];
