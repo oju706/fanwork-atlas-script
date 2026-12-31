@@ -592,10 +592,10 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
   const db=idb(), {atlas}=setup(t,{idb:db}), L=atlas.GuidePackLoader;
   let requests=0;
   mock(t,'fetch',async url=>{requests++;assert.match(String(url),/docs\/help-pack.json/);return {ok:true,json:async()=>pack()};});
-  assert.equal((await L.load()).version,'6.15.10-p36');
+  assert.equal((await L.load()).version,'6.15.11-p36');
   await tick();
   const row=db.tables.get('meta_cache').get('guide');
-  assert.equal(row.scriptVer,'6.15.10');
+  assert.equal(row.scriptVer,'6.15.11');
   assert.equal(row.packVer,row.pack.version);
   assert.equal(db.events('get','meta_cache'),0);
   await L.load();
@@ -603,7 +603,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
 });
 for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
   const db=idb(),{atlas}=setup(t,{idb:db});
-  const p=pack(), row={scriptVer:'6.15.10',packVer:p.version,checkedAt:Date.now(),pack:p};
+  const p=pack(), row={scriptVer:'6.15.11',packVer:p.version,checkedAt:Date.now(),pack:p};
   if(stale) row[stale]='old';
   db.tables.set('meta_cache',new Map([['guide',row]]));
   let remoteTried=0;
@@ -710,7 +710,7 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
     throw new Error('blocked');
   });
   const got = await atlas.GuidePackLoader.refreshSilently();
-  assert.equal(got?.version, '6.15.10-p36');
+  assert.equal(got?.version, '6.15.11-p36');
   assert.ok(tried.some(u => u.includes('cdn.jsdelivr.net')) && tried.some(u => u.includes('fastly.jsdelivr.net')));
   // 5) doubleHint 统一彩蛋模式遇旧非具体 eggMode 回退取 eggUnifiedCarrier
   const hint = atlas.DirectorDualCore.doubleHint(
@@ -1513,4 +1513,153 @@ test('v61510 · 双核 36 多格/分格小漫双面、320 题材库与洗牌袋�
   assert.deepEqual(calls.map(c => c.keys), [['outfitDetails', 'weaponEquipment'], ['outfitDetails']]);
   assert.equal(WB.hasEquipField({ parts: { weaponEquipment: '' }, fields: {} }), true);
   assert.equal(WB.hasEquipField({ parts: { outfit: {} }, fields: { '衣服小细节': '' } }), false);
+});
+
+test('v61511 · @equip 删楼回档与DNA闭环、per_slot升档、彩蛋36让路、背面Text换行归一化、自由配张数上下界与台账equip', async t => {
+  const makeP36 = () => {
+    const entries = preset();
+    entries[0].content = entries[0].content
+      .replace(/pri双核全体验32/g, 'pri双核全体验36')
+      .replace(
+        '{@setvar::通用画外互动挂件协议::',
+        '{@setvar::背面本子题材::百变混搭@}\n{@setvar::背面本子人数::随题材自由@}\n{@setvar::背面本子服装::随题材换装@}\n{@setvar::通用画外互动挂件协议::'
+      );
+    return entries;
+  };
+  const h = await mounted(t, 32, { directorV23: { ...doublePref, doubleBackFlavor: 'angle', doubleBackAssignMode: 'per_slot', doubleBackMaxCount: 2 } });
+  h.preset.entries = makeP36();
+  h.tab('director');
+  const D = h.atlas.DirectorDualCore, B = h.B, Cast = h.atlas.WardrobeCasting, WB = h.atlas.WardrobeDnaBridge;
+
+  // 1) @equip 删楼/回档清空幽灵武器、回退旧武器并同步 DNA，且 autoArchive=false 下不被旧 DNA 覆盖 @equip|none
+  const dnaMap = new Map([['阿尔托莉雅', { baseName: '阿尔托莉雅', formName: '', parts: { weaponEquipment: '' }, fields: { '姓名': '阿尔托莉雅', '武器装备DNA': '' } }]]);
+  let beforeSendHook = null;
+  const mockDna = {
+    apiVersion: 2,
+    getStatus: () => ({ enabled: true, sendEnabled: true }),
+    listRoles: () => [...dnaMap.values()],
+    getRole: (base) => dnaMap.get(base) || null,
+    registerBeforeSend: (_id, fn) => { beforeSendHook = fn; },
+    unregisterBeforeSend: () => { beforeSendHook = null; },
+    registerOnChange: () => true,
+    unregisterOnChange: () => {},
+    patchRoleParts(target, patch) {
+      const r = dnaMap.get(target);
+      if (!r) return { ok: false };
+      if (Object.hasOwn(patch, 'weaponEquipment')) {
+        r.parts.weaponEquipment = patch.weaponEquipment;
+        r.fields['武器装备DNA'] = patch.weaponEquipment;
+      }
+      return { ok: true };
+    },
+  };
+  const origDna = globalThis.Chatu8DNA;
+  globalThis.Chatu8DNA = mockDna;
+  t.after(() => { WB.unregisterHook(); globalThis.Chatu8DNA = origDna; });
+
+  const ck = h.atlas.Chatu8SnsStore.getCurrentChatKey();
+  h.ctx.chat = [
+    { mes: '第0楼，阿尔托莉雅空手站在庭院。', is_user: false },
+    { mes: '用户发言', is_user: true },
+    { mes: '第2楼，阿尔托莉雅拔出誓约胜利之剑。', is_user: false },
+  ];
+  await Cast.parseAndApplyWardrobeSave('<wardrobe_save>\n@equip|阿尔托莉雅|武器1{name:Excalibur}\n</wardrobe_save>', ck, null, null, null, { floorId: 2 });
+  assert.equal((await Cast.loadChatStore(ck)).roles['阿尔托莉雅'].weaponEquipment, '武器1{name:Excalibur}');
+  assert.equal(dnaMap.get('阿尔托莉雅').fields['武器装备DNA'], '武器1{name:Excalibur}');
+  // 删第2楼 -> 回到第0楼无武器，图鉴与 DNA 必须同时清空
+  h.ctx.chat.pop();
+  await Cast.reconcileTimeline(ck, 'delete');
+  assert.equal((await Cast.loadChatStore(ck)).roles['阿尔托莉雅'].weaponEquipment, '');
+  assert.equal(dnaMap.get('阿尔托莉雅').fields['武器装备DNA'], '');
+
+  // 第0楼有旧武器 Invisible Air -> 第2楼换 Excalibur -> 删第2楼后图鉴与 DNA 同步回到 Invisible Air
+  h.ctx.chat = [
+    { mes: '第0楼，风王结界缠绕剑身。', is_user: false },
+    { mes: '用户发言', is_user: true },
+    { mes: '第2楼，解放真名 Excalibur。', is_user: false },
+  ];
+  await Cast.parseAndApplyWardrobeSave('<wardrobe_save>\n@equip|阿尔托莉雅|武器1{name:Invisible Air}\n</wardrobe_save>', ck, null, null, null, { floorId: 0 });
+  await Cast.parseAndApplyWardrobeSave('<wardrobe_save>\n@equip|阿尔托莉雅|武器1{name:Excalibur}\n</wardrobe_save>', ck, null, null, null, { floorId: 2 });
+  assert.equal(dnaMap.get('阿尔托莉雅').fields['武器装备DNA'], '武器1{name:Excalibur}');
+  h.ctx.chat.pop();
+  await Cast.reconcileTimeline(ck, 'delete');
+  assert.equal((await Cast.loadChatStore(ck)).roles['阿尔托莉雅'].weaponEquipment, '武器1{name:Invisible Air}');
+  assert.equal(dnaMap.get('阿尔托莉雅').fields['武器装备DNA'], '武器1{name:Invisible Air}');
+
+  // autoArchive=false 时 @equip|none 清空本地后，不被旧 DNA 反向覆盖，且 beforeSend 压空残留 dnaEq
+  Cast.updateConfig({ wardrobeLockBaseWhenNoDna: false });
+  t.after(() => Cast.updateConfig({ wardrobeLockBaseWhenNoDna: true }));
+  await Cast.parseAndApplyWardrobeSave('<wardrobe_save>\n@equip|阿尔托莉雅|none\n</wardrobe_save>', ck, null, null, null, { floorId: 0 });
+  const stNoArch = await Cast.loadChatStore(ck);
+  assert.equal(stNoArch.roles['阿尔托莉雅'].weaponEquipment, '');
+  assert.equal(dnaMap.get('阿尔托莉雅').fields['武器装备DNA'], '武器1{name:Invisible Air}');
+  Cast.reconcileStoreWithAuthoritativeDna(stNoArch, mockDna, { '阿尔托莉雅': { '武器装备DNA': '武器1{name:Invisible Air}', _updated: Date.now() + 9999 } });
+  assert.equal(stNoArch.roles['阿尔托莉雅'].weaponEquipment, '');
+  const sendEntry = { baseName: '阿尔托莉雅', formName: '', parts: { weaponEquipment: '武器1{name:Invisible Air}' }, fields: { '武器装备DNA': '武器1{name:Invisible Air}' }, patch: {} };
+  assert.ok(typeof beforeSendHook === 'function');
+  beforeSendHook({ entries: [sendEntry], floorId: 0 });
+  assert.equal(sendEntry.patch.weaponEquipment, '');
+
+  // 2) per_slot 风味自动升档：全局 doubleBackFlavor='angle' 点一键抽齐后自动升为 secret_spicy 不静默丢题材
+  h.tab('director');
+  h.click('v23-db-roll-all');
+  const protoAfterRoll = h.preset.entries[0].content;
+  assert.match(protoAfterRoll, /🎯背面#1：手法=secret_spicy｜题材=/);
+  assert.doesNotMatch(protoAfterRoll, /🎯背面#1：手法=angle/);
+
+  // 3) 双核 36 彩蛋双面让路兼容（拍立得让路分格小漫仍画 2~4 格双面小漫；gen=35 保持禁用）
+  const egg36 = D.buildEggFrontendVars('拍立得', '开', 1, '轻小表情', null, 0, null, 36, { ...doublePref, eggDoubleBack: true }, B.capture())['彩蛋形式与前端互动专规'];
+  const egg35 = D.buildEggFrontendVars('拍立得', '开', 1, '轻小表情', null, 0, null, 35, { ...doublePref, eggDoubleBack: true }, B.capture())['彩蛋形式与前端互动专规'];
+  assert.doesNotMatch(egg36, /改用秘藏手札或分格小漫则禁用/);
+  assert.match(egg36, /切为 🗯️分格小漫，背面同步画成 1 页 2~4 格独立闭环番外小漫/);
+  assert.match(egg35, /改用秘藏手札或分格小漫则禁用/);
+
+  // 4) 多格 <double_back> 对白换行保真与多行重复 Text: 归一化
+  h.ctx.chat = [{
+    mes: '<image><size>832x1216</size><prompts><scene_composition>front scene.\nText: 正面\n\n副标</scene_composition></prompts>' +
+      '<double_back><back_scene>comic back.\nText: 愿赌服输☆\n\n呜…不许拍！</back_scene>' +
+      '<back_char_1><back_prompt>1girl, solo</back_prompt><back_centers>{0.500,0.500}</back_centers></back_char_1></double_back></image>',
+    is_user: false,
+  }];
+  h.atlas.captureChatu8RawTextSnapshots({ prompt: 'Scene Composition: comic back. Text: 愿赌服输☆呜…不许拍！, 832x1216;' });
+  const repaired = h.atlas.repairNovelAIFetchBody(JSON.stringify({
+    model: 'nai-diffusion-4-5-full',
+    parameters: { v4_prompt: { caption: { base_caption: 'comic back. Text: 愿赌服输☆呜…不许拍！, very aesthetic, masterpiece, no text' } } },
+  }), false);
+  assert.ok(repaired);
+  assert.match(JSON.parse(repaired).parameters.v4_prompt.caption.base_caption, /Text: 愿赌服输☆\n\n呜…不许拍！$/);
+  const parsedMultiText = h.atlas.Chatu8DoubleImageRuntime.parseXml(
+    '<image><size>832x1216</size><prompts><scene_composition>front</scene_composition></prompts>' +
+    '<double_back><back_scene>comic page.\nText: 第一句\n\nText: 第二句</back_scene>' +
+    '<back_char_1><back_prompt>1girl</back_prompt><back_centers>{0.500,0.500}</back_centers></back_char_1></double_back></image>',
+    '832x1216'
+  );
+  assert.ok(parsedMultiText);
+  assert.match(parsedMultiText.backRequestPrompt, /Text: 第一句\n\n第二句/);
+
+  // 5) 自由配张数上下界与跨设备保 ratio
+  assert.deepEqual(
+    D.computeCleanSingleSlotBounds(7, '单格_轮换', { ...D.defaultMixPref(36), sBase: true, sCarriers: ['polaroid', 'folio'], sCounts: { polaroid: 5 } }, 36),
+    { minClean: 5, maxClean: 7 }
+  );
+  let vr = B.commit(B.capture(), { kind: 'mix', scope: 's', value: '3:4' }).view;
+  vr = B.commit(vr, { kind: 'mix', scope: 's', value: 'count:polaroid:1' }).view;
+  const freshInspect = D.inspect(h.preset.entries, null);
+  assert.equal(freshInspect.state.mix.sRatio, '3:4');
+  assert.equal(freshInspect.state.custom.length, 0);
+
+  // 6) 衣柜台账 equip 统计与 ⚔️ 图标渲染
+  const eqStore = await Cast.loadChatStore(ck);
+  eqStore.updateLog = [{ id: 'log_eq_1', ts: Date.now(), category: 'equip', floor: 2, roleName: '阿尔托莉雅', summary: '「阿尔托莉雅」更新了武器装备', diffs: [{ field: '武器装备', before: '', after: 'Excalibur' }] }];
+  await Cast.saveChatStore(eqStore);
+  await h.atlas.WardrobeUI.openCrewDrawer();
+  await tick();
+  const crewDlg = h.doc.getElementById('fg_wardrobe_crew_dlg');
+  assert.ok(crewDlg);
+  assert.match(crewDlg.innerHTML, /背景\/道具\/武器 1/);
+  const toggleBtn = crewDlg.querySelectorAll('[data-wd-act]').find(b => b.dataset.wdAct === 'toggle-ledger');
+  assert.ok(toggleBtn);
+  crewDlg.dispatchEvent({ type: 'click', target: toggleBtn, stopPropagation() {}, preventDefault() {} });
+  await tick();
+  assert.match(crewDlg.innerHTML, /⚔️/);
 });

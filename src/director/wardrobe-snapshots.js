@@ -162,6 +162,7 @@
       role.lastPropPrompt = typeof role.lastPropPrompt === 'string' ? role.lastPropPrompt : '';
       role.lastPropFloorId = Number.isInteger(role.lastPropFloorId) ? role.lastPropFloorId : -1;
       role.weaponEquipment = typeof role.weaponEquipment === 'string' ? role.weaponEquipment : '';
+      role.baseWeaponEquipment = typeof role.baseWeaponEquipment === 'string' ? role.baseWeaponEquipment : '';
       role._v692Migrated = true;
       return syncLegacyPromptsFromHangers(role);
     }

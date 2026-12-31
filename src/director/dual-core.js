@@ -668,15 +668,25 @@
       const alloc = resolveMixAllocation(n, baseOn, carriers, mix?.[scope + 'Counts'], scope, (RATIO_TIERS.find(r => r.key === mix?.[scope + 'Ratio']) || RATIO_TIERS[1]).weight);
       if (alloc) {
         if (!carriers.includes(folioId)) return { minClean: n, maxClean: n };
-        if (Object.hasOwn(alloc.eff, folioId)) return { minClean: n - alloc.eff[folioId], maxClean: n - alloc.eff[folioId] };
-        const autoCarriers = alloc.autoKeys.filter(k => k !== 'base');
-        const total = autoCarriers.length, ck = total - 1, dk = 1;
-        const lockedCleanC = carriers.reduce((a, id) => a + (id !== folioId && Object.hasOwn(alloc.eff, id) ? alloc.eff[id] : 0), 0);
-        const autoC = Math.max(0, alloc.carrierCount - lockedCleanC);
-        const cycles = total ? Math.floor(autoC / total) : 0, rem = total ? autoC % total : 0;
+        const lockedClean = (Object.hasOwn(alloc.eff, 'base') ? alloc.eff.base : 0) +
+          carriers.reduce((a, id) => a + (id !== folioId && Object.hasOwn(alloc.eff, id) ? alloc.eff[id] : 0), 0);
+        const lockedFolio = Object.hasOwn(alloc.eff, folioId) ? alloc.eff[folioId] : 0;
+        const pool = alloc.autoKeys.length ? alloc.autoKeys : [...(baseOn ? ['base'] : []), ...carriers];
+        if (alloc.rem <= 0 || !pool.includes(folioId)) {
+          return { minClean: n - lockedFolio, maxClean: n - lockedFolio };
+        }
+        const nonFolioInPool = pool.filter(k => k !== folioId);
+        if (!nonFolioInPool.length) {
+          return { minClean: lockedClean, maxClean: lockedClean };
+        }
+        if (pool.includes('base') || !alloc.autoKeys.length) {
+          return { minClean: lockedClean, maxClean: lockedClean + alloc.rem };
+        }
+        const total = pool.length, ck = total - 1;
+        const cycles = Math.floor(alloc.rem / total), rem = alloc.rem % total;
         return {
-          minClean: alloc.plainCount + lockedCleanC + (total ? cycles * ck + Math.max(0, rem - dk) : 0),
-          maxClean: alloc.plainCount + lockedCleanC + (total ? cycles * ck + Math.min(rem, ck) : 0),
+          minClean: lockedClean + cycles * ck + Math.max(0, rem - 1),
+          maxClean: lockedClean + cycles * ck + Math.min(rem, ck),
         };
       }
       const s = buildMixVariablesAndPreview(n, { sCarriers: [], mCarriers: [], ...mix }, gen)[scope];
@@ -762,7 +772,8 @@
         if (activeMode.startsWith('多格_')) {
           parts.push(`【正片双面·多格一页完结小漫】除 ④手札拼贴页 外，多格正片最多 ${num} 页可配背面：背面同样画成 1 页内独立闭环讲完起承转合的 2~4 格番外或同人本子多格小漫（自由选用贴合剧情的 2~4 格切法不锁死固定公式；开启文字时照常配齐鲜活中文漫画对白气泡；多格背面 <back_uc> 禁排斥 comic）。` + ruleTxt);
         } else {
-          parts.push(`【正片双面】除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像且先于评论楼，正面为杂志时背面禁搬 no humans 标题槽）。` + ruleTxt);
+          const scopeHead = gen >= 36 ? '除 ⑧秘藏手札 外，当前全部单格正片载体均可双面' : '除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面';
+          parts.push(`【正片双面】${scopeHead}，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像且先于评论楼，正面为杂志时背面禁搬 no humans 标题槽）。` + ruleTxt);
         }
       }
       if (backOn) {
@@ -977,10 +988,12 @@
         ? resolveEggSlotCarriers(M, v23Raw, rotIdx)
         : Array(M).fill(EGG_CARRIER_MAP.has(concreteEggMode) ? concreteEggMode : '纯画作');
       const db = gen >= 32 && pref?.eggDoubleBack === true && slotCarriers.some(k => cleanEgg(k, gen));
-      const describe = k => describeSingleEggCarrierSpec(k,isBubOn,polStyle,cTextMap,
+      const describe = k => describeSingleEggCarrierSpec(k, isBubOn, polStyle, cTextMap,
         db && cleanEgg(k, gen) ? (k === '分格小漫'
           ? '背面同样画成 1 页内独立闭环讲完起承转合的 2~4 格番外/同人本子多格小漫（开启文字时照常配齐对白气泡，多格背面 UC 禁排斥 comic）；' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor, gen, sp)
-          : '仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor, gen, sp) + '（正面为番外推文时背面画无框正比不拆Q版且先于 <sns_replies>；正面为杂志封面时背面禁搬 no humans 标题槽；改用秘藏手札或分格小漫则禁用）。') : '', gen);
+          : (gen >= 36
+            ? '除改用双格手札/整页笔记外，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor, gen, sp) + '（正面为番外推文时背面画无框正比不拆Q版且先于 <sns_replies>；正面为杂志封面时背面禁搬 no humans 标题槽；若因多格彩蛋素材让路切为 🗯️分格小漫，背面同步画成 1 页 2~4 格独立闭环番外小漫且 UC 禁排斥 comic；唯独改用双格手札/整页笔记则禁用）。'
+            : '仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor, gen, sp) + '（正面为番外推文时背面画无框正比不拆Q版且先于 <sns_replies>；正面为杂志封面时背面禁搬 no humans 标题槽；改用秘藏手札或分格小漫则禁用）。')) : '', gen);
       const allSame = slotCarriers.every(c => c === slotCarriers[0]);
       const ec = sanitizeEggCustom(pref?.eggCustomPrompt || v23Raw?.eggCustomPrompt);
       const customTail = ec ? `\n【玩家自定义彩蛋命题（最高优先）】本轮末尾彩蛋须围绕「${ec}」构思演绎（若同时有绿灯素材可自然融合，冲突时以自定义命题为准）！` : '';
@@ -1119,11 +1132,15 @@
       const m = String(quotaText || '').match(new RegExp(`【精准配额\\s+${scope}Counts:([^】]+)】`));
       if (!m) return null;
       const raw = {};
-      for (const seg of m[1].split(',')) {
+      for (const seg of m[1].split('|')[0].split(',')) {
         const [k, v] = seg.split('=').map(x => x.trim());
         if (k && /^\d+$/.test(v || '')) raw[k] = Number(v);
       }
       return sanitizeMixCounts(raw, baseOn, carriers, scope);
+    }
+    function parseMixCountsRatio(quotaText, scope) {
+      const m = String(quotaText || '').match(new RegExp(`【精准配额\\s+${scope}Counts:[^】]*\\|ratio=(\\d:\\d)】`));
+      return m && RATIO_TIERS.some(t => t.key === m[1]) ? m[1] : '';
     }
     function resolveMixAllocation(N, baseOn, carriers, countsRaw, scope, weight = 3 / 7) {
       const clean = sanitizeMixCounts(countsRaw, baseOn, carriers, scope);
@@ -1176,7 +1193,7 @@
         const autoDesc = sAlloc.autoKeys.length
           ? (sAlloc.rem > 0 ? `＋剩余 ${sAlloc.rem} 张在【${sAlloc.autoKeys.map(lbl).join('、')}】间自动随机补齐` : '（剩余自动项 0 张）')
           : (sAlloc.rem > 0 ? `＋未分配的 ${sAlloc.rem} 张在已勾选项间自动补齐` : '');
-        const tag = `【精准配额 sCounts:${Object.entries(sAlloc.clean).map(([k, v]) => `${k}=${v}`).join(',')}】`;
+        const tag = `【精准配额 sCounts:${Object.entries(sAlloc.clean).map(([k, v]) => `${k}=${v}`).join(',')}${sTier.key !== '4:3' ? `|ratio=${sTier.key}` : ''}】`;
         sQuotaText = `${!mix.sBase ? '本轮已关闭普通无框原画！' : ''}本轮共 ${N} 张图，严格按精准配额输出：${lockedDesc}${autoDesc}（打散穿插禁连刷！）${tag}`;
       } else if (!mix.sBase && sPicked.length > 0) {
         sPlainCnt = 0;
@@ -1216,7 +1233,7 @@
         const autoDesc = mAlloc.autoKeys.length
           ? (mAlloc.rem > 0 ? `＋剩余 ${mAlloc.rem} 页在【${mAlloc.autoKeys.map(lbl).join('、')}】间自动随机补齐` : '（剩余自动项 0 页）')
           : (mAlloc.rem > 0 ? `＋未分配的 ${mAlloc.rem} 页在已勾选项间自动补齐` : '');
-        const tag = `【精准配额 mCounts:${Object.entries(mAlloc.clean).map(([k, v]) => `${k}=${v}`).join(',')}】`;
+        const tag = `【精准配额 mCounts:${Object.entries(mAlloc.clean).map(([k, v]) => `${k}=${v}`).join(',')}${mTier.key !== '4:3' ? `|ratio=${mTier.key}` : ''}】`;
         mQuotaText = `${!mix.mBase ? '本轮已关闭常规黑白沟槽漫画底盘！' : ''}以基准 ${N} 页计，严格按精准配额输出：${lockedDesc}${autoDesc}（打散不连刷！）${tag}`;
       } else if (!mix.mBase && mPicked.length > 0) {
         mPlainCnt = 0;
@@ -1475,7 +1492,8 @@
         const ids = catalogs[scope].filter(c => white.includes(c.wl[0])).map(c => c.id);
         mix[scope + 'Carriers'] = ids;
         mix[scope + 'Base'] = !quota.startsWith('本轮已关闭');
-        mix[ratio] = RATIO_TIERS.find(t => quota.includes(t.key))?.key ||
+        mix[ratio] = parseMixCountsRatio(quota, scope) ||
+          RATIO_TIERS.find(t => quota.includes(t.key))?.key ||
           RATIO_TIERS.find(t => t.key === pref?.[ratio])?.key || '4:3';
         const parsedCounts = parseMixCountsTag(quota, mix[scope + 'Base'], ids, scope);
         if (parsedCounts) mix[scope + 'Counts'] = parsedCounts;
@@ -1639,7 +1657,8 @@
         if (op === 'auto') delete cur[tid];
         else if (op === '+1' || op === '-1') {
           const d = op === '+1' ? 1 : -1;
-          cur[tid] = Object.hasOwn(cur, tid) ? Math.max(0, Math.min(N, cur[tid] + d)) : (d > 0 ? Math.min(N, 1) : 0);
+          const baseVal = Object.hasOwn(cur, tid) ? Math.min(N, cur[tid]) : 0;
+          cur[tid] = Object.hasOwn(cur, tid) ? Math.max(0, Math.min(N, baseVal + d)) : (d > 0 ? Math.min(N, 1) : 0);
         } else if (/^\d+$/.test(op || '')) cur[tid] = Math.max(0, Math.min(N, Number(op)));
         else throw new Error('无法识别该张数操作。');
         const sc = sanitizeMixCounts(cur, mix[base], ids, scope);

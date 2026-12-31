@@ -1,3 +1,16 @@
+# v6.15.11 双核 36 × DNA v4.4.1 运行态稳定性与边界全闭环修复
+
+- **【P0 · `@equip` 删楼/回档幽灵武器清理与 DNA 双向闭环】**（`src/director/wardrobe-snapshots.js`、`src/director/wardrobe-casting.js`、`src/director/wardrobe-continuity.js`）：
+  - 新增 `role.baseWeaponEquipment` 锁存初始基线；删楼回档后 `reconcileTimeline` 精确恢复至剩余最新楼层或初始基线并同步回写 `Chatu8DNA`；修复 `wardrobeLockBaseWhenNoDna=false` 下 `@equip|none` 被旧 DNA 武器反写，以及非 reroll 续写时 `clearEquip` 未压空残留 DNA 武器的问题。
+- **【P0 · 双面盲盒 `per_slot` 风味跟随对齐防静默丢题材】**（`src/director/panel.js`）：
+  - 槽位抽签（`v23-db-slot-roll` / `v23-db-roll-all`）、选洗牌大类、填专属题材或从 320 题材库定向点选时，若当前生效风味非本子档自动切为 `secret_spicy`；显式锁非本子风味时 UI 禁用本子专属控件并在摘要区准确提示。
+- **【P1 · 双核 36 彩蛋双面让路、多格 `<double_back>` 对白换行恢复与自由配张数上下界】**（`src/director/dual-core.js`、`src/director/nai-text.js`）：
+  - 清除 `gen >= 36` 彩蛋双面与单格挂件中的旧版禁令，放行 `comicYield` 让路为 `🗯️分格小漫` 后的 2~4 格双面小漫；
+  - `nai-text.js` 补扫 `<back_scene>` / `<back_prompt>` 并在 `splitNovelAITextBlock` 对尾段连续多行重复 `Text:` 归一化为标准 `\n\n` 多气泡块（100% 保留原有单后置分界线行为）；
+  - 重写 `computeRotBoundsForScope` 在 `sCounts / mCounts` 下的自由池精确上下界。
+- **【P2 · 配额跨设备保 `ratio`、320 题材库定向写槽与衣柜台账 `⚔️` 武器分类】**（`src/director/dual-core.js`、`src/director/panel.js`、`src/director/wardrobe-ui.js`）：
+  - 非默认比例在配额尾标附带 `|ratio=` 无损回读，超额截断芯片显式展示生效张数并基于生效值递减；320 题材库支持点选直接写入全局或 `#1~#K` 槽位；衣柜台账补齐 `equip` 统计、筛选与 `⚔️` 图标。
+
 # v6.15.10 全面对接 pri双核全体验36 与 DNA 档案库 v4.4.0（多格双面 × 320本子题库 × 逐张独立背面 × 载体自由配张数 × 武器装备DNA）
 
 - **【P0 · 双核 36 多格漫画与分格小漫双面解封】**（`src/director/dual-core.js`、`src/director/panel.js`）：

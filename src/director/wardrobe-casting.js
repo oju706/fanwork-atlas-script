@@ -441,8 +441,12 @@
       if (WardrobeDnaBridge.hasEquipField(dnaRole)) {
         const dnaEq = String(dnaRole.parts?.weaponEquipment ?? dnaRole.fields?.['武器装备DNA'] ?? '').trim();
         const normEq = /^(?:none|null|无|-)$/i.test(dnaEq) ? '' : dnaEq;
-        if ((fromExternalEvent || (rawTs > 0 && rawTs > (role.dnaSyncedTs || 0)) || (!role.weaponEquipment && normEq)) && role.weaponEquipment !== normEq) {
+        const hasEqSnap = Object.values(store?.floorSnapshots || {}).some(s => s?.roles?.[roleName]?.equipPrompt !== undefined);
+        const freshDna = (rawTs > 0 && rawTs > (role.dnaSyncedTs || 0));
+        if (!hasEqSnap && (fromExternalEvent || freshDna || (!role.baseWeaponEquipment && normEq))) role.baseWeaponEquipment = normEq;
+        if ((fromExternalEvent || (!hasEqSnap && (freshDna || (!role.weaponEquipment && normEq)))) && role.weaponEquipment !== normEq) {
           role.weaponEquipment = normEq;
+          if (fromExternalEvent && !hasEqSnap) role.baseWeaponEquipment = normEq;
           changed = true;
         }
       }
@@ -2584,6 +2588,10 @@
             events.push({ kind: 'prop', name, prop: cp });
           } else if (kind === 'equip') {
             const ce = WardrobeSnapshots.cleanEquipPrompt(value);
+            if (!role.baseWeaponEquipment && role.weaponEquipment &&
+                !Object.entries(store.floorSnapshots || {}).some(([fid, s]) => +fid !== targetFloorId && s?.roles?.[name]?.equipPrompt !== undefined)) {
+              role.baseWeaponEquipment = role.weaponEquipment;
+            }
             snapRole(name, role).equipPrompt = ce;
             const canAdvanceEq = !isHistoricalReroll || !laterSnaps.some(s => s.roles?.[name]?.equipPrompt !== undefined);
             if (!canAdvanceEq) {
@@ -3209,9 +3217,16 @@
             changed = true;
           }
           const eq = rows.find(s => s.roles[name]?.equipPrompt !== undefined);
-          if (eq) {
-            const ce = eq.roles[name].equipPrompt === 'none' ? '' : eq.roles[name].equipPrompt;
-            if (role.weaponEquipment !== ce) { role.weaponEquipment = ce; changed = true; }
+          const ce = eq ? (eq.roles[name].equipPrompt === 'none' ? '' : eq.roles[name].equipPrompt) : (role.baseWeaponEquipment || '');
+          const syncEq = valid() && api && cfg.wardrobeLockBaseWhenNoDna !== false;
+          if (role.weaponEquipment !== ce) {
+            role.weaponEquipment = ce;
+            changed = true;
+            if (syncEq) WardrobeDnaBridge.syncRoleEquipToDna(name, ce, api);
+          } else if (removed.size && syncEq) {
+            const liveDna = WardrobeDnaBridge.getDnaRole(name, api);
+            const liveEq = liveDna && WardrobeDnaBridge.hasEquipField(liveDna) ? String(liveDna.parts?.weaponEquipment ?? liveDna.fields?.['武器装备DNA'] ?? '').trim() : ce;
+            if (liveEq !== ce) WardrobeDnaBridge.syncRoleEquipToDna(name, ce, api);
           }
           for (const [hk, id] of Object.entries(role.autoFloors)) {
             const slot = hk === 'theme:swimsuit' ? 'swimsuit' : hk;

@@ -7,7 +7,7 @@
 'use strict';
 const __FANWORK_ATLAS_BUILD_TARGET__ = 'native';
 const SCRIPT_ID = 'st_fanwork_greenlight_v1';
-const SCRIPT_VERSION = '6.15.10';
+const SCRIPT_VERSION = '6.15.11';
 const isNativeBuild = __FANWORK_ATLAS_BUILD_TARGET__ === 'native';
 const isAtlasCommonJS = typeof module !== 'undefined' && Boolean(module.exports);
 const topWin = (() => {
@@ -6435,15 +6435,25 @@ const baseOn = Boolean(mix?.[scope + 'Base']);
 const alloc = resolveMixAllocation(n,baseOn,carriers,mix?.[scope + 'Counts'],scope,(RATIO_TIERS.find(r => r.key === mix?.[scope + 'Ratio']) || RATIO_TIERS[1]).weight);
 if (alloc) {
 if (!carriers.includes(folioId)) return {minClean:n,maxClean:n};
-if (Object.hasOwn(alloc.eff,folioId)) return {minClean:n - alloc.eff[folioId],maxClean:n - alloc.eff[folioId]};
-const autoCarriers = alloc.autoKeys.filter(k => k !== 'base');
-const total = autoCarriers.length,ck = total - 1,dk = 1;
-const lockedCleanC = carriers.reduce((a,id) => a + (id !== folioId && Object.hasOwn(alloc.eff,id) ? alloc.eff[id] :0),0);
-const autoC = Math.max(0,alloc.carrierCount - lockedCleanC);
-const cycles = total ? Math.floor(autoC / total) :0,rem = total ? autoC % total :0;
+const lockedClean = (Object.hasOwn(alloc.eff,'base') ? alloc.eff.base :0) +
+carriers.reduce((a,id) => a + (id !== folioId && Object.hasOwn(alloc.eff,id) ? alloc.eff[id] :0),0);
+const lockedFolio = Object.hasOwn(alloc.eff,folioId) ? alloc.eff[folioId] :0;
+const pool = alloc.autoKeys.length ? alloc.autoKeys :[...(baseOn ? ['base'] :[]),...carriers];
+if (alloc.rem <= 0 || !pool.includes(folioId)) {
+return {minClean:n - lockedFolio,maxClean:n - lockedFolio};
+}
+const nonFolioInPool = pool.filter(k => k !== folioId);
+if (!nonFolioInPool.length) {
+return {minClean:lockedClean,maxClean:lockedClean};
+}
+if (pool.includes('base') || !alloc.autoKeys.length) {
+return {minClean:lockedClean,maxClean:lockedClean + alloc.rem};
+}
+const total = pool.length,ck = total - 1;
+const cycles = Math.floor(alloc.rem / total),rem = alloc.rem % total;
 return {
-minClean:alloc.plainCount + lockedCleanC + (total ? cycles * ck + Math.max(0,rem - dk) :0),
-maxClean:alloc.plainCount + lockedCleanC + (total ? cycles * ck + Math.min(rem,ck) :0),
+minClean:lockedClean + cycles * ck + Math.max(0,rem - 1),
+maxClean:lockedClean + cycles * ck + Math.min(rem,ck),
 };
 }
 const s = buildMixVariablesAndPreview(n,{sCarriers:[],mCarriers:[],...mix},gen)[scope];
@@ -6529,7 +6539,8 @@ const ruleTxt = (p.doubleBackAssignMode === 'per_slot' && gen >= 34) ? buildPerS
 if (activeMode.startsWith('多格_')) {
 parts.push(`【正片双面·多格一页完结小漫】除 ④手札拼贴页 外，多格正片最多 ${num} 页可配背面：背面同样画成 1 页内独立闭环讲完起承转合的 2~4 格番外或同人本子多格小漫（自由选用贴合剧情的 2~4 格切法不锁死固定公式；开启文字时照常配齐鲜活中文漫画对白气泡；多格背面 <back_uc> 禁排斥 comic）。` + ruleTxt);
 } else {
-parts.push(`【正片双面】除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像且先于评论楼，正面为杂志时背面禁搬 no humans 标题槽）。` + ruleTxt);
+const scopeHead = gen >= 36 ? '除 ⑧秘藏手札 外，当前全部单格正片载体均可双面' :'除 ⑧秘藏手札 与多格漫画外，全部单格载体均可双面';
+parts.push(`【正片双面】${scopeHead}，最多 ${num} 张（轮换优先选非手札载体凑满 ${num} 张；正面为推文时背面画无框正比插画不拆Q版头像且先于评论楼，正面为杂志时背面禁搬 no humans 标题槽）。` + ruleTxt);
 }
 }
 if (backOn) {
@@ -6737,7 +6748,9 @@ const db = gen >= 32 && pref?.eggDoubleBack === true && slotCarriers.some(k => c
 const describe = k => describeSingleEggCarrierSpec(k,isBubOn,polStyle,cTextMap,
 db && cleanEgg(k,gen) ? (k === '分格小漫'
 ? '背面同样画成 1 页内独立闭环讲完起承转合的 2~4 格番外/同人本子多格小漫（开启文字时照常配齐对白气泡，多格背面 UC 禁排斥 comic）；' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor,gen,sp)
-:'仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor,gen,sp) + '（正面为番外推文时背面画无框正比不拆Q版且先于 <sns_replies>；正面为杂志封面时背面禁搬 no humans 标题槽；改用秘藏手札或分格小漫则禁用）。') :'',gen);
+:(gen >= 36
+? '除改用双格手札/整页笔记外，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor,gen,sp) + '（正面为番外推文时背面画无框正比不拆Q版且先于 <sns_replies>；正面为杂志封面时背面禁搬 no humans 标题槽；若因多格彩蛋素材让路切为 🗯️分格小漫，背面同步画成 1 页 2~4 格独立闭环番外小漫且 UC 禁排斥 comic；唯独改用双格手札/整页笔记则禁用）。'
+:'仅当最终仍是单格非手札彩蛋，' + doubleRule(normalizeV23Pref(pref).eggDoubleFlavor,gen,sp) + '（正面为番外推文时背面画无框正比不拆Q版且先于 <sns_replies>；正面为杂志封面时背面禁搬 no humans 标题槽；改用秘藏手札或分格小漫则禁用）。')) :'',gen);
 const allSame = slotCarriers.every(c => c === slotCarriers[0]);
 const ec = sanitizeEggCustom(pref?.eggCustomPrompt || v23Raw?.eggCustomPrompt);
 const customTail = ec ? `\n【玩家自定义彩蛋命题（最高优先）】本轮末尾彩蛋须围绕「${ec}」构思演绎（若同时有绿灯素材可自然融合，冲突时以自定义命题为准）！` :'';
@@ -6872,11 +6885,15 @@ function parseMixCountsTag(quotaText,baseOn,carriers,scope) {
 const m = String(quotaText || '').match(new RegExp(`【精准配额\\s+${scope}Counts:([^】]+)】`));
 if (!m) return null;
 const raw = {};
-for (const seg of m[1].split(',')) {
+for (const seg of m[1].split('|')[0].split(',')) {
 const [k,v] = seg.split('=').map(x => x.trim());
 if (k && /^\d+$/.test(v || '')) raw[k] = Number(v);
 }
 return sanitizeMixCounts(raw,baseOn,carriers,scope);
+}
+function parseMixCountsRatio(quotaText,scope) {
+const m = String(quotaText || '').match(new RegExp(`【精准配额\\s+${scope}Counts:[^】]*\\|ratio=(\\d:\\d)】`));
+return m && RATIO_TIERS.some(t => t.key === m[1]) ? m[1] :'';
 }
 function resolveMixAllocation(N,baseOn,carriers,countsRaw,scope,weight = 3 / 7) {
 const clean = sanitizeMixCounts(countsRaw,baseOn,carriers,scope);
@@ -6926,7 +6943,7 @@ const lockedDesc = Object.entries(sAlloc.eff).map(([k,v]) => `${lbl(k)} ${v}张`
 const autoDesc = sAlloc.autoKeys.length
 ? (sAlloc.rem > 0 ? `＋剩余 ${sAlloc.rem} 张在【${sAlloc.autoKeys.map(lbl).join('、')}】间自动随机补齐` :'（剩余自动项 0 张）')
 :(sAlloc.rem > 0 ? `＋未分配的 ${sAlloc.rem} 张在已勾选项间自动补齐` :'');
-const tag = `【精准配额 sCounts:${Object.entries(sAlloc.clean).map(([k,v]) => `${k}=${v}`).join(',')}】`;
+const tag = `【精准配额 sCounts:${Object.entries(sAlloc.clean).map(([k,v]) => `${k}=${v}`).join(',')}${sTier.key !== '4:3' ? `|ratio=${sTier.key}` :''}】`;
 sQuotaText = `${!mix.sBase ? '本轮已关闭普通无框原画！' :''}本轮共 ${N} 张图，严格按精准配额输出：${lockedDesc}${autoDesc}（打散穿插禁连刷！）${tag}`;
 } else if (!mix.sBase && sPicked.length > 0) {
 sPlainCnt = 0;
@@ -6963,7 +6980,7 @@ const lockedDesc = Object.entries(mAlloc.eff).map(([k,v]) => `${lbl(k)} ${v}页`
 const autoDesc = mAlloc.autoKeys.length
 ? (mAlloc.rem > 0 ? `＋剩余 ${mAlloc.rem} 页在【${mAlloc.autoKeys.map(lbl).join('、')}】间自动随机补齐` :'（剩余自动项 0 页）')
 :(mAlloc.rem > 0 ? `＋未分配的 ${mAlloc.rem} 页在已勾选项间自动补齐` :'');
-const tag = `【精准配额 mCounts:${Object.entries(mAlloc.clean).map(([k,v]) => `${k}=${v}`).join(',')}】`;
+const tag = `【精准配额 mCounts:${Object.entries(mAlloc.clean).map(([k,v]) => `${k}=${v}`).join(',')}${mTier.key !== '4:3' ? `|ratio=${mTier.key}` :''}】`;
 mQuotaText = `${!mix.mBase ? '本轮已关闭常规黑白沟槽漫画底盘！' :''}以基准 ${N} 页计，严格按精准配额输出：${lockedDesc}${autoDesc}（打散不连刷！）${tag}`;
 } else if (!mix.mBase && mPicked.length > 0) {
 mPlainCnt = 0;
@@ -7206,7 +7223,8 @@ const ratio = scope + 'Ratio';
 const ids = catalogs[scope].filter(c => white.includes(c.wl[0])).map(c => c.id);
 mix[scope + 'Carriers'] = ids;
 mix[scope + 'Base'] = !quota.startsWith('本轮已关闭');
-mix[ratio] = RATIO_TIERS.find(t => quota.includes(t.key))?.key ||
+mix[ratio] = parseMixCountsRatio(quota,scope) ||
+RATIO_TIERS.find(t => quota.includes(t.key))?.key ||
 RATIO_TIERS.find(t => t.key === pref?.[ratio])?.key || '4:3';
 const parsedCounts = parseMixCountsTag(quota,mix[scope + 'Base'],ids,scope);
 if (parsedCounts) mix[scope + 'Counts'] = parsedCounts;
@@ -7361,7 +7379,8 @@ const cur = {...(mix[ck] || {})};
 if (op === 'auto') delete cur[tid];
 else if (op === '+1' || op === '-1') {
 const d = op === '+1' ? 1 :-1;
-cur[tid] = Object.hasOwn(cur,tid) ? Math.max(0,Math.min(N,cur[tid] + d)) :(d > 0 ? Math.min(N,1) :0);
+const baseVal = Object.hasOwn(cur,tid) ? Math.min(N,cur[tid]) :0;
+cur[tid] = Object.hasOwn(cur,tid) ? Math.max(0,Math.min(N,baseVal + d)) :(d > 0 ? Math.min(N,1) :0);
 } else if (/^\d+$/.test(op || '')) cur[tid] = Math.max(0,Math.min(N,Number(op)));
 else throw new Error('无法识别该张数操作。');
 const sc = sanitizeMixCounts(cur,mix[base],ids,scope);
@@ -10218,8 +10237,9 @@ let view = null,feedbackTimer = null,opener = null,helpKey = '';
 let customCountOpenId = '',eggSetupOpenId = '',lastPresetKey = '';
 let pendingStep = null,stepTimer = null;
 let activeWorkspace = 'visual',viewEngine = '单格',engPreviewSticky = false,lastGeneric = '',dirThemeOpen = false,qcShowAll = false,qcFilter = '',qcHydratedKey = '';
-let spicyLibOpen = false,spicyLibCat = D.DOUJIN_GENRE_LIBRARY[0].id;
+let spicyLibOpen = false,spicyLibCat = D.DOUJIN_GENRE_LIBRARY[0].id,spicyLibTarget = 'global';
 const expandedDbSlots = new Set();
+const ensureSpicySlotFlavor = (sl,globalFl) => (['secret_spicy','mix3'].includes(sl.flavor !== 'follow' ? sl.flavor :globalFl) ? sl.flavor :'secret_spicy');
 function hydrateQuickCastIfNeeded() {
 const ck = Chatu8SnsStore.getCurrentChatKey();
 if (!ck || qcHydratedKey === ck || typeof WardrobeCasting === 'undefined') return;
@@ -10567,9 +10587,11 @@ const preview = buildMixVariablesAndPreview(N,mix,v.gen)[scope];
 const chips = items.map(it => {
 const locked = Object.hasOwn(counts,it.id);
 const val = locked ? counts[it.id] :null;
+const effVal = locked && preview?.counts && Object.hasOwn(preview.counts,it.id) ? preview.counts[it.id] :val;
+const chipLbl = !locked ? '自动' :(effVal !== val ? `${effVal}${unit}(锁${val})` :`${val}${unit}`);
 return `<span class="fg-dir-cnt-chip${locked ? ' is-locked' :''}"><span>${escapeHtml(it.label)}</span>` +
-button('mix',`count:${it.id}:-1`,'−',`data-dir-scope="${scope}" aria-label="减少${escapeHtml(it.label)}"${dis || (locked && val <= 0 ? ' disabled' :'')}`) +
-button('mix',`count:${it.id}:auto`,locked ? `${val}${unit}` :'自动',`data-dir-scope="${scope}" title="${locked ? '点击恢复自动' :'未锁定，按剩余自动补齐'}"${dis || (!locked ? ' disabled' :'')}`) +
+button('mix',`count:${it.id}:-1`,'−',`data-dir-scope="${scope}" aria-label="减少${escapeHtml(it.label)}"${dis || (locked && effVal <= 0 ? ' disabled' :'')}`) +
+button('mix',`count:${it.id}:auto`,chipLbl,`data-dir-scope="${scope}" title="${locked ? '点击恢复自动' :'未锁定，按剩余自动补齐'}"${dis || (!locked ? ' disabled' :'')}`) +
 button('mix',`count:${it.id}:+1`,'+',`data-dir-scope="${scope}" aria-label="增加${escapeHtml(it.label)}"${dis || (locked && val >= N ? ' disabled' :'')}`) +
 '</span>';
 }).join('');
@@ -10598,9 +10620,13 @@ const rows = Array.from({length:dbCur},(_,i) => {
 const sl = v23.doubleBackSlots?.[i] || {flavor:'follow',autoCat:'',genre:'follow',cast:'follow',attire:'follow'};
 const open = expandedDbSlots.has(i);
 const effFl = sl.flavor !== 'follow' ? sl.flavor :v23.doubleBackFlavor;
+const spicyOn = effFl === 'secret_spicy' || effFl === 'mix3';
 const catObj = sl.autoCat === 'all' ? {icon:'🎲',label:'全320题'} :D.DOUJIN_CAT_MAP.get(sl.autoCat);
 const gTxt = sl.genre !== 'follow' ? sl.genre :(v.spicyGenre || '随全局');
-const sumG = (catObj ? `${catObj.icon}${catObj.label}·` :'') + (gTxt.length > 14 ? gTxt.slice(0,14) + '…' :gTxt);
+const sumG = spicyOn
+? ((catObj ? `${catObj.icon}${catObj.label}·` :'') + (gTxt.length > 14 ? gTxt.slice(0,14) + '…' :gTxt))
+:'常规画面反差（不走本子题材）';
+const spDis = dis || (sl.flavor !== 'follow' && !spicyOn ? ' disabled' :'');
 return `<div class="fg-dir-db-slot">
           <div class="fg-dir-db-slot-hd">
             <span class="fg-dir-db-slot-sum"><b>#${i + 1}</b> ${escapeHtml(D.doubleFlavors[effFl] || effFl)} · ${escapeHtml(sumG)}</span>
@@ -10609,11 +10635,11 @@ return `<div class="fg-dir-db-slot">
           <div class="fg-dir-db-slot-detail" data-dir-db-slot-detail="${i}"${open ? '' :' hidden'}>
             <div class="fg-dir-db-slot-grid">
               <select class="fg-dir-qc-select" data-dir-db-slot-field="flavor" data-dir-slot-idx="${i}" aria-label="背面#${i + 1}风味"${dis}>${optList(D.doubleFlavors,sl.flavor,'🔗 风味随全局')}</select>
-              <select class="fg-dir-qc-select" data-dir-db-slot-autocat="${i}" aria-label="背面#${i + 1}自动洗牌大类"${dis}>${autoOpts(sl.autoCat || '')}</select>
-              <select class="fg-dir-qc-select" data-dir-db-slot-field="cast" data-dir-slot-idx="${i}" aria-label="背面#${i + 1}人数"${dis}>${optList(D.SPICY_CASTS,sl.cast,'🔗 人数随全局')}</select>
-              <select class="fg-dir-qc-select" data-dir-db-slot-field="attire" data-dir-slot-idx="${i}" aria-label="背面#${i + 1}战袍"${dis}>${optList(D.SPICY_ATTIRES,sl.attire,'🔗 战袍随全局')}</select>
+              <select class="fg-dir-qc-select" data-dir-db-slot-autocat="${i}" aria-label="背面#${i + 1}自动洗牌大类"${spDis}>${autoOpts(sl.autoCat || '')}</select>
+              <select class="fg-dir-qc-select" data-dir-db-slot-field="cast" data-dir-slot-idx="${i}" aria-label="背面#${i + 1}人数"${spDis}>${optList(D.SPICY_CASTS,sl.cast,'🔗 人数随全局')}</select>
+              <select class="fg-dir-qc-select" data-dir-db-slot-field="attire" data-dir-slot-idx="${i}" aria-label="背面#${i + 1}战袍"${spDis}>${optList(D.SPICY_ATTIRES,sl.attire,'🔗 战袍随全局')}</select>
             </div>
-            <div class="fg-wd-theme-custom"><input type="text" maxlength="40" data-dir-db-slot-genre="${i}" value="${escapeHtml(sl.genre === 'follow' ? '' :sl.genre)}" placeholder="留空随全局，或填专属题材"${dis}>${button('v23-db-slot-genre-apply',i,'应用',dis)}</div>
+            <div class="fg-wd-theme-custom"><input type="text" maxlength="40" data-dir-db-slot-genre="${i}" value="${escapeHtml(sl.genre === 'follow' ? '' :sl.genre)}" placeholder="留空随全局，或填专属题材"${spDis}>${button('v23-db-slot-genre-apply',i,'应用',spDis)}</div>
           </div>
         </div>`;
 }).join('');
@@ -10629,14 +10655,27 @@ if (!host) return;
 host.hidden = !spicyLibOpen;
 if (!spicyLibOpen) {host.innerHTML = '';return;}
 const dis = (!v.writable || v.adapter !== 'dual-core') ? ' disabled' :'';
+const v23 = D.normalizeV23Pref(cfg.directorV23);
+const dbB = v?.gen >= 32 ? D.computeCleanSingleSlotBounds(v.count || 7,v.mode,v.mix,v.gen) :{minClean:0,maxClean:0};
+const dbCur = v23.backCardMode === 'double' && v23.doubleBackAssignMode === 'per_slot' ? Math.min(v23.doubleBackMaxCount,dbB.maxClean) :0;
+if (spicyLibTarget !== 'global' && (!(Number.isInteger(+spicyLibTarget)) || +spicyLibTarget >= dbCur)) spicyLibTarget = 'global';
+const activeGenre = spicyLibTarget === 'global'
+? v.spicyGenre
+:(v23.doubleBackSlots?.[+spicyLibTarget]?.genre || '');
+const targetBar = dbCur > 0
+? `<div class="fg-dir-chips-bar"><span class="fg-dir-note">点选写入：</span>` +
+[['global','🌐 全局默认'],...Array.from({length:dbCur},(_,i) => [String(i),`🎯 背面#${i + 1}`])]
+.map(([k,lbl]) => button('dir-spicy-lib-target',k,lbl,`aria-pressed="${spicyLibTarget === k}" class="fg-dir-chip"`))
+.join('') + `</div>`
+:'';
 const cat = D.DOUJIN_CAT_MAP.get(spicyLibCat) || D.DOUJIN_GENRE_LIBRARY[0];
 const tabs = D.DOUJIN_GENRE_LIBRARY.map(c =>
 button('dir-spicy-lib-cat',c.id,`${c.icon}${c.label}`,`aria-pressed="${c.id === cat.id}" class="fg-dir-chip"`)
 ).join('');
 const items = cat.themes.map(t =>
-button('dir-spicy-lib-pick',escapeHtml(t),escapeHtml(t),`aria-pressed="${v.spicyGenre === t}" class="fg-dir-chip"${dis}`)
+button('dir-spicy-lib-pick',escapeHtml(t),escapeHtml(t),`aria-pressed="${activeGenre === t}" class="fg-dir-chip"${dis}`)
 ).join('');
-host.innerHTML = `<div class="fg-dir-subbox"><div class="fg-dir-chips-bar">${tabs}</div><p class="fg-dir-note">${escapeHtml(cat.rule)}</p><div class="fg-dir-chips-bar">${items}</div></div>`;
+host.innerHTML = `<div class="fg-dir-subbox">${targetBar}<div class="fg-dir-chips-bar">${tabs}</div><p class="fg-dir-note">${escapeHtml(cat.rule)}</p><div class="fg-dir-chips-bar">${items}</div></div>`;
 }
 function renderEggCarriersBox(v,v23) {
 const host = byId('egg_carriers_body');
@@ -11261,7 +11300,10 @@ for (let j = 0;j < dbCur;j++) if (j !== idxs[0] && slots[j]?.genre && slots[j].g
 for (const i of idxs) {
 const sl = ensureSlot(i);
 const picked = D.drawDoujinFromBag(sl.autoCat || 'all',bags,sl.genre !== 'follow' ? sl.genre :'',used);
-if (picked) sl.genre = picked;
+if (picked) {
+sl.genre = picked;
+sl.flavor = ensureSpicySlotFlavor(sl,v23.doubleBackFlavor);
+}
 }
 return apply({kind:'v23',patch:{doubleBackAssignMode:'per_slot',doubleBackSlots:slots,doujinShuffleBags:bags},forceUniversal:true,label:kind === 'v23-db-roll-all' ? `抽齐背面 #1~#${dbCur}` :`背面#${idxs[0] + 1} 换一签`});
 }
@@ -11271,7 +11313,7 @@ const inp = [...pane.querySelectorAll('[data-dir-db-slot-genre]')].find(el => el
 const txt = D.sanitizeSpicyCustom(inp?.value || '');
 const slots = v23.doubleBackSlots.map(s => ({...s}));
 for (let i = 0;i <= idx;i++) slots[i] ||= {flavor:'follow',autoCat:'',genre:'follow',cast:'follow',attire:'follow'};
-slots[idx] = {...slots[idx],autoCat:'',genre:txt || 'follow'};
+slots[idx] = {...slots[idx],autoCat:'',genre:txt || 'follow',...(txt ? {flavor:ensureSpicySlotFlavor(slots[idx],v23.doubleBackFlavor)} :{})};
 return apply({kind:'v23',patch:{doubleBackSlots:slots},forceUniversal:true,label:`背面#${idx + 1}题材`});
 }
 if (kind === 'v23-egg-db') {
@@ -11471,7 +11513,20 @@ return;
 }
 if (kind === 'dir-spicy-lib-toggle') {spicyLibOpen = !spicyLibOpen;renderSpicyLibraryBox(view);return;}
 if (kind === 'dir-spicy-lib-cat') {spicyLibCat = value;renderSpicyLibraryBox(view);return;}
-if (kind === 'dir-spicy-lib-pick') {apply({kind:'spicyGenre',value});return;}
+if (kind === 'dir-spicy-lib-target') {spicyLibTarget = value;renderSpicyLibraryBox(view);return;}
+if (kind === 'dir-spicy-lib-pick') {
+if (spicyLibTarget !== 'global') {
+const idx = Number(spicyLibTarget);
+const v23 = D.normalizeV23Pref(cfg.directorV23);
+const slots = v23.doubleBackSlots.map(s => ({...s}));
+for (let i = 0;i <= idx;i++) slots[i] ||= {flavor:'follow',autoCat:'',genre:'follow',cast:'follow',attire:'follow'};
+slots[idx] = {...slots[idx],autoCat:'',genre:value,flavor:ensureSpicySlotFlavor(slots[idx],v23.doubleBackFlavor)};
+apply({kind:'v23',patch:{doubleBackSlots:slots},forceUniversal:true,label:`背面#${idx + 1}题材`});
+return;
+}
+apply({kind:'spicyGenre',value});
+return;
+}
 if (kind.startsWith('v23-')) {handleV23Action(kind,value);return;}
 if (kind === 'profiles' || kind.startsWith('profile-') || kind === 'use-profile' || kind === 'later')
 return profileAction(kind,value,b);
@@ -11566,7 +11621,7 @@ const slots = v23.doubleBackSlots.map(s => ({...s}));
 for (let i = 0;i <= idx;i++) slots[i] ||= {flavor:'follow',autoCat:'',genre:'follow',cast:'follow',attire:'follow'};
 const used = new Set(slots.filter((s,j) => j !== idx && s?.genre && s.genre !== 'follow').map(s => s.genre));
 const picked = cat ? D.drawDoujinFromBag(cat,bags,slots[idx].genre !== 'follow' ? slots[idx].genre :'',used) :'';
-slots[idx] = {...slots[idx],autoCat:cat,...(picked ? {genre:picked} :{})};
+slots[idx] = {...slots[idx],autoCat:cat,...(picked ? {genre:picked} :{}),...(cat ? {flavor:ensureSpicySlotFlavor(slots[idx],v23.doubleBackFlavor)} :{})};
 apply({kind:'v23',patch:{doubleBackSlots:slots,doujinShuffleBags:bags},forceUniversal:true,label:`背面#${idx + 1}自动洗牌大类`});
 } else if (t.dataset.dirDbSlotField) {
 const idx = Number(t.dataset.dirSlotIdx),f = t.dataset.dirDbSlotField;
@@ -11634,12 +11689,27 @@ const normP = (c) => ({'；':';','：':':','！':'!','？':'?'}[c] || c);
 const naiFp = (t) => stripCn(unNl(t)).replace(/[；：！？]/g,normP).replace(/[\s,，]+/g,'');
 function splitNovelAITextBlock(raw) {
 const s = unNl(raw);
-let last = null;
+const hits = [];
 NAI_TEXT_RE.lastIndex = 0;
-for (let m;(m = NAI_TEXT_RE.exec(s)) !== null;) last = m;
-if (!last) return {hasText:false,before:s,marker:'',after:''};
-const i = last.index + last[0].length - last[1].length;
-return {hasText:true,before:s.slice(0,i),marker:last[1],after:s.slice(i + last[1].length)};
+for (let m;(m = NAI_TEXT_RE.exec(s)) !== null;) {
+const idx = m.index + m[0].length - m[1].length;
+hits.push({idx,marker:m[1]});
+}
+if (!hits.length) return {hasText:false,before:s,marker:'',after:''};
+let pick = hits.length - 1;
+while (pick > 0) {
+const cur = hits[pick],prev = hits[pick - 1];
+const beforePrev = s.slice(0,prev.idx);
+const prevAtBoundary = !beforePrev.trim() || /(?:[\r\n]|[.!?。！？])\s*$/.test(beforePrev);
+const curAtLineStart = /[\r\n][ \t]*$/.test(s.slice(0,cur.idx));
+const mid = s.slice(prev.idx + prev.marker.length,cur.idx).trim();
+const midIsSingleDialogue = Boolean(mid) && !/[\r\n]/.test(mid) && !/[A-Za-z0-9_)\]]\s*[.,;]\s*$/.test(mid);
+if (prevAtBoundary && curAtLineStart && midIsSingleDialogue) pick--;
+else break;
+}
+const chosen = hits[pick];
+const rawAfter = s.slice(chosen.idx + chosen.marker.length).replace(/(^|\n)[ \t]*(?:Text:|teXt:)[ \t]*/g,'$1');
+return {hasText:true,before:s.slice(0,chosen.idx),marker:chosen.marker,after:rawAfter};
 }
 function fmtNai(before,mk,after) {
 const b = String(before || '').replace(/[\r\n]+/g,' ').replace(/[ \t]{2,}/g,' ').trim();
@@ -11680,7 +11750,7 @@ function extSegs(raw) {
 if (!isStr(raw) || !NAI_HAS_T.test(raw)) return;
 const s = unNl(raw);
 for (const res of [
-[/<scene_composition>([\s\S]*?)<\/scene_composition>/gi,/<prompt>([\s\S]*?)<\/prompt>/gi],
+[/<(?:scene_composition|back_scene)>([\s\S]*?)<\/(?:scene_composition|back_scene)>/gi,/<(?:back_)?prompt>([\s\S]*?)<\/(?:back_)?prompt>/gi],
 [/Scene Composition:([\s\S]*?);/gi,/Character\s+\d+\s+Prompt:([\s\S]*?)(?:\s*\|\s*centers\s*:[^;]+?)?\s*;/gi],
 [/image###([\s\S]*?)###/gi],
 ]) {
@@ -35627,6 +35697,7 @@ role.diySubTypes = cleanSubs;
 role.lastPropPrompt = typeof role.lastPropPrompt === 'string' ? role.lastPropPrompt :'';
 role.lastPropFloorId = Number.isInteger(role.lastPropFloorId) ? role.lastPropFloorId :-1;
 role.weaponEquipment = typeof role.weaponEquipment === 'string' ? role.weaponEquipment :'';
+role.baseWeaponEquipment = typeof role.baseWeaponEquipment === 'string' ? role.baseWeaponEquipment :'';
 role._v692Migrated = true;
 return syncLegacyPromptsFromHangers(role);
 }
@@ -35963,7 +36034,7 @@ const equipPrompt = rawEq && rawEq !== 'none' ? rawEq :'';
 const dnaEq = dnaRole?.parts?.weaponEquipment || dnaRole?.fields?.['武器装备DNA'] || '';
 return {...choice,formName:form,intentRev:role.intentRev || 0,lockedHanger,outfitAction,propPrompt,
 clearProp:!propPrompt && !!(prop || reroll || dnaRole?.parts?.roleProps || role.lastPropPrompt),
-equipPrompt,clearEquip:!equipPrompt && !!(eqRow || (reroll && dnaEq))};
+equipPrompt,clearEquip:!equipPrompt && Boolean(eqRow || dnaEq)};
 }
 function parseOutfit(value) {
 const [slot,...rest] = value.split('|');
@@ -37213,8 +37284,12 @@ if (dnaClothHash && !role.storyDnaHash) role.storyDnaHash = dnaClothHash;
 if (WardrobeDnaBridge.hasEquipField(dnaRole)) {
 const dnaEq = String(dnaRole.parts?.weaponEquipment ?? dnaRole.fields?.['武器装备DNA'] ?? '').trim();
 const normEq = /^(?:none|null|无|-)$/i.test(dnaEq) ? '' :dnaEq;
-if ((fromExternalEvent || (rawTs > 0 && rawTs > (role.dnaSyncedTs || 0)) || (!role.weaponEquipment && normEq)) && role.weaponEquipment !== normEq) {
+const hasEqSnap = Object.values(store?.floorSnapshots || {}).some(s => s?.roles?.[roleName]?.equipPrompt !== undefined);
+const freshDna = (rawTs > 0 && rawTs > (role.dnaSyncedTs || 0));
+if (!hasEqSnap && (fromExternalEvent || freshDna || (!role.baseWeaponEquipment && normEq))) role.baseWeaponEquipment = normEq;
+if ((fromExternalEvent || (!hasEqSnap && (freshDna || (!role.weaponEquipment && normEq)))) && role.weaponEquipment !== normEq) {
 role.weaponEquipment = normEq;
+if (fromExternalEvent && !hasEqSnap) role.baseWeaponEquipment = normEq;
 changed = true;
 }
 }
@@ -39256,6 +39331,10 @@ diffs:[{field:'临时道具',before:prevProp,after:nextProp}],
 events.push({kind:'prop',name,prop:cp});
 } else if (kind === 'equip') {
 const ce = WardrobeSnapshots.cleanEquipPrompt(value);
+if (!role.baseWeaponEquipment && role.weaponEquipment &&
+!Object.entries(store.floorSnapshots || {}).some(([fid,s]) => +fid !== targetFloorId && s?.roles?.[name]?.equipPrompt !== undefined)) {
+role.baseWeaponEquipment = role.weaponEquipment;
+}
 snapRole(name,role).equipPrompt = ce;
 const canAdvanceEq = !isHistoricalReroll || !laterSnaps.some(s => s.roles?.[name]?.equipPrompt !== undefined);
 if (!canAdvanceEq) {
@@ -39860,9 +39939,16 @@ role.lastPropFloorId = cp ? prop.floorId :-1;
 changed = true;
 }
 const eq = rows.find(s => s.roles[name]?.equipPrompt !== undefined);
-if (eq) {
-const ce = eq.roles[name].equipPrompt === 'none' ? '' :eq.roles[name].equipPrompt;
-if (role.weaponEquipment !== ce) {role.weaponEquipment = ce;changed = true;}
+const ce = eq ? (eq.roles[name].equipPrompt === 'none' ? '' :eq.roles[name].equipPrompt) :(role.baseWeaponEquipment || '');
+const syncEq = valid() && api && cfg.wardrobeLockBaseWhenNoDna !== false;
+if (role.weaponEquipment !== ce) {
+role.weaponEquipment = ce;
+changed = true;
+if (syncEq) WardrobeDnaBridge.syncRoleEquipToDna(name,ce,api);
+} else if (removed.size && syncEq) {
+const liveDna = WardrobeDnaBridge.getDnaRole(name,api);
+const liveEq = liveDna && WardrobeDnaBridge.hasEquipField(liveDna) ? String(liveDna.parts?.weaponEquipment ?? liveDna.fields?.['武器装备DNA'] ?? '').trim() :ce;
+if (liveEq !== ce) WardrobeDnaBridge.syncRoleEquipToDna(name,ce,api);
 }
 for (const [hk,id] of Object.entries(role.autoFloors)) {
 const slot = hk === 'theme:swimsuit' ? 'swimsuit' :hk;
@@ -40615,13 +40701,13 @@ function renderLedgerPanel() {
 const log = crewStore?.updateLog || [];
 const unread = log.filter(x => (x.ts || 0) > (crewStore?.ledgerReadTs || 0)).length;
 const cnt = k => log.filter(x => x.category === k).length;
-const cntSp = cnt('scene') + cnt('prop');
+const cntSp = cnt('scene') + cnt('prop') + cnt('equip');
 const headSummary = log.length
-? `最近变动：${cnt('new_role') ? `新增角色 ${cnt('new_role')} · ` :''}${cnt('outfit') ? `修改衣服 ${cnt('outfit')} · ` :''}${cntSp ? `背景道具 ${cntSp} · ` :''}${cnt('dna') ? `档案修改 ${cnt('dna')}` :''}`.replace(/ · $/,'')
-:'暂无变动记录（后台建档、换衣、背景道具与 DNA 更新都会静默记在这里）';
-const tabs = [['all',`全部 (${log.length})`],['new_role',`👤 新增角色 (${cnt('new_role')})`],['dna',`🧬 档案库修改 (${cnt('dna')})`],['outfit',`👗 衣服修改 (${cnt('outfit')})`],...(cntSp ? [['scene_prop',`🏞️ 背景/道具 (${cntSp})`]] :[])];
-const rows = ledgerOpen ? log.filter(x => ledgerFilter === 'all' || (ledgerFilter === 'scene_prop' ? (x.category === 'scene' || x.category === 'prop') :x.category === ledgerFilter)).map(item => {
-const icon = item.category === 'new_role' ? '👤' :item.category === 'outfit' ? '👗' :item.category === 'scene' ? '🏞️' :item.category === 'prop' ? '🎒' :'🧬';
+? `最近变动：${cnt('new_role') ? `新增角色 ${cnt('new_role')} · ` :''}${cnt('outfit') ? `修改衣服 ${cnt('outfit')} · ` :''}${cntSp ? `背景/道具/武器 ${cntSp} · ` :''}${cnt('dna') ? `档案修改 ${cnt('dna')}` :''}`.replace(/ · $/,'')
+:'暂无变动记录（后台建档、换衣、背景道具、武器装备与 DNA 更新都会静默记在这里）';
+const tabs = [['all',`全部 (${log.length})`],['new_role',`👤 新增角色 (${cnt('new_role')})`],['dna',`🧬 档案库修改 (${cnt('dna')})`],['outfit',`👗 衣服修改 (${cnt('outfit')})`],...(cntSp ? [['scene_prop',`🏞️ 背景/道具/武器 (${cntSp})`]] :[])];
+const rows = ledgerOpen ? log.filter(x => ledgerFilter === 'all' || (ledgerFilter === 'scene_prop' ? (x.category === 'scene' || x.category === 'prop' || x.category === 'equip') :x.category === ledgerFilter)).map(item => {
+const icon = item.category === 'new_role' ? '👤' :item.category === 'outfit' ? '👗' :item.category === 'scene' ? '🏞️' :item.category === 'prop' ? '🎒' :item.category === 'equip' ? '⚔️' :'🧬';
 const fl = item.floor != null ? `第 ${item.floor} 楼 · ` :'';
 const diffOn = ledgerDiffOpen.has(item.id);
 const diffsHtml = diffOn && item.diffs?.length

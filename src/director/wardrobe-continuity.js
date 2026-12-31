@@ -171,7 +171,7 @@
       const dnaEq = dnaRole?.parts?.weaponEquipment || dnaRole?.fields?.['武器装备DNA'] || '';
       return { ...choice, formName: form, intentRev: role.intentRev || 0, lockedHanger, outfitAction, propPrompt,
         clearProp: !propPrompt && !!(prop || reroll || dnaRole?.parts?.roleProps || role.lastPropPrompt),
-        equipPrompt, clearEquip: !equipPrompt && !!(eqRow || (reroll && dnaEq)) };
+        equipPrompt, clearEquip: !equipPrompt && Boolean(eqRow || dnaEq) };
     }
 
     // 两条写入路径共用同一个解析器。保留旧协议里的普通竖线，只截掉配色列。

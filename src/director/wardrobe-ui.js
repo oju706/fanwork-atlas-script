@@ -642,13 +642,13 @@
       const log = crewStore?.updateLog || [];
       const unread = log.filter(x => (x.ts || 0) > (crewStore?.ledgerReadTs || 0)).length;
       const cnt = k => log.filter(x => x.category === k).length;
-      const cntSp = cnt('scene') + cnt('prop');
+      const cntSp = cnt('scene') + cnt('prop') + cnt('equip');
       const headSummary = log.length
-        ? `最近变动：${cnt('new_role') ? `新增角色 ${cnt('new_role')} · ` : ''}${cnt('outfit') ? `修改衣服 ${cnt('outfit')} · ` : ''}${cntSp ? `背景道具 ${cntSp} · ` : ''}${cnt('dna') ? `档案修改 ${cnt('dna')}` : ''}`.replace(/ · $/, '')
-        : '暂无变动记录（后台建档、换衣、背景道具与 DNA 更新都会静默记在这里）';
-      const tabs = [['all', `全部 (${log.length})`], ['new_role', `👤 新增角色 (${cnt('new_role')})`], ['dna', `🧬 档案库修改 (${cnt('dna')})`], ['outfit', `👗 衣服修改 (${cnt('outfit')})`], ...(cntSp ? [['scene_prop', `🏞️ 背景/道具 (${cntSp})`]] : [])];
-      const rows = ledgerOpen ? log.filter(x => ledgerFilter === 'all' || (ledgerFilter === 'scene_prop' ? (x.category === 'scene' || x.category === 'prop') : x.category === ledgerFilter)).map(item => {
-        const icon = item.category === 'new_role' ? '👤' : item.category === 'outfit' ? '👗' : item.category === 'scene' ? '🏞️' : item.category === 'prop' ? '🎒' : '🧬';
+        ? `最近变动：${cnt('new_role') ? `新增角色 ${cnt('new_role')} · ` : ''}${cnt('outfit') ? `修改衣服 ${cnt('outfit')} · ` : ''}${cntSp ? `背景/道具/武器 ${cntSp} · ` : ''}${cnt('dna') ? `档案修改 ${cnt('dna')}` : ''}`.replace(/ · $/, '')
+        : '暂无变动记录（后台建档、换衣、背景道具、武器装备与 DNA 更新都会静默记在这里）';
+      const tabs = [['all', `全部 (${log.length})`], ['new_role', `👤 新增角色 (${cnt('new_role')})`], ['dna', `🧬 档案库修改 (${cnt('dna')})`], ['outfit', `👗 衣服修改 (${cnt('outfit')})`], ...(cntSp ? [['scene_prop', `🏞️ 背景/道具/武器 (${cntSp})`]] : [])];
+      const rows = ledgerOpen ? log.filter(x => ledgerFilter === 'all' || (ledgerFilter === 'scene_prop' ? (x.category === 'scene' || x.category === 'prop' || x.category === 'equip') : x.category === ledgerFilter)).map(item => {
+        const icon = item.category === 'new_role' ? '👤' : item.category === 'outfit' ? '👗' : item.category === 'scene' ? '🏞️' : item.category === 'prop' ? '🎒' : item.category === 'equip' ? '⚔️' : '🧬';
         const fl = item.floor != null ? `第 ${item.floor} 楼 · ` : '';
         const diffOn = ledgerDiffOpen.has(item.id);
         const diffsHtml = diffOn && item.diffs?.length

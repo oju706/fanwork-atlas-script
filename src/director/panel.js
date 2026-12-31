@@ -436,8 +436,9 @@
     let customCountOpenId = '', eggSetupOpenId = '', lastPresetKey = '';
     let pendingStep = null, stepTimer = null;
     let activeWorkspace = 'visual', viewEngine = '单格', engPreviewSticky = false, lastGeneric = '', dirThemeOpen = false, qcShowAll = false, qcFilter = '', qcHydratedKey = '';
-    let spicyLibOpen = false, spicyLibCat = D.DOUJIN_GENRE_LIBRARY[0].id;
+    let spicyLibOpen = false, spicyLibCat = D.DOUJIN_GENRE_LIBRARY[0].id, spicyLibTarget = 'global';
     const expandedDbSlots = new Set();
+    const ensureSpicySlotFlavor = (sl, globalFl) => (['secret_spicy', 'mix3'].includes(sl.flavor !== 'follow' ? sl.flavor : globalFl) ? sl.flavor : 'secret_spicy');
     function hydrateQuickCastIfNeeded() {
       const ck = Chatu8SnsStore.getCurrentChatKey();
       if (!ck || qcHydratedKey === ck || typeof WardrobeCasting === 'undefined') return;
@@ -793,9 +794,11 @@
       const chips = items.map(it => {
         const locked = Object.hasOwn(counts, it.id);
         const val = locked ? counts[it.id] : null;
+        const effVal = locked && preview?.counts && Object.hasOwn(preview.counts, it.id) ? preview.counts[it.id] : val;
+        const chipLbl = !locked ? '自动' : (effVal !== val ? `${effVal}${unit}(锁${val})` : `${val}${unit}`);
         return `<span class="fg-dir-cnt-chip${locked ? ' is-locked' : ''}"><span>${escapeHtml(it.label)}</span>` +
-          button('mix', `count:${it.id}:-1`, '−', `data-dir-scope="${scope}" aria-label="减少${escapeHtml(it.label)}"${dis || (locked && val <= 0 ? ' disabled' : '')}`) +
-          button('mix', `count:${it.id}:auto`, locked ? `${val}${unit}` : '自动', `data-dir-scope="${scope}" title="${locked ? '点击恢复自动' : '未锁定，按剩余自动补齐'}"${dis || (!locked ? ' disabled' : '')}`) +
+          button('mix', `count:${it.id}:-1`, '−', `data-dir-scope="${scope}" aria-label="减少${escapeHtml(it.label)}"${dis || (locked && effVal <= 0 ? ' disabled' : '')}`) +
+          button('mix', `count:${it.id}:auto`, chipLbl, `data-dir-scope="${scope}" title="${locked ? '点击恢复自动' : '未锁定，按剩余自动补齐'}"${dis || (!locked ? ' disabled' : '')}`) +
           button('mix', `count:${it.id}:+1`, '+', `data-dir-scope="${scope}" aria-label="增加${escapeHtml(it.label)}"${dis || (locked && val >= N ? ' disabled' : '')}`) +
           '</span>';
       }).join('');
@@ -825,9 +828,13 @@
         const sl = v23.doubleBackSlots?.[i] || { flavor: 'follow', autoCat: '', genre: 'follow', cast: 'follow', attire: 'follow' };
         const open = expandedDbSlots.has(i);
         const effFl = sl.flavor !== 'follow' ? sl.flavor : v23.doubleBackFlavor;
+        const spicyOn = effFl === 'secret_spicy' || effFl === 'mix3';
         const catObj = sl.autoCat === 'all' ? { icon: '🎲', label: '全320题' } : D.DOUJIN_CAT_MAP.get(sl.autoCat);
         const gTxt = sl.genre !== 'follow' ? sl.genre : (v.spicyGenre || '随全局');
-        const sumG = (catObj ? `${catObj.icon}${catObj.label}·` : '') + (gTxt.length > 14 ? gTxt.slice(0, 14) + '…' : gTxt);
+        const sumG = spicyOn
+          ? ((catObj ? `${catObj.icon}${catObj.label}·` : '') + (gTxt.length > 14 ? gTxt.slice(0, 14) + '…' : gTxt))
+          : '常规画面反差（不走本子题材）';
+        const spDis = dis || (sl.flavor !== 'follow' && !spicyOn ? ' disabled' : '');
         return `<div class="fg-dir-db-slot">
           <div class="fg-dir-db-slot-hd">
             <span class="fg-dir-db-slot-sum"><b>#${i + 1}</b> ${escapeHtml(D.doubleFlavors[effFl] || effFl)} · ${escapeHtml(sumG)}</span>
@@ -836,11 +843,11 @@
           <div class="fg-dir-db-slot-detail" data-dir-db-slot-detail="${i}"${open ? '' : ' hidden'}>
             <div class="fg-dir-db-slot-grid">
               <select class="fg-dir-qc-select" data-dir-db-slot-field="flavor" data-dir-slot-idx="${i}" aria-label="背面#${i + 1}风味"${dis}>${optList(D.doubleFlavors, sl.flavor, '🔗 风味随全局')}</select>
-              <select class="fg-dir-qc-select" data-dir-db-slot-autocat="${i}" aria-label="背面#${i + 1}自动洗牌大类"${dis}>${autoOpts(sl.autoCat || '')}</select>
-              <select class="fg-dir-qc-select" data-dir-db-slot-field="cast" data-dir-slot-idx="${i}" aria-label="背面#${i + 1}人数"${dis}>${optList(D.SPICY_CASTS, sl.cast, '🔗 人数随全局')}</select>
-              <select class="fg-dir-qc-select" data-dir-db-slot-field="attire" data-dir-slot-idx="${i}" aria-label="背面#${i + 1}战袍"${dis}>${optList(D.SPICY_ATTIRES, sl.attire, '🔗 战袍随全局')}</select>
+              <select class="fg-dir-qc-select" data-dir-db-slot-autocat="${i}" aria-label="背面#${i + 1}自动洗牌大类"${spDis}>${autoOpts(sl.autoCat || '')}</select>
+              <select class="fg-dir-qc-select" data-dir-db-slot-field="cast" data-dir-slot-idx="${i}" aria-label="背面#${i + 1}人数"${spDis}>${optList(D.SPICY_CASTS, sl.cast, '🔗 人数随全局')}</select>
+              <select class="fg-dir-qc-select" data-dir-db-slot-field="attire" data-dir-slot-idx="${i}" aria-label="背面#${i + 1}战袍"${spDis}>${optList(D.SPICY_ATTIRES, sl.attire, '🔗 战袍随全局')}</select>
             </div>
-            <div class="fg-wd-theme-custom"><input type="text" maxlength="40" data-dir-db-slot-genre="${i}" value="${escapeHtml(sl.genre === 'follow' ? '' : sl.genre)}" placeholder="留空随全局，或填专属题材"${dis}>${button('v23-db-slot-genre-apply', i, '应用', dis)}</div>
+            <div class="fg-wd-theme-custom"><input type="text" maxlength="40" data-dir-db-slot-genre="${i}" value="${escapeHtml(sl.genre === 'follow' ? '' : sl.genre)}" placeholder="留空随全局，或填专属题材"${spDis}>${button('v23-db-slot-genre-apply', i, '应用', spDis)}</div>
           </div>
         </div>`;
       }).join('');
@@ -857,14 +864,27 @@
       host.hidden = !spicyLibOpen;
       if (!spicyLibOpen) { host.innerHTML = ''; return; }
       const dis = (!v.writable || v.adapter !== 'dual-core') ? ' disabled' : '';
+      const v23 = D.normalizeV23Pref(cfg.directorV23);
+      const dbB = v?.gen >= 32 ? D.computeCleanSingleSlotBounds(v.count || 7, v.mode, v.mix, v.gen) : { minClean: 0, maxClean: 0 };
+      const dbCur = v23.backCardMode === 'double' && v23.doubleBackAssignMode === 'per_slot' ? Math.min(v23.doubleBackMaxCount, dbB.maxClean) : 0;
+      if (spicyLibTarget !== 'global' && (!(Number.isInteger(+spicyLibTarget)) || +spicyLibTarget >= dbCur)) spicyLibTarget = 'global';
+      const activeGenre = spicyLibTarget === 'global'
+        ? v.spicyGenre
+        : (v23.doubleBackSlots?.[+spicyLibTarget]?.genre || '');
+      const targetBar = dbCur > 0
+        ? `<div class="fg-dir-chips-bar"><span class="fg-dir-note">点选写入：</span>` +
+          [['global', '🌐 全局默认'], ...Array.from({ length: dbCur }, (_, i) => [String(i), `🎯 背面#${i + 1}`])]
+            .map(([k, lbl]) => button('dir-spicy-lib-target', k, lbl, `aria-pressed="${spicyLibTarget === k}" class="fg-dir-chip"`))
+            .join('') + `</div>`
+        : '';
       const cat = D.DOUJIN_CAT_MAP.get(spicyLibCat) || D.DOUJIN_GENRE_LIBRARY[0];
       const tabs = D.DOUJIN_GENRE_LIBRARY.map(c =>
         button('dir-spicy-lib-cat', c.id, `${c.icon}${c.label}`, `aria-pressed="${c.id === cat.id}" class="fg-dir-chip"`)
       ).join('');
       const items = cat.themes.map(t =>
-        button('dir-spicy-lib-pick', escapeHtml(t), escapeHtml(t), `aria-pressed="${v.spicyGenre === t}" class="fg-dir-chip"${dis}`)
+        button('dir-spicy-lib-pick', escapeHtml(t), escapeHtml(t), `aria-pressed="${activeGenre === t}" class="fg-dir-chip"${dis}`)
       ).join('');
-      host.innerHTML = `<div class="fg-dir-subbox"><div class="fg-dir-chips-bar">${tabs}</div><p class="fg-dir-note">${escapeHtml(cat.rule)}</p><div class="fg-dir-chips-bar">${items}</div></div>`;
+      host.innerHTML = `<div class="fg-dir-subbox">${targetBar}<div class="fg-dir-chips-bar">${tabs}</div><p class="fg-dir-note">${escapeHtml(cat.rule)}</p><div class="fg-dir-chips-bar">${items}</div></div>`;
     }
 
     function renderEggCarriersBox(v, v23) {
@@ -1504,7 +1524,10 @@
         for (const i of idxs) {
           const sl = ensureSlot(i);
           const picked = D.drawDoujinFromBag(sl.autoCat || 'all', bags, sl.genre !== 'follow' ? sl.genre : '', used);
-          if (picked) sl.genre = picked;
+          if (picked) {
+            sl.genre = picked;
+            sl.flavor = ensureSpicySlotFlavor(sl, v23.doubleBackFlavor);
+          }
         }
         return apply({ kind: 'v23', patch: { doubleBackAssignMode: 'per_slot', doubleBackSlots: slots, doujinShuffleBags: bags }, forceUniversal: true, label: kind === 'v23-db-roll-all' ? `抽齐背面 #1~#${dbCur}` : `背面#${idxs[0] + 1} 换一签` });
       }
@@ -1514,7 +1537,7 @@
         const txt = D.sanitizeSpicyCustom(inp?.value || '');
         const slots = v23.doubleBackSlots.map(s => ({ ...s }));
         for (let i = 0; i <= idx; i++) slots[i] ||= { flavor: 'follow', autoCat: '', genre: 'follow', cast: 'follow', attire: 'follow' };
-        slots[idx] = { ...slots[idx], autoCat: '', genre: txt || 'follow' };
+        slots[idx] = { ...slots[idx], autoCat: '', genre: txt || 'follow', ...(txt ? { flavor: ensureSpicySlotFlavor(slots[idx], v23.doubleBackFlavor) } : {}) };
         return apply({ kind: 'v23', patch: { doubleBackSlots: slots }, forceUniversal: true, label: `背面#${idx + 1}题材` });
       }
       if (kind === 'v23-egg-db') {
@@ -1715,7 +1738,20 @@
         }
         if (kind === 'dir-spicy-lib-toggle') { spicyLibOpen = !spicyLibOpen; renderSpicyLibraryBox(view); return; }
         if (kind === 'dir-spicy-lib-cat') { spicyLibCat = value; renderSpicyLibraryBox(view); return; }
-        if (kind === 'dir-spicy-lib-pick') { apply({ kind: 'spicyGenre', value }); return; }
+        if (kind === 'dir-spicy-lib-target') { spicyLibTarget = value; renderSpicyLibraryBox(view); return; }
+        if (kind === 'dir-spicy-lib-pick') {
+          if (spicyLibTarget !== 'global') {
+            const idx = Number(spicyLibTarget);
+            const v23 = D.normalizeV23Pref(cfg.directorV23);
+            const slots = v23.doubleBackSlots.map(s => ({ ...s }));
+            for (let i = 0; i <= idx; i++) slots[i] ||= { flavor: 'follow', autoCat: '', genre: 'follow', cast: 'follow', attire: 'follow' };
+            slots[idx] = { ...slots[idx], autoCat: '', genre: value, flavor: ensureSpicySlotFlavor(slots[idx], v23.doubleBackFlavor) };
+            apply({ kind: 'v23', patch: { doubleBackSlots: slots }, forceUniversal: true, label: `背面#${idx + 1}题材` });
+            return;
+          }
+          apply({ kind: 'spicyGenre', value });
+          return;
+        }
         if (kind.startsWith('v23-')) { handleV23Action(kind, value); return; }
         if (kind === 'profiles' || kind.startsWith('profile-') || kind === 'use-profile' || kind === 'later')
           return profileAction(kind, value, b);
@@ -1812,7 +1848,7 @@
         for (let i = 0; i <= idx; i++) slots[i] ||= { flavor: 'follow', autoCat: '', genre: 'follow', cast: 'follow', attire: 'follow' };
         const used = new Set(slots.filter((s, j) => j !== idx && s?.genre && s.genre !== 'follow').map(s => s.genre));
         const picked = cat ? D.drawDoujinFromBag(cat, bags, slots[idx].genre !== 'follow' ? slots[idx].genre : '', used) : '';
-        slots[idx] = { ...slots[idx], autoCat: cat, ...(picked ? { genre: picked } : {}) };
+        slots[idx] = { ...slots[idx], autoCat: cat, ...(picked ? { genre: picked } : {}), ...(cat ? { flavor: ensureSpicySlotFlavor(slots[idx], v23.doubleBackFlavor) } : {}) };
         apply({ kind: 'v23', patch: { doubleBackSlots: slots, doujinShuffleBags: bags }, forceUniversal: true, label: `背面#${idx + 1}自动洗牌大类` });
       } else if (t.dataset.dirDbSlotField) {
         const idx = Number(t.dataset.dirSlotIdx), f = t.dataset.dirDbSlotField;

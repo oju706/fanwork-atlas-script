@@ -16,12 +16,27 @@
 
   function splitNovelAITextBlock(raw) {
     const s = unNl(raw);
-    let last = null;
+    const hits = [];
     NAI_TEXT_RE.lastIndex = 0;
-    for (let m; (m = NAI_TEXT_RE.exec(s)) !== null;) last = m;
-    if (!last) return { hasText: false, before: s, marker: '', after: '' };
-    const i = last.index + last[0].length - last[1].length;
-    return { hasText: true, before: s.slice(0, i), marker: last[1], after: s.slice(i + last[1].length) };
+    for (let m; (m = NAI_TEXT_RE.exec(s)) !== null;) {
+      const idx = m.index + m[0].length - m[1].length;
+      hits.push({ idx, marker: m[1] });
+    }
+    if (!hits.length) return { hasText: false, before: s, marker: '', after: '' };
+    let pick = hits.length - 1;
+    while (pick > 0) {
+      const cur = hits[pick], prev = hits[pick - 1];
+      const beforePrev = s.slice(0, prev.idx);
+      const prevAtBoundary = !beforePrev.trim() || /(?:[\r\n]|[.!?。！？])\s*$/.test(beforePrev);
+      const curAtLineStart = /[\r\n][ \t]*$/.test(s.slice(0, cur.idx));
+      const mid = s.slice(prev.idx + prev.marker.length, cur.idx).trim();
+      const midIsSingleDialogue = Boolean(mid) && !/[\r\n]/.test(mid) && !/[A-Za-z0-9_)\]]\s*[.,;]\s*$/.test(mid);
+      if (prevAtBoundary && curAtLineStart && midIsSingleDialogue) pick--;
+      else break;
+    }
+    const chosen = hits[pick];
+    const rawAfter = s.slice(chosen.idx + chosen.marker.length).replace(/(^|\n)[ \t]*(?:Text:|teXt:)[ \t]*/g, '$1');
+    return { hasText: true, before: s.slice(0, chosen.idx), marker: chosen.marker, after: rawAfter };
   }
 
   function fmtNai(before, mk, after) {
@@ -67,7 +82,7 @@
     if (!isStr(raw) || !NAI_HAS_T.test(raw)) return;
     const s = unNl(raw);
     for (const res of [
-      [/<scene_composition>([\s\S]*?)<\/scene_composition>/gi, /<prompt>([\s\S]*?)<\/prompt>/gi],
+      [/<(?:scene_composition|back_scene)>([\s\S]*?)<\/(?:scene_composition|back_scene)>/gi, /<(?:back_)?prompt>([\s\S]*?)<\/(?:back_)?prompt>/gi],
       [/Scene Composition:([\s\S]*?);/gi, /Character\s+\d+\s+Prompt:([\s\S]*?)(?:\s*\|\s*centers\s*:[^;]+?)?\s*;/gi],
       [/image###([\s\S]*?)###/gi],
     ]) {
