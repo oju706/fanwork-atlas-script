@@ -6525,7 +6525,7 @@ const snsOn = bubbleFlag !== '关' && activeMode !== '单格_推文' && p.snsAtt
 if (!num && !backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
 const parts = [];
 if (num) {
-const ruleTxt = p.doubleBackAssignMode === 'per_slot' ? buildPerSlotDoubleBackSpec(p,num,gen,sp) :doubleRule(p.doubleBackFlavor,gen,sp);
+const ruleTxt = (p.doubleBackAssignMode === 'per_slot' && gen >= 34) ? buildPerSlotDoubleBackSpec(p,num,gen,sp) :doubleRule(p.doubleBackFlavor,gen,sp);
 if (activeMode.startsWith('多格_')) {
 parts.push(`【正片双面·多格一页完结小漫】除 ④手札拼贴页 外，多格正片最多 ${num} 页可配背面：背面同样画成 1 页内独立闭环讲完起承转合的 2~4 格番外或同人本子多格小漫（自由选用贴合剧情的 2~4 格切法不锁死固定公式；开启文字时照常配齐鲜活中文漫画对白气泡；多格背面 <back_uc> 禁排斥 comic）。` + ruleTxt);
 } else {
@@ -10954,7 +10954,7 @@ disabled = !state?.writable;
 const isAll = value === 'all';
 b.hidden = !isAll && dbB.maxClean > 0 && Number(value) >= dbB.maxClean;
 if (isAll) {
-const lbl = dbB.maxClean > 0 ? `全部配背面 (${dbB.maxClean}张)` :'全部配背面';
+const lbl = dbB.maxClean > 0 ? `全部配背面 (${dbB.maxClean}${multi ? '页' :'张'})` :'全部配背面';
 if (b.textContent !== lbl) b.textContent = lbl;
 }
 selected = dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean :(dbCur === Number(value) && dbCur < dbB.maxClean));
@@ -11267,7 +11267,7 @@ return apply({kind:'v23',patch:{doubleBackAssignMode:'per_slot',doubleBackSlots:
 }
 if (kind === 'v23-db-slot-genre-apply') {
 const idx = Number(value);
-const inp = pane.querySelector(`[data-dir-db-slot-genre="${idx}"]`);
+const inp = [...pane.querySelectorAll('[data-dir-db-slot-genre]')].find(el => el.dataset.dirDbSlotGenre === String(idx));
 const txt = D.sanitizeSpicyCustom(inp?.value || '');
 const slots = v23.doubleBackSlots.map(s => ({...s}));
 for (let i = 0;i <= idx;i++) slots[i] ||= {flavor:'follow',autoCat:'',genre:'follow',cast:'follow',attire:'follow'};

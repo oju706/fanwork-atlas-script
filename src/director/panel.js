@@ -1192,7 +1192,7 @@
           const isAll = value === 'all';
           b.hidden = !isAll && dbB.maxClean > 0 && Number(value) >= dbB.maxClean;
           if (isAll) {
-            const lbl = dbB.maxClean > 0 ? `全部配背面 (${dbB.maxClean}张)` : '全部配背面';
+            const lbl = dbB.maxClean > 0 ? `全部配背面 (${dbB.maxClean}${multi ? '页' : '张'})` : '全部配背面';
             if (b.textContent !== lbl) b.textContent = lbl;
           }
           selected = dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean : (dbCur === Number(value) && dbCur < dbB.maxClean));
@@ -1510,7 +1510,7 @@
       }
       if (kind === 'v23-db-slot-genre-apply') {
         const idx = Number(value);
-        const inp = pane.querySelector(`[data-dir-db-slot-genre="${idx}"]`);
+        const inp = [...pane.querySelectorAll('[data-dir-db-slot-genre]')].find(el => el.dataset.dirDbSlotGenre === String(idx));
         const txt = D.sanitizeSpicyCustom(inp?.value || '');
         const slots = v23.doubleBackSlots.map(s => ({ ...s }));
         for (let i = 0; i <= idx; i++) slots[i] ||= { flavor: 'follow', autoCat: '', genre: 'follow', cast: 'follow', attire: 'follow' };

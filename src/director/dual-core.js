@@ -758,7 +758,7 @@
       if (!num && !backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
       const parts = [];
       if (num) {
-        const ruleTxt = p.doubleBackAssignMode === 'per_slot' ? buildPerSlotDoubleBackSpec(p, num, gen, sp) : doubleRule(p.doubleBackFlavor, gen, sp);
+        const ruleTxt = (p.doubleBackAssignMode === 'per_slot' && gen >= 34) ? buildPerSlotDoubleBackSpec(p, num, gen, sp) : doubleRule(p.doubleBackFlavor, gen, sp);
         if (activeMode.startsWith('多格_')) {
           parts.push(`【正片双面·多格一页完结小漫】除 ④手札拼贴页 外，多格正片最多 ${num} 页可配背面：背面同样画成 1 页内独立闭环讲完起承转合的 2~4 格番外或同人本子多格小漫（自由选用贴合剧情的 2~4 格切法不锁死固定公式；开启文字时照常配齐鲜活中文漫画对白气泡；多格背面 <back_uc> 禁排斥 comic）。` + ruleTxt);
         } else {
