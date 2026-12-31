@@ -165,8 +165,13 @@
       const prop = rows.find(s => s.roles[name]?.formName === form && s.roles[name].propPrompt !== undefined);
       const propPrompt = prop ? S.resolveCarryOverProp({ lastPropPrompt: prop.roles[name].propPrompt, lastPropFloorId: prop.floorId }, target, frames)
         : S.resolveCarryOverProp(role, target, frames);
+      const eqRow = rows.find(s => s.roles[name]?.formName === form && s.roles[name].equipPrompt !== undefined);
+      const rawEq = eqRow ? eqRow.roles[name].equipPrompt : (role.weaponEquipment || '');
+      const equipPrompt = rawEq && rawEq !== 'none' ? rawEq : '';
+      const dnaEq = dnaRole?.parts?.weaponEquipment || dnaRole?.fields?.['武器装备DNA'] || '';
       return { ...choice, formName: form, intentRev: role.intentRev || 0, lockedHanger, outfitAction, propPrompt,
-        clearProp: !propPrompt && !!(prop || reroll || dnaRole?.parts?.roleProps || role.lastPropPrompt) };
+        clearProp: !propPrompt && !!(prop || reroll || dnaRole?.parts?.roleProps || role.lastPropPrompt),
+        equipPrompt, clearEquip: !equipPrompt && !!(eqRow || (reroll && dnaEq)) };
     }
 
     // 两条写入路径共用同一个解析器。保留旧协议里的普通竖线，只截掉配色列。
@@ -188,7 +193,7 @@
           const line = rawLine.trim().replace(/^[-*•]\s*/, '');
           const scene = line.match(/^@scene\s*\|(.+)$/i);
           if (scene) { lines.push({ kind: 'scene', value: scene[1].trim() }); continue; }
-          const m = line.match(/^@(canon|cast|look|save|prop|alias)\s*\|([^|]+)\|(.+)$/i);
+          const m = line.match(/^@(canon|cast|look|save|prop|equip|alias)\s*\|([^|]+)\|(.+)$/i);
           if (!m) continue;
           const kind = m[1].toLowerCase(), value = m[3].trim();
           const outfit = kind === 'save' ? parseOutfit(value) : null;

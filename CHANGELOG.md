@@ -1,3 +1,16 @@
+# v6.15.10 全面对接 pri双核全体验36 与 DNA 档案库 v4.4.0（多格双面 × 320本子题库 × 逐张独立背面 × 载体自由配张数 × 武器装备DNA）
+
+- **【P0 · 双核 36 多格漫画与分格小漫双面解封】**（`src/director/dual-core.js`、`src/director/panel.js`）：
+  - `gen >= 36` 时对 `多格_纯漫画 / 多格_拍立得 / 多格_明信片 / 多格_轮换`（自动扣除 `m_folio` 手札页）与 `🗯️分格小漫` 彩蛋全面放开 `<double_back>` 一页完结 2~4 格番外/同人本子多格小漫，旧预设（`gen = 32~35`）100% 保持原单格行为零回退；多格背面 `>= 3` 页提前预警防截断。
+- **【P0 · 16 大本子流派 320 题库 + 背面 #1~#K 逐张独立指定 + 洗牌袋自动换签】**（`src/director/dual-core.js`、`src/director/bridge.js`、`src/director/panel.js`、`src/integrations/chatu8-sns.js`）：
+  - 内置 `DOUJIN_GENRE_LIBRARY`（16 类 × 20 题 = 320 题紧凑编码）与数字索引洗牌袋（0% 跨轮连重、同轮零撞题），支持全局与 `#1~#K` 逐张独立配置卡（手机端默认折叠一行摘要），生图完成按 `reqId` 去重并排除 `ch-llm-execute-response` 防双推。
+- **【P0 · 轮换载体自由精准配张数与 Q 版小表情精准解禁】**（`src/director/dual-core.js`、`src/director/panel.js`、`src/director/profiles.js`）：
+  - 支持对已勾底盘/载体单独锁张数（`sCounts / mCounts`）且未锁项自动补齐剩余张数，通过尾标在 `#00` 无损往返并提示超额截断；跨载体 `<sns_replies>` 仅禁社交顶栏头像框，放行气泡旁无框 Q 版小表情反应头 `chibi inset`。
+- **【P0 · 门控结构向前自适配（32~999）与双核 36 三档下装校准】**（`src/director/bridge.js`、`src/director/profiles.js`、`src/ui/guide-loader.js`、`src/director/dual-core.js`）：
+  - 移除单代锁放行 `p32~p999`；`buildWardrobeGlobalVars` 对齐胸肩 `portrait` 全裁与半身 `upper body` 留腰裙裤仅裁画外腿袜鞋。
+- **【P0 · 对接 st-chatu8-dna v4.4.0 第 18 字段 `武器装备DNA` 与 `@equip` 跨楼持久桥】**（`src/director/wardrobe-snapshots.js`、`src/director/wardrobe-continuity.js`、`src/director/wardrobe-dna-bridge.js`、`src/director/wardrobe-casting.js`）：
+  - 仅切前两竖线解析 `@equip|角色名|武器1{...}；装备1{...}` 完整保留内部 `|` 结构符，支持 `< v4.4.0` 旧版 DNA 静默剥离降级、外部 DNA 手改回流与无 DNA 世界书 `【⚔️武器装备】` 兜底。
+
 # v6.15.9 全面对接 pri双核全体验35（放行 gen=35 × 服装全局专规防劣化对齐）
 
 - **【P0 · 双核 35 全面放行】兼容 `pri双核全体验35`（`gen = 35`）并保持 32/33/34 零回归**（`src/director/profiles.js`、`src/director/bridge.js`、`src/ui/guide-loader.js`、`docs/help-pack.json`）：

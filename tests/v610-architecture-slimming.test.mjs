@@ -296,8 +296,8 @@ test('bundle_slimming_and_five_redlines_gate: 纯 CSS 迁移、构建产物较 v
   const distBytes = Buffer.byteLength(distContent, 'utf8');
   const savedBytes = V600_BASELINE_BYTES - (distBytes - dnaBytes - directorBytes - wardrobeBytes - snsBytes - folioBytes - polaroidBackBytes - doubleImageBytes - updatesBytes);
   context.diagnostic(Object.entries({ savedBytes,wardrobeBytes,dnaBytes,directorBytes,snsBytes,folioBytes,polaroidBackBytes,doubleImageBytes,updatesBytes,distBytes }).map(([name,bytes]) => `${name}=${(bytes/1024).toFixed(2)} KiB (${bytes} B)`).join(' · '));
-  assert.ok(wardrobeBytes <= 412 * 1024, '独立选角与多衣架引擎+DNA桥+快照+双Tab抽屉UI（含非杂兵怪物建档双豁免、6134 迁移与 6143 DNA去重/旧档自愈）预算 412 KiB，实际 ' + wardrobeBytes);
-  assert.ok(directorBytes <= 379 * 1024, '导演台（含双核 19–34、拍立得五档、全载体双挂件协议、四工作区、10 载体彩蛋、1~N 自由步进、5档彩蛋双面、命题输入、双核34三维本子面板、ToolCall 7+1 和样式）预算 379 KiB，实际 ' + directorBytes);
+  assert.ok(wardrobeBytes <= 415 * 1024, '独立选角与多衣架引擎+DNA桥+快照+双Tab抽屉UI（含非杂兵怪物建档双豁免、6134 迁移、6143 DNA去重/旧档自愈与 DNA v4.4.0 武器装备桥）预算 415 KiB，实际 ' + wardrobeBytes);
+  assert.ok(directorBytes <= 440 * 1024, '导演台（含双核 19–36、拍立得五档、全载体双挂件协议、四工作区、10 载体彩蛋、1~N 自由步进、5档彩蛋双面、320本子题库+洗牌袋+逐张独立、自由配张数、ToolCall 7+1 和样式）预算 440 KiB，实际 ' + directorBytes);
   assert.ok(snsBytes <= 107 * 1024, 'SNS+手札+卡背协议与存储模块（含同图双挂、推文双面双收藏双向同步、两阶段预绑、骨架指纹、全列数推文容错、Iframe反查与已完结楼层O(1)缓存跳过）预算 107 KiB，实际 ' + snsBytes);
   assert.ok(folioBytes <= 76 * 1024, '三页手札 7 皮肤自动吸色融合/整页信笺/历史切图同步 + 极简图文绑定相册（含手机端视口安全区锁死与双面筛选）预算 76 KB，实际 ' + folioBytes);
   assert.ok(polaroidBackBytes <= 28 * 1024, '全载体曲面斜翻盲盒卡背引擎（6款盲盒+正面轻角饰）预算 28 KB，实际 ' + polaroidBackBytes);

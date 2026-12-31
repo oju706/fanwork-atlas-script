@@ -56,7 +56,7 @@
       const tools = C.toolKeys.filter(k => Object.hasOwn(payload,k));
       if (tools.some(k => typeof payload[k] !== 'boolean') || (payload.toolCallGuide === false && payload.forcedTool)) fail();
       if (adapter === 'dual-core') {
-        if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 35 || !payload.mode) fail();
+        if (!Number.isInteger(sourceGen) || sourceGen < 4 || sourceGen > 999 || !payload.mode) fail();
         for (const [old,k] of Object.entries({climaxCount:'climax', polaroidTier:'polaroidStyle', mixPref:'mix'})) {
           if (!Object.hasOwn(payload,old)) continue;
           if (Object.hasOwn(payload,k)) fail();
@@ -226,7 +226,10 @@
         .concat(C.toolKeys.filter(k => (updating || Object.hasOwn(a,k)) && a[k] !== b[k]).map(F.label), local);
       return fields(a,b).filter(k => {
         if (k === 'eggMode' && a.eggAutoRotate && b.eggAutoRotate) return false;
-        if (k === 'mix') return fields(a.mix || {},b.mix).some(x => JSON.stringify(a.mix?.[x]) !== JSON.stringify(b.mix?.[x]));
+        if (k === 'mix') {
+          const extra = Object.keys(b.mix || {}).filter(x => x.endsWith('Counts') && Object.keys(a.mix || {}).some(ak => ak[0] === x[0]));
+          return [...new Set([...fields(a.mix || {}, b.mix), ...extra])].some(x => JSON.stringify(a.mix?.[x]) !== JSON.stringify(b.mix?.[x]));
+        }
         if (k === 'carrierTextMap') return JSON.stringify(a.carrierTextMap || {}) !== JSON.stringify(b.carrierTextMap || {});
         return a[k] !== b[k];
       }).map(F.label).concat(local);
@@ -279,7 +282,13 @@
                 skipped.push((s === 's'?'单格':'多格')+(custom?'自定义轮换受保护':'轮换缺少手札等选项'));
                 if (custom || (!valid.length && !payload.mix[s+'Base'])) {
                   for (const k of Object.keys(payload.mix)) if (k[0] === s) delete payload.mix[k];
-                } else payload.mix[s+'Carriers'] = valid;
+                } else {
+                  payload.mix[s+'Carriers'] = valid;
+                  if (payload.mix[s+'Counts']) {
+                    const sc = D.sanitizeMixCounts?.(payload.mix[s+'Counts'], payload.mix[s+'Base'], valid, s);
+                    if (sc) payload.mix[s+'Counts'] = sc; else delete payload.mix[s+'Counts'];
+                  }
+                }
               }
             }
             if (!Object.keys(payload.mix).length) delete payload.mix;

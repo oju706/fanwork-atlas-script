@@ -1048,8 +1048,14 @@
       return record;
     }
 
-    function scheduleAutoEggRotate() {
-      if (typeof DirectorBridge === 'undefined' || typeof DirectorBridge.rotateEggFrontendIfAuto !== 'function') return;
+    const rotatedReqIds = new Set();
+    function scheduleAutoEggRotate(reqId = '', eventName = '') {
+      if (eventName === 'ch-llm-execute-response' || typeof DirectorBridge === 'undefined' || typeof DirectorBridge.rotateEggFrontendIfAuto !== 'function') return;
+      if (reqId) {
+        if (rotatedReqIds.has(reqId)) return;
+        rotatedReqIds.add(reqId);
+        if (rotatedReqIds.size > 64) rotatedReqIds.delete(rotatedReqIds.values().next().value);
+      }
       setTimeout(() => {
         if (isDestroyed) return;
         try { DirectorBridge.rotateEggFrontendIfAuto(); } catch {}
@@ -1077,7 +1083,7 @@
       }
       const hasImageXml = /<image\b/i.test(answer);
       if (!active || !isEnabled() || (reqMeta && reqMeta.epoch !== snsEpoch)) {
-        if (hasImageXml) scheduleAutoEggRotate();
+        if (hasImageXml) scheduleAutoEggRotate(reqId, eventName);
         return wardrobeSave;
       }
       const blocks = Protocol.extractChatu8ImageBlocks(answer);
@@ -1087,7 +1093,7 @@
       }
       if (!blocks.some(b => hasCardPayload(b) && !b.ambiguous)) {
         if (blocks.some(b => b.ambiguous)) stats.ignoredAmbiguous++;
-        if (hasImageXml) scheduleAutoEggRotate();
+        if (hasImageXml) scheduleAutoEggRotate(reqId, eventName);
         return wardrobeSave;
       }
 
@@ -1101,7 +1107,7 @@
       pruneStaleBatches();
       hasWork = true;
       scheduleBoundedBatchChecks();
-      scheduleAutoEggRotate();
+      scheduleAutoEggRotate(reqId, eventName);
       return wardrobeSave;
     }
 

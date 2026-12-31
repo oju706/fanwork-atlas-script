@@ -252,7 +252,7 @@
       if (flushed && !flushed.ok) return flushed;
       const check = DirectorProfiles.compatibility(profile, view);
       if (!check.ok || (check.skipped.length && !options.allowPartial) ||
-          (options.auto && (check.skipped.length || view.repairs || view.gen > 35 || profile.id === 'builtin_spicy'))) {
+          (options.auto && (check.skipped.length || view.repairs || profile.id === 'builtin_spicy'))) {
         return { ...check, ok: false, view, message: check.message || '需要手动确认' };
       }
       const result = commit(view, { kind:'batch', payload:check.payload, label:profile.name, auto:options.auto,
@@ -326,14 +326,17 @@
             JSON.stringify(nextV23.eggPoolCarriers) !== JSON.stringify(curV23.eggPoolCarriers) ||
             JSON.stringify(nextV23.eggPerSlotCarriers) !== JSON.stringify(curV23.eggPerSlotCarriers) || !!action.advanceRot;
           const fct = !!action.forceCarrierText || JSON.stringify(nextV23.carrierTextMap || {}) !== JSON.stringify(curV23.carrierTextMap || {});
-          const fu = !!action.forceUniversal || ['backCardMode','doubleBackMaxCount','doubleBackFlavor'].some(k => nextV23[k] !== curV23[k]) || nextV23.polaroidBackScope !== curV23.polaroidBackScope ||
+          const fu = !!action.forceUniversal || ['backCardMode','doubleBackMaxCount','doubleBackFlavor','doubleBackAssignMode','globalAutoCat'].some(k => nextV23[k] !== curV23[k]) || JSON.stringify(nextV23.doubleBackSlots) !== JSON.stringify(curV23.doubleBackSlots) || nextV23.polaroidBackScope !== curV23.polaroidBackScope ||
             nextV23.polaroidBackFlavor !== curV23.polaroidBackFlavor || nextV23.snsAttachmentScope !== curV23.snsAttachmentScope;
-          plan = after.adapter.plan(after.target, { kind: 'v23', v23: nextV23, forceWardrobe: fw, forceEgg: fe, forceCarrierText: fct, forceUniversal: fu, rotIdx: nextRot });
+          plan = after.adapter.plan(after.target, { kind: 'v23', payload: action.payload, v23: nextV23, forceWardrobe: fw, forceEgg: fe, forceCarrierText: fct, forceUniversal: fu, rotIdx: nextRot });
           plan.local = { ...(plan.local || {}), directorV23: nextV23, directorEggAutoRotate: autoRot, directorEggRotIdx: nextRot };
         } else {
           const curV23 = after.adapter.id === 'dual-core' ? DirectorDualCore.normalizeV23Pref(cfg.directorV23) : null;
-          const clampedV23 = (curV23 && action.kind === 'count' && curV23.peekQuotaMode === 'exact' && Number.isInteger(action.value) && curV23.peekExactCount > action.value)
+          let clampedV23 = (curV23 && action.kind === 'count' && curV23.peekQuotaMode === 'exact' && Number.isInteger(action.value) && curV23.peekExactCount > action.value)
             ? { ...curV23, peekExactCount: Math.max(1, action.value) } : curV23;
+          if (clampedV23 && action.kind === 'spicyGenre' && clampedV23.globalAutoCat) {
+            clampedV23 = { ...clampedV23, globalAutoCat: '' };
+          }
           plan = after.adapter.plan(after.target, { ...action, v23: clampedV23, rotIdx: cfg.directorEggRotIdx || 0 });
           if (clampedV23 && clampedV23 !== curV23) plan.local = { ...(plan.local || {}), directorV23: clampedV23 };
         }
@@ -434,22 +437,43 @@
       return null;
     }
     function rotateEggFrontendIfAuto() {
-      const hasV23Auto = Boolean(cfg?.directorV23 && (cfg.directorV23.eggAssignMode === 'rotate' || cfg.directorV23.eggAssignMode === 'pool_shuffle'));
-      if (!cfg?.directorEggAutoRotate && !hasV23Auto) return null;
-      const v = capture();
-      if (!v || !v.connected || !v.writable || v.adapter !== 'dual-core' || v.egg !== '开') return null;
+      const rawV23 = cfg?.directorV23;
+      const hasV23Auto = Boolean(rawV23 && (rawV23.eggAssignMode === 'rotate' || rawV23.eggAssignMode === 'pool_shuffle'));
+      const mayDbAuto = Boolean(rawV23 && (rawV23.globalAutoCat || (Array.isArray(rawV23.doubleBackSlots) && rawV23.doubleBackSlots.some(s => s?.autoCat))));
+      if (!cfg?.directorEggAutoRotate && !hasV23Auto && !mayDbAuto) return null;
+      let v = capture();
+      if (!v || !v.connected || !v.writable || v.adapter !== 'dual-core') return null;
       const cap = DirectorDualCore.capabilities(v.gen);
-      if (!cap.eggInteract) return null;
-      const v23 = hasV23Auto ? DirectorDualCore.normalizeV23Pref(cfg.directorV23) : null;
-      const res = hasV23Auto
-        ? commit(v, { kind: 'v23', patch: {}, advanceRot: true, forceEgg: true, rotation: true })
-        : commit(v, { kind:'eggMode', value:'自动轮抽', rotation:true });
-      const pool = hasV23Auto ? v23.eggPoolCarriers : DirectorDualCore.EGG_ROTATION_POOL;
-      const nextPicked = pool[(cfg.directorEggRotIdx || 0) % pool.length];
-      if (res.ok && typeof renderDirectorTab === 'function') {
+      const eggActive = (Boolean(cfg?.directorEggAutoRotate) || hasV23Auto) && v.egg === '开' && cap.eggInteract;
+      let nextPicked = null, didChange = false;
+      if (eggActive && !hasV23Auto) {
+        const r1 = commit(v, { kind:'eggMode', value:'自动轮抽', rotation:true });
+        if (r1.ok) {
+          didChange = true;
+          nextPicked = DirectorDualCore.EGG_ROTATION_POOL[(cfg.directorEggRotIdx || 0) % DirectorDualCore.EGG_ROTATION_POOL.length];
+          v = r1.view || capture();
+        }
+      }
+      const curV23 = (hasV23Auto || mayDbAuto) ? DirectorDualCore.normalizeV23Pref(cfg.directorV23) : null;
+      const dbRoll = (mayDbAuto && v.gen >= 34 && curV23) ? DirectorDualCore.advanceDoubleBackAutoRoll(curV23, v) : null;
+      if ((eggActive && hasV23Auto) || dbRoll) {
+        const patch = dbRoll ? { doubleBackSlots: dbRoll.nextV23.doubleBackSlots, doujinShuffleBags: dbRoll.nextV23.doujinShuffleBags } : {};
+        const payload = (dbRoll && dbRoll.globalRolled) ? { spicyGenre: dbRoll.nextSpicyGenre } : undefined;
+        const res = commit(v, { kind: 'v23', patch, payload, advanceRot: eggActive && hasV23Auto, forceEgg: (eggActive && hasV23Auto) || Boolean(dbRoll && dbRoll.globalRolled && curV23.eggDoubleBack), forceUniversal: Boolean(dbRoll), rotation: true });
+        if (res.ok) {
+          didChange = true;
+          if (eggActive && hasV23Auto) {
+            const pool = curV23.eggPoolCarriers;
+            nextPicked = pool[(cfg.directorEggRotIdx || 0) % pool.length];
+          } else if (dbRoll) {
+            nextPicked = dbRoll.globalRolled ? dbRoll.nextSpicyGenre : (dbRoll.nextV23.doubleBackSlots.find(s => s?.autoCat)?.genre || null);
+          }
+        }
+      }
+      if (didChange && typeof renderDirectorTab === 'function') {
         try { renderDirectorTab(); } catch {}
       }
-      return res.ok ? nextPicked : null;
+      return nextPicked;
     }
     function getWardrobeSettings() {
       const view = capture();

@@ -2,6 +2,17 @@
   const WardrobeDnaBridge = (() => {
     const HOOK_ID = 'fanwork-atlas';
     const cleanSlotVal = s => String(s || '').replace(/[{};；\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const hasEquipField = r => Boolean(r && (Object.hasOwn(r.parts || {}, 'weaponEquipment') || Object.hasOwn(r.fields || {}, '武器装备DNA')));
+    function safePatchRoleParts(api, target, patch, opts) {
+      try {
+        const res = api.patchRoleParts(target, patch, opts);
+        if (res?.ok || !Object.hasOwn(patch || {}, 'weaponEquipment')) return res;
+      } catch (err) {
+        if (!Object.hasOwn(patch || {}, 'weaponEquipment')) throw err;
+      }
+      const { weaponEquipment, ...rest } = patch;
+      return Object.keys(rest).length ? api.patchRoleParts(target, rest, opts) : { ok: false, reason: 'legacy_dna_no_equip' };
+    }
     const wrap12 = s => { const c = cleanSlotVal(s); return !c ? '' : /^\d+(?:\.\d+)?::/.test(c) ? c : `1.2::${c}::`; };
     const toFloor = v => (v !== null && v !== undefined && v !== '' && Number.isInteger(+v) && +v >= 0) ? +v : null;
     let registeredApi = null, planResolver = null, sending = null;
@@ -255,7 +266,7 @@
     function sentFields(role, patch) {
       const fields = { ...role.fields };
       for (const [key, value] of Object.entries({
-        同人标签: patch.fanwork, 角色道具: patch.roleProps, 衣服小细节: patch.outfitDetails,
+        同人标签: patch.fanwork, 角色道具: patch.roleProps, 武器装备DNA: patch.weaponEquipment, 衣服小细节: patch.outfitDetails,
         上半身服装: patch.outfit?.upper, 下半身服装: patch.outfit?.lower,
         上半身DNA: patch.body?.upper, 下半身DNA: patch.body?.lower, 物种: patch.species,
         '性别/年龄': patch.genderAge, 别称: patch.alias,
@@ -284,6 +295,7 @@
         const omit = new Set(patch.omitFields || []);
         for (const [k, value] of Object.entries(fields)) {
           if (k === '姓名' || k === '本名' || k.startsWith('_') || !value || first.fields[k] !== value) continue;
+          if (k === '武器装备DNA' && !hasEquipField(role)) continue;
           if (k.endsWith('串')) {
             const deps = STR_FIELD_DEPS[k] || [k.slice(0, -1)];
             if (deps.some(dep => first.fields[dep] !== fields[dep])) continue;
@@ -291,6 +303,7 @@
           omit.add(k);
           if (k === '衣服小细节') patch.outfitDetails = '';
           if (k === '角色道具') patch.roleProps = '';
+          if (k === '武器装备DNA') patch.weaponEquipment = '';
         }
         patch.omitFields = [...omit];
         patch.headerNote = '同一角色的另一形态，省略部位沿用主形态「' + (first.form || entry.baseName) + '」。';
@@ -396,6 +409,10 @@
           }
           if (rp.propPrompt && rp.propPrompt !== 'none') patch.roleProps = rp.propPrompt;
           else if (rp.clearProp) patch.roleProps = '';
+          if (hasEquipField(eff)) {
+            if (rp.equipPrompt && rp.equipPrompt !== 'none') patch.weaponEquipment = rp.equipPrompt;
+            else if (rp.clearEquip) patch.weaponEquipment = '';
+          }
         }
         deduplicateForms(ctx, effective);
       } catch {}
@@ -468,7 +485,7 @@
       if (mergedAlias) role.aliasText = mergedAlias;
       try {
         if (!valid()) return { ok: false, reason: 'stale' };
-        const res = api.patchRoleParts(target, {
+        const res = safePatchRoleParts(api, target, {
           fanwork: role.identityMode === 'fanwork' && role.canonTag ? role.canonTag : '无',
           species: inferSpeciesFromLook(lp),
           genderAge: inferChineseGenderAge(lp.upperBody, role.genderHint),
@@ -484,6 +501,7 @@
           outfit: { ...(b.upper ? { upper: b.upper } : {}), ...(b.lower ? { lower: b.lower } : {}), stripHeadPrefix: false },
           ...(b.details ? { outfitDetails: b.details } : {}),
           ...(role.lastPropPrompt && role.lastPropPrompt !== 'none' ? { roleProps: role.lastPropPrompt } : {}),
+          ...(role.weaponEquipment && role.weaponEquipment !== 'none' ? { weaponEquipment: role.weaponEquipment } : {}),
         }, { formName: form, createIfAbsent: true, makeCurrent: Boolean(form) && allowSwitchForm, skipLockedFields: true });
         if (res?.ok) invalidateCache(true);
         return res;
@@ -507,12 +525,13 @@
           patch.outfitDetails = details;
         }
         if (changes.has('prop')) patch.roleProps = role.lastPropPrompt || '';
+        if (changes.has('equip') && (!hit || hasEquipField(hit))) patch.weaponEquipment = role.weaponEquipment || '';
         if (changes.has('canon')) patch.fanwork = role.canonTag;
         if (changes.has('alias')) patch.alias = mergeAliasText(base, hit?.fields?.['别称'], role.aliasText);
         const switchForm = allowSwitchForm && !!form && (changes.has('base') || changes.has('look') || changes.has('save'));
         if (Object.keys(patch).length || (!hit && !!form)) {
           if (!valid()) return false;
-          const result = api.patchRoleParts(base, patch, {
+          const result = safePatchRoleParts(api, base, patch, {
             formName: form || hit?.formName || '', createIfAbsent: !hit, makeCurrent: !hit && switchForm, skipLockedFields: true,
           });
           if (!result?.ok) return false;
@@ -560,6 +579,10 @@
       ...(b.details !== undefined ? { outfitDetails: b.details } : {}),
     }, api) : { ok: false };
     const syncRolePropToDna = (n, prop, api) => patchExistingDna(n, { roleProps: prop && prop !== 'none' ? prop : '' }, api);
+    const syncRoleEquipToDna = (n, eq, api = getDnaApi()) => {
+      const h = getDnaRole(n, api);
+      return h && hasEquipField(h) ? patchExistingDna(n, { weaponEquipment: eq && eq !== 'none' ? eq : '' }, api) : { ok: false, reason: 'no_equip_field' };
+    };
     const syncCanonFanworkToDna = (n, tag, api) => tag ? patchExistingDna(n, { fanwork: cleanSlotVal(tag) }, api) : { ok: false };
     function clearRoleFanworkInDna(roleName, api = getDnaApi()) {
       if (!api?.patchRoleParts) return { ok: false, reason: 'no_api' };
@@ -773,6 +796,7 @@
         ...((origUpperBody || origLowerBody) ? [{ label: '🧍 身材（上半身DNA / 下半身DNA）', before: [origUpperBody, origLowerBody].filter(Boolean).join(' / '), after: [origUpperBody, origLowerBody].filter(Boolean).join(' / '), state: 'same' }] : []),
         { label: '👗 服装', before: outfitBefore, after: outfitAfter, state: outfitChanged ? 'replaced' : 'same' },
         ...(role.lastPropPrompt ? [{ label: '🎒 临时道具', before: cleanSlotVal(f['角色道具']) || '无', after: role.lastPropPrompt, state: cleanSlotVal(f['角色道具']) !== role.lastPropPrompt ? 'replaced' : 'same' }] : []),
+        ...((role.weaponEquipment || f['武器装备DNA']) ? [{ label: '⚔️ 武器装备', before: String(f['武器装备DNA'] || '').trim() || '无', after: role.weaponEquipment || String(f['武器装备DNA'] || '').trim() || '无', state: (role.weaponEquipment || String(f['武器装备DNA'] || '').trim()) !== String(f['武器装备DNA'] || '').trim() ? 'replaced' : 'same' }] : []),
       ];
       const copyText = [
         `【${roleName} 最终发给 AI 摘要】`,
@@ -783,11 +807,11 @@
     }
 
     return {
-      HOOK_ID, cleanSlotVal, toFloor, splitRoleForm, APPEARANCE_EVIDENCE_RE,
+      HOOK_ID, cleanSlotVal, hasEquipField, safePatchRoleParts, toFloor, splitRoleForm, APPEARANCE_EVIDENCE_RE,
       getDnaApi, getDnaRole, isDnaSendEnabled, listRoles, currentForms, invalidateCache, consumeInheritDirty, withRequest, queueForm, toggleQueuedForm, isFormQueued, setFormKeywords, resetForms, ensureHookRegistered, unregisterHook,
       setActiveGenContext, getActiveGenContext, setContinuityPlanResolver,
       computeHeadAppearanceHash, isNonHumanMonsterLook, inferSpeciesFromLook, inferChineseGenderAge,
-      commitRole, autoUpsertRoleToDna, syncExistingRoleBaseToDna, syncRolePropToDna, syncCanonFanworkToDna, clearRoleFanworkInDna, syncSceneToDna,
+      commitRole, autoUpsertRoleToDna, syncExistingRoleBaseToDna, syncRolePropToDna, syncRoleEquipToDna, syncCanonFanworkToDna, clearRoleFanworkInDna, syncSceneToDna,
       mergeAliasText, deriveSafeAliases, syncRoleAliasesToDna,
       collectBoundLoreExcerpt, hasCachedLoreExcerpt, clearLoreCache, inspectNewRoleGrounding, buildEffectiveSendPreview,
     };

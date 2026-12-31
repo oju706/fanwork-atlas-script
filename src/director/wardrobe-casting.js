@@ -438,6 +438,14 @@
           if (dnaClothHash && !role.storyDnaHash) role.storyDnaHash = dnaClothHash;
         }
       }
+      if (WardrobeDnaBridge.hasEquipField(dnaRole)) {
+        const dnaEq = String(dnaRole.parts?.weaponEquipment ?? dnaRole.fields?.['武器装备DNA'] ?? '').trim();
+        const normEq = /^(?:none|null|无|-)$/i.test(dnaEq) ? '' : dnaEq;
+        if ((fromExternalEvent || (rawTs > 0 && rawTs > (role.dnaSyncedTs || 0)) || (!role.weaponEquipment && normEq)) && role.weaponEquipment !== normEq) {
+          role.weaponEquipment = normEq;
+          changed = true;
+        }
+      }
       if (!dnaHasFanworkIp(dnaRole.fields) && role.skinSource === 'auto' && role.castingPrimaryCid) {
         const mismatch = skinMismatch(role, auditionHints(roleName, role, dnaRole.fields));
         if (fromExternalEvent || hadLook || wasLocalNoDna || staleBase || mismatch) {
@@ -1859,6 +1867,7 @@
             secondaryColor: role.diySecondaryColor || store.globalSecondaryColor });
         if (outfit) parts.push(outfit);
         if (!viaDna && rp.propPrompt) parts.push('【🎒道具场记】' + rp.propPrompt);
+        if ((!viaDna || !WardrobeDnaBridge.hasEquipField(dnaRole)) && rp.equipPrompt) parts.push('【⚔️武器装备】' + rp.equipPrompt);
         if (parts.length) lines.push('- ' + name + '：' + parts.join('｜'));
       }
       if (!sendingDna && plan.scenePrompt) lines.push('【🏞️场景场记】' + plan.scenePrompt);
@@ -2079,6 +2088,7 @@
         const outfit = buildStandaloneOutfitRelayDirective(name, role, choice, planRole, dnaRoleActive, dnaRoleActive && !canon && !formMorphed && !emittedIdentityUc ? plan.negative : '', groundingMap.get(name), hasExistingBase, allowLegacyBaseTodo, dnaRec, styleCtx);
         if (outfit) parts.push(outfit);
         if (!dnaRoleActive && planRole?.propPrompt && planRole.propPrompt !== 'none') parts.push(`【🎒道具场记】${planRole.propPrompt}`);
+        if ((!dnaRoleActive || !WardrobeDnaBridge.hasEquipField(dnaApiRole)) && planRole?.equipPrompt) parts.push(`【⚔️武器装备】${planRole.equipPrompt}`);
         if (parts.length) lines.push('- ' + name + '：' + parts.join('｜'));
       }
       if (!dnaSendOn && continuityPlan?.scenePrompt) lines.push(`【🏞️场景场记】${continuityPlan.scenePrompt}`);
@@ -2572,6 +2582,28 @@
               });
             }
             events.push({ kind: 'prop', name, prop: cp });
+          } else if (kind === 'equip') {
+            const ce = WardrobeSnapshots.cleanEquipPrompt(value);
+            snapRole(name, role).equipPrompt = ce;
+            const canAdvanceEq = !isHistoricalReroll || !laterSnaps.some(s => s.roles?.[name]?.equipPrompt !== undefined);
+            if (!canAdvanceEq) {
+              events.push({ kind, name, equip: ce, historical: true });
+              continue;
+            }
+            const prevEq = role.weaponEquipment || '';
+            const nextEq = ce === 'none' ? '' : ce;
+            role.weaponEquipment = nextEq;
+            role.rev = (role.rev || 0) + 1;
+            store.roles[name] = role;
+            note(name, 'equip');
+            if (prevEq !== nextEq) {
+              pushLedger(store, {
+                category: 'equip', floor: targetFloorId, roleName: name,
+                summary: nextEq ? `「${name}」更新了武器装备` : `「${name}」清空了武器装备`,
+                diffs: [{ field: '武器装备', before: prevEq, after: nextEq }],
+              });
+            }
+            events.push({ kind: 'equip', name, equip: ce });
           }
         }
 
@@ -3175,6 +3207,11 @@
             role.lastPropPrompt = cp;
             role.lastPropFloorId = cp ? prop.floorId : -1;
             changed = true;
+          }
+          const eq = rows.find(s => s.roles[name]?.equipPrompt !== undefined);
+          if (eq) {
+            const ce = eq.roles[name].equipPrompt === 'none' ? '' : eq.roles[name].equipPrompt;
+            if (role.weaponEquipment !== ce) { role.weaponEquipment = ce; changed = true; }
           }
           for (const [hk, id] of Object.entries(role.autoFloors)) {
             const slot = hk === 'theme:swimsuit' ? 'swimsuit' : hk;

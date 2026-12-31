@@ -592,10 +592,10 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
   const db=idb(), {atlas}=setup(t,{idb:db}), L=atlas.GuidePackLoader;
   let requests=0;
   mock(t,'fetch',async url=>{requests++;assert.match(String(url),/docs\/help-pack.json/);return {ok:true,json:async()=>pack()};});
-  assert.equal((await L.load()).version,'6.15.9-p35');
+  assert.equal((await L.load()).version,'6.15.10-p36');
   await tick();
   const row=db.tables.get('meta_cache').get('guide');
-  assert.equal(row.scriptVer,'6.15.9');
+  assert.equal(row.scriptVer,'6.15.10');
   assert.equal(row.packVer,row.pack.version);
   assert.equal(db.events('get','meta_cache'),0);
   await L.load();
@@ -603,7 +603,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
 });
 for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
   const db=idb(),{atlas}=setup(t,{idb:db});
-  const p=pack(), row={scriptVer:'6.15.9',packVer:p.version,checkedAt:Date.now(),pack:p};
+  const p=pack(), row={scriptVer:'6.15.10',packVer:p.version,checkedAt:Date.now(),pack:p};
   if(stale) row[stale]='old';
   db.tables.set('meta_cache',new Map([['guide',row]]));
   let remoteTried=0;
@@ -710,7 +710,7 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
     throw new Error('blocked');
   });
   const got = await atlas.GuidePackLoader.refreshSilently();
-  assert.equal(got?.version, '6.15.9-p35');
+  assert.equal(got?.version, '6.15.10-p36');
   assert.ok(tried.some(u => u.includes('cdn.jsdelivr.net')) && tried.some(u => u.includes('fastly.jsdelivr.net')));
   // 5) doubleHint 统一彩蛋模式遇旧非具体 eggMode 回退取 eggUnifiedCarrier
   const hint = atlas.DirectorDualCore.doubleHint(
@@ -1089,7 +1089,7 @@ test('v6156 · 双核 33 方案保存与自动切换放行 + gen>=33 NTR 双槽�
   const P = h.atlas.DirectorProfiles;
   const saved33 = P.saveCurrent('双核33专属方案', view33);
   assert.equal(saved33.sourceGen, 33);
-  assert.throws(() => P.validate({ schemaVersion: 1, name: '超界36', adapter: 'dual-core', sourceGen: 36, payload: { mode: '单格_轮换', count: 7 } }));
+  assert.throws(() => P.validate({ schemaVersion: 1, name: '超界1000', adapter: 'dual-core', sourceGen: 1000, payload: { mode: '单格_轮换', count: 7 } }));
   const daily = P.list().find(p => p.id === 'builtin_daily');
   const autoRes = h.B.applyProfile(daily, { auto: true, view: view33 });
   assert.equal(autoRes.ok, true);
@@ -1134,12 +1134,13 @@ test('v6156 · 双核 33 方案保存与自动切换放行 + gen>=33 NTR 双槽�
   const badMacro = '$' + '{"name":"无脸男","angle":"back","upperBody":"nsfw","lowerBody":"nsfw"}' + '$';
   assert.throws(() => DI.preflight(parsed.backRequestPrompt.replace('boy, faceless male', badMacro + ', boy'), ctx), /找不到角色预设/);
 
-  // 4) GuidePackLoader 同时兼容 p32 ~ p35 说明包基线，并拒绝 p36
+  // 4) GuidePackLoader 同时兼容 p32 ~ p999 说明包基线，并拒绝 p1000
   assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.9-p32', presetBaseline: 'pri双核全体验32' }), true);
   assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.9-p33', presetBaseline: 'pri双核全体验33' }), true);
   assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.9-p34', presetBaseline: 'pri双核全体验34' }), true);
   assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.9-p35', presetBaseline: 'pri双核全体验35' }), true);
-  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.9-p36', presetBaseline: 'pri双核全体验36' }), false);
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.15.10-p36', presetBaseline: 'pri双核全体验36' }), true);
+  assert.equal(atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.99.0-p1000', presetBaseline: 'pri双核全体验1000' }), false);
 });
 
 test('v6157 · 双核 34 三维本子变量(题材×人数×战袍+自定义)、导演台面板、分享码编解码与 3girls 多槽预检', async t => {
@@ -1335,7 +1336,7 @@ test('v6159 · 双核 35 放行（分享码/自动套用/说明包）与服装�
   const decoded = P.decode(code);
   assert.equal(decoded.sourceGen, 35);
   assert.equal(decoded.payload.spicyGenre, '百合芳华');
-  assert.throws(() => P.validate({ schemaVersion: 1, name: '超界36', adapter: 'dual-core', sourceGen: 36, payload: { mode: '单格_轮换', count: 7 } }));
+  assert.throws(() => P.validate({ schemaVersion: 1, name: '超界1000', adapter: 'dual-core', sourceGen: 1000, payload: { mode: '单格_轮换', count: 7 } }));
 
   // 2) auto 套用放行 gen = 35
   const daily = P.list().find(p => p.id === 'builtin_daily');
@@ -1362,4 +1363,154 @@ test('v6159 · 双核 35 放行（分享码/自动套用/说明包）与服装�
   assert.match(recipe, /继承原衣轻材质/);
   assert.match(recipe, /禁双重刷两遍 1\.1::print::/);
   assert.match(recipe, /禁洗成纯色素布/);
+});
+
+test('v61510 · 双核 36 多格/分格小漫双面、320 题材库与洗牌袋、逐张独立折叠、自由配张数、防双推与 DNA v4.4.0 @equip 桥', async t => {
+  const makeP36 = (g = '百变混搭', c = '随题材自由', a = '随题材换装') => {
+    const entries = preset();
+    entries[0].content = entries[0].content
+      .replace(/pri双核全体验32/g, 'pri双核全体验36')
+      .replace(
+        '{@setvar::通用画外互动挂件协议::',
+        `{@setvar::背面本子题材::${g}@}\n{@setvar::背面本子人数::${c}@}\n{@setvar::背面本子服装::${a}@}\n{@setvar::通用画外互动挂件协议::`
+      );
+    return entries;
+  };
+
+  const h = await mounted(t, 32, { directorV23: { ...doublePref, doubleBackFlavor: 'secret_spicy', doubleBackMaxCount: 3 } });
+  h.preset.entries = makeP36('百变混搭', '随题材自由', '随题材换装');
+  h.tab('director');
+  const D = h.atlas.DirectorDualCore, P = h.atlas.DirectorProfiles;
+  let view = h.B.capture();
+  assert.equal(view.gen, 36);
+
+  // 1) 多格漫画与分格小漫双面解封（仅 gen >= 36）+ 多格 y>=3 提前预警
+  assert.deepEqual(D.computeCleanSingleSlotBounds(4, '多格_纯漫画', view.mix, 35), { minClean: 0, maxClean: 0 });
+  assert.deepEqual(D.computeCleanSingleSlotBounds(4, '多格_纯漫画', view.mix, 36), { minClean: 4, maxClean: 4 });
+  assert.deepEqual(D.computeCleanSingleSlotBounds(4, '多格_拍立得', view.mix, 36), { minClean: 4, maxClean: 4 });
+  assert.deepEqual(D.computeCleanSingleSlotBounds(4, '多格_明信片', view.mix, 36), { minClean: 4, maxClean: 4 });
+  const mRot36 = D.computeCleanSingleSlotBounds(7, '多格_轮换', { mBase: true, mCarriers: ['m_polaroid', 'm_folio'], mRatio: '4:3' }, 36);
+  assert.ok(mRot36.maxClean < 7 && mRot36.minClean >= 5);
+  const mProto36 = D.buildSingleProtocolVars(view.mix, '开', '多格_轮换', '双格手札', 36, null, { ...doublePref, doubleBackMaxCount: 2 }, 7, view);
+  assert.match(mProto36['多格轮换前端附加协议'], /正片双面·多格一页完结小漫/);
+  assert.match(mProto36['多格轮换前端附加协议'], /<double_back>/);
+  const mHintWarn = D.doubleHint({ engine: '多格', mode: '多格_纯漫画', count: 4, egg: '关', gen: 36, mix: view.mix }, { ...doublePref, doubleBackMaxCount: 3 }, 0);
+  assert.match(mHintWarn, /背面 >= 3 页时易触发输出截断/);
+  const eggComic35 = D.buildEggFrontendVars('分格小漫', '开', 1, '轻小表情', null, 0, null, 35, { ...doublePref, eggDoubleBack: true }, view);
+  const eggComic36 = D.buildEggFrontendVars('分格小漫', '开', 1, '轻小表情', null, 0, null, 36, { ...doublePref, eggDoubleBack: true }, view);
+  assert.doesNotMatch(eggComic35['彩蛋形式与前端互动专规'], /<double_back>/);
+  assert.match(eggComic36['彩蛋形式与前端互动专规'], /<double_back>/);
+
+  // 2) 16 大本子流派 × 20 = 320 题库 + 数字索引洗牌袋 20 题零重与跨袋防连重 + 同轮多槽零撞题
+  assert.equal(D.DOUJIN_GENRE_LIBRARY.length, 16);
+  assert.equal(D.DOUJIN_ALL_THEMES.length, 320);
+  assert.equal(new Set(D.DOUJIN_ALL_THEMES.map(x => x.theme)).size, 320);
+  const bags = {};
+  const firstRound = [];
+  let prev = '';
+  for (let i = 0; i < 20; i++) {
+    prev = D.drawDoujinFromBag('ntr_classic', bags, prev);
+    firstRound.push(prev);
+  }
+  assert.equal(new Set(firstRound).size, 20);
+  assert.ok(Array.isArray(bags.ntr_classic) && bags.ntr_classic.length === 0);
+  const nextAfterReshuffle = D.drawDoujinFromBag('ntr_classic', bags, prev);
+  assert.notEqual(nextAfterReshuffle, prev);
+  assert.ok(bags.ntr_classic.every(n => Number.isInteger(n) && n >= 0 && n < 20));
+  assert.deepEqual(D.sanitizeDoujinShuffleBags({ ntr_classic: [0, 19, 20, -1, 'old_str', 0] }), { ntr_classic: [0, 19] });
+
+  const fixedTheme = D.DOUJIN_GENRE_LIBRARY[0].themes[0];
+  const rolled = D.advanceDoubleBackAutoRoll({
+    ...doublePref, doubleBackMaxCount: 3, doubleBackAssignMode: 'per_slot', globalAutoCat: 'wager_costume',
+    doubleBackSlots: [
+      { flavor: 'secret_spicy', autoCat: '', genre: fixedTheme, cast: 'follow', attire: 'follow' },
+      { flavor: 'secret_spicy', autoCat: 'ntr_classic', genre: 'follow', cast: 'follow', attire: 'follow' },
+      { flavor: 'secret_spicy', autoCat: 'ntr_classic', genre: 'follow', cast: 'follow', attire: 'follow' },
+    ],
+  }, { ...view, count: 4, mode: '单格_纯插图', gen: 36 });
+  assert.ok(rolled && rolled.globalRolled && rolled.slotRolled);
+  assert.notEqual(rolled.nextV23.doubleBackSlots[1].genre, fixedTheme);
+  assert.notEqual(rolled.nextV23.doubleBackSlots[2].genre, fixedTheme);
+  assert.notEqual(rolled.nextV23.doubleBackSlots[1].genre, rolled.nextV23.doubleBackSlots[2].genre);
+
+  // 3) 导演台 per_slot 默认折叠一行摘要 + 点「编辑 ▾」展开
+  h.B.commit(h.B.capture(), { kind: 'v23', patch: { doubleBackAssignMode: 'per_slot', doubleBackMaxCount: 2 } });
+  h.tab('director');
+  const getDetail = i => h.pane.querySelectorAll('[data-dir-db-slot-detail]').find(el => el.dataset.dirDbSlotDetail === String(i));
+  const detail0 = getDetail(0);
+  assert.ok(detail0 && detail0.hidden === true);
+  h.click('dir-db-slot-toggle', '0');
+  assert.equal(getDetail(0).hidden, false);
+
+  // 4) 轮换载体自由精准配张数（sCounts/mCounts）无损往返、超额截断与分享码
+  const rMix1 = h.B.commit(h.B.capture(), { kind: 'mix', scope: 's', value: 'count:polaroid:+1' });
+  assert.equal(rMix1.ok, true);
+  assert.equal(rMix1.view.custom.length, 0);
+  assert.deepEqual(rMix1.view.mix.sCounts, { polaroid: 1 });
+  const rMix2 = h.B.commit(rMix1.view, { kind: 'mix', scope: 's', value: 'count:polaroid:5' });
+  const rMix3 = h.B.commit(rMix2.view, { kind: 'mix', scope: 's', value: 'count:base:4' });
+  assert.equal(rMix3.ok, true);
+  const allocOver = D.buildMixVariablesAndPreview(7, rMix3.view.mix, 36).s;
+  assert.equal(allocOver.overflow, true);
+  assert.equal(allocOver.rawLockedSum, 9);
+  const saved36 = P.saveCurrent('双核36精准配额', rMix3.view);
+  const dec36 = P.decode(P.exportCode(saved36.id));
+  assert.deepEqual(dec36.payload.mix.sCounts, { base: 4, polaroid: 5 });
+  const rMixAuto = h.B.commit(rMix3.view, { kind: 'mix', scope: 's', value: 'count:all:auto' });
+  assert.equal(rMixAuto.view.mix.sCounts, undefined);
+  assert.equal(rMixAuto.view.custom.length, 0);
+
+  // 5) 三档下装裁剪与 Q 版小表情解禁 + 说明包向前兼容 p36~p999
+  const wRule = D.buildWardrobeGlobalVars('内衣走光', '仅女角', 7)['服装演出全局专规'];
+  assert.match(wRule, /胸肩 portrait 裁净下装，半身 upper body 留腰裙裤仅裁掉画外腿袜鞋防退远/);
+  const snsProto = D.buildUniversalAttachmentProtocol({ ...doublePref, backCardMode: 'off', snsAttachmentScope: 'all' }, '开', '单格_纯插图', 36, 4, view.mix, view);
+  assert.match(snsProto, /严禁拆左上 Q 版小头像槽/);
+  assert.match(snsProto, /circular profile picture icon/);
+  assert.match(snsProto, /chibi inset/);
+  assert.equal(h.atlas.GuidePackLoader.applyToCatalog(pack()), true);
+  assert.equal(h.atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.99.0-p999', presetBaseline: 'pri双核全体验999' }), true);
+  assert.equal(h.atlas.GuidePackLoader.applyToCatalog({ ...pack(), version: '6.99.0-p1000', presetBaseline: 'pri双核全体验1000' }), false);
+
+  // 6) scheduleAutoEggRotate 排除 ch-llm-execute-response 并按 reqId 去重
+  let rotCalls = 0;
+  const origRot = h.atlas.DirectorBridge.rotateEggFrontendIfAuto;
+  h.atlas.DirectorBridge.rotateEggFrontendIfAuto = () => { rotCalls++; };
+  t.after(() => { h.atlas.DirectorBridge.rotateEggFrontendIfAuto = origRot; });
+  const imgResp = { id: 'req_dedupe_1', success: true, data: { reply: '<image><prompts><scene_composition>test</scene_composition></prompts></image>' } };
+  const wait0 = () => new Promise(r => setTimeout(r, 15));
+  h.atlas.Chatu8SnsRuntime._onLlmResponse(imgResp, 'ch-llm-execute-response');
+  await wait0();
+  assert.equal(rotCalls, 0);
+  h.atlas.Chatu8SnsRuntime._onLlmResponse(imgResp, 'ch-llm-image-gen-response');
+  h.atlas.Chatu8SnsRuntime._onLlmResponse(imgResp, 'ch-llm-image-gen-response');
+  await wait0();
+  assert.equal(rotCalls, 1);
+
+  // 7) DNA v4.4.0 武器装备DNA (@equip) 仅切前两竖线保留内部 |、跨楼持久与 <v4.4.0 静默降级
+  const WS = h.atlas.WardrobeSnapshots, WB = h.atlas.WardrobeDnaBridge, Cast = h.atlas.WardrobeCasting;
+  const equipStr = '武器1{绯红长枪|crimson spear, ornate tip}；装备1{银色鸢盾|silver kite shield}';
+  assert.equal(WS.cleanEquipPrompt(equipStr), equipStr);
+  assert.equal(WS.cleanEquipPrompt('none'), 'none');
+  h.ctx.chat = [{ mes: '塞蕾娜拔出长枪', is_user: false }];
+  const eqRes = await Cast.parseAndApplyWardrobeSave(`<wardrobe_save>\n@equip|塞蕾娜|${equipStr}\n</wardrobe_save>`, 'chat', null, null, null, { floorId: 0 });
+  assert.equal(eqRes.applied, true);
+  assert.equal(eqRes.events[0].kind, 'equip');
+  assert.equal(eqRes.events[0].equip, equipStr);
+  const stAfterEq = await Cast.loadChatStore('chat');
+  assert.equal(stAfterEq.roles['塞蕾娜'].weaponEquipment, equipStr);
+
+  // 旧版 < v4.4.0 DNA 拒绝未知字段 weaponEquipment 时 safePatchRoleParts 自动剥离无感重试
+  const calls = [];
+  const legacyApi = {
+    patchRoleParts(target, patch) {
+      calls.push({ target, keys: Object.keys(patch) });
+      if (Object.hasOwn(patch, 'weaponEquipment')) throw new Error('unknown field weaponEquipment');
+      return { ok: true };
+    },
+  };
+  const fallbackRes = WB.safePatchRoleParts(legacyApi, '塞蕾娜', { outfitDetails: 'red ribbon', weaponEquipment: equipStr }, {});
+  assert.equal(fallbackRes.ok, true);
+  assert.deepEqual(calls.map(c => c.keys), [['outfitDetails', 'weaponEquipment'], ['outfitDetails']]);
+  assert.equal(WB.hasEquipField({ parts: { weaponEquipment: '' }, fields: {} }), true);
+  assert.equal(WB.hasEquipField({ parts: { outfit: {} }, fields: { '衣服小细节': '' } }), false);
 });

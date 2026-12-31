@@ -161,6 +161,7 @@
       role.diySubTypes = cleanSubs;
       role.lastPropPrompt = typeof role.lastPropPrompt === 'string' ? role.lastPropPrompt : '';
       role.lastPropFloorId = Number.isInteger(role.lastPropFloorId) ? role.lastPropFloorId : -1;
+      role.weaponEquipment = typeof role.weaponEquipment === 'string' ? role.weaponEquipment : '';
       role._v692Migrated = true;
       return syncLegacyPromptsFromHangers(role);
     }
@@ -175,6 +176,11 @@
     function cleanPropPrompt(raw) {
       const s = String(raw || '').trim();
       return (!s || /^(?:none|null|无|-)$/i.test(s)) ? 'none' : (trimEnglishWords(s, 15) || 'none');
+    }
+
+    function cleanEquipPrompt(raw) {
+      const s = String(raw || '').replace(/[\r\n<>]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return (!s || /^(?:none|null|无|-)$/i.test(s)) ? 'none' : [...s].slice(0, 480).join('').trim();
     }
 
     function cleanScenePrompt(raw) {
@@ -200,6 +206,7 @@
           roles[rName] = {
             activeHangerKey, outfits, intentRev: Number(rSnap.intentRev) || 0, formName: String(rSnap.formName || ''),
             ...(typeof rSnap.propPrompt === 'string' ? { propPrompt: rSnap.propPrompt } : {}),
+            ...(typeof rSnap.equipPrompt === 'string' ? { equipPrompt: rSnap.equipPrompt } : {}),
           };
         }
         out[fid] = {
@@ -335,7 +342,7 @@
       HANGER_LIMIT, FLOOR_SNAPSHOT_LIMIT, PROTECTED_HANGERS, CAMERA_NOISE_RE,
       fnv1aHex8, cleanLookAtom, parseSevenPartLook, parseThreePartOutfit, formatThreePartOutfit,
       computeLocalBaseHash, pruneRoleHangers, syncLegacyPromptsFromHangers, migrateLegacyRole,
-      cleanPropPrompt, cleanScenePrompt, normalizeFloorSnapshots, findNearestSnapshotAtOrBefore,
+      cleanPropPrompt, cleanEquipPrompt, cleanScenePrompt, normalizeFloorSnapshots, findNearestSnapshotAtOrBefore,
       buildStandaloneLookPrompt, resolveCarryOverProp, detectLatestAiFloorId,
       messageBody, isValidAi, timeline, identity, matchesFrame, age, clearTimeline: () => { lastTl = null; },
     };

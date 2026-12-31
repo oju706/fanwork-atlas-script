@@ -212,7 +212,7 @@ test('畸形、污染键、未知字段、宏、不可见字符、范围与组�
   const {P} = env(t);
   const raw = decode(P.exportCode(P.saveCurrent('测试')));
   const codes = ['???',prefix+'a'.repeat(33000),prefix+'!!!!',prefix+'/w==',encode({}),encode({...raw,schemaVersion:2}),
-    encode({...raw,sourceGen:99}),encode({...raw,adapter:'malicious'}),encode({...raw,id:'p_foo'}),encode({...raw,bindings:{}})];
+    encode({...raw,sourceGen:1000}),encode({...raw,adapter:'malicious'}),encode({...raw,id:'p_foo'}),encode({...raw,bindings:{}})];
   for (const s of ['{@','@}','{{','}}','\u0000','\n','\u202e']) codes.push(encode({...raw,name:'X'+s}));
   for (const key of ['__proto__','constructor','prototype','dna','wardrobe','chatId','directorUiPrefs']) {
     codes.push(encode({...raw,payload:{...raw.payload,[key]:{polluted:true}}}));
