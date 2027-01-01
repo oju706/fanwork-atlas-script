@@ -592,10 +592,10 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
   const db=idb(), {atlas}=setup(t,{idb:db}), L=atlas.GuidePackLoader;
   let requests=0;
   mock(t,'fetch',async url=>{requests++;assert.match(String(url),/docs\/help-pack.json/);return {ok:true,json:async()=>pack()};});
-  assert.equal((await L.load()).version,'6.15.11-p36');
+  assert.equal((await L.load()).version,'6.15.12-p37');
   await tick();
   const row=db.tables.get('meta_cache').get('guide');
-  assert.equal(row.scriptVer,'6.15.11');
+  assert.equal(row.scriptVer,'6.15.12');
   assert.equal(row.packVer,row.pack.version);
   assert.equal(db.events('get','meta_cache'),0);
   await L.load();
@@ -603,7 +603,7 @@ test('v6150 · 本地直读优先，IDB 版本校验，离线异常保留同步�
 });
 for (const stale of ['','scriptVer','packVer']) test('v6150 · 说明包断网回退，缓存校验 '+(stale||'有效命中'),async t=>{
   const db=idb(),{atlas}=setup(t,{idb:db});
-  const p=pack(), row={scriptVer:'6.15.11',packVer:p.version,checkedAt:Date.now(),pack:p};
+  const p=pack(), row={scriptVer:'6.15.12',packVer:p.version,checkedAt:Date.now(),pack:p};
   if(stale) row[stale]='old';
   db.tables.set('meta_cache',new Map([['guide',row]]));
   let remoteTried=0;
@@ -710,7 +710,7 @@ test('v6150 · 红队回归：iframe topWin.fetch 上传、普通 $ 放行、换
     throw new Error('blocked');
   });
   const got = await atlas.GuidePackLoader.refreshSilently();
-  assert.equal(got?.version, '6.15.11-p36');
+  assert.equal(got?.version, '6.15.12-p37');
   assert.ok(tried.some(u => u.includes('cdn.jsdelivr.net')) && tried.some(u => u.includes('fastly.jsdelivr.net')));
   // 5) doubleHint 统一彩蛋模式遇旧非具体 eggMode 回退取 eggUnifiedCarrier
   const hint = atlas.DirectorDualCore.doubleHint(
@@ -1662,4 +1662,92 @@ test('v61511 · @equip 删楼回档与DNA闭环、per_slot升档、彩蛋36让�
   crewDlg.dispatchEvent({ type: 'click', target: toggleBtn, stopPropagation() {}, preventDefault() {} });
   await tick();
   assert.match(crewDlg.innerHTML, /⚔️/);
+});
+
+test('v61512 · 统一多张不撞大类自动分签、限定自选大类池、per_slot兜底折叠与双行全文、自定义框防污染、多格统一页单位与双核37无感兼容', async t => {
+  const makeP37 = () => {
+    const entries = preset();
+    entries[0].content = entries[0].content
+      .replace(/pri双核全体验32/g, 'pri双核全体验37')
+      .replace(
+        '{@setvar::通用画外互动挂件协议::',
+        '{@setvar::背面本子题材::百变混搭@}\n{@setvar::背面本子人数::随题材自由@}\n{@setvar::背面本子服装::随题材换装@}\n{@setvar::通用画外互动挂件协议::'
+      );
+    return entries;
+  };
+  const h = await mounted(t, 32, { directorV23: { ...doublePref, doubleBackFlavor: 'secret_spicy', doubleBackAssignMode: 'unified', doubleBackMaxCount: 3 } });
+  h.preset.entries = makeP37();
+  h.tab('director');
+  const D = h.atlas.DirectorDualCore, B = h.B;
+  let view = B.capture();
+  assert.equal(view.gen, 37);
+  assert.equal(view.repairs, 0);
+  assert.equal(h.atlas.GuidePackLoader.applyToCatalog(pack()), true);
+
+  // 1) unified + globalAutoCat='all' + K=3：抽 3 个不同大类题材，#00 写入 🎯背面#1~#3，且不污染 #fg_dir_spicy_custom
+  const gAutoSel = h.byId('fg_dir_global_autocat');
+  gAutoSel.value = 'all';
+  h.pane.dispatchEvent({ type: 'change', target: gAutoSel, stopPropagation() {} });
+  const v23All = D.normalizeV23Pref(h.cfg().directorV23);
+  assert.equal(v23All.globalAutoCat, 'all');
+  assert.equal(v23All.globalRolledGenres.length, 3);
+  assert.equal(new Set(v23All.globalRolledGenres).size, 3);
+  const catsAll = v23All.globalRolledGenres.map(g => D.DOUJIN_THEME_CAT_MAP.get(g));
+  assert.equal(new Set(catsAll).size, 3);
+  const univAll = D.inspect(h.preset.entries).slots.get(univ).value;
+  assert.match(univAll, /🎯背面#1：手法=secret_spicy｜题材=/);
+  assert.match(univAll, /🎯背面#2：手法=secret_spicy｜题材=/);
+  assert.match(univAll, /🎯背面#3：手法=secret_spicy｜题材=/);
+  assert.equal(h.byId('fg_dir_spicy_custom').value, '');
+  assert.equal(h.byId('fg_dir_global_roll_preview').hidden, false);
+  assert.match(h.byId('fg_dir_global_roll_preview').innerHTML, /#1.*#2.*#3/s);
+
+  // 生图完成自动轮换后，3 张全部换新且仍保持 3 个不同大类
+  const beforeRot = v23All.globalRolledGenres.slice();
+  B.rotateEggFrontendIfAuto();
+  const afterRot = D.normalizeV23Pref(h.cfg().directorV23).globalRolledGenres;
+  assert.equal(afterRot.length, 3);
+  assert.equal(new Set(afterRot.map(g => D.DOUJIN_THEME_CAT_MAP.get(g))).size, 3);
+  assert.notDeepEqual(afterRot, beforeRot);
+
+  // 2) 限定自选大类池 custom：只抽勾选大类，K=2 必跨类，K=3 仍不重题
+  gAutoSel.value = 'custom';
+  h.pane.dispatchEvent({ type: 'change', target: gAutoSel, stopPropagation() {} });
+  assert.equal(h.byId('fg_dir_autocat_pool').hidden, false);
+  const twoCats = ['wager_costume', 'pure_yuri_onsen'];
+  const bags2 = {};
+  const roll2 = D.rollUnifiedDoubleBackGenres({ globalAutoCat: 'custom', globalAutoCats: twoCats }, 2, bags2);
+  assert.equal(roll2.length, 2);
+  assert.equal(new Set(roll2.map(g => D.DOUJIN_THEME_CAT_MAP.get(g))).size, 2);
+  assert.ok(roll2.every(g => twoCats.includes(D.DOUJIN_THEME_CAT_MAP.get(g))));
+  const roll3 = D.rollUnifiedDoubleBackGenres({ globalAutoCat: 'custom', globalAutoCats: twoCats }, 3, bags2);
+  assert.equal(roll3.length, 3);
+  assert.equal(new Set(roll3).size, 3);
+  assert.ok(roll3.every(g => twoCats.includes(D.DOUJIN_THEME_CAT_MAP.get(g))));
+
+  // 3) per_slot 模式下：全局风味与本子题材默认收起为兜底折叠条，#1~#K 双行显示完整题材不截断，且支持槽位 custom 池与一键不撞大类
+  h.click('v23-doubleBackAssignMode', 'per_slot');
+  const getShowEl = k => h.pane.querySelectorAll('[data-dir-show]').find(el => el.dataset.dirShow === k);
+  assert.equal(getShowEl('dbGlobalToggle').hidden, false);
+  assert.equal(getShowEl('dbGlobalFlavor').hidden, true);
+  assert.equal(getShowEl('dbSpicy').hidden, true);
+  h.click('v23-db-roll-all');
+  const slotsBoxHtml = h.byId('fg_dir_db_slots_body').innerHTML;
+  const rolledSlots = D.normalizeV23Pref(h.cfg().directorV23).doubleBackSlots.slice(0, 3);
+  assert.equal(new Set(rolledSlots.map(s => D.DOUJIN_THEME_CAT_MAP.get(s.genre))).size, 3);
+  for (const s of rolledSlots) assert.ok(slotsBoxHtml.includes(s.genre));
+  assert.doesNotMatch(slotsBoxHtml, /fg-dir-db-slot-sum/);
+  // 点开兜底折叠条即可见全局风味与题材区
+  h.click('dir-db-global-toggle');
+  assert.equal(getShowEl('dbGlobalFlavor').hidden, false);
+  assert.equal(getShowEl('dbSpicy').hidden, false);
+
+  // 4) 多格模式下背面标题与快捷按钮单位统一为「页」
+  B.commit(B.capture(), { kind: 'mode', value: '多格_纯漫画' });
+  h.tab('director');
+  const titleEl = h.pane.querySelectorAll('[data-dir-text]').find(el => el.dataset.dirText === 'dbCountTitle');
+  assert.equal(titleEl.textContent, '正片给几页配背面');
+  assert.equal(h.find('v23-doubleBackMaxCount', '1').textContent, '1 页');
+  assert.equal(h.find('v23-doubleBackMaxCount', '2').textContent, '2 页');
+  assert.match(h.find('v23-doubleBackMaxCount', 'all').textContent, /全部配背面 \(\d+页\)/);
 });

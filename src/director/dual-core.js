@@ -134,7 +134,14 @@
       return '自定义:' + s;
     }
     const DOUJIN_CAT_MAP = new Map(DOUJIN_GENRE_LIBRARY.map(c => [c.id, c]));
+    const DOUJIN_THEME_CAT_MAP = new Map(DOUJIN_ALL_THEMES.map(x => [x.theme, x.catId]));
+    const DEFAULT_CUSTOM_AUTO_CATS = Object.freeze(['wager_costume', 'pure_yuri_onsen', 'arrogant_break']);
     const isValidDoujinPoolKey = k => k === 'all' || DOUJIN_CAT_MAP.has(k);
+    const isValidAutoCatMode = k => k === 'all' || k === 'custom' || DOUJIN_CAT_MAP.has(k);
+    const sanitizeAutoCats = raw => {
+      const clean = Array.isArray(raw) ? [...new Set(raw.filter(c => DOUJIN_CAT_MAP.has(c)))] : [];
+      return clean.length ? clean : DEFAULT_CUSTOM_AUTO_CATS.slice();
+    };
     const getDoujinPoolThemes = k => k === 'all'
       ? DOUJIN_ALL_THEMES.map(x => x.theme)
       : (DOUJIN_CAT_MAP.get(k)?.themes.slice() || []);
@@ -149,7 +156,7 @@
       }
       return out;
     }
-    function drawDoujinFromBag(poolKey, bagsObj, lastPicked = '', usedSet = null, rng = Math.random) {
+    function drawDoujinFromBag(poolKey, bagsObj, lastPicked = '', usedSet = null, rng = Math.random, usedCats = null) {
       const pool = getDoujinPoolThemes(poolKey), len = pool.length;
       if (!len) return '';
       const bags = bagsObj && typeof bagsObj === 'object' ? bagsObj : {};
@@ -169,18 +176,42 @@
       let deck = Array.isArray(bags[poolKey]) ? bags[poolKey].filter(n => Number.isInteger(n) && n >= 0 && n < len) : [];
       if (!deck.length) deck = shuffleIdx();
       const ok = i => pool[i] !== lastPicked && (!usedSet || !usedSet.has(pool[i]));
-      let pos = deck.findIndex(ok);
+      const okDistinctCat = i => ok(i) && (!usedCats || !usedCats.has(DOUJIN_THEME_CAT_MAP.get(pool[i])));
+      const wantDistinctCat = Boolean(poolKey === 'all' && usedCats && usedCats.size < DOUJIN_GENRE_LIBRARY.length);
+      let pos = wantDistinctCat ? deck.findIndex(okDistinctCat) : -1;
+      if (pos < 0 && wantDistinctCat) {
+        const fresh = shuffleIdx();
+        const fp = fresh.findIndex(okDistinctCat);
+        if (fp >= 0) { deck = fresh; pos = fp; }
+      }
+      if (pos < 0) pos = deck.findIndex(ok);
       if (pos < 0) {
         deck = shuffleIdx();
-        pos = deck.findIndex(ok);
+        pos = wantDistinctCat ? deck.findIndex(okDistinctCat) : -1;
+        if (pos < 0) pos = deck.findIndex(ok);
         if (pos < 0) pos = deck.findIndex(i => pool[i] !== lastPicked);
         if (pos < 0) pos = 0;
       }
       const [pickedIdx] = deck.splice(pos, 1);
       bags[poolKey] = deck;
       const picked = pool[pickedIdx] || '';
-      if (usedSet && picked) usedSet.add(picked);
+      if (picked) {
+        if (usedSet) usedSet.add(picked);
+        const cid = DOUJIN_THEME_CAT_MAP.get(picked);
+        if (usedCats && cid) usedCats.add(cid);
+      }
       return picked;
+    }
+    function drawDoujinFromCats(catIds, bagsObj, lastPicked = '', usedSet = null, rng = Math.random, usedCats = null) {
+      const cats = sanitizeAutoCats(catIds);
+      const freshCats = usedCats ? cats.filter(c => !usedCats.has(c)) : cats;
+      const poolCats = freshCats.length ? freshCats : cats;
+      const pickedCat = poolCats[Math.floor(rng() * poolCats.length)] || cats[0];
+      return drawDoujinFromBag(pickedCat, bagsObj, lastPicked, usedSet, rng, usedCats);
+    }
+    function drawDoujinByMode(modeKey, customCats, bagsObj, lastPicked = '', usedSet = null, rng = Math.random, usedCats = null) {
+      if (modeKey === 'custom') return drawDoujinFromCats(customCats, bagsObj, lastPicked, usedSet, rng, usedCats);
+      return drawDoujinFromBag(modeKey, bagsObj, lastPicked, usedSet, rng, usedCats);
     }
     const LINGERIE_RULE_ANCHOR = '严禁在常规平视图退回穿 base 原装';
     const WARDROBE_MODE_TIERS = [
@@ -370,7 +401,7 @@
         eggPerSlotCarriers: ['拍立得', '番外推文', '整页笔记', '分格小漫', '杂志封面'],
         carrierTextMap: {},
         backCardMode:'text', doubleBackMaxCount:2, doubleBackFlavor:'mix3',
-        doubleBackAssignMode:'unified', doubleBackSlots:[], globalAutoCat:'', doujinShuffleBags:{},
+        doubleBackAssignMode:'unified', doubleBackSlots:[], globalAutoCat:'', globalAutoCats:DEFAULT_CUSTOM_AUTO_CATS.slice(), globalRolledGenres:[], doujinShuffleBags:{},
         eggDoubleBack:false, eggDoubleFlavor:'tarot', eggCustomPrompt:'',
         polaroidBackScope: 'polaroid',
         polaroidBackFlavor: 'random',
@@ -383,7 +414,7 @@
       const s = raw && typeof raw === 'object' ? raw : {};
       return {
         flavor: Object.hasOwn(doubleFlavors, s.flavor) ? s.flavor : 'follow',
-        autoCat: isValidDoujinPoolKey(s.autoCat) ? s.autoCat : '',
+        autoCat: isValidAutoCatMode(s.autoCat) ? s.autoCat : '',
         genre: s.genre === 'follow' ? 'follow' : (sanitizeSpicyCustom(s.genre) || 'follow'),
         cast: Object.hasOwn(SPICY_CASTS, s.cast) ? s.cast : 'follow',
         attire: Object.hasOwn(SPICY_ATTIRES, s.attire) ? s.attire : 'follow',
@@ -413,7 +444,9 @@
         doubleBackFlavor:Object.hasOwn(doubleFlavors,raw.doubleBackFlavor) ? raw.doubleBackFlavor : 'mix3',
         doubleBackAssignMode: raw.doubleBackAssignMode === 'per_slot' ? 'per_slot' : 'unified',
         doubleBackSlots: Array.isArray(raw.doubleBackSlots) ? raw.doubleBackSlots.slice(0, 30).map(sanitizeDoubleBackSlot) : [],
-        globalAutoCat: isValidDoujinPoolKey(raw.globalAutoCat) ? raw.globalAutoCat : '',
+        globalAutoCat: isValidAutoCatMode(raw.globalAutoCat) ? raw.globalAutoCat : '',
+        globalAutoCats: sanitizeAutoCats(raw.globalAutoCats),
+        globalRolledGenres: Array.isArray(raw.globalRolledGenres) ? raw.globalRolledGenres.slice(0, 30).map(sanitizeSpicyCustom).filter(Boolean) : [],
         doujinShuffleBags: sanitizeDoujinShuffleBags(raw.doujinShuffleBags),
         eggDoubleBack:raw.eggDoubleBack === true, eggDoubleFlavor:Object.hasOwn(doubleFlavors,raw.eggDoubleFlavor) ? raw.eggDoubleFlavor : 'tarot',
         eggCustomPrompt:sanitizeEggCustom(raw.eggCustomPrompt),
@@ -424,6 +457,17 @@
         polaroidBackHold: raw.polaroidBackHold === true,
       };
     }
+    function rollUnifiedDoubleBackGenres(p, count, bags, prevGenres = [], rng = Math.random, usedSet = null, usedCats = null) {
+      const k = Math.max(1, Math.min(30, Number(count) || 1));
+      if (!p?.globalAutoCat) return [];
+      const used = usedSet || new Set(), cats = usedCats || new Set();
+      const out = [];
+      for (let i = 0; i < k; i++) {
+        const picked = drawDoujinByMode(p.globalAutoCat, p.globalAutoCats, bags, prevGenres[i] || prevGenres[0] || '', used, rng, cats);
+        if (picked) out.push(picked);
+      }
+      return out;
+    }
     function advanceDoubleBackAutoRoll(v23Raw, view, rng = Math.random) {
       const p = normalizeV23Pref(v23Raw);
       const gen = view?.gen || 36;
@@ -433,28 +477,39 @@
       const bags = {};
       for (const [k, a] of Object.entries(p.doujinShuffleBags)) bags[k] = a.slice();
       const slots = p.doubleBackSlots.map(s => ({ ...s }));
-      const used = new Set();
+      const used = new Set(), usedCats = new Set();
       if (p.doubleBackAssignMode === 'per_slot' && activeK > 0) {
         for (let i = 0; i < activeK; i++) {
           const sl = slots[i];
-          if (sl && !sl.autoCat && sl.genre && sl.genre !== 'follow') used.add(sl.genre);
+          if (sl && !sl.autoCat && sl.genre && sl.genre !== 'follow') {
+            used.add(sl.genre);
+            const c = DOUJIN_THEME_CAT_MAP.get(sl.genre);
+            if (c) usedCats.add(c);
+          }
         }
       }
       let globalRolled = false, slotRolled = false, nextSpicyGenre = view?.spicyGenre || '';
+      let nextGlobalGenres = p.globalRolledGenres.slice();
       if (p.globalAutoCat) {
-        const picked = drawDoujinFromBag(p.globalAutoCat, bags, nextSpicyGenre, used, rng);
-        if (picked) { nextSpicyGenre = picked; globalRolled = true; }
+        const needK = p.doubleBackAssignMode === 'unified' ? Math.max(1, activeK) : 1;
+        const prevList = p.globalRolledGenres.length ? p.globalRolledGenres : (nextSpicyGenre ? [nextSpicyGenre] : []);
+        const rolled = rollUnifiedDoubleBackGenres(p, needK, bags, prevList, rng, used, usedCats);
+        if (rolled.length) {
+          nextGlobalGenres = rolled;
+          nextSpicyGenre = rolled[0];
+          globalRolled = true;
+        }
       }
       if (p.doubleBackAssignMode === 'per_slot' && activeK > 0) {
         for (let i = 0; i < activeK; i++) {
           const sl = slots[i];
           if (!sl?.autoCat) continue;
-          const picked = drawDoujinFromBag(sl.autoCat, bags, sl.genre !== 'follow' ? sl.genre : '', used, rng);
+          const picked = drawDoujinByMode(sl.autoCat, p.globalAutoCats, bags, sl.genre !== 'follow' ? sl.genre : '', used, rng, usedCats);
           if (picked) { slots[i] = { ...sl, genre: picked }; slotRolled = true; }
         }
       }
       if (!globalRolled && !slotRolled) return null;
-      return { globalRolled, slotRolled, nextSpicyGenre, nextV23: { ...p, doubleBackSlots: slots, doujinShuffleBags: bags } };
+      return { globalRolled, slotRolled, nextSpicyGenre, nextV23: { ...p, doubleBackSlots: slots, globalRolledGenres: nextGlobalGenres, doujinShuffleBags: bags } };
     }
     function resolvePeekQuotaCount(totalCountNum, v23Raw) {
       const N = clampInt(totalCountNum, 1, 30, 7);
@@ -748,7 +803,7 @@
       for (let i = 0; i < num; i++) {
         const sl = p.doubleBackSlots?.[i] || {};
         const fl = sl.flavor && sl.flavor !== 'follow' ? sl.flavor : p.doubleBackFlavor;
-        const g = sl.genre && sl.genre !== 'follow' ? sl.genre : (sp?.spicyGenre || '百变混搭');
+        const g = sl.genre && sl.genre !== 'follow' ? sl.genre : (p.globalRolledGenres?.[i] || sp?.spicyGenre || '百变混搭');
         const c = sl.cast && sl.cast !== 'follow' ? sl.cast : (sp?.spicyCast || '随题材自由');
         const a = sl.attire && sl.attire !== 'follow' ? sl.attire : (sp?.spicyAttire || '随题材换装');
         lines.push((fl === 'secret_spicy' || fl === 'mix3')
@@ -756,6 +811,16 @@
           : `  · 🎯背面#${i + 1}：手法=${fl}`);
       }
       return `按 #16 在 </prompts> 后逐张写 <double_back>（正反独立定级，同画幅，先于评论楼；secret_spicy 保底 nsfw 直至 explicit 并解封外衣visible锁，表外角色写纯Tag禁假宏）：\n${lines.join('\n')}`;
+    }
+    function buildUnifiedMultiGenreSpec(p, num, sp) {
+      const fl = p.doubleBackFlavor;
+      const c = sp?.spicyCast || '随题材自由', a = sp?.spicyAttire || '随题材换装';
+      const lines = [];
+      for (let i = 0; i < num; i++) {
+        const g = p.globalRolledGenres?.[i] || sp?.spicyGenre || '百变混搭';
+        lines.push(`  · 🎯背面#${i + 1}：手法=${fl}｜题材=${g}(${resolveGenreHint(g)})｜人数=${c}｜战袍=${a}`);
+      }
+      return `按 #16 在 </prompts> 后逐张写 <double_back>（正反独立定级，同画幅，先于评论楼；secret_spicy 保底 nsfw 直至 explicit 并解封外衣visible锁，表外角色写纯Tag禁假宏；本轮自动抽签已为每张分配不重样题材）：\n${lines.join('\n')}`;
     }
     function buildUniversalAttachmentProtocol(v23Raw, bubbleFlag = '开', activeMode = '单格_轮换', gen = 31, count = 7, mix = defaultMixPref(gen), sp = null) {
       if (gen < 31) return UNIVERSAL_ATTACH_DEFAULT;
@@ -768,7 +833,11 @@
       if (!num && !backOn && !snsOn) return UNIVERSAL_ATTACH_DEFAULT;
       const parts = [];
       if (num) {
-        const ruleTxt = (p.doubleBackAssignMode === 'per_slot' && gen >= 34) ? buildPerSlotDoubleBackSpec(p, num, gen, sp) : doubleRule(p.doubleBackFlavor, gen, sp);
+        const unifiedAutoMulti = p.doubleBackAssignMode === 'unified' && gen >= 34 && num >= 2 &&
+          ['secret_spicy', 'mix3'].includes(p.doubleBackFlavor) && Boolean(p.globalAutoCat) && p.globalRolledGenres?.length >= 2;
+        const ruleTxt = (p.doubleBackAssignMode === 'per_slot' && gen >= 34)
+          ? buildPerSlotDoubleBackSpec(p, num, gen, sp)
+          : unifiedAutoMulti ? buildUnifiedMultiGenreSpec(p, num, sp) : doubleRule(p.doubleBackFlavor, gen, sp);
         if (activeMode.startsWith('多格_')) {
           parts.push(`【正片双面·多格一页完结小漫】除 ④手札拼贴页 外，多格正片最多 ${num} 页可配背面：背面同样画成 1 页内独立闭环讲完起承转合的 2~4 格番外或同人本子多格小漫（自由选用贴合剧情的 2~4 格切法不锁死固定公式；开启文字时照常配齐鲜活中文漫画对白气泡；多格背面 <back_uc> 禁排斥 comic）。` + ruleTxt);
         } else {
@@ -1931,8 +2000,10 @@
       sanitizeLingerieCustom, sanitizeEggCustom, defaultV23Pref, normalizeV23Pref, resolvePeekQuotaCount,
       pickShuffledCarriers, resolveEggSlotCarriers, describeSingleEggCarrierSpec,
       WARDROBE_FIELDS, SPICY_FIELDS, SPICY_GENRES, SPICY_CASTS, SPICY_ATTIRES, sanitizeSpicyCustom, buildSpicyRule,
-      DOUJIN_GENRE_LIBRARY, DOUJIN_ALL_THEMES, DOUJIN_CAT_MAP, isValidDoujinPoolKey, getDoujinPoolThemes,
-      sanitizeDoujinShuffleBags, drawDoujinFromBag, advanceDoubleBackAutoRoll, resolveGenreHint,
+      DOUJIN_GENRE_LIBRARY, DOUJIN_ALL_THEMES, DOUJIN_CAT_MAP, DOUJIN_THEME_CAT_MAP, DEFAULT_CUSTOM_AUTO_CATS,
+      isValidDoujinPoolKey, isValidAutoCatMode, getDoujinPoolThemes,
+      sanitizeDoujinShuffleBags, drawDoujinFromBag, drawDoujinFromCats, drawDoujinByMode, rollUnifiedDoubleBackGenres,
+      advanceDoubleBackAutoRoll, resolveGenreHint,
       sanitizeMixCounts, parseMixCountsTag, resolveMixAllocation,
       WARDROBE_MODE_TIERS, WARDROBE_GENDER_TIERS, buildWardrobeGlobalVars, LINGERIE_RULE_ANCHOR,
       SINGLE_MIX_CATALOG, MANGA_MIX_CATALOG, RATIO_TIERS,

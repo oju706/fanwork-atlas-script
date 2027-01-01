@@ -210,7 +210,7 @@
             </div>
             <div data-dir-show="dbOn">
               <div class="fg-dir-top">
-                <div><b>正片给几张配背面</b><div class="fg-dir-note" data-dir-text="dbScopeNote">除秘藏手札与多格漫画外，全部单格画面均支持双面。</div></div>
+                <div><b data-dir-text="dbCountTitle">正片给几张配背面</b><div class="fg-dir-note" data-dir-text="dbScopeNote">除秘藏手札与多格漫画外，全部单格画面均支持双面。</div></div>
                 <div class="fg-dir-step">
                   ${button('v23-db-step','-1','−','aria-label="减少背面张数"')}
                   <input type="number" min="1" max="30" step="1" data-dir-db-input="1" aria-label="正片背面张数">
@@ -228,8 +228,11 @@
                 ${button('v23-doubleBackAssignMode','per_slot','🎯 逐张独立指定')}
               </div>
               <div id="fg_dir_db_slots_body" data-dir-show="dbPerSlot" hidden></div>
-              <div class="fg-dir-row"><b>背面画什么风味</b></div>
-              <div class="fg-dir-pol-tiers">${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-doubleBackFlavor',k,l)).join('')}</div>
+              <div class="fg-dir-tools" data-dir-show="dbGlobalToggle" hidden>${button('dir-db-global-toggle','','⚙️ 全局默认兜底 ▾','id="fg_dir_db_global_btn" class="fg-dir-db-fallback-btn"')}</div>
+              <div data-dir-show="dbGlobalFlavor">
+                <div class="fg-dir-row"><b>背面画什么风味</b></div>
+                <div class="fg-dir-pol-tiers">${Object.entries(D.doubleFlavors).map(([k,l]) => button('v23-doubleBackFlavor',k,l)).join('')}</div>
+              </div>
             </div>
             <div data-dir-show="dbSpicy" class="fg-dir-divider">
               <div class="fg-dir-row"><b>🔥 本子题材</b><span class="fg-dir-muted" data-dir-text="spicySummary"></span></div>
@@ -237,11 +240,14 @@
               <div class="fg-dir-top">
                 <select id="fg_dir_global_autocat" class="fg-dir-qc-select" data-dir-global-autocat="1" aria-label="锁大类每轮自动不重复抽签">
                   <option value="">📌 固定当前题材（不自动换签）</option>
-                  <option value="all">🎲 全16类320题 · 每轮不重复</option>
+                  <option value="all">🎲 全16类320题 · 每轮不重复（同轮不撞大类）</option>
+                  <option value="custom">🎯 限定自选大类池 · 每轮不重复（勾选下方大类）</option>
                   ${D.DOUJIN_GENRE_LIBRARY.map(c => `<option value="${c.id}">🎲 ${c.icon}${c.label}（20题不重复）</option>`).join('')}
                 </select>
                 ${button('v23-spicy-rand','','🎲 换一题','id="fg_dir_spicy_rand_btn"')}
               </div>
+              <div id="fg_dir_autocat_pool" hidden></div>
+              <div id="fg_dir_global_roll_preview" class="fg-dir-roll-preview" hidden></div>
               <div class="fg-wd-theme-custom"><input type="text" maxlength="40" id="fg_dir_spicy_custom" data-dir-spicy-input="1" placeholder="✏️ 自定义题材(如 温泉魅魔姐妹)" aria-label="自定义题材">${button('spicy-custom-apply','','应用')}</div>
               <div class="fg-dir-tools">${button('dir-spicy-lib-toggle','','📚 16大本子流派·320经典题材库 ▾','id="fg_dir_spicy_lib_btn"')}</div>
               <div id="fg_dir_spicy_lib_body" hidden></div>
@@ -436,8 +442,9 @@
     let customCountOpenId = '', eggSetupOpenId = '', lastPresetKey = '';
     let pendingStep = null, stepTimer = null;
     let activeWorkspace = 'visual', viewEngine = '单格', engPreviewSticky = false, lastGeneric = '', dirThemeOpen = false, qcShowAll = false, qcFilter = '', qcHydratedKey = '';
-    let spicyLibOpen = false, spicyLibCat = D.DOUJIN_GENRE_LIBRARY[0].id, spicyLibTarget = 'global';
+    let spicyLibOpen = false, spicyLibCat = D.DOUJIN_GENRE_LIBRARY[0].id, spicyLibTarget = 'global', dbGlobalFallbackOpen = false;
     const expandedDbSlots = new Set();
+    const DB_SHORT_FL = { mix3: '智能三混', angle: '不同角度', contrast: '表里反差', secret_spicy: '里暗骚', tarot: '塔罗' };
     const ensureSpicySlotFlavor = (sl, globalFl) => (['secret_spicy', 'mix3'].includes(sl.flavor !== 'follow' ? sl.flavor : globalFl) ? sl.flavor : 'secret_spicy');
     function hydrateQuickCastIfNeeded() {
       const ck = Chatu8SnsStore.getCurrentChatKey();
@@ -523,7 +530,7 @@
         const k = el.dataset.dirText;
         if (k === 'next') el.textContent = '下次生图：' + F.summary({ ...view, ...eff });
         if (k === 'dbHint' && view.gen >= 32) el.textContent = D.doubleHint({...view,...eff},v23,cfg.directorEggRotIdx);
-        if (k === 'dbMaxLabel' && view.gen >= 32) el.textContent = dbB.maxClean > 0 ? `/ ${dbB.maxClean} 张` : '正片单面';
+        if (k === 'dbMaxLabel' && view.gen >= 32) el.textContent = dbB.maxClean > 0 ? `/ ${dbB.maxClean} ${view.engine === '多格' ? '页' : '张'}` : '正片单面';
         if (k === 'count') el.textContent = String(nextCount);
         else if (k === 'limit') el.textContent = `0–${maxC} 页，计入基准页数。`;
       }
@@ -539,9 +546,9 @@
         const { dirAction: act, dirValue: val, dirNumber: dn } = b.dataset;
         if (act === 'count') b.setAttribute('aria-pressed', String(nextCount === Number(val)));
         else if (act === 'v23-doubleBackMaxCount') {
-          const isAll = val === 'all';
+          const isAll = val === 'all', u = view.engine === '多格' ? '页' : '张';
           b.hidden = !isAll && dbB.maxClean > 0 && Number(val) >= dbB.maxClean;
-          if (isAll) b.textContent = dbB.maxClean > 0 ? `全部配背面 (${dbB.maxClean}张)` : '全部配背面';
+          b.textContent = isAll ? (dbB.maxClean > 0 ? `全部配背面 (${dbB.maxClean}${u})` : '全部配背面') : `${val} ${u}`;
           b.disabled = !view.writable || dbB.maxClean <= 0 || (!isAll && Number(val) > dbB.maxClean);
           b.setAttribute('aria-pressed', String(dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean : (dbCur === Number(val) && dbCur < dbB.maxClean))));
         } else if (act === 'v23-db-step') {
@@ -809,6 +816,41 @@
         `</div><div class="fg-dir-cnt-list">${chips}</div>${warn}</div>`;
     }
 
+    function renderCustomCatChipsHtml(v23, dis) {
+      const cats = v23.globalAutoCats || D.DEFAULT_CUSTOM_AUTO_CATS;
+      const chips = D.DOUJIN_GENRE_LIBRARY.map(c =>
+        button('v23-autocat-toggle', c.id, `${c.icon}${c.label}`, `aria-pressed="${cats.includes(c.id)}" class="fg-dir-chip"${dis}`)
+      ).join('');
+      return `<div class="fg-dir-subbox"><div class="fg-dir-top"><b>🎯 限定轮换大类池（已选 ${cats.length} 类 · ${cats.length * 20} 题）</b><span class="fg-dir-note">同轮优先不撞大类</span></div><div class="fg-dir-chips-bar">${chips}</div></div>`;
+    }
+
+    function renderGlobalAutoCatPool(v, v23) {
+      const host = byId('autocat_pool');
+      if (!host) return;
+      const on = v23.globalAutoCat === 'custom';
+      host.hidden = !on;
+      if (!on) { host.innerHTML = ''; return; }
+      const dis = (!v.writable || v.adapter !== 'dual-core') ? ' disabled' : '';
+      host.innerHTML = renderCustomCatChipsHtml(v23, dis);
+    }
+
+    function renderGlobalRollPreview(v, v23, dbCur) {
+      const host = byId('global_roll_preview');
+      if (!host) return;
+      const showPrev = Boolean(v23.globalAutoCat) && (v23.doubleBackAssignMode === 'unified' || v23.eggDoubleBack);
+      host.hidden = !showPrev;
+      if (!showPrev) { host.innerHTML = ''; return; }
+      const items = (v23.doubleBackAssignMode === 'unified' && dbCur >= 2 && v23.globalRolledGenres.length >= 2)
+        ? v23.globalRolledGenres.slice(0, dbCur)
+        : [v23.globalRolledGenres[0] || v.spicyGenre || '百变混搭'];
+      const lines = items.map((g, i) => {
+        const c = D.DOUJIN_CAT_MAP.get(D.DOUJIN_THEME_CAT_MAP.get(g));
+        const tag = c ? `${c.icon}${c.label} · ` : '';
+        return `<div>${items.length > 1 ? `<b>#${i + 1}</b> ` : ''}${escapeHtml(tag + g)}</div>`;
+      }).join('');
+      host.innerHTML = `<div class="fg-dir-note">🎲 本轮已自动抽签（生图完成后自动换新，不占用下方自定义框）：</div>${lines}`;
+    }
+
     function renderDbPerSlotBox(v, v23, dbCur) {
       const host = byId('db_slots_body');
       if (!host) return;
@@ -816,30 +858,37 @@
         host.innerHTML = ''; return;
       }
       const dis = (!v.writable || v.adapter !== 'dual-core') ? ' disabled' : '';
+      const catCnt = (v23.globalAutoCats || D.DEFAULT_CUSTOM_AUTO_CATS).length;
       const autoOpts = cur => [
         ['', '📌固定/随全局'],
-        ['all', '🎲全16类320题'],
+        ['all', '🎲全16类320题(不撞大类)'],
+        ['custom', `🎯限定自选池(${catCnt}类)`],
         ...D.DOUJIN_GENRE_LIBRARY.map(c => [c.id, `🎲${c.icon}${c.label}(20题)`]),
       ].map(([k, l]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('');
       const optList = (map, cur, followLbl) =>
         `<option value="follow"${cur === 'follow' ? ' selected' : ''}>${followLbl}</option>` +
         Object.entries(map).map(([k, l]) => `<option value="${escapeHtml(k)}"${cur === k ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('');
+      let anyCustomSlot = false;
       const rows = Array.from({ length: dbCur }, (_, i) => {
         const sl = v23.doubleBackSlots?.[i] || { flavor: 'follow', autoCat: '', genre: 'follow', cast: 'follow', attire: 'follow' };
+        if (sl.autoCat === 'custom') anyCustomSlot = true;
         const open = expandedDbSlots.has(i);
         const effFl = sl.flavor !== 'follow' ? sl.flavor : v23.doubleBackFlavor;
         const spicyOn = effFl === 'secret_spicy' || effFl === 'mix3';
-        const catObj = sl.autoCat === 'all' ? { icon: '🎲', label: '全320题' } : D.DOUJIN_CAT_MAP.get(sl.autoCat);
-        const gTxt = sl.genre !== 'follow' ? sl.genre : (v.spicyGenre || '随全局');
-        const sumG = spicyOn
-          ? ((catObj ? `${catObj.icon}${catObj.label}·` : '') + (gTxt.length > 14 ? gTxt.slice(0, 14) + '…' : gTxt))
+        const catObj = sl.autoCat === 'all' ? { icon: '🎲', label: '全320题' }
+          : sl.autoCat === 'custom' ? { icon: '🎯', label: `限定${catCnt}类池` }
+          : D.DOUJIN_CAT_MAP.get(sl.autoCat);
+        const gTxt = sl.genre !== 'follow' ? sl.genre : `跟随兜底：${v23.globalRolledGenres?.[i] || v.spicyGenre || '百变混搭'}`;
+        const themeLine = spicyOn
+          ? ((catObj ? `${catObj.icon}${catObj.label} · ` : '') + gTxt)
           : '常规画面反差（不走本子题材）';
         const spDis = dis || (sl.flavor !== 'follow' && !spicyOn ? ' disabled' : '');
         return `<div class="fg-dir-db-slot">
           <div class="fg-dir-db-slot-hd">
-            <span class="fg-dir-db-slot-sum"><b>#${i + 1}</b> ${escapeHtml(D.doubleFlavors[effFl] || effFl)} · ${escapeHtml(sumG)}</span>
+            <span class="fg-dir-db-slot-ttl"><b>#${i + 1}</b> <span class="fg-dir-db-slot-fl">${escapeHtml(DB_SHORT_FL[effFl] || effFl)}</span></span>
             <span class="fg-dir-row">${button('v23-db-slot-roll', i, '🎲 换一签', `class="fg-dir-chip"${dis}`)}${button('dir-db-slot-toggle', i, open ? '收起 ▴' : '编辑 ▾', 'class="fg-dir-chip"')}</span>
           </div>
+          <div class="fg-dir-db-slot-theme">${escapeHtml(themeLine)}</div>
           <div class="fg-dir-db-slot-detail" data-dir-db-slot-detail="${i}"${open ? '' : ' hidden'}>
             <div class="fg-dir-db-slot-grid">
               <select class="fg-dir-qc-select" data-dir-db-slot-field="flavor" data-dir-slot-idx="${i}" aria-label="背面#${i + 1}风味"${dis}>${optList(D.doubleFlavors, sl.flavor, '🔗 风味随全局')}</select>
@@ -851,7 +900,8 @@
           </div>
         </div>`;
       }).join('');
-      host.innerHTML = `<div class="fg-dir-subbox"><div class="fg-dir-top"><b>🎯 背面 #1~#${dbCur} 逐张独立配置</b>${button('v23-db-roll-all', '', `🎲 一键不重样抽齐 #1~#${dbCur}`, `class="fg-dir-chip"${dis}`)}</div>${rows}</div>`;
+      const poolBox = anyCustomSlot ? renderCustomCatChipsHtml(v23, dis) : '';
+      host.innerHTML = `<div class="fg-dir-subbox"><div class="fg-dir-top"><b>🎯 背面 #1~#${dbCur} 逐张独立配置</b>${button('v23-db-roll-all', '', `🎲 一键不重样抽齐 #1~#${dbCur}`, `class="fg-dir-chip"${dis}`)}</div>${rows}${poolBox}</div>`;
     }
 
     function renderSpicyLibraryBox(v) {
@@ -1007,7 +1057,12 @@
       const customEggEl = pane.querySelector('#fg_dir_egg_custom');
       if (customEggEl && topDoc.activeElement !== customEggEl) customEggEl.value = v23.eggCustomPrompt || '';
       const spEl = pane.querySelector('#fg_dir_spicy_custom');
-      if (spEl && topDoc.activeElement !== spEl) spEl.value = (cap.spicyVars && !Object.hasOwn(D.SPICY_GENRES, view.spicyGenre)) ? (view.spicyGenre || '') : '';
+      if (spEl) {
+        spEl.placeholder = v23.globalAutoCat ? '✏️ 自定义固定题材（点应用将退出自动抽签）' : '✏️ 自定义题材(如 温泉魅魔姐妹)';
+        if (topDoc.activeElement !== spEl) {
+          spEl.value = (!v23.globalAutoCat && cap.spicyVars && !Object.hasOwn(D.SPICY_GENRES, view.spicyGenre)) ? (view.spicyGenre || '') : '';
+        }
+      }
       const gAutoEl = pane.querySelector('#fg_dir_global_autocat');
       if (gAutoEl) {
         gAutoEl.disabled = !dual || !writable;
@@ -1015,8 +1070,16 @@
       }
       const dbB = cap.doubleBack ? D.computeCleanSingleSlotBounds(count || 7, mode, mix, gen) : { minClean: 0, maxClean: 0 };
       const dbCur = Math.min(v23.doubleBackMaxCount, dbB.maxClean);
+      renderGlobalAutoCatPool(view, v23);
+      renderGlobalRollPreview(view, v23, dbCur);
       renderDbPerSlotBox(view, v23, dbCur);
       renderSpicyLibraryBox(view);
+      const dbGlobalBtn = byId('db_global_btn');
+      if (dbGlobalBtn) {
+        const gFl = DB_SHORT_FL[v23.doubleBackFlavor] || v23.doubleBackFlavor;
+        dbGlobalBtn.textContent = `⚙️ 全局默认兜底（未单独指定的槽位跟随：${gFl}）${dbGlobalFallbackOpen ? ' ▴' : ' ▾'}`;
+        dbGlobalBtn.setAttribute('aria-pressed', String(dbGlobalFallbackOpen));
+      }
       const dbInp = pane.querySelector('[data-dir-db-input]');
       if (dbInp) {
         dbInp.max = String(Math.max(1, dbB.maxClean));
@@ -1053,11 +1116,15 @@
       const curStandaloneKey = (dual && cap.perCarrierText && !rotating && mode !== '单格_杂志') ? (D.MODE_TO_CARRIER_KEY[mode] || '') : '';
       const cTextMap = cap.perCarrierText ? D.sanitizeCarrierTextMap(v23.carrierTextMap) : {};
       const curStandaloneState = curStandaloneKey ? (cTextMap[curStandaloneKey] || 'follow') : 'follow';
+      const isPerSlot = cap.spicyVars && v23.backCardMode === 'double' && v23.doubleBackAssignMode === 'per_slot' && dbCur > 0;
+      const eggNeedsSpicy = v23.eggDoubleBack && ['mix3', 'secret_spicy'].includes(v23.eggDoubleFlavor);
       const show = {
         pbOn:!cap.doubleBack || v23.backCardMode === 'text',
         dbOn:cap.doubleBack && v23.backCardMode === 'double',
-        dbPerSlot:cap.spicyVars && v23.backCardMode === 'double' && v23.doubleBackAssignMode === 'per_slot' && dbCur > 0,
-        dbSpicy:cap.spicyVars && ((v23.backCardMode === 'double' && (['mix3','secret_spicy'].includes(v23.doubleBackFlavor) || v23.doubleBackAssignMode === 'per_slot')) || (v23.eggDoubleBack && ['mix3','secret_spicy'].includes(v23.eggDoubleFlavor))),
+        dbPerSlot:isPerSlot,
+        dbGlobalToggle:isPerSlot,
+        dbGlobalFlavor:!isPerSlot || dbGlobalFallbackOpen,
+        dbSpicy:cap.spicyVars && (eggNeedsSpicy || (v23.backCardMode === 'double' && (isPerSlot ? dbGlobalFallbackOpen : ['mix3','secret_spicy'].includes(v23.doubleBackFlavor)))),
         dbEggBtn:cap.doubleBack && view.egg === '开',
         eggCustomOn:Boolean(v23.eggCustomPrompt),
         dbHint:cap.doubleBack && (v23.backCardMode === 'double' || v23.eggDoubleBack),
@@ -1094,10 +1161,11 @@
       const qRoles = wdSummary.quickRoles || [];
       const boundCnt = qRoles.filter(r => r.actorName).length;
       const text = {
+        dbCountTitle: multi ? '正片给几页配背面' : '正片给几张配背面',
         dbHint:show.dbHint ? D.doubleHint(view,v23,cfg.directorEggRotIdx) : '',
         dbScopeNote:gen >= 36 ? '除秘藏手札外，单格与多格正片均支持双面（多格背面画成 1 页 2~4 格独立番外小漫）。' : '除秘藏手札与多格漫画外，全部单格画面均支持双面。',
         dbMaxLabel:dbB.maxClean > 0 ? `/ ${dbB.maxClean} ${multi ? '页' : '张'}` : '正片单面',
-        spicySummary:cap.spicyVars ? `${view.spicyGenre} · ${view.spicyCast} · ${view.spicyAttire}` : '',
+        spicySummary:cap.spicyVars ? `${v23.globalAutoCat ? (v23.globalAutoCat === 'all' ? '🎲全320题不撞大类' : v23.globalAutoCat === 'custom' ? `🎯限定${v23.globalAutoCats.length}类池` : `🎲${D.DOUJIN_CAT_MAP.get(v23.globalAutoCat)?.label || '自动抽签'}`) : view.spicyGenre} · ${view.spicyCast} · ${view.spicyAttire}` : '',
         ...directorStatusText(view), status, preset: view.presetName || '未选择预设',
         profile: view.profileName ? '· ' + view.profileName : '',
         notice: [P.notice, !P.saved && P.storageWarning].filter(Boolean).join(' '),
@@ -1209,12 +1277,10 @@
           selected = !!state?.active;
           disabled = !state?.writable;
         } else if (kind === 'v23-doubleBackMaxCount') {
-          const isAll = value === 'all';
+          const isAll = value === 'all', u = multi ? '页' : '张';
           b.hidden = !isAll && dbB.maxClean > 0 && Number(value) >= dbB.maxClean;
-          if (isAll) {
-            const lbl = dbB.maxClean > 0 ? `全部配背面 (${dbB.maxClean}${multi ? '页' : '张'})` : '全部配背面';
-            if (b.textContent !== lbl) b.textContent = lbl;
-          }
+          const lbl = isAll ? (dbB.maxClean > 0 ? `全部配背面 (${dbB.maxClean}${u})` : '全部配背面') : `${value} ${u}`;
+          if (b.textContent !== lbl) b.textContent = lbl;
           selected = dbB.maxClean > 0 && (isAll ? dbCur === dbB.maxClean : (dbCur === Number(value) && dbCur < dbB.maxClean));
           disabled ||= dbB.maxClean <= 0 || (!isAll && Number(value) > dbB.maxClean);
         } else if (kind === 'v23-db-step') {
@@ -1507,9 +1573,58 @@
       if (kind === 'v23-spicy-rand') {
         const bags = {};
         for (const [k, a] of Object.entries(v23.doujinShuffleBags)) bags[k] = a.slice();
-        const picked = D.drawDoujinFromBag(v23.globalAutoCat || 'all', bags, view?.spicyGenre || '');
+        if (v23.globalAutoCat) {
+          const needK = (v23.doubleBackAssignMode === 'unified' && v23.backCardMode === 'double') ? Math.max(1, dbCur) : 1;
+          const prevList = v23.globalRolledGenres.length ? v23.globalRolledGenres : (view?.spicyGenre ? [view.spicyGenre] : []);
+          const rolled = D.rollUnifiedDoubleBackGenres(v23, needK, bags, prevList);
+          if (!rolled.length) return;
+          return apply({ kind: 'v23', patch: { globalRolledGenres: rolled, doujinShuffleBags: bags }, payload: { spicyGenre: rolled[0] }, forceUniversal: true, forceEgg: v23.eggDoubleBack, label: needK > 1 ? `重抽 ${needK} 张不重样` : ('抽题·' + rolled[0].slice(0, 12)) });
+        }
+        const picked = D.drawDoujinFromBag('all', bags, view?.spicyGenre || '');
         if (!picked) return;
-        return apply({ kind: 'v23', patch: { doujinShuffleBags: bags }, payload: { spicyGenre: picked }, forceUniversal: true, forceEgg: v23.eggDoubleBack, label: '抽题·' + picked.slice(0, 12) });
+        return apply({ kind: 'v23', patch: { globalRolledGenres: [], doujinShuffleBags: bags }, payload: { spicyGenre: picked }, forceUniversal: true, forceEgg: v23.eggDoubleBack, label: '抽题·' + picked.slice(0, 12) });
+      }
+      if (kind === 'v23-autocat-toggle') {
+        const cats = (v23.globalAutoCats || D.DEFAULT_CUSTOM_AUTO_CATS).slice();
+        const idx = cats.indexOf(value);
+        if (idx >= 0) {
+          if (cats.length <= 1) return flash('至少保留 1 个大类在限定池中', true);
+          cats.splice(idx, 1);
+        } else if (D.DOUJIN_CAT_MAP.has(value)) cats.push(value);
+        const bags = {};
+        for (const [k, a] of Object.entries(v23.doujinShuffleBags)) bags[k] = a.slice();
+        const nextPref = { ...v23, globalAutoCats: cats };
+        const patch = { globalAutoCats: cats, doujinShuffleBags: bags };
+        let payload;
+        if (v23.globalAutoCat === 'custom') {
+          const needK = (v23.doubleBackAssignMode === 'unified' && v23.backCardMode === 'double') ? Math.max(1, dbCur) : 1;
+          const rolled = D.rollUnifiedDoubleBackGenres(nextPref, needK, bags, v23.globalRolledGenres);
+          if (rolled.length) { patch.globalRolledGenres = rolled; payload = { spicyGenre: rolled[0] }; }
+        }
+        if (v23.doubleBackAssignMode === 'per_slot' && dbCur > 0) {
+          const slots = v23.doubleBackSlots.map(s => ({ ...s }));
+          const used = new Set(), usedCats = new Set();
+          let changedSlot = false;
+          for (let i = 0; i < dbCur; i++) {
+            const sl = slots[i];
+            if (sl?.autoCat !== 'custom' && sl?.genre && sl.genre !== 'follow') {
+              used.add(sl.genre);
+              const c = D.DOUJIN_THEME_CAT_MAP.get(sl.genre);
+              if (c) usedCats.add(c);
+            }
+          }
+          for (let i = 0; i < dbCur; i++) {
+            const sl = slots[i];
+            if (sl?.autoCat !== 'custom') continue;
+            const curC = D.DOUJIN_THEME_CAT_MAP.get(sl.genre);
+            if (!curC || !cats.includes(curC)) {
+              const picked = D.drawDoujinFromCats(cats, bags, sl.genre !== 'follow' ? sl.genre : '', used, Math.random, usedCats);
+              if (picked) { slots[i] = { ...sl, genre: picked }; changedSlot = true; }
+            } else { used.add(sl.genre); usedCats.add(curC); }
+          }
+          if (changedSlot) patch.doubleBackSlots = slots;
+        }
+        return apply({ kind: 'v23', patch, payload, forceUniversal: true, forceEgg: v23.eggDoubleBack, label: `限定大类池(${cats.length}类)` });
       }
       if (kind === 'v23-db-slot-roll' || kind === 'v23-db-roll-all') {
         const bags = {};
@@ -1517,13 +1632,20 @@
         const slots = v23.doubleBackSlots.map(s => ({ ...s }));
         const ensureSlot = i => (slots[i] ||= { flavor: 'follow', autoCat: '', genre: 'follow', cast: 'follow', attire: 'follow' });
         const idxs = kind === 'v23-db-roll-all' ? Array.from({ length: dbCur }, (_, i) => i) : [Number(value)];
-        const used = new Set();
+        const used = new Set(), usedCats = new Set();
         if (kind === 'v23-db-slot-roll') {
-          for (let j = 0; j < dbCur; j++) if (j !== idxs[0] && slots[j]?.genre && slots[j].genre !== 'follow') used.add(slots[j].genre);
+          for (let j = 0; j < dbCur; j++) {
+            const g = slots[j]?.genre;
+            if (j !== idxs[0] && g && g !== 'follow') {
+              used.add(g);
+              const c = D.DOUJIN_THEME_CAT_MAP.get(g);
+              if (c) usedCats.add(c);
+            }
+          }
         }
         for (const i of idxs) {
           const sl = ensureSlot(i);
-          const picked = D.drawDoujinFromBag(sl.autoCat || 'all', bags, sl.genre !== 'follow' ? sl.genre : '', used);
+          const picked = D.drawDoujinByMode(sl.autoCat || 'all', v23.globalAutoCats, bags, sl.genre !== 'follow' ? sl.genre : '', used, Math.random, usedCats);
           if (picked) {
             sl.genre = picked;
             sl.flavor = ensureSpicySlotFlavor(sl, v23.doubleBackFlavor);
@@ -1553,7 +1675,7 @@
       if (kind === 'v23-db-step') {
         if (view.gen < 32 || dbB.maxClean <= 0) return;
         const nextK = Math.max(1, Math.min(dbB.maxClean, dbCur + Number(value)));
-        return apply({ kind: 'v23', patch: { doubleBackMaxCount: nextK }, label: `双面背面 ${nextK}/${dbB.maxClean} 张` });
+        return apply({ kind: 'v23', patch: { doubleBackMaxCount: nextK }, label: `双面背面 ${nextK}/${dbB.maxClean} ${view.engine === '多格' ? '页' : '张'}` });
       }
       if (dbKeys.includes(key)) {
         if (view.gen < 32) return;
@@ -1729,6 +1851,7 @@
           }).catch(err => flash(String(err?.message || err), true));
           return;
         }
+        if (kind === 'dir-db-global-toggle') { dbGlobalFallbackOpen = !dbGlobalFallbackOpen; sync(view); return; }
         if (kind === 'dir-db-slot-toggle') {
           const i = Number(value);
           if (expandedDbSlots.has(i)) expandedDbSlots.delete(i);
@@ -1799,7 +1922,7 @@
       const n = Number(t.value);
       if (!t.value.trim() || !Number.isInteger(n) || dbB.maxClean <= 0) { sync(view); flash('请输入整数。', true); return; }
       const clamped = Math.max(1, Math.min(dbB.maxClean, n));
-      apply({ kind: 'v23', patch: { doubleBackMaxCount: clamped }, label: `双面背面 ${clamped}/${dbB.maxClean} 张` });
+      apply({ kind: 'v23', patch: { doubleBackMaxCount: clamped }, label: `双面背面 ${clamped}/${dbB.maxClean} ${view.engine === '多格' ? '页' : '张'}` });
     }
     pane.addEventListener('change', e => {
       const t = e.target;
@@ -1837,8 +1960,11 @@
         const v23 = D.normalizeV23Pref(cfg.directorV23);
         const bags = {};
         for (const [k, a] of Object.entries(v23.doujinShuffleBags)) bags[k] = a.slice();
-        const picked = cat ? D.drawDoujinFromBag(cat, bags, view?.spicyGenre || '') : '';
-        apply({ kind: 'v23', patch: { globalAutoCat: cat, doujinShuffleBags: bags }, payload: picked ? { spicyGenre: picked } : undefined, forceUniversal: true, forceEgg: v23.eggDoubleBack, label: cat ? '开启洗牌袋自动抽题' : '关闭自动换签' });
+        const dbB = view?.gen >= 32 ? D.computeCleanSingleSlotBounds(view.count || 7, view.mode, view.mix, view.gen) : { minClean: 0, maxClean: 0 };
+        const dbCur = Math.min(v23.doubleBackMaxCount, dbB.maxClean);
+        const needK = (v23.doubleBackAssignMode === 'unified' && v23.backCardMode === 'double') ? Math.max(1, dbCur) : 1;
+        const rolled = cat ? D.rollUnifiedDoubleBackGenres({ ...v23, globalAutoCat: cat }, needK, bags, v23.globalRolledGenres.length ? v23.globalRolledGenres : (view?.spicyGenre ? [view.spicyGenre] : [])) : [];
+        apply({ kind: 'v23', patch: { globalAutoCat: cat, globalRolledGenres: rolled, doujinShuffleBags: bags }, payload: rolled[0] ? { spicyGenre: rolled[0] } : undefined, forceUniversal: true, forceEgg: v23.eggDoubleBack, label: cat === 'custom' ? '开启限定大类池自动轮换' : cat ? '开启洗牌袋自动抽题' : '关闭自动换签' });
       } else if (t.dataset.dirDbSlotAutocat != null) {
         const idx = Number(t.dataset.dirDbSlotAutocat), cat = t.value;
         const v23 = D.normalizeV23Pref(cfg.directorV23);
@@ -1846,8 +1972,16 @@
         for (const [k, a] of Object.entries(v23.doujinShuffleBags)) bags[k] = a.slice();
         const slots = v23.doubleBackSlots.map(s => ({ ...s }));
         for (let i = 0; i <= idx; i++) slots[i] ||= { flavor: 'follow', autoCat: '', genre: 'follow', cast: 'follow', attire: 'follow' };
-        const used = new Set(slots.filter((s, j) => j !== idx && s?.genre && s.genre !== 'follow').map(s => s.genre));
-        const picked = cat ? D.drawDoujinFromBag(cat, bags, slots[idx].genre !== 'follow' ? slots[idx].genre : '', used) : '';
+        const used = new Set(), usedCats = new Set();
+        for (let j = 0; j < slots.length; j++) {
+          const g = slots[j]?.genre;
+          if (j !== idx && g && g !== 'follow') {
+            used.add(g);
+            const c = D.DOUJIN_THEME_CAT_MAP.get(g);
+            if (c) usedCats.add(c);
+          }
+        }
+        const picked = cat ? D.drawDoujinByMode(cat, v23.globalAutoCats, bags, slots[idx].genre !== 'follow' ? slots[idx].genre : '', used, Math.random, usedCats) : '';
         slots[idx] = { ...slots[idx], autoCat: cat, ...(picked ? { genre: picked } : {}), ...(cat ? { flavor: ensureSpicySlotFlavor(slots[idx], v23.doubleBackFlavor) } : {}) };
         apply({ kind: 'v23', patch: { doubleBackSlots: slots, doujinShuffleBags: bags }, forceUniversal: true, label: `背面#${idx + 1}自动洗牌大类` });
       } else if (t.dataset.dirDbSlotField) {

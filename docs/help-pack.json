@@ -1,10 +1,10 @@
 {
     "schema":  "fanwork-atlas-help-pack-v1",
-    "version":  "6.15.11-p36",
-    "updatedAt":  "2026-12-31",
-    "presetBaseline":  "pri双核全体验36",
+    "version":  "6.15.12-p37",
+    "updatedAt":  "2027-01-02",
+    "presetBaseline":  "pri双核全体验37",
     "intro":  {
-                  "title":  "同人图鉴 × 双核36 · 全功能使用说明",
+                  "title":  "同人图鉴 × 双核37 · 全功能使用说明",
                   "subtitle":  "自动扫描正文角色写入中转世界书并同步智绘姬（st-chatu8 / st-chatu8-dna），内置 21万+ 角色、1.56万+ 作品、10万+ 服饰、全功能导演台、摸鱼台与纯双面图盲盒互动。",
                   "searchPlaceholder":  "🔍 搜任意功能或问题：试试 GAL、杂志、双面图、塔罗、走光、皮套、手札、摸鱼台、429、没出图…"
               },

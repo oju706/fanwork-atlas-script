@@ -326,16 +326,46 @@
             JSON.stringify(nextV23.eggPoolCarriers) !== JSON.stringify(curV23.eggPoolCarriers) ||
             JSON.stringify(nextV23.eggPerSlotCarriers) !== JSON.stringify(curV23.eggPerSlotCarriers) || !!action.advanceRot;
           const fct = !!action.forceCarrierText || JSON.stringify(nextV23.carrierTextMap || {}) !== JSON.stringify(curV23.carrierTextMap || {});
-          const fu = !!action.forceUniversal || ['backCardMode','doubleBackMaxCount','doubleBackFlavor','doubleBackAssignMode','globalAutoCat'].some(k => nextV23[k] !== curV23[k]) || JSON.stringify(nextV23.doubleBackSlots) !== JSON.stringify(curV23.doubleBackSlots) || nextV23.polaroidBackScope !== curV23.polaroidBackScope ||
+          const fu = !!action.forceUniversal || ['backCardMode','doubleBackMaxCount','doubleBackFlavor','doubleBackAssignMode','globalAutoCat'].some(k => nextV23[k] !== curV23[k]) || JSON.stringify(nextV23.doubleBackSlots) !== JSON.stringify(curV23.doubleBackSlots) || JSON.stringify(nextV23.globalAutoCats) !== JSON.stringify(curV23.globalAutoCats) || JSON.stringify(nextV23.globalRolledGenres) !== JSON.stringify(curV23.globalRolledGenres) || nextV23.polaroidBackScope !== curV23.polaroidBackScope ||
             nextV23.polaroidBackFlavor !== curV23.polaroidBackFlavor || nextV23.snsAttachmentScope !== curV23.snsAttachmentScope;
-          plan = after.adapter.plan(after.target, { kind: 'v23', payload: action.payload, v23: nextV23, forceWardrobe: fw, forceEgg: fe, forceCarrierText: fct, forceUniversal: fu, rotIdx: nextRot });
+          let nextPayload = action.payload;
+          if (nextV23.globalAutoCat && nextV23.doubleBackAssignMode === 'unified' && nextV23.backCardMode === 'double' && after.target.state.gen >= 34) {
+            const needK = Math.min(nextV23.doubleBackMaxCount, DirectorDualCore.computeCleanSingleSlotBounds(after.target.state.count, after.target.state.mode, after.target.state.mix, after.target.state.gen).maxClean);
+            const curGenre = nextPayload?.spicyGenre || after.target.state.spicyGenre || '';
+            const curCat = DirectorDualCore.DOUJIN_THEME_CAT_MAP.get(curGenre);
+            const curMatchesPool = Boolean(curCat) && (nextV23.globalAutoCat === 'all' || (nextV23.globalAutoCat === 'custom' ? nextV23.globalAutoCats.includes(curCat) : nextV23.globalAutoCat === curCat));
+            const seedList = nextV23.globalRolledGenres.length ? nextV23.globalRolledGenres.slice() : (curMatchesPool ? [curGenre] : []);
+            if (needK > seedList.length) {
+              const bags = {};
+              for (const [k, a] of Object.entries(nextV23.doujinShuffleBags)) bags[k] = a.slice();
+              const used = new Set(seedList), usedCats = new Set(seedList.map(g => DirectorDualCore.DOUJIN_THEME_CAT_MAP.get(g)).filter(Boolean));
+              const extra = DirectorDualCore.rollUnifiedDoubleBackGenres(nextV23, needK - seedList.length, bags, seedList, Math.random, used, usedCats);
+              if (extra.length) {
+                nextV23.globalRolledGenres = [...seedList, ...extra];
+                nextV23.doujinShuffleBags = bags;
+                if (!nextPayload?.spicyGenre && nextV23.globalRolledGenres[0] !== after.target.state.spicyGenre) {
+                  nextPayload = { ...(nextPayload || {}), spicyGenre: nextV23.globalRolledGenres[0] };
+                }
+              }
+            }
+          }
+          plan = after.adapter.plan(after.target, { kind: 'v23', payload: nextPayload, v23: nextV23, forceWardrobe: fw, forceEgg: fe, forceCarrierText: fct, forceUniversal: fu, rotIdx: nextRot });
           plan.local = { ...(plan.local || {}), directorV23: nextV23, directorEggAutoRotate: autoRot, directorEggRotIdx: nextRot };
         } else {
           const curV23 = after.adapter.id === 'dual-core' ? DirectorDualCore.normalizeV23Pref(cfg.directorV23) : null;
           let clampedV23 = (curV23 && action.kind === 'count' && curV23.peekQuotaMode === 'exact' && Number.isInteger(action.value) && curV23.peekExactCount > action.value)
             ? { ...curV23, peekExactCount: Math.max(1, action.value) } : curV23;
           if (clampedV23 && action.kind === 'spicyGenre' && clampedV23.globalAutoCat) {
-            clampedV23 = { ...clampedV23, globalAutoCat: '' };
+            clampedV23 = { ...clampedV23, globalAutoCat: '', globalRolledGenres: [] };
+          } else if (clampedV23 && action.kind === 'count' && Number.isInteger(action.value) && clampedV23.globalAutoCat && clampedV23.doubleBackAssignMode === 'unified' && clampedV23.backCardMode === 'double' && after.target.state.gen >= 34) {
+            const needK = Math.min(clampedV23.doubleBackMaxCount, DirectorDualCore.computeCleanSingleSlotBounds(action.value, after.target.state.mode, after.target.state.mix, after.target.state.gen).maxClean);
+            if (needK > clampedV23.globalRolledGenres.length) {
+              const bags = {};
+              for (const [k, a] of Object.entries(clampedV23.doujinShuffleBags)) bags[k] = a.slice();
+              const used = new Set(clampedV23.globalRolledGenres), usedCats = new Set(clampedV23.globalRolledGenres.map(g => DirectorDualCore.DOUJIN_THEME_CAT_MAP.get(g)).filter(Boolean));
+              const extra = DirectorDualCore.rollUnifiedDoubleBackGenres(clampedV23, needK - clampedV23.globalRolledGenres.length, bags, clampedV23.globalRolledGenres, Math.random, used, usedCats);
+              if (extra.length) clampedV23 = { ...clampedV23, globalRolledGenres: [...clampedV23.globalRolledGenres, ...extra], doujinShuffleBags: bags };
+            }
           }
           plan = after.adapter.plan(after.target, { ...action, v23: clampedV23, rotIdx: cfg.directorEggRotIdx || 0 });
           if (clampedV23 && clampedV23 !== curV23) plan.local = { ...(plan.local || {}), directorV23: clampedV23 };
@@ -457,7 +487,7 @@
       const curV23 = (hasV23Auto || mayDbAuto) ? DirectorDualCore.normalizeV23Pref(cfg.directorV23) : null;
       const dbRoll = (mayDbAuto && v.gen >= 34 && curV23) ? DirectorDualCore.advanceDoubleBackAutoRoll(curV23, v) : null;
       if ((eggActive && hasV23Auto) || dbRoll) {
-        const patch = dbRoll ? { doubleBackSlots: dbRoll.nextV23.doubleBackSlots, doujinShuffleBags: dbRoll.nextV23.doujinShuffleBags } : {};
+        const patch = dbRoll ? { doubleBackSlots: dbRoll.nextV23.doubleBackSlots, globalRolledGenres: dbRoll.nextV23.globalRolledGenres, doujinShuffleBags: dbRoll.nextV23.doujinShuffleBags } : {};
         const payload = (dbRoll && dbRoll.globalRolled) ? { spicyGenre: dbRoll.nextSpicyGenre } : undefined;
         const res = commit(v, { kind: 'v23', patch, payload, advanceRot: eggActive && hasV23Auto, forceEgg: (eggActive && hasV23Auto) || Boolean(dbRoll && dbRoll.globalRolled && curV23.eggDoubleBack), forceUniversal: Boolean(dbRoll), rotation: true });
         if (res.ok) {
